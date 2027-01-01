@@ -229,10 +229,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestISISIIHOriginationTLVs`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/hello_test.go#L177) | unit/verify | revert, verified |
-| positive | [`TestISISOriginateOnAdjacencyUp`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc1195_origination_test.go#L122) | unit/verify | revert, verified |
-| positive | [`TestRFC1195ISHTransmitReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/protocol_rfc1195_test.go#L242) | unit/verify | revert, verified |
-| positive | [`TestRFC1195NodeProtocolsAcrossInterfaces`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/protocol_rfc1195_test.go#L138) | unit/verify | revert, verified |
+| positive | [`TestISISIIHOriginationTLVs`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/hello_test.go#L177) | unit/verify | mutant, verified |
+| positive | [`TestISISOriginateOnAdjacencyUp`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc1195_origination_test.go#L122) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195ISHTransmitReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/protocol_rfc1195_test.go#L242) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195NodeProtocolsAcrossInterfaces`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/protocol_rfc1195_test.go#L138) | unit/verify | mutant, verified |
 
 ### [`RFC1195-5.2-2`](#rfc1195-5.2-2)
 
@@ -242,8 +242,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestISISOriginateOnAdjacencyUp`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc1195_origination_test.go#L110) | unit/verify | revert, verified |
-| positive | [`TestRFC1195SameInterfaceAddressesBothLevels`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L321) | unit/verify | revert, verified |
+| positive | [`TestISISOriginateOnAdjacencyUp`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc1195_origination_test.go#L110) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195SameInterfaceAddressesBothLevels`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L321) | unit/verify | mutant, verified |
 
 ### [`RFC1195-5.2-3`](#rfc1195-5.2-3)
 
@@ -253,7 +253,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC1195SameInterfaceAddressesBothLevels`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L320) | unit/verify | revert, verified |
+| positive | [`TestRFC1195SameInterfaceAddressesBothLevels`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L320) | unit/verify | mutant, verified |
 
 ### [`RFC1195-5.3.4-1`](#rfc1195-5.3.4-1)
 
@@ -285,8 +285,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC1195PseudonodeCannotInheritRouterPrefixes`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L457) | unit/verify | revert, verified |
-| positive | [`TestRFC1195PseudonodeCannotInheritRouterPrefixes`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L456) | unit/verify | revert, verified |
+| negative | [`TestRFC1195PseudonodeCannotInheritRouterPrefixes`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L457) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195PseudonodeCannotInheritRouterPrefixes`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L456) | unit/verify | mutant, verified |
 
 ### [`RFC1195-3.4-2`](#rfc1195-3.4-2)
 
@@ -296,7 +296,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC1195PseudonodeCannotInheritRouterPrefixes`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L458) | unit/verify | revert, verified |
+| positive | [`TestRFC1195PseudonodeCannotInheritRouterPrefixes`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L458) | unit/verify | mutant, verified |
 
 ### [`RFC1195-5.2-4`](#rfc1195-5.2-4)
 
@@ -306,8 +306,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. The 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC1195ExternalEntryWithoutDefaultMetricRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L71) | unit/verify | revert, verified |
-| positive | [`TestRFC1195OriginatedExternalEntriesCarryDefaultMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L82) | unit/verify | revert, verified |
+| negative | [`TestRFC1195ExternalEntryWithoutDefaultMetricRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L71) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195OriginatedExternalEntriesCarryDefaultMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L82) | unit/verify | mutant, verified |
 
 ### [`RFC1195-3.2-1`](#rfc1195-3.2-1)
 
@@ -328,10 +328,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. New 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC1195InvalidAuthLSPDiscardedAtReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/auth_discard_rfc1195_test.go#L28) | unit/verify | revert, verified |
-| negative | [`TestISISAuthConstantTimeCompare`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/auth_verify_test.go#L611) | unit/verify | revert, verified |
-| positive | [`TestRFC1195InvalidAuthLSPDiscardedAtReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/auth_discard_rfc1195_test.go#L27) | unit/verify | revert, verified |
-| positive | [`TestISISAuthSignVerifyHMACMD5`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/auth_verify_test.go#L134) | unit/verify | revert, verified |
+| negative | [`TestRFC1195InvalidAuthLSPDiscardedAtReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/auth_discard_rfc1195_test.go#L28) | unit/verify | mutant, verified |
+| negative | [`TestISISAuthConstantTimeCompare`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/auth_verify_test.go#L611) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195InvalidAuthLSPDiscardedAtReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/auth_discard_rfc1195_test.go#L27) | unit/verify | mutant, verified |
+| positive | [`TestISISAuthSignVerifyHMACMD5`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/auth_verify_test.go#L134) | unit/verify | mutant, verified |
 
 ### [`RFC1195-3.1-1`](#rfc1195-3.1-1)
 
@@ -341,8 +341,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Clau
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC1195UnknownTLVsFloodedUnchanged`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/unknown_tlv_flood_rfc1195_test.go#L23) | unit/verify | revert, verified |
-| positive | [`TestISISUnknownTLVPassthrough`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/tlv_opaque_test.go#L16) | unit/verify | revert, verified |
+| positive | [`TestRFC1195UnknownTLVsFloodedUnchanged`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/unknown_tlv_flood_rfc1195_test.go#L23) | unit/verify | mutant, verified |
+| positive | [`TestISISUnknownTLVPassthrough`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/tlv_opaque_test.go#L16) | unit/verify | mutant, verified |
 
 ### [`RFC1195-1.4-1`](#rfc1195-1.4-1)
 
@@ -387,9 +387,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC1195SpecificLeakKeepsOnlyMinimum`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L123) | unit/verify | revert, verified |
+| negative | [`TestRFC1195SpecificLeakKeepsOnlyMinimum`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L123) | unit/verify | mutant, verified |
 | positive | [`TestRFC1195Level2OneEntryPerPrefix`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_level2_reach_test.go#L50) | unit/verify | mutant, verified |
-| positive | [`TestRFC1195SpecificLeakCollapsesDuplicatePrefix`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L444) | unit/verify | revert, verified |
+| positive | [`TestRFC1195SpecificLeakCollapsesDuplicatePrefix`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L444) | unit/verify | mutant, verified |
 
 ### [`RFC1195-3.2-3`](#rfc1195-3.2-3)
 
@@ -440,8 +440,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC1195NoRouteForUnreachedReachabilityEntry`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/rfc1195_route_test.go#L64) | unit/verify | revert, verified |
-| positive | [`TestRFC1195RouteForEachReachabilityEntry`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/rfc1195_route_test.go#L29) | unit/verify | revert, verified |
+| negative | [`TestRFC1195NoRouteForUnreachedReachabilityEntry`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/rfc1195_route_test.go#L64) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195RouteForEachReachabilityEntry`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/rfc1195_route_test.go#L29) | unit/verify | mutant, verified |
 
 ### [`RFC1195-3.10-2`](#rfc1195-3.10-2)
 
@@ -462,8 +462,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC1195InternalEntryWithoutDefaultMetricRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L60) | unit/verify | revert, verified |
-| positive | [`TestRFC1195RouteForEachReachabilityEntry`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/rfc1195_route_test.go#L32) | unit/verify | revert, verified |
+| negative | [`TestRFC1195InternalEntryWithoutDefaultMetricRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L60) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195RouteForEachReachabilityEntry`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/rfc1195_route_test.go#L32) | unit/verify | mutant, verified |
 
 ### [`RFC1195-3.10.2-1`](#rfc1195-3.10.2-1)
 
@@ -481,8 +481,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC1195ParseFrameRefusesNonOSIEncapsulation`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/transport/rfc1195_frame_test.go#L50) | unit/verify | revert, verified |
-| positive | [`TestRFC1195ParseFrameOSIEncapsulation`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/transport/rfc1195_frame_test.go#L33) | unit/verify | revert, verified |
+| negative | [`TestRFC1195ParseFrameRefusesNonOSIEncapsulation`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/transport/rfc1195_frame_test.go#L50) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195ParseFrameOSIEncapsulation`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/transport/rfc1195_frame_test.go#L33) | unit/verify | mutant, verified |
 
 ### [`RFC1195-4.2-1`](#rfc1195-4.2-1)
 
@@ -492,10 +492,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC1195InterfaceAddrTLVTruncatedAddressRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc1195_tlv_ipv4_test.go#L54) | unit/verify | revert, verified |
-| negative | [`TestRFC1195MultiAddressNeighborRenumbered`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_neighbor_addresses_test.go#L157) | unit/verify | revert, verified |
-| positive | [`TestRFC1195InterfaceAddrTLV63Addresses`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc1195_tlv_ipv4_test.go#L31) | unit/verify | revert, verified |
-| positive | [`TestRFC1195MultiAddressNeighborForwarding`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_neighbor_addresses_test.go#L136) | unit/verify | revert, verified |
+| negative | [`TestRFC1195InterfaceAddrTLVTruncatedAddressRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc1195_tlv_ipv4_test.go#L54) | unit/verify | mutant, verified |
+| negative | [`TestRFC1195MultiAddressNeighborRenumbered`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_neighbor_addresses_test.go#L157) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195InterfaceAddrTLV63Addresses`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc1195_tlv_ipv4_test.go#L31) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195MultiAddressNeighborForwarding`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_neighbor_addresses_test.go#L136) | unit/verify | mutant, verified |
 
 ### [`RFC1195-4.4-1`](#rfc1195-4.4-1)
 
@@ -506,9 +506,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestFIBOnLinkAdjacencyAndUnsupportedPrefix`](https://github.com/ze-software/ze/blob/main/internal/plugins/fib/kernel/rfc1195_onlink_integration_linux_test.go#L37) | unit/verify | mutant, verified |
-| negative | [`TestRFC1195OffSubnetNeighborNotResolvedBySubnet`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_neighbor_addresses_test.go#L202) | unit/verify | revert, verified |
+| negative | [`TestRFC1195OffSubnetNeighborNotResolvedBySubnet`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_neighbor_addresses_test.go#L202) | unit/verify | mutant, verified |
 | positive | [`TestFIBOnLinkAdjacencyAndUnsupportedPrefix`](https://github.com/ze-software/ze/blob/main/internal/plugins/fib/kernel/rfc1195_onlink_integration_linux_test.go#L36) | unit/verify | mutant, verified |
-| positive | [`TestRFC1195OffSubnetNeighborIsOnLinkNextHop`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_neighbor_addresses_test.go#L180) | unit/verify | revert, verified |
+| positive | [`TestRFC1195OffSubnetNeighborIsOnLinkNextHop`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_neighbor_addresses_test.go#L180) | unit/verify | mutant, verified |
 
 ### [`RFC1195-4.4-2`](#rfc1195-4.4-2)
 
@@ -518,12 +518,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC1195ISHRejectsCorruptionAndWrongCircuit`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/protocol_rfc1195_test.go#L324) | unit/verify | revert, verified |
-| negative | [`TestRFC1195NeighborWithoutISHStillFormsAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_ish_absence_test.go#L43) | unit/verify | revert, verified |
-| negative | [`TestRFC1195ISHWrongPassword`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_ish_auth_test.go#L64) | unit/verify | revert, verified |
-| positive | [`TestRFC1195ISHTransmitReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/protocol_rfc1195_test.go#L239) | unit/verify | revert, verified |
-| positive | [`TestRFC1195ISHConfiguredPassword`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_ish_auth_test.go#L22) | unit/verify | revert, verified |
-| positive | [`TestRFC1195ISHVethTransport`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/transport/rfc1195_ish_integration_linux_test.go#L19) | unit/verify | revert, verified |
+| negative | [`TestRFC1195ISHRejectsCorruptionAndWrongCircuit`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/protocol_rfc1195_test.go#L324) | unit/verify | mutant, verified |
+| negative | [`TestRFC1195NeighborWithoutISHStillFormsAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_ish_absence_test.go#L43) | unit/verify | mutant, verified |
+| negative | [`TestRFC1195ISHWrongPassword`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_ish_auth_test.go#L64) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195ISHTransmitReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/protocol_rfc1195_test.go#L239) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195ISHConfiguredPassword`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_ish_auth_test.go#L22) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195ISHVethTransport`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/transport/rfc1195_ish_integration_linux_test.go#L19) | unit/verify | mutant, verified |
 
 ### [`RFC1195-4.4-3`](#rfc1195-4.4-3)
 
@@ -559,8 +559,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Row 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC1195NarrowMetricReservedReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc1195_tlv_narrow_ipv4_test.go#L32) | unit/verify | revert, verified |
-| positive | [`TestRFC1195NarrowMetricReservedTransmit`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc1195_tlv_narrow_ipv4_test.go#L14) | unit/verify | revert, verified |
+| negative | [`TestRFC1195NarrowMetricReservedReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc1195_tlv_narrow_ipv4_test.go#L32) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195NarrowMetricReservedTransmit`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc1195_tlv_narrow_ipv4_test.go#L14) | unit/verify | mutant, verified |
 
 ### [`RFC1195-7-1`](#rfc1195-7-1)
 
@@ -570,8 +570,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC1195PSNPEntriesAscendingAcrossLists`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc1195_snp_test.go#L59) | unit/verify | revert, verified |
-| positive | [`TestRFC1195CSNPEntriesAscending`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc1195_snp_test.go#L31) | unit/verify | revert, verified |
+| negative | [`TestRFC1195PSNPEntriesAscendingAcrossLists`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc1195_snp_test.go#L59) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195CSNPEntriesAscending`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc1195_snp_test.go#L31) | unit/verify | mutant, verified |
 
 ### [`RFC1195-7-2`](#rfc1195-7-2)
 
@@ -581,8 +581,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Obli
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC1195PeriodicSPFRemovesMissedWithdrawal`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L172) | unit/verify | revert, verified |
-| positive | [`TestRFC1195PeriodicSPFRecoversMissedUpdate`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L340) | unit/verify | revert, verified |
+| negative | [`TestRFC1195PeriodicSPFRemovesMissedWithdrawal`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L172) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195PeriodicSPFRecoversMissedUpdate`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L340) | unit/verify | mutant, verified |
 
 ### [`RFC1195-7-3`](#rfc1195-7-3)
 
@@ -593,7 +593,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC1195PrefixCannotBridgeDisconnectedRouters`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/rfc1195_route_test.go#L142) | unit/verify | not verified |
-| positive | [`TestRFC1195ReachabilityEntryIsALeafKeyedByPrefix`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/rfc1195_route_test.go#L93) | unit/verify | revert, verified |
+| positive | [`TestRFC1195ReachabilityEntryIsALeafKeyedByPrefix`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/rfc1195_route_test.go#L93) | unit/verify | mutant, verified |
 
 ### [`RFC1195-7-4`](#rfc1195-7-4)
 
@@ -603,8 +603,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC1195ExternalSetRetainedBesideInternal`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L134) | unit/verify | revert, verified |
-| positive | [`TestRFC1195InternalMetricOutranksExternal`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L170) | unit/verify | revert, verified |
+| negative | [`TestRFC1195ExternalSetRetainedBesideInternal`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L134) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195InternalMetricOutranksExternal`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L170) | unit/verify | mutant, verified |
 
 ### [`RFC1195-7-5`](#rfc1195-7-5)
 
@@ -615,7 +615,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC1195PrefixCannotBridgeDisconnectedRouters`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/rfc1195_route_test.go#L143) | unit/verify | not verified |
-| positive | [`TestRFC1195ReachabilityEntryIsALeafKeyedByPrefix`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/rfc1195_route_test.go#L97) | unit/verify | revert, verified |
+| positive | [`TestRFC1195ReachabilityEntryIsALeafKeyedByPrefix`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/rfc1195_route_test.go#L97) | unit/verify | mutant, verified |
 
 ### [`RFC1195-7-6`](#rfc1195-7-6)
 
@@ -625,8 +625,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC1195PasswordScopesDoNotLeak`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_auth_test.go#L71) | unit/verify | revert, verified |
-| positive | [`TestRFC1195PasswordScopesResolved`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_auth_test.go#L49) | unit/verify | revert, verified |
+| negative | [`TestRFC1195PasswordScopesDoNotLeak`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_auth_test.go#L71) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195PasswordScopesResolved`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_auth_test.go#L49) | unit/verify | mutant, verified |
 
 ### [`RFC1195-7-7`](#rfc1195-7-7)
 
@@ -636,10 +636,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Ever
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC1195PDUClassRefusedUnderOtherScopes`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_auth_test.go#L132) | unit/verify | revert, verified |
-| negative | [`TestRFC1195ISHRefusesAreaAndDomainPasswords`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_ish_scope_test.go#L69) | unit/verify | revert, verified |
-| positive | [`TestRFC1195PDUClassSignedWithItsScope`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_auth_test.go#L95) | unit/verify | revert, verified |
-| positive | [`TestRFC1195ISHCarriesPerLinkPassword`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_ish_scope_test.go#L36) | unit/verify | revert, verified |
+| negative | [`TestRFC1195PDUClassRefusedUnderOtherScopes`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_auth_test.go#L132) | unit/verify | mutant, verified |
+| negative | [`TestRFC1195ISHRefusesAreaAndDomainPasswords`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_ish_scope_test.go#L69) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195PDUClassSignedWithItsScope`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_auth_test.go#L95) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195ISHCarriesPerLinkPassword`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_ish_scope_test.go#L36) | unit/verify | mutant, verified |
 
 ### [`RFC1195-7-8`](#rfc1195-7-8)
 
@@ -649,8 +649,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC1195KeyOutsideReceiveSetRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_auth_test.go#L230) | unit/verify | revert, verified |
-| positive | [`TestRFC1195OneTransmitPasswordManyReceivePasswords`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_auth_test.go#L204) | unit/verify | revert, verified |
+| negative | [`TestRFC1195KeyOutsideReceiveSetRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_auth_test.go#L230) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195OneTransmitPasswordManyReceivePasswords`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_auth_test.go#L204) | unit/verify | mutant, verified |
 
 ### [`RFC1195-8-1`](#rfc1195-8-1)
 

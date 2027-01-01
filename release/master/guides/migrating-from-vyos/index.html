@@ -382,7 +382,7 @@ the class of the rewrite.</p>
 <tr>
 <td><code>service router-advert interface &lt;lan&gt; prefix ::/64</code> on a LAN numbered from the delegated prefix</td>
 <td><code>interface ethernet &lt;lan&gt; unit 0 ipv6</code> with <code>forwarding true</code> and <code>router-advertisement enabled true</code></td>
-<td>no <code>prefix</code> entry is written: Ze adds the unit's delegated /64 on its own. Three differences the LAN hosts see. VyOS advertises the prefix with fixed lifetimes (valid 2592000, preferred 14400, <code>DecrementLifetimes off</code>), and Ze bounds both by what remains of the delegation. Ze always adds a Route Information option for the whole delegated prefix, and VyOS sends none unless <code>route</code> is configured. Ze sends Router Lifetime 0 while no WAN holds a default route or the unit has no live prefix, and VyOS's radvd template writes no condition on it: <code>AdvDefaultLifetime</code> when <code>default-lifetime</code> is set, radvd's own default otherwise. The same interop condition as the <code>sla-id</code> row holds</td>
+<td>no <code>prefix</code> entry is written: Ze adds the unit's delegated /64 on its own. Three differences the LAN hosts see. VyOS advertises the prefix with configured lifetimes (by default valid 2592000, preferred 14400, <code>DecrementLifetimes off</code>), and Ze bounds both by what remains of the delegation. Ze always adds a Route Information option for the whole delegated prefix, and VyOS sends none unless <code>route</code> is configured. Ze sends Router Lifetime 0 while no WAN holds a default route or the unit has no live prefix, and VyOS's radvd template writes no condition on it: <code>AdvDefaultLifetime</code> when <code>default-lifetime</code> is set, radvd's own default otherwise. The same interop condition as the <code>sla-id</code> row holds</td>
 <td>behavior change</td>
 </tr>
 <tr>
@@ -619,6 +619,12 @@ the class of the rewrite.</p>
 <td><code>system conntrack module &lt;m&gt;</code>, one line each</td>
 <td>Ze builds these helpers into its kernel and assigns only the listed ones, on the same ports as VyOS's <code>module_map</code></td>
 <td>equivalent</td>
+</tr>
+<tr>
+<td><code>system conntrack modules rtsp</code></td>
+<td>none: dropped</td>
+<td>VyOS ships a separate RTSP kernel module, and Ze has no RTSP helper</td>
+<td>behavior change</td>
 </tr>
 <tr>
 <td><code>system conntrack modules nfs|sqlnet</code></td>
@@ -942,7 +948,7 @@ without the option is not changed.</p>
 <td>not read</td>
 </tr>
 <tr>
-<td><code>system config-management commit-archive location &lt;url&gt;</code></td>
+<td><code>system config-management commit-archive location &lt;name&gt; &lt;protocol&gt; ...</code> (<code>location &lt;url&gt;</code> in releases before T6304)</td>
 <td><code>system archive &lt;name&gt; location &lt;url&gt;</code>, <code>source-address &lt;ip | auto&gt;</code></td>
 <td><code>file://</code> archives need no <code>source-address</code></td>
 <td>not read</td>
@@ -974,6 +980,10 @@ without the option is not changed.</p>
 <tr>
 <td><code>system conntrack modules nfs</code>, <code>sqlnet</code></td>
 <td>no kernel module provides them, and Ze refuses the names</td>
+</tr>
+<tr>
+<td><code>system conntrack modules rtsp</code></td>
+<td>Ze has no RTSP helper</td>
 </tr>
 <tr>
 <td><code>service dhcp-server ... subnet-id</code></td>
@@ -1453,7 +1463,7 @@ system {
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

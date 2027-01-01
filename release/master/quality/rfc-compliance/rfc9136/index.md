@@ -207,10 +207,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9136IPPrefixRouteNeverSentWithAnotherLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go#L53) | unit/verify | revert, verified |
-| negative | [`TestRFC9136IPPrefixRouteReceivedWithAnotherLengthIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go#L71) | unit/verify | revert, verified |
+| negative | [`TestRFC9136IPPrefixRouteNeverSentWithAnotherLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go#L53) | unit/verify | mutant, verified |
+| negative | [`TestRFC9136IPPrefixRouteReceivedWithAnotherLengthIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go#L71) | unit/verify | mutant, verified |
 | negative | [`TestEVPNType5InvalidLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L205) | unit/verify | not verified |
-| positive | [`TestRFC9136IPPrefixRouteSentWithLength34Or58`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go#L22) | unit/verify | revert, verified |
+| positive | [`TestRFC9136IPPrefixRouteSentWithLength34Or58`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go#L22) | unit/verify | mutant, verified |
 | positive | [`TestEVPNType5IPv4`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L142) | unit/verify | not verified |
 | positive | [`TestEVPNType5IPv6`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L177) | unit/verify | not verified |
 
@@ -239,12 +239,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Sing
 
 * The Ethernet Segment Identifier MUST be a non-zero 10-octet identifier if the ESI is used as an Overlay Index (see the definition of "Overlay Index" in Section 3.2). It MUST be all bytes zero otherwise. (§3.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/cmd/update/update_text_evpn.go::parseEVPNSection moved. Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 9136 Section 3.1: "The Ethernet Segment Identifier MUST be a non-zero 10-octet identifier if the ESI is used as an Overlay Index ... It MUST be all bytes zero otherwise." Stale only because 34a0d0d3b2 extracted the route-type switch of encode.go::parseL2VPNArgs into routeTypeName (same spellings, same error); the overlay-index parsing, checkOverlayIndex (the only gate before newEVPNType5), l2vpnRouteToEVPNParams, parseEVPNSection and buildEVPNFromParams are unchanged. Tagged carriers byte-identical: TestRFC9136OverlayIndexESINonZeroOnlyAsIndex and TestRFC9136OverlayIndexESIRefusedOtherwise still pin both clauses. Verdict remains enforced; producer guard keys retained.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-judgment against committed HEAD for RFC 9136 Section 3.1: "The Ethernet Segment Identifier MUST be a non-zero 10-octet identifier if the ESI is used as an Overlay Index (see the definition of \"Overlay Index\" in Section 3.2). It MUST be all bytes zero otherwise." Commit 19522b471a changed parseEVPNSection only to thread accum.PathID and accum.HasPathID into encodeViaRegistry for RFC 7911; kwESI, kwGateway, and kwOverlayIndex parsing and forwarding into buildEVPNFromParams and checkOverlayIndex are unchanged. All 4 positive cases in TestRFC9136OverlayIndexESINonZeroOnlyAsIndex pin exact 10-octet non-zero ESI for overlay-index esi and all-zero ESI otherwise, and all 4 negative cases in TestRFC9136OverlayIndexESIRefusedOtherwise isolate and refuse mismatches.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9136OverlayIndexESIRefusedOtherwise`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc9136_overlay_index_test.go#L83) | unit/verify | revert, verified |
-| positive | [`TestRFC9136OverlayIndexESINonZeroOnlyAsIndex`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc9136_overlay_index_test.go#L44) | unit/verify | revert, verified |
+| negative | [`TestRFC9136OverlayIndexESIRefusedOtherwise`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc9136_overlay_index_test.go#L83) | unit/verify | mutant, verified |
+| positive | [`TestRFC9136OverlayIndexESINonZeroOnlyAsIndex`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc9136_overlay_index_test.go#L44) | unit/verify | mutant, verified |
 
 ### [`RFC9136-3.1-5`](#rfc9136-3.1-5)
 
@@ -262,12 +262,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 The GW IP field MUST be all bytes zero if it is not used as an Overlay Index. (S3.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/cmd/update/update_text_evpn.go::parseEVPNSection moved. Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 9136 Section 3.1: "The GW IP field MUST be all bytes zero if it is not used as an Overlay Index." Same producer change as RFC9136-3.1-4: 34a0d0d3b2 only extracted parseL2VPNArgs's route-type switch into routeTypeName; GW IP handling and checkOverlayIndex are unchanged. Tagged carriers byte-identical: GW 00000000 pinned under none and esi, gateway 10.1.2.1 refused under esi, none and no keyword. Verdict remains enforced; producer guard keys retained.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-judgment against committed HEAD for RFC 9136 Section 3.1: "The GW IP field MUST be all bytes zero if it is not used as an Overlay Index." Commit 19522b471a changed parseEVPNSection only to forward accum.PathID and accum.HasPathID to encodeViaRegistry; gateway and overlay-index handling in parseEVPNSection, l2vpnRouteToEVPNParams, parseL2VPNArgs, buildEVPNFromParams, and checkOverlayIndex is unchanged. TestRFC9136OverlayIndexESINonZeroOnlyAsIndex pins all-zero GW IP bytes (00000000) when overlay-index is none, esi, or omitted, and TestRFC9136OverlayIndexESIRefusedOtherwise isolates and refuses non-zero gateway under esi, none, and omitted overlay-index.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9136OverlayIndexESIRefusedOtherwise`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc9136_overlay_index_test.go#L95) | unit/verify | revert, verified |
-| positive | [`TestRFC9136OverlayIndexESINonZeroOnlyAsIndex`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc9136_overlay_index_test.go#L50) | unit/verify | revert, verified |
+| negative | [`TestRFC9136OverlayIndexESIRefusedOtherwise`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc9136_overlay_index_test.go#L95) | unit/verify | mutant, verified |
+| positive | [`TestRFC9136OverlayIndexESINonZeroOnlyAsIndex`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc9136_overlay_index_test.go#L50) | unit/verify | mutant, verified |
 
 ### [`RFC9136-3.2-1`](#rfc9136-3.2-1)
 

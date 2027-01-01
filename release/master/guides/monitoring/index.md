@@ -413,7 +413,7 @@ Ze collects host metrics once when the exporter starts and again every 30 second
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `ze_task_panics_total` | counter | `component`, `task` | Panics recovered at a network-input task boundary. Each one ended one unit (a session, a neighbor, a request, a connection) while Ze kept running |
+| `ze_task_panics_total` | counter | `component`, `task` | Panics recovered at a task boundary. Each one ended one unit (a session, a neighbor, a request, a connection, a command) while Ze kept running |
 
 Any value above zero is a Ze defect. The ERROR log line of each panic names the
 unit and the stack, and `ze show crashes` lists its crash record with kind
@@ -473,6 +473,15 @@ at zero from the moment the component has a metrics registry.
 | `plugin` | `run` | One in-process plugin: it ends as if it had returned, and the engine releases it as it does any plugin that exited |
 <!-- source: internal/component/plugin/process/panic_guard.go -- runnerPanics -->
 | `plugin` | `engine-op` | One request a plugin sent the engine: it is answered with an error and is not applied; the plugin keeps its connection and its other requests are served |
+| `command` | `handler` | One command: its caller gets an error that names the crash record, and Ze and every other command keep running. Changes the command had begun can be partly made. The failed command may have left a lock held: `ze show system goroutines \| limit mode blocked` shows what waits for a lock, and a restart of `ze` clears it |
+<!-- source: internal/component/plugin/dispatch/panic_guard.go -- commandPanics -->
+| `stream` | `web` | One live web-terminal or relayed stream: its caller gets an error naming the crash record, and Ze and every other stream keep running. The failed monitor may have left a lock held, cleared only by a restart of `ze` (`ze show system goroutines \| limit mode blocked` shows waiters) |
+| `stream` | `ssh-interactive` | One live monitor in an interactive SSH session or `ze cli`: an error line naming the crash record ends that monitor and abandons any `\| save` files, while the session stays open. The failed monitor may have left a lock held, as above |
+| `stream` | `api` | One REST or gRPC monitor stream: the stream closes with an internal error naming the crash record (without exposing the panic text), and Ze and every other stream keep running. The failed monitor may have left a lock held, as above |
+<!-- source: cmd/ze/hub/panic_guard.go -- streamPanics -->
+| `managed` | `relay-command` | One command the hub of this device sent: the hub gets an error that names the crash record, and Ze, the connection to the hub and every other command keep running. The command may have left a lock held, as for `command` / `handler` |
+| `managed` | `relay-control` | The connection of this device to its hub: it closes, and the device connects again on its own schedule |
+<!-- source: internal/component/managed/relay_panic.go -- relayPanics -->
 | `plugin` | `managed-client` | One managed client's connection: it closes and the client's name is released; the client connects again on its own schedule, and every other client keeps its connection |
 <!-- source: internal/component/plugin/server/panic_guard.go -- engineOpPanics -->
 <!-- source: internal/component/managed/hub/panic_guard.go -- managedPanics -->
@@ -580,6 +589,8 @@ enforced in the firewall and counted on each term in
 |---------|--------|--------|-------|
 | SSH | `ze_ssh_source_refused_total` | `reason` | Closed before SSH banner |
 | Web UI | `ze_web_source_refused_total` | `reason` | Closed before TLS |
+| Fleet UI | `ze_web_fleet_streams_open` | none | Open fleet live-event streams |
+| Fleet UI | `ze_web_fleet_render_failures_total` | none | Failed fleet page/fragment renders |
 | REST API | `ze_rest_source_refused_total` | `reason` | Closed before HTTP |
 | gRPC API | `ze_grpc_source_refused_total` | `reason` | Closed before HTTP/2 |
 | gNMI | `ze_gnmi_source_refused_total` | `reason` | Closed before HTTP/2 |
@@ -663,7 +674,7 @@ suppression counts as a completed batch because its old output was retired.
 | `ze_rib_selected_destinations` | gauge | `network_instance` | Admitted destination Sessions |
 | `ze_rib_selected_pending_keys` | gauge | `network_instance` | Pending reconciliation keys across current destinations |
 | `ze_rib_selected_inflight_keys` | gauge | `network_instance` | Keys in final-writer batches currently in flight |
-| `ze_rib_selected_failed_destinations` | gauge | `network_instance` | Current destinations with an unresolved output failure |
+| `ze_rib_selected_failed_destinations` | gauge | `network_instance` | Current destinations with an unresolved output failure. A route refresh that waits a few seconds at the start of a session is not counted |
 | `ze_rib_selected_batches_total` | counter | `outcome`, `network_instance` | Batches by `outcome`: `completed` or `failed` |
 
 <!-- source: internal/component/bgp/plugins/rib/rib.go -- SetMetricsRegistry -->
@@ -941,7 +952,7 @@ persistence metrics:
 | `ze_managed_clients_declared` | gauge | | Managed clients declared in the running hub configuration |
 | `ze_managed_clients_connected` | gauge | | Managed clients currently connected to the hub |
 | `ze_managed_handshakes_pending` | gauge | | Unauthenticated managed handshakes in progress (capped at 32) |
-| `ze_managed_config_fetch_total` | counter | `result` | Config fetch requests (`served`, `current`, `error`) |
+| `ze_managed_config_fetch_total` | counter | `result` | Config fetch requests (`served`, `current`, `no-config`, `error`) |
 | `ze_managed_config_changed_pushed_total` | counter | | `config-changed` notifications pushed to connected clients |
 | `ze_managed_device_records_written_total` | counter | `result` | Persisted device history writes (`ok` or `failed`) |
 | `ze_managed_config_held_total` | counter | `result` | Held config uploads recorded on the hub |
@@ -1060,6 +1071,13 @@ dataplane counters summed across worker threads that reset on VPP restart.
 | `ze_vpp_memory_heap_used_bytes` | gauge | `heap` | `memory` | VPP memory heap used size in bytes (`heap`: `main`, `stat-segment`) |
 | `ze_vpp_memory_heap_free_bytes` | gauge | `heap` | `memory` | VPP memory heap free size in bytes (`heap`: `main`, `stat-segment`) |
 | `ze_vpp_worker_vector_rate` | gauge | `worker` | `workers` | Opt-in per-worker vector rate (`worker`: `"0"` for main thread, `"1"`.. for worker threads) |
+| `ze_vpp_losses_total` | counter | `cause` | lifecycle | VPP dataplane losses declared by cause (`alive-test`, `transport`, `process-exit`) |
+| `ze_vpp_restarts_total` | counter | `method`, `starter` | lifecycle | VPP process restarts by start method (`exec`, `systemd`) and starter (`ze`, `systemd`) |
+| `ze_vpp_adoptions_total` | counter | - | lifecycle | VPP form (1) same-process adoptions completed (`vpp/adopted`) |
+| `ze_vpp_withdrawals_total` | counter | `reason` | lifecycle | VPP dataplane withdrawals declared by reason (`recovery-deadline`, `crash-loop`) |
+| `ze_vpp_lifecycle_state` | gauge | `state` | lifecycle | Active VPP failure lifecycle state (`1` for active state among `starting`, `ready`, `lost`, `verifying`, `terminating`, `restarting`, `reconfiguring`, `backoff`, `withdrawn`, `stabilizing`; `0` otherwise) |
+
+<!-- source: internal/component/vpp/lifecycle_metrics.go -- activeLifecycleMetrics, recordVPPLifecycleState, recordVPPLossMetric, recordVPPRestartMetric, recordVPPAdoptionMetric, recordVPPWithdrawalMetric -->
 
 Run `show vpp | telemetry` (or `show vpp | json`) on CLI, SSH, web, REST, gRPC,
 or MCP to inspect stats-segment connectivity, active `poll-interval`,

@@ -15,7 +15,7 @@ Vendor map last reviewed 21 December 2026.
 - Subcommands: `health`, `inventory`
 - Answer shape: doc
 - Address fields: source\-address
-- Column order: name\, connected\, config\-state\, labels\, hub\-version\, device\-version\, last\-fetch\, last\-fetch\-result\, connected\-since\, last\-seen\, source\-address\, ever\-connected\, diverged\, removed\, first\-connected\, last\-ack\, ack\-version\, ack\-result\, ack\-error\, last\-fetch\-error\, persisted\, unreadable\, removed\-at
+- Column order: name\, connected\, config\-state\, labels\, hub\-version\, device\-version\, running\-version\, last\-fetch\, last\-fetch\-result\, connected\-since\, last\-seen\, source\-address\, ever\-connected\, diverged\, removed\, unreadable\, relay\-grant\, relay\-profile\, first\-connected\, last\-ack\, ack\-version\, ack\-result\, ack\-error\, last\-fetch\-error\, persisted\, removed\-at
 - Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
 - Pipes, on its rows: none
 - Pipes, while streaming: log

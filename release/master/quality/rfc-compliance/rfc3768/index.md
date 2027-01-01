@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 5 | of 41 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 41 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 41 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 86 | 86 of 142 tests linked to requirements, 56 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
+| Tests shown to detect a fault | 84 | 84 of 142 tests linked to requirements, 56 with no fault record, 2 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
 
 ### Negative
 
@@ -252,9 +252,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestDecodeV2DiscardsTTLNot255`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/rfc_rx_verdict_test.go#L39) | unit/verify | revert, verified |
+| negative | [`TestDecodeV2DiscardsTTLNot255`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/rfc_rx_verdict_test.go#L39) | unit/verify | mutant, verified |
 | negative | [`TestNegativeReferenceBugs`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/validate_test.go#L494) | unit/verify | not verified |
-| positive | [`TestDecodeV2DiscardsTTLNot255`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/rfc_rx_verdict_test.go#L38) | unit/verify | revert, verified |
+| positive | [`TestDecodeV2DiscardsTTLNot255`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/rfc_rx_verdict_test.go#L38) | unit/verify | mutant, verified |
 | positive | [`TestDecodeGoldenV2`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/validate_test.go#L48) | unit/verify | not verified |
 
 ### [`RFC3768-5.3.2-1`](#rfc3768-5.3.2-1)
@@ -265,9 +265,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. The 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestDecodeV2DiscardsUnknownType`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/rfc_rx_verdict_test.go#L60) | unit/verify | revert, verified |
+| negative | [`TestDecodeV2DiscardsUnknownType`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/rfc_rx_verdict_test.go#L60) | unit/verify | mutant, verified |
 | negative | [`TestValidationOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/validate_test.go#L143) | unit/verify | not verified |
-| positive | [`TestDecodeV2DiscardsUnknownType`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/rfc_rx_verdict_test.go#L59) | unit/verify | revert, verified |
+| positive | [`TestDecodeV2DiscardsUnknownType`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/rfc_rx_verdict_test.go#L59) | unit/verify | mutant, verified |
 | positive | [`TestDecodeGoldenV2`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/validate_test.go#L49) | unit/verify | not verified |
 
 ### [`RFC3768-5.3.4-1`](#rfc3768-5.3.4-1)
@@ -278,10 +278,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOwnerAutoDetection`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/groups_test.go#L810) | unit/verify | revert, verified |
-| negative | [`TestV2OwnerRunsAtPriority255`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L48) | unit/verify | revert, verified |
-| positive | [`TestOwnerAutoDetection`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/groups_test.go#L809) | unit/verify | revert, verified |
-| positive | [`TestV2OwnerRunsAtPriority255`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L47) | unit/verify | revert, verified |
+| negative | [`TestOwnerAutoDetection`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/groups_test.go#L810) | unit/verify | mutant, verified |
+| negative | [`TestV2OwnerRunsAtPriority255`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L48) | unit/verify | mutant, verified |
+| positive | [`TestOwnerAutoDetection`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/groups_test.go#L809) | unit/verify | mutant, verified |
+| positive | [`TestV2OwnerRunsAtPriority255`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L47) | unit/verify | mutant, verified |
 
 ### [`RFC3768-5.3.4-2`](#rfc3768-5.3.4-2)
 
@@ -292,9 +292,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestBoundaryPriority`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/groups_test.go#L318) | unit/verify | not verified |
-| negative | [`TestV2BoundaryPriority`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L90) | unit/verify | revert, verified |
+| negative | [`TestV2BoundaryPriority`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L90) | unit/verify | mutant, verified |
 | positive | [`TestBoundaryPriority`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/groups_test.go#L317) | unit/verify | not verified |
-| positive | [`TestV2BoundaryPriority`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L89) | unit/verify | revert, verified |
+| positive | [`TestV2BoundaryPriority`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L89) | unit/verify | mutant, verified |
 
 ### [`RFC3768-5.3.6-1`](#rfc3768-5.3.6-1)
 
@@ -304,9 +304,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestDecodeV2DiscardsUnknownOrUnconfiguredAuthType`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/rfc_rx_verdict_test.go#L85) | unit/verify | revert, verified |
+| negative | [`TestDecodeV2DiscardsUnknownOrUnconfiguredAuthType`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/rfc_rx_verdict_test.go#L85) | unit/verify | mutant, verified |
 | negative | [`TestNegativeReferenceBugs`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/validate_test.go#L559) | unit/verify | not verified |
-| positive | [`TestDecodeV2DiscardsUnknownOrUnconfiguredAuthType`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/rfc_rx_verdict_test.go#L84) | unit/verify | revert, verified |
+| positive | [`TestDecodeV2DiscardsUnknownOrUnconfiguredAuthType`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/rfc_rx_verdict_test.go#L84) | unit/verify | mutant, verified |
 | positive | [`TestDecodeGoldenV2`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/validate_test.go#L50) | unit/verify | not verified |
 
 ### [`RFC3768-6.4.2-1`](#rfc3768-6.4.2-1)
@@ -318,9 +318,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. vrrp
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestInstanceOwnerStartupGoesMaster`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/instance_test.go#L451) | unit/verify | not verified |
-| negative | [`TestV2BackupHoldsNoVirtualAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L138) | unit/verify | revert, verified |
+| negative | [`TestV2BackupHoldsNoVirtualAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L138) | unit/verify | mutant, verified |
 | positive | [`TestInstanceStartupNonOwnerGoesBackup`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/instance_test.go#L414) | unit/verify | not verified |
-| positive | [`TestV2BackupHoldsNoVirtualAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L137) | unit/verify | revert, verified |
+| positive | [`TestV2BackupHoldsNoVirtualAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L137) | unit/verify | mutant, verified |
 
 ### [`RFC3768-6.4.2-2`](#rfc3768-6.4.2-2)
 
@@ -330,10 +330,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestBackupDiscardFollowsTheState`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/backupfilter_test.go#L115) | unit/verify | revert, verified |
-| negative | [`TestVRRPBackupDoesNotForwardVirtualMACFrames`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/vmac_state_integration_linux_test.go#L131) | unit/verify | revert, verified |
-| positive | [`TestBackupDiscardFollowsTheState`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/backupfilter_test.go#L114) | unit/verify | revert, verified |
-| positive | [`TestVRRPBackupDoesNotForwardVirtualMACFrames`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/vmac_state_integration_linux_test.go#L130) | unit/verify | revert, verified |
+| negative | [`TestBackupDiscardFollowsTheState`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/backupfilter_test.go#L115) | unit/verify | mutant, verified |
+| negative | [`TestVRRPBackupDoesNotForwardVirtualMACFrames`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/vmac_state_integration_linux_test.go#L131) | unit/verify | mutant, verified |
+| positive | [`TestBackupDiscardFollowsTheState`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/backupfilter_test.go#L114) | unit/verify | mutant, verified |
+| positive | [`TestVRRPBackupDoesNotForwardVirtualMACFrames`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/vmac_state_integration_linux_test.go#L130) | unit/verify | mutant, verified |
 
 ### [`RFC3768-6.4.2-3`](#rfc3768-6.4.2-3)
 
@@ -344,9 +344,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. vrrp
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestInstanceOwnerStartupGoesMaster`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/instance_test.go#L452) | unit/verify | not verified |
-| negative | [`TestV2BackupHoldsNoVirtualAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L140) | unit/verify | revert, verified |
+| negative | [`TestV2BackupHoldsNoVirtualAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L140) | unit/verify | mutant, verified |
 | positive | [`TestInstanceStartupNonOwnerGoesBackup`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/instance_test.go#L415) | unit/verify | not verified |
-| positive | [`TestV2BackupHoldsNoVirtualAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L139) | unit/verify | revert, verified |
+| positive | [`TestV2BackupHoldsNoVirtualAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L139) | unit/verify | mutant, verified |
 
 ### [`RFC3768-6.4.2-4`](#rfc3768-6.4.2-4)
 
@@ -357,9 +357,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. vrrp
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestFSMTransitionMatrix`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/fsm_test.go#L89) | unit/verify | not verified |
-| negative | [`TestV2BackupShutdown`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L55) | unit/verify | revert, verified |
+| negative | [`TestV2BackupShutdown`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L55) | unit/verify | mutant, verified |
 | positive | [`TestFSMTransitionMatrix`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/fsm_test.go#L88) | unit/verify | not verified |
-| positive | [`TestV2BackupShutdown`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L54) | unit/verify | revert, verified |
+| positive | [`TestV2BackupShutdown`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L54) | unit/verify | mutant, verified |
 
 ### [`RFC3768-6.4.2-5`](#rfc3768-6.4.2-5)
 
@@ -370,10 +370,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. vrrp
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestFSMStaleTimerGenerationIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/fsm_test.go#L636) | unit/verify | not verified |
-| negative | [`TestPromotionSetsAdverTimerToOwnInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L87) | unit/verify | revert, verified |
+| negative | [`TestPromotionSetsAdverTimerToOwnInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L87) | unit/verify | mutant, verified |
 | positive | [`TestFSMMasterDownPromotion`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/fsm_test.go#L446) | unit/verify | not verified |
-| positive | [`TestPromotionSetsAdverTimerToOwnInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L86) | unit/verify | revert, verified |
-| positive | [`TestAnnounceMasterFramesPerAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/transport/rfc_announce_verdict_test.go#L51) | unit/verify | revert, verified |
+| positive | [`TestPromotionSetsAdverTimerToOwnInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L86) | unit/verify | mutant, verified |
+| positive | [`TestAnnounceMasterFramesPerAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/transport/rfc_announce_verdict_test.go#L51) | unit/verify | mutant, verified |
 
 ### [`RFC3768-6.4.2-6`](#rfc3768-6.4.2-6)
 
@@ -384,9 +384,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. vrrp
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestFSMTransitionMatrix`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/fsm_test.go#L91) | unit/verify | not verified |
-| negative | [`TestV2BackupPriorityZeroSetsSkewTime`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L131) | unit/verify | revert, verified |
+| negative | [`TestV2BackupPriorityZeroSetsSkewTime`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L131) | unit/verify | mutant, verified |
 | positive | [`TestFSMTransitionMatrix`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/fsm_test.go#L90) | unit/verify | not verified |
-| positive | [`TestV2BackupPriorityZeroSetsSkewTime`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L130) | unit/verify | revert, verified |
+| positive | [`TestV2BackupPriorityZeroSetsSkewTime`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L130) | unit/verify | mutant, verified |
 
 ### [`RFC3768-6.4.2-7`](#rfc3768-6.4.2-7)
 
@@ -397,9 +397,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. vrrp
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestFSMTransitionMatrix`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/fsm_test.go#L93) | unit/verify | not verified |
-| negative | [`TestV2BackupResetsOrDiscards`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L156) | unit/verify | revert, verified |
+| negative | [`TestV2BackupResetsOrDiscards`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L156) | unit/verify | mutant, verified |
 | positive | [`TestFSMTransitionMatrix`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/fsm_test.go#L92) | unit/verify | not verified |
-| positive | [`TestV2BackupResetsOrDiscards`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L155) | unit/verify | revert, verified |
+| positive | [`TestV2BackupResetsOrDiscards`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L155) | unit/verify | mutant, verified |
 
 ### [`RFC3768-6.4.2-8`](#rfc3768-6.4.2-8)
 
@@ -410,9 +410,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. vrrp
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestFSMTransitionMatrix`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/fsm_test.go#L95) | unit/verify | not verified |
-| negative | [`TestV2BackupResetsOrDiscards`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L158) | unit/verify | revert, verified |
+| negative | [`TestV2BackupResetsOrDiscards`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L158) | unit/verify | mutant, verified |
 | positive | [`TestFSMTransitionMatrix`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/fsm_test.go#L94) | unit/verify | not verified |
-| positive | [`TestV2BackupResetsOrDiscards`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L157) | unit/verify | revert, verified |
+| positive | [`TestV2BackupResetsOrDiscards`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L157) | unit/verify | mutant, verified |
 
 ### [`RFC3768-6.4.3-1`](#rfc3768-6.4.3-1)
 
@@ -423,10 +423,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestDataplaneRestoreOnLastGroup`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/dataplane_linux_test.go#L140) | unit/verify | not verified |
-| negative | [`TestVRRPNonOwnerMasterAnswersARPWithVirtualMACOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/vmac_state_integration_linux_test.go#L78) | unit/verify | revert, verified |
+| negative | [`TestVRRPNonOwnerMasterAnswersARPWithVirtualMACOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/vmac_state_integration_linux_test.go#L78) | unit/verify | mutant, verified |
 | positive | [`TestDataplaneApplyIPv4SetsRecipe`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/dataplane_linux_test.go#L69) | unit/verify | not verified |
-| positive | [`TestPromotionInstallsIPv4AddressOnVirtualMACDevice`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/promote_install_test.go#L30) | unit/verify | revert, verified |
-| positive | [`TestVRRPNonOwnerMasterAnswersARPWithVirtualMACOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/vmac_state_integration_linux_test.go#L77) | unit/verify | revert, verified |
+| positive | [`TestPromotionInstallsIPv4AddressOnVirtualMACDevice`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/promote_install_test.go#L30) | unit/verify | mutant, verified |
+| positive | [`TestVRRPNonOwnerMasterAnswersARPWithVirtualMACOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/vmac_state_integration_linux_test.go#L77) | unit/verify | mutant, verified |
 
 ### [`RFC3768-6.4.3-2`](#rfc3768-6.4.3-2)
 
@@ -436,10 +436,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestBackupDiscardFollowsTheState`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/backupfilter_test.go#L121) | unit/verify | revert, verified |
-| negative | [`TestVRRPBackupDoesNotForwardVirtualMACFrames`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/vmac_state_integration_linux_test.go#L137) | unit/verify | revert, verified |
-| positive | [`TestBackupDiscardFollowsTheState`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/backupfilter_test.go#L120) | unit/verify | revert, verified |
-| positive | [`TestVRRPBackupDoesNotForwardVirtualMACFrames`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/vmac_state_integration_linux_test.go#L136) | unit/verify | revert, verified |
+| negative | [`TestBackupDiscardFollowsTheState`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/backupfilter_test.go#L121) | unit/verify | mutant, verified |
+| negative | [`TestVRRPBackupDoesNotForwardVirtualMACFrames`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/vmac_state_integration_linux_test.go#L137) | unit/verify | mutant, verified |
+| positive | [`TestBackupDiscardFollowsTheState`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/backupfilter_test.go#L120) | unit/verify | mutant, verified |
+| positive | [`TestVRRPBackupDoesNotForwardVirtualMACFrames`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/vmac_state_integration_linux_test.go#L136) | unit/verify | mutant, verified |
 
 ### [`RFC3768-6.4.3-3`](#rfc3768-6.4.3-3)
 
@@ -460,9 +460,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. vrrp
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestActiveV2RouterAcceptsOnlyWhenItOwnsTheAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/acceptfilter_test.go#L380) | unit/verify | revert, verified |
+| negative | [`TestActiveV2RouterAcceptsOnlyWhenItOwnsTheAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/acceptfilter_test.go#L380) | unit/verify | mutant, verified |
 | negative | [`TestInstanceStartupNonOwnerGoesBackup`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/instance_test.go#L416) | unit/verify | not verified |
-| positive | [`TestActiveV2RouterAcceptsOnlyWhenItOwnsTheAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/acceptfilter_test.go#L379) | unit/verify | revert, verified |
+| positive | [`TestActiveV2RouterAcceptsOnlyWhenItOwnsTheAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/acceptfilter_test.go#L379) | unit/verify | mutant, verified |
 | positive | [`TestInstanceOwnerStartupGoesMaster`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/instance_test.go#L450) | unit/verify | not verified |
 
 ### [`RFC3768-6.4.3-5`](#rfc3768-6.4.3-5)
@@ -474,10 +474,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. vrrp
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestFSMTransitionMatrix`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/fsm_test.go#L97) | unit/verify | not verified |
-| negative | [`TestV2MasterShutdown`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L244) | unit/verify | revert, verified |
+| negative | [`TestV2MasterShutdown`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L244) | unit/verify | mutant, verified |
 | positive | [`TestFSMTransitionMatrix`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/fsm_test.go#L96) | unit/verify | not verified |
 | positive | [`TestInstanceShutdownAsMasterSendsPriorityZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/instance_test.go#L523) | unit/verify | not verified |
-| positive | [`TestV2MasterShutdown`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L243) | unit/verify | revert, verified |
+| positive | [`TestV2MasterShutdown`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L243) | unit/verify | mutant, verified |
 
 ### [`RFC3768-6.4.3-6`](#rfc3768-6.4.3-6)
 
@@ -488,9 +488,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. vrrp
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestFSMStaleTimerGenerationIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/fsm_test.go#L637) | unit/verify | not verified |
-| negative | [`TestV2MasterAdverTimerFires`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L199) | unit/verify | revert, verified |
+| negative | [`TestV2MasterAdverTimerFires`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L199) | unit/verify | mutant, verified |
 | positive | [`TestFSMTransitionMatrix`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/fsm_test.go#L98) | unit/verify | not verified |
-| positive | [`TestV2MasterAdverTimerFires`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L198) | unit/verify | revert, verified |
+| positive | [`TestV2MasterAdverTimerFires`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L198) | unit/verify | mutant, verified |
 
 ### [`RFC3768-6.4.3-7`](#rfc3768-6.4.3-7)
 
@@ -501,9 +501,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. vrrp
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestFSMTransitionMatrix`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/fsm_test.go#L100) | unit/verify | not verified |
-| negative | [`TestV2MasterPriorityZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L220) | unit/verify | revert, verified |
+| negative | [`TestV2MasterPriorityZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L220) | unit/verify | mutant, verified |
 | positive | [`TestFSMTransitionMatrix`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/fsm_test.go#L99) | unit/verify | not verified |
-| positive | [`TestV2MasterPriorityZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L219) | unit/verify | revert, verified |
+| positive | [`TestV2MasterPriorityZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L219) | unit/verify | mutant, verified |
 
 ### [`RFC3768-6.4.3-8`](#rfc3768-6.4.3-8)
 
@@ -514,12 +514,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. vrrp
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestFSMTransitionMatrix`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/fsm_test.go#L102) | unit/verify | not verified |
-| negative | [`TestV2MasterYieldsToAHigherPriority`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L184) | unit/verify | revert, verified |
-| negative | [`TestInstanceTieBreakComparesTheAdvertisementSource`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/tiebreak_test.go#L75) | unit/verify | revert, verified |
+| negative | [`TestV2MasterYieldsToAHigherPriority`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L184) | unit/verify | mutant, verified |
+| negative | [`TestInstanceTieBreakComparesTheAdvertisementSource`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/tiebreak_test.go#L75) | unit/verify | mutant, verified |
 | positive | [`TestFSMTransitionMatrix`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/fsm_test.go#L101) | unit/verify | not verified |
-| positive | [`TestV2MasterYieldsToAHigherPriority`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L183) | unit/verify | revert, verified |
-| positive | [`TestInstanceTieBreakComparesTheAdvertisementSource`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/tiebreak_test.go#L74) | unit/verify | revert, verified |
-| positive | [`TestInstanceV2TieBreakDemotionRestartsTheTimers`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/tiebreak_test.go#L176) | unit/verify | revert, verified |
+| positive | [`TestV2MasterYieldsToAHigherPriority`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_v2_group_test.go#L183) | unit/verify | mutant, verified |
+| positive | [`TestInstanceTieBreakComparesTheAdvertisementSource`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/tiebreak_test.go#L74) | unit/verify | mutant, verified |
+| positive | [`TestInstanceV2TieBreakDemotionRestartsTheTimers`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/tiebreak_test.go#L176) | unit/verify | mutant, verified |
 
 ### [`RFC3768-6.4.3-9`](#rfc3768-6.4.3-9)
 
@@ -530,9 +530,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. vrrp
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestFSMTransitionMatrix`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/fsm_test.go#L104) | unit/verify | not verified |
-| negative | [`TestV2MasterDemotesOrDiscards`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L247) | unit/verify | revert, verified |
+| negative | [`TestV2MasterDemotesOrDiscards`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L247) | unit/verify | mutant, verified |
 | positive | [`TestFSMTransitionMatrix`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/fsm_test.go#L103) | unit/verify | not verified |
-| positive | [`TestV2MasterDemotesOrDiscards`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L246) | unit/verify | revert, verified |
+| positive | [`TestV2MasterDemotesOrDiscards`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/fsm/rfc_verdict_test.go#L246) | unit/verify | mutant, verified |
 
 ### [`RFC3768-7.1-1`](#rfc3768-7.1-1)
 
@@ -553,9 +553,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. The 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestDecodeV2DiscardsIncompletePacket`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/rfc_rx_verdict_test.go#L111) | unit/verify | revert, verified |
+| negative | [`TestDecodeV2DiscardsIncompletePacket`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/rfc_rx_verdict_test.go#L111) | unit/verify | mutant, verified |
 | negative | [`TestValidationOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/validate_test.go#L221) | unit/verify | not verified |
-| positive | [`TestDecodeV2DiscardsIncompletePacket`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/rfc_rx_verdict_test.go#L110) | unit/verify | revert, verified |
+| positive | [`TestDecodeV2DiscardsIncompletePacket`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/rfc_rx_verdict_test.go#L110) | unit/verify | mutant, verified |
 | positive | [`TestDecodeGoldenV2`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/validate_test.go#L43) | unit/verify | not verified |
 
 ### [`RFC3768-7.1-3`](#rfc3768-7.1-3)
@@ -577,14 +577,14 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. The 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestInstanceV2OwnerDiscardsAdvert`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/instance_test.go#L1208) | unit/verify | revert, verified |
+| negative | [`TestInstanceV2OwnerDiscardsAdvert`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/instance_test.go#L1208) | unit/verify | mutant, verified |
 | negative | [`TestValidationOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/validate_test.go#L166) | unit/verify | not verified |
-| negative | [`TestRxVRIDCheckedOnTheReceivingInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_rx_interface_test.go#L26) | unit/verify | revert, verified |
-| negative | [`TestRxAdvertScopedToReceivingInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/transport/rfc_rx_iface_verdict_linux_test.go#L133) | unit/verify | revert, verified |
-| positive | [`TestInstanceV2OwnerDiscardsAdvert`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/instance_test.go#L1209) | unit/verify | revert, verified |
+| negative | [`TestRxVRIDCheckedOnTheReceivingInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_rx_interface_test.go#L26) | unit/verify | mutant, verified |
+| negative | [`TestRxAdvertScopedToReceivingInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/transport/rfc_rx_iface_verdict_linux_test.go#L133) | unit/verify | mutant, verified |
+| positive | [`TestInstanceV2OwnerDiscardsAdvert`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/instance_test.go#L1209) | unit/verify | mutant, verified |
 | positive | [`TestDecodeGoldenV2`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/validate_test.go#L45) | unit/verify | not verified |
-| positive | [`TestRxVRIDCheckedOnTheReceivingInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_rx_interface_test.go#L25) | unit/verify | revert, verified |
-| positive | [`TestRxAdvertScopedToReceivingInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/transport/rfc_rx_iface_verdict_linux_test.go#L132) | unit/verify | revert, verified |
+| positive | [`TestRxVRIDCheckedOnTheReceivingInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rfc3768_rx_interface_test.go#L25) | unit/verify | mutant, verified |
+| positive | [`TestRxAdvertScopedToReceivingInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/transport/rfc_rx_iface_verdict_linux_test.go#L132) | unit/verify | mutant, verified |
 
 ### [`RFC3768-7.1-5`](#rfc3768-7.1-5)
 
@@ -605,10 +605,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestInstanceRxDecodeErrorMapsReason`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/instance_test.go#L547) | unit/verify | revert, verified |
-| negative | [`TestInstanceRxFailedCheckIsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rx_discard_test.go#L105) | unit/verify | revert, verified |
+| negative | [`TestInstanceRxDecodeErrorMapsReason`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/instance_test.go#L547) | unit/verify | mutant, verified |
+| negative | [`TestInstanceRxFailedCheckIsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rx_discard_test.go#L105) | unit/verify | mutant, verified |
 | positive | [`TestInstanceRxValidAdvertReachesFSM`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/instance_test.go#L572) | unit/verify | not verified |
-| positive | [`TestInstanceRxFailedCheckIsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rx_discard_test.go#L106) | unit/verify | revert, verified |
+| positive | [`TestInstanceRxFailedCheckIsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/rx_discard_test.go#L106) | unit/verify | mutant, verified |
 
 ### [`RFC3768-7.1-7`](#rfc3768-7.1-7)
 
@@ -618,9 +618,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestInstanceV2AddressListMismatchDrops`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/instance_test.go#L617) | unit/verify | revert, verified |
-| positive | [`TestInstanceV2AddressListMatchReachesFSM`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/instance_test.go#L656) | unit/verify | revert, verified |
-| positive | [`TestInstanceV2AddressListMismatchFromOwnerContinues`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/instance_test.go#L1256) | unit/verify | revert, verified |
+| negative | [`TestInstanceV2AddressListMismatchDrops`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/instance_test.go#L617) | unit/verify | mutant, verified |
+| positive | [`TestInstanceV2AddressListMatchReachesFSM`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/instance_test.go#L656) | unit/verify | mutant, verified |
+| positive | [`TestInstanceV2AddressListMismatchFromOwnerContinues`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/instance_test.go#L1256) | unit/verify | mutant, verified |
 
 ### [`RFC3768-7.1-8`](#rfc3768-7.1-8)
 
@@ -653,7 +653,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | positive | [`TestConstants`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/packet/packet_test.go#L440) | unit/verify | not verified |
-| positive | [`TestTxAdvertV4OnWire`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/transport/rfc_tx_verdict_linux_test.go#L40) | unit/verify | revert, verified |
+| positive | [`TestTxAdvertV4OnWire`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/transport/rfc_tx_verdict_linux_test.go#L40) | unit/verify | mutant, verified |
 
 ### [`RFC3768-7.2-3`](#rfc3768-7.2-3)
 
@@ -663,7 +663,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestTxAdvertV4OnWire`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/transport/rfc_tx_verdict_linux_test.go#L43) | unit/verify | revert, verified |
+| positive | [`TestTxAdvertV4OnWire`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/transport/rfc_tx_verdict_linux_test.go#L43) | unit/verify | mutant, verified |
 | positive | [`TestSendAdvertUsesParentPrimaryV4Source`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/transport/transport_test.go#L217) | unit/verify | not verified |
 
 ### [`RFC3768-7.2-4`](#rfc3768-7.2-4)
@@ -674,7 +674,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestTxAdvertV4OnWire`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/transport/rfc_tx_verdict_linux_test.go#L46) | unit/verify | revert, verified |
+| positive | [`TestTxAdvertV4OnWire`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/transport/rfc_tx_verdict_linux_test.go#L46) | unit/verify | mutant, verified |
 | positive | [`TestSendAdvertIPv4HeaderTTLProtoDst`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/transport/transport_test.go#L276) | unit/verify | not verified |
 
 ### [`RFC3768-8.1-1`](#rfc3768-8.1-1)
@@ -685,8 +685,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestVRRPRedirectSourceFollowsVirtualMAC`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/redirect_integration_linux_test.go#L25) | unit/verify | revert, verified |
-| positive | [`TestVRRPRedirectSourceFollowsVirtualMAC`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/redirect_integration_linux_test.go#L24) | unit/verify | revert, verified |
+| negative | [`TestVRRPRedirectSourceFollowsVirtualMAC`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/redirect_integration_linux_test.go#L25) | unit/verify | mutant, verified |
+| positive | [`TestVRRPRedirectSourceFollowsVirtualMAC`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/redirect_integration_linux_test.go#L24) | unit/verify | mutant, verified |
 
 ### [`RFC3768-8.2-1`](#rfc3768-8.2-1)
 
@@ -697,13 +697,13 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestDataplaneRestoreOnLastGroup`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/dataplane_linux_test.go#L141) | unit/verify | not verified |
-| negative | [`TestVRRPOwnerAnswersWithVirtualMACOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/owner_answer_integration_linux_test.go#L47) | unit/verify | revert, verified |
-| negative | [`TestOwnerFilterWiredOnPromotionForEveryFamily`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/ownerfilter_test.go#L171) | unit/verify | revert, verified |
-| negative | [`TestVRRPNonOwnerMasterAnswersARPWithVirtualMACOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/vmac_state_integration_linux_test.go#L66) | unit/verify | revert, verified |
+| negative | [`TestVRRPOwnerAnswersWithVirtualMACOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/owner_answer_integration_linux_test.go#L47) | unit/verify | mutant, verified |
+| negative | [`TestOwnerFilterWiredOnPromotionForEveryFamily`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/ownerfilter_test.go#L171) | unit/verify | mutant, verified |
+| negative | [`TestVRRPNonOwnerMasterAnswersARPWithVirtualMACOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/vmac_state_integration_linux_test.go#L66) | unit/verify | no-break without a fault test (kernel-producer), so fault detection has not been verified, verified |
 | positive | [`TestDataplaneApplyIPv4SetsRecipe`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/dataplane_linux_test.go#L70) | unit/verify | not verified |
-| positive | [`TestVRRPOwnerAnswersWithVirtualMACOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/owner_answer_integration_linux_test.go#L46) | unit/verify | revert, verified |
-| positive | [`TestOwnerFilterWiredOnPromotionForEveryFamily`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/ownerfilter_test.go#L170) | unit/verify | revert, verified |
-| positive | [`TestVRRPNonOwnerMasterAnswersARPWithVirtualMACOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/vmac_state_integration_linux_test.go#L65) | unit/verify | revert, verified |
+| positive | [`TestVRRPOwnerAnswersWithVirtualMACOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/owner_answer_integration_linux_test.go#L46) | unit/verify | mutant, verified |
+| positive | [`TestOwnerFilterWiredOnPromotionForEveryFamily`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/ownerfilter_test.go#L170) | unit/verify | mutant, verified |
+| positive | [`TestVRRPNonOwnerMasterAnswersARPWithVirtualMACOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/vmac_state_integration_linux_test.go#L65) | unit/verify | mutant, verified |
 
 ### [`RFC3768-8.2-4`](#rfc3768-8.2-4)
 
@@ -713,10 +713,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestVRRPOwnerAnswersWithVirtualMACOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/owner_answer_integration_linux_test.go#L61) | unit/verify | revert, verified |
-| negative | [`TestVRRPNonOwnerMasterAnswersARPWithVirtualMACOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/vmac_state_integration_linux_test.go#L74) | unit/verify | revert, verified |
-| positive | [`TestVRRPOwnerAnswersWithVirtualMACOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/owner_answer_integration_linux_test.go#L60) | unit/verify | revert, verified |
-| positive | [`TestVRRPNonOwnerMasterAnswersARPWithVirtualMACOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/vmac_state_integration_linux_test.go#L73) | unit/verify | revert, verified |
+| negative | [`TestVRRPOwnerAnswersWithVirtualMACOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/owner_answer_integration_linux_test.go#L61) | unit/verify | no-break without a fault test (kernel-producer), so fault detection has not been verified, verified |
+| negative | [`TestVRRPNonOwnerMasterAnswersARPWithVirtualMACOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/vmac_state_integration_linux_test.go#L74) | unit/verify | mutant, verified |
+| positive | [`TestVRRPOwnerAnswersWithVirtualMACOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/owner_answer_integration_linux_test.go#L60) | unit/verify | mutant, verified |
+| positive | [`TestVRRPNonOwnerMasterAnswersARPWithVirtualMACOnly`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/vmac_state_integration_linux_test.go#L73) | unit/verify | mutant, verified |
 
 ### [`RFC3768-8.3-1`](#rfc3768-8.3-1)
 

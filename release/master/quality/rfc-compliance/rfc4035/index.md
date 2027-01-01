@@ -23,7 +23,7 @@ what Ze owes
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
 | Declared gap or no test | 68 | of 108 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Audit verdicts | 14 | of 108 mandatory requirements reviewed | 3 weak, wrong or unimplemented, 1 no longer current. Each is named below under its own requirement id |
+| Audit verdicts | 14 | of 108 mandatory requirements reviewed | 4 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -284,7 +284,7 @@ Source: [data/rfc/rfc4035.json](../../../../../data/rfc/rfc4035.json).
 | `RFC4035-3.1.2-2` | The name server SHOULD NOT include the DNSKEY RRset unless there is enough space in the response message for both the DNSKEY RRset and its associated RRSIG RR(s). (§3.1.2) | SHOULD NOT | 3.1.2 | **positive:** no positive test. **negative:** no negative test |
 | `RFC4035-3.1.3.2-2` | In some cases, a single NSEC RR may prove both of these points. If it does, the name server SHOULD only include the NSEC RR and its RRSIG RR(s) once in the Authority section. (§3.1.3.2) | SHOULD | 3.1.3.2 | **positive:** no positive test. **negative:** no negative test |
 | `RFC4035-3.1.3.4-2` | In some cases, a single NSEC RR may prove both of these points. If it does, the name server SHOULD only include the NSEC RR and its RRSIG RR(s) once in the Authority section. (§3.1.3.4) | SHOULD | 3.1.3.4 | **positive:** no positive test. **negative:** no negative test |
-| `RFC4035-3.1.6-1` | A security-aware name server SHOULD clear the CD bit when composing an authoritative response (§3.1.6) Context: Ze does not follow this recommendation. Its authoritative servers copy the CD bit of the query into every response (internal/core/dnsserver/handler.go::shapeAuthoritative), because Section 3 says a security-aware name server MUST copy it, and that rule makes no exception for an authoritative response. | SHOULD | 3.1.6 | **positive:** no positive test. **negative:** no negative test |
+| `RFC4035-3.1.6-1` | A security-aware name server SHOULD clear the CD bit when composing an authoritative response. (§3.1.6) | SHOULD | 3.1.6 | **positive:** no positive test. **negative:** no negative test |
 | `RFC4035-3.2.2-2` | When the CD bit is set, the recursive name server SHOULD, if possible, return the requested data to the originating resolver, even if the recursive name server's local authentication policy would reject the records in question. (§3.2.2) | SHOULD | 3.2.2 | **positive:** no positive test. **negative:** no negative test |
 | `RFC4035-3.2.2-3` | If the resolver side implements a BAD cache (see Section 4.7) and the name server side receives a query that matches an entry in the resolver side's BAD cache, the name server side's response depends on the state of the CD bit in the original query. If the CD bit is set, the name server side SHOULD return the data from the BAD cache (§3.2.2) | SHOULD | 3.2.2 | **positive:** no positive test. **negative:** no negative test |
 | `RFC4035-3.2.3-1` | The name server side SHOULD set the AD bit if and only if the resolver side considers all RRsets in the Answer section and any relevant negative response RRs in the Authority section to be authentic. (§3.2.3) | SHOULD | 3.2.3 | **positive:** no positive test. **negative:** no negative test |
@@ -624,14 +624,14 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4035DOClearQueryGetsNoDNSSECProcessing`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc4035_do_clear_test.go#L37) | unit/verify | revert, verified |
-| positive | [`TestRFC4035_NoDNSSECAdditionalProcessing`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc4035_server_test.go#L164) | unit/verify | revert, verified |
+| positive | [`TestRFC4035DOClearQueryGetsNoDNSSECProcessing`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc4035_do_clear_test.go#L37) | unit/verify | mutant, verified |
+| positive | [`TestRFC4035_NoDNSSECAdditionalProcessing`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc4035_server_test.go#L164) | unit/verify | mutant, verified |
 
 ### [`RFC4035-3-8`](#rfc4035-3-8)
 
 The CD bit is controlled by resolvers; a security-aware name server MUST copy the CD bit from a query into the corresponding response. (§3)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/core/dnsserver/rfc4035_cd_opcode_test.go::TestRFC4035_AnswerFuncCannotChangeCD, internal/core/dnsserver/rfc4035_cd_opcode_test.go::TestRFC4035_AnswerFuncCannotChangeCD#2, internal/core/dnsserver/rfc4035_cd_opcode_test.go::TestRFC4035_CDCopiedOnNotImplementedNotify, internal/core/dnsserver/rfc4035_cd_opcode_test.go::TestRFC4035_CDCopiedOnNotImplementedNotify#2 moved. Re-judged 2026-10-28 after b505e144ab changed the unit: the only edit drops the removed trailing nil onPanic argument from Authoritative(nil, answerOne); every query and assertion is unchanged (RFC-approved in that commit). Judgement unchanged: TestRFC4035_CDCopiedADIgnored drives the real dnsserver.Authoritative harness: a CD=1 query must draw CD=1 and a CD=0 query CD=0, so both an always-clear and an always-set implementation go red
+Audit verdict: weak (the tests pass over code that does not enforce the requirement), fresh. Stale-unit caused by commit 2e8c1dcd7b adding internal/core/dnsserver/rfc4035_cd_opcode_test.go (4 new RFC4035-3-8 tags) without re-stamping. On dnsserver.Authoritative, the three tagged tests (TestRFC4035_CDCopiedADIgnored, TestRFC4035_CDCopiedOnNotImplementedNotify, TestRFC4035_AnswerFuncCannotChangeCD) assert RFC 4035 S3 CD copying across QUERY, NOTIFY->NOTIMP, and AnswerFunc tampering on packed/unpacked wire bytes, isolating CD from AD. However, RFC4035-3-8 covers all security-aware name server roles Ze fills (extraction/rfc4035.json also folds S3.2.2:1 recursive name server CD copying into RFC4035-3-8), and zero tagged tests exercise dnsserver.Recursive (recursive.go::shapeRecursive or rejectRecursive for FORMERR/BADVERS/NOTIMP); TestRecursiveShape in recursive_test.go is untagged and covers OpcodeQuery only. Breaking shapeRecursive to clear CD leaves every RFC4035-3-8-tagged test green.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -958,8 +958,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4035SecurityAwareQueryInEveryValidatingMode`](https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_security_aware_test.go#L45) | unit/verify | revert, verified |
-| positive | [`TestRFC4035_QueryCarriesEDNS0DOAndClearAD`](https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_test.go#L60) | unit/verify | revert, verified |
+| positive | [`TestRFC4035SecurityAwareQueryInEveryValidatingMode`](https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_security_aware_test.go#L45) | unit/verify | mutant, verified |
+| positive | [`TestRFC4035_QueryCarriesEDNS0DOAndClearAD`](https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_test.go#L60) | unit/verify | mutant, verified |
 
 ### [`RFC4035-4.1-2`](#rfc4035-4.1-2)
 
@@ -979,8 +979,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4035SecurityAwareQueryInEveryValidatingMode`](https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_security_aware_test.go#L52) | unit/verify | revert, verified |
-| positive | [`TestRFC4035_QueryCarriesEDNS0DOAndClearAD`](https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_test.go#L70) | unit/verify | revert, verified |
+| positive | [`TestRFC4035SecurityAwareQueryInEveryValidatingMode`](https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_security_aware_test.go#L52) | unit/verify | mutant, verified |
+| positive | [`TestRFC4035_QueryCarriesEDNS0DOAndClearAD`](https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_test.go#L70) | unit/verify | mutant, verified |
 
 ### [`RFC4035-4.1-5`](#rfc4035-4.1-5)
 
@@ -1056,10 +1056,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4035ResponseCDAndADBitsChangeNothing`](https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_security_aware_test.go#L103) | unit/verify | revert, verified |
-| negative | [`TestRFC4035_ResponseADBitDisregarded`](https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_test.go#L159) | unit/verify | revert, verified |
-| positive | [`TestRFC4035ResponseCDAndADBitsChangeNothing`](https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_security_aware_test.go#L90) | unit/verify | revert, verified |
-| positive | [`TestRFC4035_ResponseADBitDisregarded`](https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_test.go#L148) | unit/verify | revert, verified |
+| negative | [`TestRFC4035ResponseCDAndADBitsChangeNothing`](https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_security_aware_test.go#L103) | unit/verify | mutant, verified |
+| negative | [`TestRFC4035_ResponseADBitDisregarded`](https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_test.go#L159) | unit/verify | mutant, verified |
+| positive | [`TestRFC4035ResponseCDAndADBitsChangeNothing`](https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_security_aware_test.go#L90) | unit/verify | mutant, verified |
+| positive | [`TestRFC4035_ResponseADBitDisregarded`](https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_test.go#L148) | unit/verify | mutant, verified |
 
 ### [`RFC4035-4.7-2`](#rfc4035-4.7-2)
 

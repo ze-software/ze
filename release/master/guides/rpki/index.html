@@ -257,6 +257,12 @@ root keeps its committed value; an explicitly removed root does not.</p>
 <td>Explicitly permit unprotected TCP on a trusted, controlled network</td>
 </tr>
 <tr>
+<td><code>rpki / cache-server / network-instance</code></td>
+<td>string</td>
+<td><code>default</code></td>
+<td>Network instance whose VRF device sends RTR connections to this cache server</td>
+</tr>
+<tr>
 <td><code>rpki / cache-server / tls / ca-certificate</code></td>
 <td>string</td>
 <td>required with TLS</td>
@@ -319,8 +325,13 @@ root keeps its committed value; an explicitly removed root does not.</p>
 </tbody>
 </table>
 <p>Multiple cache servers are supported for redundancy. Ze tries them in preference order (a lower value is preferred; equal values keep their configuration order) and uses the most preferred server that answers. Ze holds one server's data at a time, never the union of several. A completed full synchronization atomically replaces the previous server's data; partial transfers do not replace the working set. While the new server's load is still arriving, validation answers from the previous server's set, unchanged: nothing in that load, withdrawals included, reaches the working set before its End of Data, and an update the previous server sends afterwards no longer touches the data in use. "RTR Poll Timing" below covers Cache Reset and the return to a more-preferred server.</p>
-<p>RTR <code>cache-server</code> connections run in the default instance only and populate one
-shared VRP and ASPA cache inside the single <code>bgp-rpki</code> process. Named
+<p>RTR <code>cache-server</code> connections populate one shared VRP and ASPA cache inside
+the single <code>bgp-rpki</code> process. Each <code>cache-server</code> defaults to <code>"default"</code>, or
+names a <code>network-instance</code> whose VRF device dials that cache without falling
+back to the default router if the device is absent. When a named VRF device is
+missing or recreated, <code>vrffollow</code> tears down active RTR sessions on that
+instance, raises <code>doctor-listener-instance-device</code> while waiting, and wakes and
+reconnects immediately once the VRF device returns. Named
 <a href="../network-instances/#bgp-in-a-network-instance">network instances</a> validate their
 own BGP peers against that shared cache without duplicating VRP memory, keeping
 per-instance validation trackers, retention verdicts, and per-peer or per-group
@@ -331,12 +342,12 @@ Per-instance validation counters (<code>ze_rpki_validation_outcomes_total</code>
 cache gauges (<code>ze_rpki_vrps_cached</code>, <code>ze_rpki_sessions_active</code>) report the single
 cache. Each <code>cache-server</code> entry requires <code>source-address</code>: an IP address on the
 router, or <code>auto</code> to let the operating system choose (<code>0.0.0.0</code> and <code>::</code> are
-refused). Ze refuses a cache server whose <code>source-address</code> only an interface of a
-named network instance has, and one whose address names such an interface, as
-<code>fe80::1%eth1</code> does. At <code>ze start</code>, a cache server with no usable <code>source-address</code>
+refused). Ze refuses a cache server whose <code>source-address</code> or link-local zone
+(such as <code>fe80::1%eth1</code>) belongs to a different network instance than the one
+configured on that <code>cache-server</code> entry. At <code>ze start</code>, a cache server with no usable <code>source-address</code>
 stays in the configuration and is not contacted; origin validation stays on with
 the no-cache result when no cache is usable. <code>ze doctor</code> probes each cache from
-its written <code>source-address</code> and reports a missing or invalid source without
+its written <code>source-address</code> and <code>network-instance</code> and reports a missing or invalid source without
 sending a probe.</p>
 <h4 id="per-peer-and-per-group-actions">Per-peer and per-group actions</h4>
 <p>The <code>action</code> block (both the origin <code>action</code> and the ASPA <code>action</code>) can also be set under a
@@ -1265,10 +1276,12 @@ an already admitted <code>BatchValidate</code> request before acknowledging clea
 Cleanup does not increment the configuration generation or invalidate useful
 siblings. The existing lifetime ledger and route trackers supply the check;
 no completed-source registry or tombstone is kept. The socket and direct SDK <code>batch-validate</code> requests use the same admission and
-join. Their engine operation forwards the complete batch to the registered
+join. Their engine operation forwards the batch to the registered
 receive-store command owner, including when that owner runs forked under a
-configured alias. It refuses a missing owner or failed whole-batch answer
-rather than applying decisions to a daemon-local store.</p>
+configured alias, with one command for each network instance the batch names. It
+refuses a missing owner or a failed answer rather than applying decisions to a
+daemon-local store. When one instance fails, the others still get their verdicts,
+and the error names the instances whose verdicts are not confirmed.</p>
 <p>An empty validation batch still enters the receive store's normal mutation
 admission. It refuses a removed, stopped or terminally failed owner, and must
 settle older owed validation publication before it can acknowledge zero new
@@ -1347,7 +1360,7 @@ requested serial and checks the resulting received-route and socket state.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

@@ -138,7 +138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>59</strong><b>of 91 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>26</strong><b>of 91 mandatory requirements reviewed</b><p>2 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>26</strong><b>of 91 mandatory requirements reviewed</b><p>3 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -618,7 +618,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5036-2.5.3-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> partly met. An unacceptable Initialization is NAK&#39;d by rejectInit, and processMessages sends fatal Shutdown for every unexpected complete message type in OPENSENT/OPENREC. KeepAlive Timer expiry now sends the fatal KeepAlive Timer Expired Notification (keepaliveTimerExpired, internal/plugins/ldp/session.go; the OPERATIONAL Timeout transition is gated as RFC5036-2.5.4-3). Decoding errors outside those state checks still return an error and close with no Notification in ReadLoop and processMessages</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> partly met. An unacceptable Initialization is NAK&#39;d by rejectInit, and processMessages sends fatal Shutdown for every unexpected complete message type in OPENSENT/OPENREC. KeepAlive Timer expiry now sends the fatal KeepAlive Timer Expired Notification (keepaliveTimerExpired, internal/plugins/ldp/session.go; the OPERATIONAL Timeout transition is gated as RFC5036-2.5.4-3). A Generic Label TLV that holds no 20-bit label sends the fatal Malformed TLV Value Notification (refuseMalformedTLV, internal/plugins/ldp/session.go). Every other decoding error outside those state checks still returns an error and closes with no Notification in ReadLoop and processMessages</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc5036-2.7-1">RFC5036-2.7-1</code></td><td colspan="3"><span class="rfc-subject">To retrieve the label, the LSR must be able to map the next hop address for the prefix to an LDP Identifier. Similarly, when the LSR learns a label for a prefix from an LDP peer, it must be able to determine whether that peer is currently a next hop for the prefix to determine whether it needs to start using the newly learned label when forwarding packets that match the prefix. To make that decision, the LSR must be able to map an LDP Identifier to the peer&#39;s addresses to check whether any are a next hop for the prefix. To enable LSRs to map between a peer LDP Identifier and the peer&#39;s addresses, LSRs advertise their addresses using LDP Address and Withdraw Address messages. (§2.7)</span></td></tr>
 <tr><td></td>
@@ -636,7 +636,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5036-3.5.1-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> partly met. An unacceptable Initialization and an unexpected complete message type in OPENSENT/OPENREC receive fatal Notifications; processMessages then returns an error, ReadLoop ends and runSession closes. KeepAlive Timer expiry sends the fatal KeepAlive Timer Expired Notification and then closes. Decoding errors outside the initialization type checks still send no Notification, leaving the same remaining cause as RFC5036-2.5.3-2</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> partly met. An unacceptable Initialization and an unexpected complete message type in OPENSENT/OPENREC receive fatal Notifications; processMessages then returns an error, ReadLoop ends and runSession closes. KeepAlive Timer expiry sends the fatal KeepAlive Timer Expired Notification and then closes. A Generic Label TLV that holds no 20-bit label sends the fatal Malformed TLV Value Notification and then closes. Every other decoding error outside the initialization type checks still sends no Notification, leaving the same remaining cause as RFC5036-2.5.3-2</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc5036-2.9-1">RFC5036-2.9-1</code></td><td colspan="3"><span class="rfc-subject">This section specifies a mechanism to protect against the introduction of spoofed TCP segments into LDP session connection streams. The use of this mechanism MUST be supported as a configurable option. (§2.9)</span></td></tr>
 <tr><td></td>
@@ -1318,7 +1318,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tr>
 <tr><td><a href="#rfc5036-2.5.3-2"><code>RFC5036-2.5.3-2</code></a> If an LSR encounters a condition requiring it to notify its peer with advisory or error information, it sends the peer a Notification message containing a Status TLV that encodes the information and optionally additional TLVs that provide more information about the condition. If the condition is one that is a fatal error, the Status Code carried in the Notification will indicate that. (§3.5.1.1)</td>
 <td>{gap}, no test</td>
-<td>partly met. An unacceptable Initialization is NAK&#39;d by rejectInit, and processMessages sends fatal Shutdown for every unexpected complete message type in OPENSENT/OPENREC. KeepAlive Timer expiry now sends the fatal KeepAlive Timer Expired Notification (keepaliveTimerExpired, internal/plugins/ldp/session.go; the OPERATIONAL Timeout transition is gated as RFC5036-2.5.4-3). Decoding errors outside those state checks still return an error and close with no Notification in ReadLoop and processMessages</td>
+<td>partly met. An unacceptable Initialization is NAK&#39;d by rejectInit, and processMessages sends fatal Shutdown for every unexpected complete message type in OPENSENT/OPENREC. KeepAlive Timer expiry now sends the fatal KeepAlive Timer Expired Notification (keepaliveTimerExpired, internal/plugins/ldp/session.go; the OPERATIONAL Timeout transition is gated as RFC5036-2.5.4-3). A Generic Label TLV that holds no 20-bit label sends the fatal Malformed TLV Value Notification (refuseMalformedTLV, internal/plugins/ldp/session.go). Every other decoding error outside those state checks still returns an error and closes with no Notification in ReadLoop and processMessages</td>
 </tr>
 <tr><td><a href="#rfc5036-2.7-1"><code>RFC5036-2.7-1</code></a> To retrieve the label, the LSR must be able to map the next hop address for the prefix to an LDP Identifier. Similarly, when the LSR learns a label for a prefix from an LDP peer, it must be able to determine whether that peer is currently a next hop for the prefix to determine whether it needs to start using the newly learned label when forwarding packets that match the prefix. To make that decision, the LSR must be able to map an LDP Identifier to the peer&#39;s addresses to check whether any are a next hop for the prefix. To enable LSRs to map between a peer LDP Identifier and the peer&#39;s addresses, LSRs advertise their addresses using LDP Address and Withdraw Address messages. (§2.7)</td>
 <td>{gap}, no test</td>
@@ -1326,7 +1326,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tr>
 <tr><td><a href="#rfc5036-3.5.1-1"><code>RFC5036-3.5.1-1</code></a> If the condition is one that is a fatal error, the Status Code carried in the Notification will indicate that. In this case, after sending the Notification message the LSR SHOULD terminate the LDP session by closing the session TCP connection and discard all state associated with the session, including all label-FEC bindings learned via the session. (§3.5.1.1)</td>
 <td>{gap}</td>
-<td>partly met. An unacceptable Initialization and an unexpected complete message type in OPENSENT/OPENREC receive fatal Notifications; processMessages then returns an error, ReadLoop ends and runSession closes. KeepAlive Timer expiry sends the fatal KeepAlive Timer Expired Notification and then closes. Decoding errors outside the initialization type checks still send no Notification, leaving the same remaining cause as RFC5036-2.5.3-2</td>
+<td>partly met. An unacceptable Initialization and an unexpected complete message type in OPENSENT/OPENREC receive fatal Notifications; processMessages then returns an error, ReadLoop ends and runSession closes. KeepAlive Timer expiry sends the fatal KeepAlive Timer Expired Notification and then closes. A Generic Label TLV that holds no 20-bit label sends the fatal Malformed TLV Value Notification and then closes. Every other decoding error outside the initialization type checks still sends no Notification, leaving the same remaining cause as RFC5036-2.5.3-2</td>
 </tr>
 <tr><td><a href="#rfc5036-2.9-1"><code>RFC5036-2.9-1</code></a> This section specifies a mechanism to protect against the introduction of spoofed TCP segments into LDP session connection streams. The use of this mechanism MUST be supported as a configurable option. (§2.9)</td>
 <td>{gap}, no test</td>
@@ -1592,7 +1592,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L266" title="internal/plugins/ldp/rfc5036_test.go" target="_blank" rel="noopener"><code>TestRFC5036InitProtocolVersionOtherRejected</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L232" title="internal/plugins/ldp/rfc5036_test.go" target="_blank" rel="noopener"><code>TestRFC5036InitProtocolVersionOne</code></a></td>
@@ -1612,19 +1612,19 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L437" title="internal/plugins/ldp/rfc5036_test.go" target="_blank" rel="noopener"><code>TestRFC5036SessionNotOperationalWithoutOwnInit</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_establishment_test.go#L98" title="internal/plugins/ldp/rfc5036_establishment_test.go" target="_blank" rel="noopener"><code>TestRFC5036ActiveRoleInitiatesNegotiation</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc5036-2.5.3-1"><code>RFC5036-2.5.3-1</code></a></h3>
 <p>An LSR MUST arrange that its peer receive an LDP message from it at least every KeepAlive Time period. Any LDP protocol message will do but, in circumstances where no other LDP protocol messages have been sent within the period, a KeepAlive message MUST be sent. (§3.5.4.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-06 after commit 812f6d8188 (spec-fib-kernel-label-ownership) updated runSession&#39;s label-mapping and label-withdraw callbacks in sess.ReadLoop to publish (mpls-fib, label-binding) via applyRemoteBinding/withdrawRemoteBinding instead of reconcileFEC. The KeepAlive sender goroutine (waits on accepted, re-reads currentKeepalive()/3 each cycle, re-arms on KeepaliveChanged, calls SendKeepalive on each tick), the accepting KeepAlive in the on-init callback, defer order, and handleInit are all unchanged. Both tagged units are unchanged and enforce standards/rfc/full/rfc5036.txt Section 3.5.4.1 (&#34;An LSR MUST arrange that its peer receive an LDP message from it at least every KeepAlive Time period. Any LDP protocol message will do but, in circumstances where no other LDP protocol messages have been sent within the period, a KeepAlive message MUST be sent.&#34;): positive TestRFC5036KeepalivesSentPeriodically proves three consecutive KeepAlives within the 1s KeepAlive Time with an empty LIB; negative TestRFC5036KeepalivePacingFollowsNegotiatedTime proves pacing follows the negotiated 1s time rather than ze&#39;s 60s proposal.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged against committed HEAD after commit 46ad7fc8b1 added SendAddress advertisement inside runSession&#39;s onOperational callback in internal/plugins/ldp/register.go. The KeepAlive sender goroutine (waits on accepted, re-reads sess.currentKeepalive()/3 each cycle, re-arms on sess.KeepaliveChanged(), calls sess.SendKeepalive()), the accepting KeepAlive in onAccepted, the defer teardown order, and internal/plugins/ldp/session.go::handleInit are all unchanged. Against RFC 5036 Section 3.5.4.1 (&#39;An LSR MUST arrange that its peer receive an LDP message from it at least every KeepAlive Time period. Any LDP protocol message will do but, in circumstances where no other LDP protocol messages have been sent within the period, a KeepAlive message MUST be sent.&#39;), both tagged tests remain isolated over net.Pipe() with an empty LIB and no local addresses: positive TestRFC5036KeepalivesSentPeriodically proves three consecutive KeepAlives arrive within the 1s KeepAlive Time when no other message is due, and negative TestRFC5036KeepalivePacingFollowsNegotiatedTime proves pacing follows the peer-lowered 1s KeepAlive Time rather than ze&#39;s 60s proposal.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1632,12 +1632,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L406" title="internal/plugins/ldp/rfc5036_sessionparams_test.go" target="_blank" rel="noopener"><code>TestRFC5036KeepalivePacingFollowsNegotiatedTime</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L533" title="internal/plugins/ldp/rfc5036_test.go" target="_blank" rel="noopener"><code>TestRFC5036KeepalivesSentPeriodically</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1660,19 +1660,19 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L490" title="internal/plugins/ldp/rfc5036_test.go" target="_blank" rel="noopener"><code>TestRFC5036KeepaliveNegotiationRefusesHigher</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L470" title="internal/plugins/ldp/rfc5036_test.go" target="_blank" rel="noopener"><code>TestRFC5036KeepaliveNegotiationAdoptsLower</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc5036-3.5.3-1"><code>RFC5036-3.5.3-1</code></a></h3>
 <p>Two octet unsigned non zero integer that indicates the number of seconds that the sending LSR proposes for the value of the KeepAlive Time. (§3.5.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-15 after 22be149a08 changed processMessages: the only change is in the received-Notification branch with the fatal bit set, which now logs at INFO instead of WARN and returns errPeerFatalNotification wrapped with the status and the referred message type. The Initialization case&#39;s KeepAlive Time zero check (initMsg.KeepaliveTime == 0 -&gt; rejectInit(statusSessionRejectedBadKeepaliveTime, msgHdr.MessageID, errBadKeepaliveTime)), handleInit and both tagged units are byte-identical, so the judgement stands. RFC 5036 Section 3.5.3, KeepAlive Time: &#34;Two octet unsigned non zero integer that indicates the number of seconds that the sending LSR proposes for the value of the KeepAlive Time.&#34; Negative: KeepAlive Time 0 yields Session Rejected/Bad KeepAlive Time referring to message id 7 of type Initialization, errBadKeepaliveTime (isolates this check), non-operational state, non-zero hold and keepalive. Positive: a 30s proposal plus the peer&#39;s KeepAlive reaches operational with negotiated and armed KeepAlive 30s and no Notification within 200ms.</p>
+<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), fresh. Independent audit 2026-12-31 (RFC 5036 Sections 3.5.3, 3.5.1.2.5, 2.5.3, 3.9): KeepAlive Time is a two-octet unsigned non-zero integer proposed by the sending LSR (1..65535) and enforced on receipt (0 triggers fatal Session Rejected/Bad KeepAlive Time 0x80000018 and close). Neither tagged test exercises Ze&#39;s sending LSR path (NewSession/SendInit/EncodeInit): breaking NewSession&#39;s non-zero clamp so Ze transmits KeepAlive Time 0 would leave TestRFC5036InitNonZeroKeepaliveTimeAccepted and TestRFC5036InitZeroKeepaliveTimeRejected green (TestSessionKeepaliveBoundaries in keepalive_test.go tests sender bounds 1s..65535s but is untagged for RFC5036-3.5.3-1). Negative TestRFC5036InitZeroKeepaliveTimeRejected isolates peer 0 -&gt; 0x80000018 + errBadKeepaliveTime + non-operational in processMessages; positive TestRFC5036InitNonZeroKeepaliveTimeAccepted tests 30s (not boundary 1s) and treats any read error on remote.Read(probe[:]) as no Notification. Recent processMessages edits (8ce87cb00b, c1c3706702) left initMsg.KeepaliveTime == 0 and handleInit unchanged; code map omitted per ze-rfc-audit rules for non-partial/non-unimplemented verdicts.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1680,12 +1680,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L365" title="internal/plugins/ldp/rfc5036_test.go" target="_blank" rel="noopener"><code>TestRFC5036InitZeroKeepaliveTimeRejected</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L327" title="internal/plugins/ldp/rfc5036_test.go" target="_blank" rel="noopener"><code>TestRFC5036InitNonZeroKeepaliveTimeAccepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1704,12 +1704,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_establishment_test.go#L159" title="internal/plugins/ldp/rfc5036_establishment_test.go" target="_blank" rel="noopener"><code>TestRFC5036ActiveRoleNoKeepAliveWithoutAcceptableInit</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_establishment_test.go#L129" title="internal/plugins/ldp/rfc5036_establishment_test.go" target="_blank" rel="noopener"><code>TestRFC5036ActiveRoleAcceptableInitAnsweredWithKeepAlive</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1724,12 +1724,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_establishment_test.go#L242" title="internal/plugins/ldp/rfc5036_establishment_test.go" target="_blank" rel="noopener"><code>TestRFC5036ActiveRoleAcceptableInitKeepsConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_establishment_test.go#L192" title="internal/plugins/ldp/rfc5036_establishment_test.go" target="_blank" rel="noopener"><code>TestRFC5036ActiveRoleUnacceptableInitRejectedAndClosed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1748,12 +1748,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L39" title="internal/plugins/ldp/rfc5036_openrec_test.go" target="_blank" rel="noopener"><code>TestRFC5036OpenReceivedWaitsForPeerKeepAlive</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L13" title="internal/plugins/ldp/rfc5036_openrec_test.go" target="_blank" rel="noopener"><code>TestRFC5036OpenReceivedKeepAliveEstablishesSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1768,17 +1768,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L56" title="internal/plugins/ldp/rfc5036_openrec_test.go" target="_blank" rel="noopener"><code>TestRFC5036KeepAliveWithoutPeerInitializationNeverEstablishes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L41" title="internal/plugins/ldp/rfc5036_openrec_test.go" target="_blank" rel="noopener"><code>TestRFC5036OpenReceivedWaitsForPeerKeepAlive</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L15" title="internal/plugins/ldp/rfc5036_openrec_test.go" target="_blank" rel="noopener"><code>TestRFC5036OpenReceivedKeepAliveEstablishesSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1793,12 +1793,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L17" title="internal/plugins/ldp/rfc5036_openrec_test.go" target="_blank" rel="noopener"><code>TestRFC5036OpenReceivedKeepAliveEstablishesSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L89" title="internal/plugins/ldp/rfc5036_openrec_test.go" target="_blank" rel="noopener"><code>TestRFC5036OpenReceivedOtherMessageRejected</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1813,12 +1813,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L19" title="internal/plugins/ldp/rfc5036_openrec_test.go" target="_blank" rel="noopener"><code>TestRFC5036OpenReceivedKeepAliveEstablishesSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L101" title="internal/plugins/ldp/rfc5036_openrec_test.go" target="_blank" rel="noopener"><code>TestRFC5036OpenSentOtherMessageRejected</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1833,17 +1833,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_keepalive_expiry_test.go#L286" title="internal/plugins/ldp/rfc5036_keepalive_expiry_test.go" target="_blank" rel="noopener"><code>TestReadLoopKeepaliveTrafficRestartsTimer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_keepalive_expiry_test.go#L260" title="internal/plugins/ldp/rfc5036_keepalive_expiry_test.go" target="_blank" rel="noopener"><code>TestReadLoopKeepaliveExpirySendsFatalNotification</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_keepalive_expiry_test.go#L457" title="internal/plugins/ldp/rfc5036_keepalive_expiry_test.go" target="_blank" rel="noopener"><code>TestRunSessionKeepaliveExpiryNotifiesThenCloses</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1894,12 +1894,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L346" title="internal/plugins/ldp/rfc5036_procedures_test.go" target="_blank" rel="noopener"><code>TestRFC5036SetupRetryRefusedInsideDelay</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L322" title="internal/plugins/ldp/rfc5036_procedures_test.go" target="_blank" rel="noopener"><code>TestRFC5036SetupRetryBackoffGrows</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1914,12 +1914,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L348" title="internal/plugins/ldp/rfc5036_procedures_test.go" target="_blank" rel="noopener"><code>TestRFC5036SetupRetryRefusedInsideDelay</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L324" title="internal/plugins/ldp/rfc5036_procedures_test.go" target="_blank" rel="noopener"><code>TestRFC5036SetupRetryBackoffGrows</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1934,12 +1934,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L509" title="internal/plugins/ldp/rfc5036_sessionparams_test.go" target="_blank" rel="noopener"><code>TestRFC5036HelloTransportAddressNeverFollowsTheSocket</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L491" title="internal/plugins/ldp/rfc5036_sessionparams_test.go" target="_blank" rel="noopener"><code>TestRFC5036HellosCarryOneTransportAddress</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1954,12 +1954,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L500" title="internal/plugins/ldp/rfc5036_procedures_test.go" target="_blank" rel="noopener"><code>TestRFC5036NonEgressFECNotMappedBeforeDownstreamLabel</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L471" title="internal/plugins/ldp/rfc5036_procedures_test.go" target="_blank" rel="noopener"><code>TestRFC5036EgressFECMappedWithoutWaiting</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2054,12 +2054,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L441" title="internal/plugins/ldp/rfc5036_procedures_test.go" target="_blank" rel="noopener"><code>TestRFC5036OwnLSRIDFormsNoAdjacency</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L373" title="internal/plugins/ldp/rfc5036_procedures_test.go" target="_blank" rel="noopener"><code>TestRFC5036DistinctLSRIDFormsAdjacency</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2074,17 +2074,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_init_unknown_tlv_test.go#L26" title="internal/plugins/ldp/rfc5036_init_unknown_tlv_test.go" target="_blank" rel="noopener"><code>TestLDPInitUnknownTLVUClearNotifies</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L128" title="internal/plugins/ldp/rfc5036_procedures_test.go" target="_blank" rel="noopener"><code>TestRFC5036UnknownTLVWithUBitClearIsRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L99" title="internal/plugins/ldp/rfc5036_procedures_test.go" target="_blank" rel="noopener"><code>TestRFC5036UnknownTLVWithUBitSetIsSkipped</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2115,12 +2115,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L203" title="internal/plugins/ldp/rfc5036_procedures_test.go" target="_blank" rel="noopener"><code>TestRFC5036HopCountAboveMaximumDrawsLoopDetected</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L174" title="internal/plugins/ldp/rfc5036_procedures_test.go" target="_blank" rel="noopener"><code>TestRFC5036HopCountWithinMaximumIsApplied</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2135,12 +2135,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L177" title="internal/plugins/ldp/rfc5036_procedures_test.go" target="_blank" rel="noopener"><code>TestRFC5036HopCountWithinMaximumIsApplied</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L206" title="internal/plugins/ldp/rfc5036_procedures_test.go" target="_blank" rel="noopener"><code>TestRFC5036HopCountAboveMaximumDrawsLoopDetected</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2183,7 +2183,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L334" title="internal/plugins/ldp/rfc5036_sessionparams_test.go" target="_blank" rel="noopener"><code>TestRFC5036RequiredParametersInSpecifiedOrder</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2202,12 +2202,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L103" title="internal/plugins/ldp/rfc5036_sessionparams_test.go" target="_blank" rel="noopener"><code>TestRFC5036InitOnDemandProposalKeepsDownstreamUnsolicited</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L83" title="internal/plugins/ldp/rfc5036_sessionparams_test.go" target="_blank" rel="noopener"><code>TestRFC5036InitProposesDownstreamUnsolicited</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2222,7 +2222,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L107" title="internal/plugins/ldp/rfc5036_sessionparams_test.go" target="_blank" rel="noopener"><code>TestRFC5036InitOnDemandProposalKeepsDownstreamUnsolicited</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2237,12 +2237,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L165" title="internal/plugins/ldp/rfc5036_sessionparams_test.go" target="_blank" rel="noopener"><code>TestRFC5036EncodeInitDropsPathVectorLimitWithoutLoopDetection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L149" title="internal/plugins/ldp/rfc5036_sessionparams_test.go" target="_blank" rel="noopener"><code>TestRFC5036InitPathVectorLimitZeroWithoutLoopDetection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2257,12 +2257,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L215" title="internal/plugins/ldp/rfc5036_sessionparams_test.go" target="_blank" rel="noopener"><code>TestRFC5036InitReservedBitsIgnoredOnReceipt</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L201" title="internal/plugins/ldp/rfc5036_sessionparams_test.go" target="_blank" rel="noopener"><code>TestRFC5036InitReservedBitsZeroOnTransmission</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2277,12 +2277,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L309" title="internal/plugins/ldp/rfc5036_sessionparams_test.go" target="_blank" rel="noopener"><code>TestRFC5036InitMaxPDULengthNeverRaisedAboveOwnProposal</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L252" title="internal/plugins/ldp/rfc5036_sessionparams_test.go" target="_blank" rel="noopener"><code>TestRFC5036InitMaxPDULengthTakesTheSmallerProposal</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2297,7 +2297,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L255" title="internal/plugins/ldp/rfc5036_sessionparams_test.go" target="_blank" rel="noopener"><code>TestRFC5036InitMaxPDULengthTakesTheSmallerProposal</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2312,12 +2312,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L270" title="internal/plugins/ldp/rfc5036_procedures_test.go" target="_blank" rel="noopener"><code>TestRFC5036InitWithoutHelloAdjacencyRejected</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L249" title="internal/plugins/ldp/rfc5036_procedures_test.go" target="_blank" rel="noopener"><code>TestRFC5036InitFromHelloAdjacencyAccepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2352,12 +2352,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L403" title="internal/plugins/ldp/rfc5036_sessionparams_test.go" target="_blank" rel="noopener"><code>TestRFC5036KeepalivePacingFollowsNegotiatedTime</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L379" title="internal/plugins/ldp/rfc5036_sessionparams_test.go" target="_blank" rel="noopener"><code>TestRFC5036PeerHearsFromZeWithinKeepaliveTime</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3484,7 +3484,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

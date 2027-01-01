@@ -29,7 +29,7 @@ Returns possible completions for the given input\. Used internally by the CLI ed
 
 | Name | Type | Required | Values | Summary | Description |
 | --- | --- | --- | --- | --- | --- |
-| `partial` | string | yes | any value of this type | Partial command text | The text typed so far\: every word after complete\, or after the keyword partial\, joined by one space\. No word in it is read as a keyword\. Write args first to complete an argument of the command named after it\. |
+| `partial` | string | yes | any value of this type | Partial command text | The text typed so far\: every word after complete\, or after the keyword partial\, joined by one space\. No word in it is read as a keyword\. Write args first to complete an argument or a path value of the command named after it\; the command name can hold path values written in the invocation grammar or stop at a keyword that awaits a path value\. |
 
 ## Mapping intents
 

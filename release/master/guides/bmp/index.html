@@ -97,16 +97,23 @@ NOTIFICATION, and the peer keeps its routes under Graceful Restart.</p>
 <h2 id="configuration">Configuration</h2>
 <p>BMP receiver is configured under <code>environment { bmp { ... } }</code> (like SSH,
 web, looking glass). Sender config lives under <code>bgp { bmp { ... } }</code>.</p>
-<p>BMP runs in the default instance only. Each collector entry requires
+<p>The BMP receiver runs in the default instance only. Outbound BMP sender
+collectors default to the <code>"default"</code> instance, or name a <code>network-instance</code>
+whose VRF device dials that collector without falling back to the default
+router if the device is absent. When a named VRF device is missing or recreated,
+<code>vrffollow</code> tears down active sender collector sessions on that instance, raises
+<code>doctor-listener-instance-device</code> while waiting, and wakes and reconnects
+immediately once the VRF device returns. Each collector entry requires
 <code>source-address</code>: an IP address on the router, or <code>auto</code> to let the operating
-system choose (<code>0.0.0.0</code> and <code>::</code> are refused). Ze refuses a receiver <code>ip</code> or a
-collector <code>source-address</code> that only an interface of a named
-<a href="../network-instances/">network instance</a> has. At <code>ze start</code>, a collector with no
+system choose (<code>0.0.0.0</code> and <code>::</code> are refused). Ze refuses a receiver <code>ip</code> that
+only an interface of a named <a href="../network-instances/">network instance</a> has, and
+refuses a collector <code>source-address</code> belonging to a different network instance
+than that collector's configured <code>network-instance</code>. At <code>ze start</code>, a collector with no
 usable <code>source-address</code> stays in the configuration and is not contacted, and BGP
 sessions are unaffected. If the router does not hold a collector's configured
 address, the collector stays down and retries while logging both the collector
 name and the address, without dialing from another address. <code>ze doctor</code> probes
-each collector from its written <code>source-address</code> and reports a missing or
+each collector from its written <code>source-address</code> and <code>network-instance</code> and reports a missing or
 invalid source without sending a probe.</p>
 <h3 id="receiver">Receiver</h3>
 <p>The receiver listens for TCP connections from BMP-enabled routers.
@@ -284,6 +291,11 @@ established peer requires that BGP peer to reconnect before it can be monitored.
 <td><code>source-address</code></td>
 <td>(required)</td>
 <td>Source IP address for outbound BMP connections, or <code>auto</code> (<code>0.0.0.0</code> and <code>::</code> are refused)</td>
+</tr>
+<tr>
+<td><code>network-instance</code></td>
+<td>default</td>
+<td>Network instance whose VRF device dials this BMP collector</td>
 </tr>
 <tr>
 <td><code>route-monitoring-policy</code></td>
@@ -902,7 +914,7 @@ selected peer, next hop and metrics remain the same.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

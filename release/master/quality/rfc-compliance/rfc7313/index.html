@@ -128,17 +128,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <h3>Positive</h3>
 <p>what Ze has</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>7</strong><b>of 11 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
+<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>8</strong><b>of 11 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>0</strong><b>of 11 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 11 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 11 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>33</strong><b>33 of 51 tests linked to requirements, 18 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>57</strong><b>57 of 71 tests linked to requirements, 14 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-bad"><span>Partial test coverage</span><strong>4</strong><b>of 11 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>10</strong><b>of 11 mandatory requirements reviewed</b><p>4 weak, wrong or unimplemented, 8 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Partial test coverage</span><strong>3</strong><b>of 11 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>10</strong><b>of 11 mandatory requirements reviewed</b><p>3 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -251,16 +251,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>51</td>
+<td>71</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>51</td>
+<td>71</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>10</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>33</td>
+<td>57</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc7313.md</code></td>
@@ -276,13 +276,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: Enhanced Route Refresh Capability for BGP-4: the eleven MUST-level requirements are implemented in internal/component/bgp for a session with route-refresh set to enable or require (code 70 is not advertised otherwise), with these open defects: bgp-adj-rib-in keeps a route an EoRR purged and replays it (4-4, 4-5), the SENT replay of bgp-rib ignores every BoRR failure that does not end the session, such as Ze&#39;s own refusal of a BoRR before its EoR, and sends the routes and an EoRR with no BoRR (4-1 for a peer&#39;s request, 4-13 for clear bgp rib out and request bgp reset peer-group soft out), and a rib-from-disable peer&#39;s request before that EoR is never answered (RFC 2918 Section 4): 4-2 (EoRR follows the last re-advertised route), 4-3 (Message Subtype selects normal/BoRR/EoRR handling), 4-4 (received BoRR marks all routes of &lt;AFI, SAFI&gt; from that peer stale in bgp-rib, and in the BGP session&#39;s received route set behind routes-received, Session.applyReceivedRefreshMarker and prefixCounts.markStale in internal/component/bgp/reactor/session_prefix_set.go), 4-5 (received EoRR immediately purges remaining stale routes of &lt;AFI, SAFI&gt; from that peer and reconciles best-path/Loc-RIB, and drops the session&#39;s stale set, prefixCounts.purgeStale), both only from a peer that sent capability 70: Session.normalizeReceivedRouteRefresh decides the subtype once, in processValidatedMessage, before the set, the delivered event and the import observation read it, and TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet proves the two negatives, 4-6 (Graceful-Restart EoR gate blocks BoRR emission before EoR for &lt;AFI, SAFI&gt;), 4-7 (received BoRR from a Graceful-Restart peer is ignored and logged before EoR for &lt;AFI, SAFI&gt;), 4-1 (answer to a peer&#39;s normal route refresh request starts with BoRR, and a peer that did not send capability 70 gets the routes with no BoRR), 4-13 (locally initiated outbound refresh via clear bgp rib out, request bgp reset peer-group soft out and request bgp rib refresh-selected on IPv6 link-scope condition flips brackets Adj-RIB-Out re-advertisement with BoRR and EoRR), 5-1 (invalid-length BoRR/EoRR sends NOTIFICATION 7/1), and 5-3 (unknown Message Subtype ignored, session stays Established) carry positive+negative proofs, which for 4-1, 4-4, 4-5 and 4-13 cover the tested part their {partial} annotation names; 5-2 (the NOTIFICATION 7/1 carries the complete message, cut only at the largest message the peer accepts) carries positive+negative proofs too.</p>
+<p>Included in automatic checks: Enhanced Route Refresh Capability for BGP-4: the eleven MUST-level requirements are implemented in internal/component/bgp for a session with route-refresh set to enable or require (code 70 is not advertised otherwise), with these open defects: bgp-adj-rib-in keeps a route an EoRR purged and replays it (4-4, 4-5), and a bgp-rib whose process was started again does not know every route sent before on a running session, so its EoRR can be missing or can leave without those routes (4-2). When a BoRR cannot be sent, no route and no EoRR of that refresh follows it (RIBManager.openRefresh in internal/component/bgp/plugins/rib/rib_refresh_offers.go). A refresh asked for before Ze&#39;s own EoR is kept and answered whole after it: 4-2 (EoRR follows the last re-advertised route), 4-3 (Message Subtype selects normal/BoRR/EoRR handling), 4-4 (received BoRR marks all routes of &lt;AFI, SAFI&gt; from that peer stale in bgp-rib, and in the BGP session&#39;s received route set behind routes-received, Session.applyReceivedRefreshMarker and prefixCounts.markStale in internal/component/bgp/reactor/session_prefix_set.go), 4-5 (received EoRR immediately purges remaining stale routes of &lt;AFI, SAFI&gt; from that peer and reconciles best-path/Loc-RIB, and drops the session&#39;s stale set, prefixCounts.purgeStale), both only from a peer that sent capability 70: Session.normalizeReceivedRouteRefresh decides the subtype once, in processValidatedMessage, before the set, the delivered event and the import observation read it, and TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet proves the two negatives, 4-6 (Graceful-Restart EoR gate blocks BoRR emission before EoR for &lt;AFI, SAFI&gt;), 4-7 (received BoRR from a Graceful-Restart peer is ignored and logged before EoR for &lt;AFI, SAFI&gt;), 4-1 (answer to a peer&#39;s normal route refresh request starts with BoRR, and a peer that did not send capability 70 gets the routes with no BoRR), 4-13 (locally initiated outbound refresh via clear bgp rib out, request bgp reset peer-group soft out and request bgp rib refresh-selected on IPv6 link-scope condition flips brackets Adj-RIB-Out re-advertisement with BoRR and EoRR), 5-1 (invalid-length BoRR/EoRR sends NOTIFICATION 7/1), and 5-3 (unknown Message Subtype ignored, session stays Established) carry positive+negative proofs, which for 4-4 and 4-5 cover the tested part their {partial} annotation names; 5-2 (the NOTIFICATION 7/1 carries the complete message, cut only at the largest message the peer accepts) carries positive+negative proofs too.</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> Enhanced Route Refresh</p>
-<p><strong>Test verification:</strong> 7 of 11 MUST proven</p>
-<p><strong>Evidence:</strong> functional 1, unit 6</p>
-<p><strong>Unmet:</strong> RFC7313-4-1, RFC7313-4-13, RFC7313-4-4, RFC7313-4-5</p>
+<p><strong>Test verification:</strong> 8 of 11 MUST proven</p>
+<p><strong>Evidence:</strong> functional 2, unit 6</p>
+<p><strong>Unmet:</strong> RFC7313-4-2, RFC7313-4-4, RFC7313-4-5</p>
 
 </section>
 <section><h2>Coverage</h2>
@@ -291,11 +291,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Bucket</th><th>Count</th><th>What it counts</th></tr></thead>
 <tbody>
 <tr><td>Positive and negative tests</td>
-<td><strong>7</strong></td>
+<td><strong>8</strong></td>
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Annotated (including scoped evidence)</td>
-<td><strong>4</strong></td>
+<td><strong>3</strong></td>
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Only a positive or negative test</td>
@@ -307,7 +307,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Partial test coverage (subset of annotated; zero whole-requirement credit)</td>
-<td><strong>4</strong></td>
+<td><strong>3</strong></td>
 <td>also counted in one of the groups above</td>
 </tr>
 <tr><td>Evidence that runs nightly only</td>
@@ -322,15 +322,15 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tbody>
 </table>
 </div>
-<p class="rfc-id-list"><strong>Positive and negative tests (7):</strong> <a href="#rfc7313-4-2"><code>RFC7313-4-2</code></a>, <a href="#rfc7313-4-3"><code>RFC7313-4-3</code></a>, <a href="#rfc7313-5-1"><code>RFC7313-5-1</code></a>, <a href="#rfc7313-5-2"><code>RFC7313-5-2</code></a>, <a href="#rfc7313-5-3"><code>RFC7313-5-3</code></a>, <a href="#rfc7313-4-6"><code>RFC7313-4-6</code></a>, <a href="#rfc7313-4-7"><code>RFC7313-4-7</code></a></p>
-<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (4):</strong> <a href="#rfc7313-4-13"><code>RFC7313-4-13</code></a>, <a href="#rfc7313-4-1"><code>RFC7313-4-1</code></a>, <a href="#rfc7313-4-4"><code>RFC7313-4-4</code></a>, <a href="#rfc7313-4-5"><code>RFC7313-4-5</code></a></p>
-<p class="rfc-id-list"><strong>Partial test coverage (subset of annotated; zero whole-requirement credit) (4):</strong> <a href="#rfc7313-4-13"><code>RFC7313-4-13</code></a>, <a href="#rfc7313-4-1"><code>RFC7313-4-1</code></a>, <a href="#rfc7313-4-4"><code>RFC7313-4-4</code></a>, <a href="#rfc7313-4-5"><code>RFC7313-4-5</code></a></p>
+<p class="rfc-id-list"><strong>Positive and negative tests (8):</strong> <a href="#rfc7313-4-13"><code>RFC7313-4-13</code></a>, <a href="#rfc7313-4-1"><code>RFC7313-4-1</code></a>, <a href="#rfc7313-4-3"><code>RFC7313-4-3</code></a>, <a href="#rfc7313-5-1"><code>RFC7313-5-1</code></a>, <a href="#rfc7313-5-2"><code>RFC7313-5-2</code></a>, <a href="#rfc7313-5-3"><code>RFC7313-5-3</code></a>, <a href="#rfc7313-4-6"><code>RFC7313-4-6</code></a>, <a href="#rfc7313-4-7"><code>RFC7313-4-7</code></a></p>
+<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (3):</strong> <a href="#rfc7313-4-2"><code>RFC7313-4-2</code></a>, <a href="#rfc7313-4-4"><code>RFC7313-4-4</code></a>, <a href="#rfc7313-4-5"><code>RFC7313-4-5</code></a></p>
+<p class="rfc-id-list"><strong>Partial test coverage (subset of annotated; zero whole-requirement credit) (3):</strong> <a href="#rfc7313-4-2"><code>RFC7313-4-2</code></a>, <a href="#rfc7313-4-4"><code>RFC7313-4-4</code></a>, <a href="#rfc7313-4-5"><code>RFC7313-4-5</code></a></p>
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc7313:must">Ze verified 7, Not built 4</div>
+<div data-ze-rfc-bar="rfc7313:must">Ze verified 8, Not built 3</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc7313:overview">Ze MUST verified 7, Not assessed 8, Not built 4</div>
+<div data-ze-rfc-bar="rfc7313:overview">Ze MUST verified 8, Not assessed 8, Not built 3</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -351,7 +351,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc7313:must.kept">11</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc7313:must.ze-proven">7</span></td>
+<td><span data-ze-rfc="rfc7313:must.ze-proven">8</span></td>
 </tr>
 <tr><td>OS verified</td>
 <td><span data-ze-rfc="rfc7313:must.os-verified">0</span></td>
@@ -369,7 +369,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc7313:must.not-assessed">0</span></td>
 </tr>
 <tr><td>Not built</td>
-<td><span data-ze-rfc="rfc7313:must.not-built">4</span></td>
+<td><span data-ze-rfc="rfc7313:must.not-built">3</span></td>
 </tr>
 <tr><td>MUST rows not owed</td>
 <td><span data-ze-rfc="rfc7313:must.not-owed">0</span></td>
@@ -437,9 +437,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7313-4-13">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go#L265" title="internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go" target="_blank" rel="noopener"><code>TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go#L94" title="internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go" target="_blank" rel="noopener"><code>TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go#L135" title="internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go#L266" title="internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go" target="_blank" rel="noopener"><code>TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go#L95" title="internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go" target="_blank" rel="noopener"><code>TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer</code></a></span></div>
-</div><p class="rfc-mark"><strong>{partial}:</strong> tested &#34;a route refresh that is either initiated locally&#34;; gap &#34;Before the speaker starts&#34;; the split is by outcome, not by clause: the BoRR comes first whenever its send succeeds. On a peer bgp-rib does not serve as selecting owner, clear bgp rib out and request bgp reset peer-group soft out &lt;group&gt; &lt;afi&gt; &lt;safi&gt; (through RIBManager.replayBound) both reach internal/component/bgp/plugins/rib/rib_commands.go::RIBManager.resendFamiliesBracketed, which ignores every BoRR failure that does not end the session and sends the routes and the EoRR without the BoRR. On a Graceful Restart session, ze&#39;s own refusal of a BoRR before it has sent the family&#39;s EoR is one such failure. A refresh toward a peer that sent capability 70 when ze did not advertise it carries no marker, and that is not a gap: the peer received no capability, so Section 4 does not apply to it and it would read each marker as an RFC 2918 request</p><p class="rfc-mark"><strong>Partial test coverage:</strong> Tests and fault test records cover only the part marked Tested; they do not verify the whole requirement. enforced (INVALID: enforced on partial scope; zero whole-requirement credit), stale-requirement. Independent re-judgment against RFC 7313 Section 4 (standards/rfc/full/rfc7313.txt: &#39;Before the speaker starts a route refresh that is either initiated locally, ... the speaker MUST send a BoRR message.&#39;, scoped to a peer that sent capability 70). TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes changed in commits 64cfbe2ee4 and f6df6a226f (in HEAD, no working-tree diff): every &#39;clear bgp rib out&#39; call now passes the family as &#39;family &lt;afi/safi&gt;&#39;, the grammar clearOutFamilyArg parses, and the peers-count checks now assert the map type before reading it. Both are mechanical; the positives still assert BoRR -&gt; route -&gt; EoRR once on the legacy SENT-backed and the ordinary selectedDispatch destinations, and the negatives (non-matching selector, ipv4/multicast with no Adj-RIB-Out routes, down peer) still assert zero peers and no marker. The ipv4/multicast negative stays isolated: a parser that ignored the family would emit the ipv4/unicast routes and go red. TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer is unchanged and still asserts [borr, route, eorr] for a capability-70 peer and [route] for a peer without it. Verdict remains enforced.</p></td>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_marker_refused_test.go#L32" title="internal/component/bgp/plugins/rib/rfc7313_refresh_marker_refused_test.go" target="_blank" rel="noopener"><code>TestRefreshFailsWhenMarkerDoesNotLeave</code></a></span></div>
+</div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7313-4-1">RFC7313-4-1</code></td><td colspan="3"><span class="rfc-subject">or in response to a &#34;normal route refresh request&#34; from the peer, the speaker MUST send a BoRR message. (§4)</span></td></tr>
 <tr><td></td>
@@ -448,26 +450,35 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7313-4-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_sequence_test.go#L146" title="internal/component/bgp/plugins/rib/rfc7313_sequence_test.go" target="_blank" rel="noopener"><code>TestRFC7313BoRRRoutesEoRRInOneSequence</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go#L92" title="internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go" target="_blank" rel="noopener"><code>TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_test.go#L63" title="internal/component/bgp/plugins/rib/rfc7313_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBracketsReadvertisementWithBoRRAndEoRR</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go#L134" title="internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_test.go#L64" title="internal/component/bgp/plugins/rib/rfc7313_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBracketsReadvertisementWithBoRRAndEoRR</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/routerefresh_test.go#L139" title="internal/component/bgp/message/routerefresh_test.go" target="_blank" rel="noopener"><code>TestRouteRefreshSubtypes</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_request_without_capability_test.go#L35" title="internal/component/bgp/reactor/rfc7313_request_without_capability_test.go" target="_blank" rel="noopener"><code>TestRFC7313RequestFromPeerWithoutCapabilityGetsNoBoRR</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_marker_refused_test.go#L31" title="internal/component/bgp/plugins/rib/rfc7313_refresh_marker_refused_test.go" target="_blank" rel="noopener"><code>TestRefreshFailsWhenMarkerDoesNotLeave</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/refresh-on-peer-rib-does-not-feed.ci#L16" title="test/plugin/refresh-on-peer-rib-does-not-feed.ci" target="_blank" rel="noopener"><code>refresh-on-peer-rib-does-not-feed.ci</code></a></span></div>
-</div><p class="rfc-mark"><strong>{partial}:</strong> tested &#34;the speaker MUST send a BoRR message&#34;; gap &#34;in response to&#34;; the split is by outcome, not by clause: the BoRR comes first whenever its send succeeds. internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.replayLegacyRefresh, which answers a request from a peer bgp-rib does not serve as selecting owner, ignores every BoRR failure that does not end the session and sends the routes, and the EoRR once they settle, without the BoRR. On a Graceful Restart session, ze&#39;s own refusal of a BoRR before it has sent the family&#39;s EoR is one such failure. The other two producers, selectedDispatch.refreshStep and Reactor.ResendDirectAndConfiguredForPeer, send no route when the BoRR fails. When ze did not advertise the capability, it did not advertise Route Refresh either (one setting controls both), so RFC 2918 Section 4 does not let the peer ask</p><p class="rfc-mark"><strong>Partial test coverage:</strong> Tests and fault test records cover only the part marked Tested; they do not verify the whole requirement. enforced (INVALID: enforced on partial scope; zero whole-requirement credit), stale-requirement. Independent re-judgment against RFC 7313 Section 4 (standards/rfc/full/rfc7313.txt: &#39;Before the speaker starts a route refresh that is either initiated locally, or in response to a &#34;normal route refresh request&#34; from the peer, the speaker MUST send a BoRR message.&#39;), the row&#39;s {single-polarity: positive} annotation and standards/rfc/discrimination/rfc7313/RFC7313-4-1.json, after commit 2389f7a306 changed Session.handleRouteRefresh&#39;s gate to &#39;rr.Subtype != RouteRefreshNormal&#39; with no capability test (processValidatedMessage now hands it the body normalizeReceivedRouteRefresh made). config_capabilities.go advertises EnhancedRouteRefresh with RouteRefresh, so the old mutual test and the peer-advertised normalization agree on every reachable configuration: a normal request from a capability-70 peer still reaches ResendDirectAndConfiguredForPeer, which brackets with BoRR, and a received BoRR still answers nothing. All five tagged units are byte-identical; TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer still asserts the exact wire order [borr, route, eorr] for a normal request and no output for a received BoRR, and the bgp-rib tests still assert BoRR before routes on both refresh producers. The annotation still holds: neither producer has an input that selects a re-advertisement without the BoRR. Verdict remains enforced.</p></td>
+</div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7313-4-2">RFC7313-4-2</code></td><td colspan="3"><span class="rfc-subject">After the speaker completes the re-advertisement of the entire Adj-RIB-Out to the peer, it MUST send an EoRR message. (§4)</span></td></tr>
 <tr><td></td>
 <td>MUST</td>
 <td>4 - Operation</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7313-4-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_rib_source_readvertise_test.go#L340" title="internal/component/bgp/plugins/rib/rfc7313_rib_source_readvertise_test.go" target="_blank" rel="noopener"><code>TestExcludingOwnerResendRetriesOwedPrefix</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_readvertise_selected_test.go#L704" title="internal/component/bgp/reactor/reactor_readvertise_selected_test.go" target="_blank" rel="noopener"><code>TestRFC2545SelectedRefreshOnFlip</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_sequence_test.go#L149" title="internal/component/bgp/plugins/rib/rfc7313_sequence_test.go" target="_blank" rel="noopener"><code>TestRFC7313BoRRRoutesEoRRInOneSequence</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_refresh_order_test.go#L79" title="internal/component/bgp/reactor/rfc7313_refresh_order_test.go" target="_blank" rel="noopener"><code>TestRFC7313EoRRFollowsTheRoutesItCloses</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go#L93" title="internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go" target="_blank" rel="noopener"><code>TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_test.go#L65" title="internal/component/bgp/plugins/rib/rfc7313_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBracketsReadvertisementWithBoRRAndEoRR</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_test.go#L66" title="internal/component/bgp/plugins/rib/rfc7313_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBracketsReadvertisementWithBoRRAndEoRR</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_unsettled_test.go#L332" title="internal/component/bgp/plugins/rib/rfc7313_refresh_unsettled_test.go" target="_blank" rel="noopener"><code>TestRefreshEndWaitsForOwedPrefix</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_unsettled_test.go#L454" title="internal/component/bgp/plugins/rib/rfc7313_refresh_unsettled_test.go" target="_blank" rel="noopener"><code>TestRefreshWithoutFilterAnswerSendsNoEoRR</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/routerefresh_test.go#L142" title="internal/component/bgp/message/routerefresh_test.go" target="_blank" rel="noopener"><code>TestRouteRefreshSubtypes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_rib_source_readvertise_test.go#L409" title="internal/component/bgp/plugins/rib/rfc7313_rib_source_readvertise_test.go" target="_blank" rel="noopener"><code>TestExcludingOwnerResendGoesOnAfterFailure</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_rib_source_readvertise_test.go#L341" title="internal/component/bgp/plugins/rib/rfc7313_rib_source_readvertise_test.go" target="_blank" rel="noopener"><code>TestExcludingOwnerResendRetriesOwedPrefix</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_refresh_order_test.go#L81" title="internal/component/bgp/reactor/rfc7313_refresh_order_test.go" target="_blank" rel="noopener"><code>TestRFC7313EoRRFollowsTheRoutesItCloses</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_unsettled_test.go#L333" title="internal/component/bgp/plugins/rib/rfc7313_refresh_unsettled_test.go" target="_blank" rel="noopener"><code>TestRefreshEndWaitsForOwedPrefix</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_unsettled_test.go#L455" title="internal/component/bgp/plugins/rib/rfc7313_refresh_unsettled_test.go" target="_blank" rel="noopener"><code>TestRefreshWithoutFilterAnswerSendsNoEoRR</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/refresh-on-peer-rib-does-not-feed.ci#L17" title="test/plugin/refresh-on-peer-rib-does-not-feed.ci" target="_blank" rel="noopener"><code>refresh-on-peer-rib-does-not-feed.ci</code></a></span></div>
-</div></td>
+</div><p class="rfc-mark"><strong>{partial}:</strong> tested &#34;it MUST send an EoRR message&#34;; gap &#34;After the speaker completes the re-advertisement of the entire Adj-RIB-Out to the peer&#34;; the split is by case, not by clause: after its process is started again, bgp-rib joins the running sessions and does not learn which configured and direct routes Ze sent before, so internal/component/bgp/plugins/rib/rib_selected_refresh.go::selectedDispatch.refreshStep cannot tell whether the re-advertisement is complete. While bgp-rib has applied no sent event of the session as late as the UPDATE that the BoRR names, a refresh ends without an EoRR and none is owed, also toward a neighbor that was sent every route again. Once it has applied one, the EoRR leaves although those configured and direct routes were not sent again, and the neighbor removes them. plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-client-copies-out-of-step.md, G-7, owns it</p><p class="rfc-mark"><strong>Partial test coverage:</strong> Tests and fault test records cover only the part marked Tested; they do not verify the whole requirement. partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Independent re-judgement 2026-12-31 of the uncommitted working tree, by reading; no test was run. RFC 7313 Section 4. Tested &#34;it MUST send an EoRR message&#34;; Gap &#34;After the speaker completes the re-advertisement of the entire Adj-RIB-Out to the peer&#34;; producer internal/component/bgp/plugins/rib/rib_selected_refresh.go::selectedDispatch.refreshStep. The gap is still there. attachReplacedProcess tells a restarted bgp-rib nothing of the configured and direct routes sent before. While no late enough sent event is applied, endUnrecordedRefresh sends no EoRR and owes none on such a session; after one, refreshStep sends the EoRR without those routes. plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-client-copies-out-of-step.md owns it as G-7, and is a skeleton with no fix written. What changed is text: finishRefresh, resendExcludedFamily, endUnrecordedRefresh and handleRouteRefresh pass the network instance to the command that a log line or an error names. The conditions for the EoRR are the same, and refreshAnswerError wraps the error, so errors.Is still finds errRefreshUnanswered. The tagged tests are unchanged and prove Tested: one EoRR, last, on both bgp-rib rails, the selecting owner, the reactor and the wire, and none while a route is owed, unanswered or refused. Every tag has a mutant record. The late sent event has only untagged tests (rib_refresh_sent_order_test.go).</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7313-4-3">RFC7313-4-3</code></td><td colspan="3"><span class="rfc-subject">In processing a ROUTE-REFRESH message from a peer, the BGP speaker MUST examine the &#34;message subtype&#34; field of the message and take the appropriate actions. (§4)</span></td></tr>
 <tr><td></td>
@@ -491,7 +502,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go#L64" title="internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go" target="_blank" rel="noopener"><code>TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go#L179" title="internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go" target="_blank" rel="noopener"><code>TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_received_set_test.go#L380" title="internal/component/bgp/reactor/rfc7313_received_set_test.go" target="_blank" rel="noopener"><code>TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet</code></a></span></div>
-</div><p class="rfc-mark"><strong>{partial}:</strong> tested &#34;it MUST mark&#34;; gap &#34;all the routes with the given Address Family Identifier and Subsequent Address Family Identifier&#34;; the split is by store, not by clause: bgp-rib and the session&#39;s received route set mark the family stale, and the tests prove those two; bgp-adj-rib-in holds its own copy of the peer&#39;s routes and marks none of them, because internal/component/bgp/plugins/adj_rib_in/rib.go::AdjRIBInManager.dispatch and the structured event handler beside it treat a BoRR as an event that does not change Adj-RIB-In</p><p class="rfc-mark"><strong>Partial test coverage:</strong> Tests and fault test records cover only the part marked Tested; they do not verify the whole requirement. enforced (INVALID: enforced on partial scope; zero whole-requirement credit), stale-requirement. Independent re-judgment against RFC 7313 Section 4 (standards/rfc/full/rfc7313.txt: &#39;When a BGP speaker receives a BoRR message from a peer, it MUST mark all the routes with the given Address Family Identifier and Subsequent Address Family Identifier, &lt;AFI, SAFI&gt; [RFC2918], from that peer as stale.&#39;, scoped by &#39;applicable only if a BGP speaker has received the &#34;Enhanced Route Refresh Capability&#34; from a peer&#39;). Since the last verdict, TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale changed only by dropping the local-AS argument from six insertSelectedRoute calls (commit f6df6a226f, already in HEAD, no working-tree diff); every assertion (all peer 1 IPv4 routes stale on BoRR, peer 1 IPv6, peer 2 IPv4 and a subtype-0 refresh left fresh, on the structured and JSON rails) is intact. New negative TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet drives ReadAndProcess through the peer&#39;s own receiver and asserts, from a peer without capability 70, a third octet of 1 delivered as subtype 0 (&#39;type&#39;:&#39;refresh&#39;), no RefreshBegin import observation and no route moved into the session&#39;s stale set; its paired arm with capability 70 asserts &#39;borr&#39;, RefreshBegin and both routes moved, so the negative cannot pass on a receiver that ignores every BoRR. That isolates the capability scope and proves the session&#39;s received route set (applyReceivedRefreshMarker, markStale) moves with bgp-rib. TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR still pins the normalization. Verdict remains enforced.</p></td>
+</div><p class="rfc-mark"><strong>{partial}:</strong> tested &#34;it MUST mark&#34;; gap &#34;all the routes with the given Address Family Identifier and Subsequent Address Family Identifier&#34;; the split is by store, not by clause: bgp-rib and the session&#39;s received route set mark the family stale, and the tests prove those two; bgp-adj-rib-in holds its own copy of the peer&#39;s routes and marks none of them, because internal/component/bgp/plugins/adj_rib_in/rib.go::AdjRIBInManager.dispatch and the structured event handler beside it treat a BoRR as an event that does not change Adj-RIB-In</p><p class="rfc-mark"><strong>Partial test coverage:</strong> Tests and fault test records cover only the part marked Tested; they do not verify the whole requirement. partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Partial audit against RFC 7313 Section 4: Tested &#34;it MUST mark&#34; (bgp-rib and the session&#39;s received route set mark the family stale); Gap &#34;all the routes with the given Address Family Identifier and Subsequent Address Family Identifier&#34; (bgp-adj-rib-in holds its own copy of the peer&#39;s routes and marks none of them because internal/component/bgp/plugins/adj_rib_in/rib.go::AdjRIBInManager.dispatch and adjRIBHost.handleStructuredEvents treat EventKindBoRR as no-op). Within the Tested scope, all four audit questions pass: (1) TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale asserts RFC §4 stale marking on both structured and JSON rails (and identical-attribute re-advertisement clearing stale) and TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet proves Session.ReadAndProcess -&gt; normalizeReceivedRouteRefresh -&gt; applyReceivedRefreshMarker moves the session&#39;s received route set to stale; (2) exact StaleLevel and stale-set cardinality assertions would fail on non-compliance, backed by mutant records against handleBoRRForPeer and normalizeReceivedRouteRefresh; (3) clean isolated routes and 4-octet frames avoid confounding rules; (4) covers stale marking and Cap-70 scoping for bgp-rib and the session set, with distinct positive (BoRR with Cap 70) and negative (wrong family, wrong peer, subtype 0, and non-Cap-70 reserved octet in TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR and TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet) polarities.</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7313-4-5">RFC7313-4-5</code></td><td colspan="3"><span class="rfc-subject">When a BGP speaker receives an EoRR message from a peer, it MUST immediately remove any routes from the peer that are still marked as stale for that &lt;AFI, SAFI&gt;. (§4)</span></td></tr>
 <tr><td></td>
@@ -501,7 +512,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go#L65" title="internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go" target="_blank" rel="noopener"><code>TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go#L66" title="internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go" target="_blank" rel="noopener"><code>TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_received_set_test.go#L381" title="internal/component/bgp/reactor/rfc7313_received_set_test.go" target="_blank" rel="noopener"><code>TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet</code></a></span></div>
-</div><p class="rfc-mark"><strong>{partial}:</strong> tested &#34;it MUST immediately remove&#34;; gap &#34;any routes from the peer that are still marked as stale for that &lt;AFI, SAFI&gt;&#34;; the split is by store, not by clause: bgp-rib and the session&#39;s received route set remove the stale routes, and the tests prove those two; bgp-adj-rib-in keeps them, because internal/component/bgp/plugins/adj_rib_in/rib.go::AdjRIBInManager.dispatch and the structured event handler beside it ignore an EoRR, and AdjRIBInManager.walkReplayRoutes then replays such a route to a bgp-rs or bgp-rr client that connects later</p><p class="rfc-mark"><strong>Partial test coverage:</strong> Tests and fault test records cover only the part marked Tested; they do not verify the whole requirement. enforced (INVALID: enforced on partial scope; zero whole-requirement credit), stale-requirement. Independent re-judgment against RFC 7313 Section 4 (standards/rfc/full/rfc7313.txt: &#39;When a BGP speaker receives an EoRR message from a peer, it MUST immediately remove any routes from the peer that are still marked as stale for that &lt;AFI, SAFI&gt;.&#39;). TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale changed only by dropping the local-AS argument from insertSelectedRoute (commit f6df6a226f, in HEAD); its assertions (still-stale pDrop and pBackup removed at once on EoRR, pDrop withdrawn from Loc-RIB with BestChangeWithdraw, pBackup failing over to peer 2, refreshed pKeep and stale sibling family and peer routes kept, an EoRR with no BoRR ignored) are intact. New negative TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet asserts that from a peer without capability 70 a third octet of 2 is delivered as subtype 0, raises no RefreshEnd and leaves routes-received at 2, while its capability-70 arm asserts &#39;eorr&#39;, RefreshEnd and routes-received falling to 0, so the session&#39;s received route set (purgeStale) removes the stale routes immediately as bgp-rib does and the negative cannot pass vacuously. Verdict remains enforced.</p></td>
+</div><p class="rfc-mark"><strong>{partial}:</strong> tested &#34;it MUST immediately remove&#34;; gap &#34;any routes from the peer that are still marked as stale for that &lt;AFI, SAFI&gt;&#34;; the split is by store, not by clause: bgp-rib and the session&#39;s received route set remove the stale routes, and the tests prove those two; bgp-adj-rib-in keeps them, because internal/component/bgp/plugins/adj_rib_in/rib.go::AdjRIBInManager.dispatch and the structured event handler beside it ignore an EoRR, and AdjRIBInManager.walkReplayRoutes then replays such a route to a bgp-rs or bgp-rr client that connects later</p><p class="rfc-mark"><strong>Partial test coverage:</strong> Tests and fault test records cover only the part marked Tested; they do not verify the whole requirement. partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Independent re-judgment of partial RFC 7313 Section 4 EoRR stale-purge requirement after commit fc4cbd100f wrapped RIBManager.handleEoRRForPeer election publishing in beginForkedBatch/publishElected (still flushed synchronously before return). Verified against HEAD that the annotation matches reality: Tested &#34;it MUST immediately remove&#34; (bgp-rib and the session received route set immediately purge stale routes); Gap &#34;any routes from the peer that are still marked as stale for that &lt;AFI, SAFI&gt;&#34; (bgp-adj-rib-in retains and replays them because Producer internal/component/bgp/plugins/adj_rib_in/rib.go::AdjRIBInManager.dispatch and adjRIBHost.handleStructuredEvents ignore EventKindEoRR, and AdjRIBInManager.walkReplayRoutes replays unpurged routes to bgp-rs/bgp-rr clients). Within the Tested scope, all four audit questions pass: TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale proves immediate Adj-RIB-In purge, Loc-RIB withdrawal with BestChangeWithdraw, and backup failover on structured and JSON rails while preserving refreshed routes, simultaneously-stale sibling family and sibling peer routes, and unsolicited EoRR without prior BoRR; TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet proves the capability-70 boundary and session received route set purge (dropping routes-received from 2 to 0 with cap 70 and leaving it at 2 without cap 70). Backed by 3 mutant discrimination records. Verdict remains partial while the {partial} gap stands.</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7313-5-1">RFC7313-5-1</code></td><td colspan="3"><span class="rfc-subject">If the length, excluding the fixed-size message header, of the received ROUTE-REFRESH message with Message Subtype 1 and 2 is not 4, then the BGP speaker MUST send a NOTIFICATION message with the Error Code of &#34;ROUTE-REFRESH Message Error&#34; and the subcode of &#34;Invalid Message Length&#34;. (§5)</span></td></tr>
 <tr><td></td>
@@ -545,8 +556,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>4 - Operation</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7313-4-6">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go#L80" title="internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go" target="_blank" rel="noopener"><code>TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go#L132" title="internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_before_peer_up_test.go#L54" title="internal/component/bgp/plugins/rib/rfc7313_refresh_before_peer_up_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBeforePeerUpIsAnsweredAfterEndOfRIB</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_before_peer_up_test.go#L134" title="internal/component/bgp/plugins/rib/rfc7313_refresh_before_peer_up_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBeforePeerUpWithoutSelectingOwner</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go#L41" title="internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go" target="_blank" rel="noopener"><code>TestRFC7313TxBoRRBlockedBeforeEoRWhenGRSupported</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go#L81" title="internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go" target="_blank" rel="noopener"><code>TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go#L133" title="internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go#L42" title="internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go" target="_blank" rel="noopener"><code>TestRFC7313TxBoRRBlockedBeforeEoRWhenGRSupported</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/gr-refresh-during-update-delay-forked.ci#L11" title="test/plugin/gr-refresh-during-update-delay-forked.ci" target="_blank" rel="noopener"><code>gr-refresh-during-update-delay-forked.ci</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/gr-refresh-during-update-delay.ci#L12" title="test/plugin/gr-refresh-during-update-delay.ci" target="_blank" rel="noopener"><code>gr-refresh-during-update-delay.ci</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/refresh-before-end-of-rib.ci#L14" title="test/plugin/refresh-before-end-of-rib.ci" target="_blank" rel="noopener"><code>refresh-before-end-of-rib.ci</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7313-4-7">RFC7313-4-7</code></td><td colspan="3"><span class="rfc-subject">A BGP speaker that has received the Graceful Restart Capability from its neighbor MUST ignore any BoRRs for an &lt;AFI, SAFI&gt; from the neighbor before the speaker receives the EoR for the given &lt;AFI, SAFI&gt; from the neighbor. (§4)</span></td></tr>
@@ -639,13 +659,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <table class="rfc-table">
 <thead><tr><th>Requirement</th><th>State</th><th>Reason</th></tr></thead>
 <tbody>
-<tr><td><a href="#rfc7313-4-13"><code>RFC7313-4-13</code></a> Before the speaker starts a route refresh that is either initiated locally (§4)</td>
+<tr><td><a href="#rfc7313-4-2"><code>RFC7313-4-2</code></a> After the speaker completes the re-advertisement of the entire Adj-RIB-Out to the peer, it MUST send an EoRR message. (§4)</td>
 <td>{partial}, Partial test coverage</td>
-<td>tested &#34;a route refresh that is either initiated locally&#34;; gap &#34;Before the speaker starts&#34;; the split is by outcome, not by clause: the BoRR comes first whenever its send succeeds. On a peer bgp-rib does not serve as selecting owner, clear bgp rib out and request bgp reset peer-group soft out &lt;group&gt; &lt;afi&gt; &lt;safi&gt; (through RIBManager.replayBound) both reach internal/component/bgp/plugins/rib/rib_commands.go::RIBManager.resendFamiliesBracketed, which ignores every BoRR failure that does not end the session and sends the routes and the EoRR without the BoRR. On a Graceful Restart session, ze&#39;s own refusal of a BoRR before it has sent the family&#39;s EoR is one such failure. A refresh toward a peer that sent capability 70 when ze did not advertise it carries no marker, and that is not a gap: the peer received no capability, so Section 4 does not apply to it and it would read each marker as an RFC 2918 request</td>
-</tr>
-<tr><td><a href="#rfc7313-4-1"><code>RFC7313-4-1</code></a> or in response to a &#34;normal route refresh request&#34; from the peer, the speaker MUST send a BoRR message. (§4)</td>
-<td>{partial}, Partial test coverage</td>
-<td>tested &#34;the speaker MUST send a BoRR message&#34;; gap &#34;in response to&#34;; the split is by outcome, not by clause: the BoRR comes first whenever its send succeeds. internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.replayLegacyRefresh, which answers a request from a peer bgp-rib does not serve as selecting owner, ignores every BoRR failure that does not end the session and sends the routes, and the EoRR once they settle, without the BoRR. On a Graceful Restart session, ze&#39;s own refusal of a BoRR before it has sent the family&#39;s EoR is one such failure. The other two producers, selectedDispatch.refreshStep and Reactor.ResendDirectAndConfiguredForPeer, send no route when the BoRR fails. When ze did not advertise the capability, it did not advertise Route Refresh either (one setting controls both), so RFC 2918 Section 4 does not let the peer ask</td>
+<td>tested &#34;it MUST send an EoRR message&#34;; gap &#34;After the speaker completes the re-advertisement of the entire Adj-RIB-Out to the peer&#34;; the split is by case, not by clause: after its process is started again, bgp-rib joins the running sessions and does not learn which configured and direct routes Ze sent before, so internal/component/bgp/plugins/rib/rib_selected_refresh.go::selectedDispatch.refreshStep cannot tell whether the re-advertisement is complete. While bgp-rib has applied no sent event of the session as late as the UPDATE that the BoRR names, a refresh ends without an EoRR and none is owed, also toward a neighbor that was sent every route again. Once it has applied one, the EoRR leaves although those configured and direct routes were not sent again, and the neighbor removes them. plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-client-copies-out-of-step.md, G-7, owns it</td>
 </tr>
 <tr><td><a href="#rfc7313-4-4"><code>RFC7313-4-4</code></a> When a BGP speaker receives a BoRR message from a peer, it MUST mark all the routes with the given Address Family Identifier and Subsequent Address Family Identifier, &lt;AFI, SAFI&gt; [RFC2918], from that peer as stale. (§4)</td>
 <td>{partial}, Partial test coverage</td>
@@ -663,8 +679,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior. A requirement the Linux kernel or a library Ze uses performs needs no such record.</p>
 <h3><a href="#rfc7313-4-13"><code>RFC7313-4-13</code></a></h3>
 <p>Before the speaker starts a route refresh that is either initiated locally (§4)</p>
-<p>Records cover only part of this requirement: tested &#34;a route refresh that is either initiated locally&#34;; gap &#34;Before the speaker starts&#34;; the split is by outcome, not by clause: the BoRR comes first whenever its send succeeds. On a peer bgp-rib does not serve as selecting owner, clear bgp rib out and request bgp reset peer-group soft out &lt;group&gt; &lt;afi&gt; &lt;safi&gt; (through RIBManager.replayBound) both reach internal/component/bgp/plugins/rib/rib_commands.go::RIBManager.resendFamiliesBracketed, which ignores every BoRR failure that does not end the session and sends the routes and the EoRR without the BoRR. On a Graceful Restart session, ze&#39;s own refusal of a BoRR before it has sent the family&#39;s EoR is one such failure. A refresh toward a peer that sent capability 70 when ze did not advertise it carries no marker, and that is not a gap: the peer received no capability, so Section 4 does not apply to it and it would read each marker as an RFC 2918 request; they do not verify the whole requirement.</p>
-<p><strong>Audit verdict:</strong> enforced (INVALID: enforced on partial scope; zero whole-requirement credit), stale-requirement. Independent re-judgment against RFC 7313 Section 4 (standards/rfc/full/rfc7313.txt: &#39;Before the speaker starts a route refresh that is either initiated locally, ... the speaker MUST send a BoRR message.&#39;, scoped to a peer that sent capability 70). TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes changed in commits 64cfbe2ee4 and f6df6a226f (in HEAD, no working-tree diff): every &#39;clear bgp rib out&#39; call now passes the family as &#39;family &lt;afi/safi&gt;&#39;, the grammar clearOutFamilyArg parses, and the peers-count checks now assert the map type before reading it. Both are mechanical; the positives still assert BoRR -&gt; route -&gt; EoRR once on the legacy SENT-backed and the ordinary selectedDispatch destinations, and the negatives (non-matching selector, ipv4/multicast with no Adj-RIB-Out routes, down peer) still assert zero peers and no marker. The ipv4/multicast negative stays isolated: a parser that ignored the family would emit the ipv4/unicast routes and go red. TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer is unchanged and still asserts [borr, route, eorr] for a capability-70 peer and [route] for a peer without it. Verdict remains enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against RFC 7313 Section 4 (locally initiated route refresh MUST send BoRR before re-advertising Adj-RIB-Out routes, scoped to peers that advertised capability 70). All four tagged units pass the four audit questions: TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes proves clear bgp rib out emits [BoRR, routes, EoRR] once on both legacy SENT-backed (resendFamiliesBracketed) and ordinary (selectedDispatch.requestLocalRefresh) destinations with no duplicate legacy dispatch, and proves negatives (non-matching selector, empty ipv4/multicast family, down peer) emit nothing; TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt proves postponed clear bgp rib out and peer-group soft reset start with BoRR once EoR is sent; TestRefreshFailsWhenMarkerDoesNotLeave proves a refused BoRR on clear bgp rib out or peer-group soft reset sends zero routes and zero EoRR and reports failure; TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer proves ResendRIBFromDisabledPeers emits [borr, route, eorr] to an Enhanced RR peer and [route] with no BoRR/EoRR to a peer without capability 70. Backed by 6 mutant discrimination records. Verdict remains enforced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -672,120 +687,175 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go#L266" title="internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go" target="_blank" rel="noopener"><code>TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_marker_refused_test.go#L32" title="internal/component/bgp/plugins/rib/rfc7313_refresh_marker_refused_test.go" target="_blank" rel="noopener"><code>TestRefreshFailsWhenMarkerDoesNotLeave</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go#L95" title="internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go" target="_blank" rel="noopener"><code>TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go#L265" title="internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go" target="_blank" rel="noopener"><code>TestRFC7313LocallyInitiatedRouteRefreshSendsBoRRBeforeRoutes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go#L135" title="internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go#L94" title="internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go" target="_blank" rel="noopener"><code>TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc7313-4-1"><code>RFC7313-4-1</code></a></h3>
 <p>or in response to a &#34;normal route refresh request&#34; from the peer, the speaker MUST send a BoRR message. (§4)</p>
-<p>Records cover only part of this requirement: tested &#34;the speaker MUST send a BoRR message&#34;; gap &#34;in response to&#34;; the split is by outcome, not by clause: the BoRR comes first whenever its send succeeds. internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.replayLegacyRefresh, which answers a request from a peer bgp-rib does not serve as selecting owner, ignores every BoRR failure that does not end the session and sends the routes, and the EoRR once they settle, without the BoRR. On a Graceful Restart session, ze&#39;s own refusal of a BoRR before it has sent the family&#39;s EoR is one such failure. The other two producers, selectedDispatch.refreshStep and Reactor.ResendDirectAndConfiguredForPeer, send no route when the BoRR fails. When ze did not advertise the capability, it did not advertise Route Refresh either (one setting controls both), so RFC 2918 Section 4 does not let the peer ask; they do not verify the whole requirement.</p>
-<p><strong>Audit verdict:</strong> enforced (INVALID: enforced on partial scope; zero whole-requirement credit), stale-requirement. Independent re-judgment against RFC 7313 Section 4 (standards/rfc/full/rfc7313.txt: &#39;Before the speaker starts a route refresh that is either initiated locally, or in response to a &#34;normal route refresh request&#34; from the peer, the speaker MUST send a BoRR message.&#39;), the row&#39;s {single-polarity: positive} annotation and standards/rfc/discrimination/rfc7313/RFC7313-4-1.json, after commit 2389f7a306 changed Session.handleRouteRefresh&#39;s gate to &#39;rr.Subtype != RouteRefreshNormal&#39; with no capability test (processValidatedMessage now hands it the body normalizeReceivedRouteRefresh made). config_capabilities.go advertises EnhancedRouteRefresh with RouteRefresh, so the old mutual test and the peer-advertised normalization agree on every reachable configuration: a normal request from a capability-70 peer still reaches ResendDirectAndConfiguredForPeer, which brackets with BoRR, and a received BoRR still answers nothing. All five tagged units are byte-identical; TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer still asserts the exact wire order [borr, route, eorr] for a normal request and no output for a received BoRR, and the bgp-rib tests still assert BoRR before routes on both refresh producers. The annotation still holds: neither producer has an input that selects a re-advertisement without the BoRR. Verdict remains enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2026-12-31 of the uncommitted working tree, by reading; no test was run. RFC 7313 Section 4: a BoRR before the answer to a normal route refresh request, for a peer that sent capability 70. In the cited code beginRefresh now gives logRefreshFailure the network instance, and handleRouteRefresh adds repair text to a logged error. openRefresh and sendEngineRefreshMarker still ask for the BoRR first, and no route follows a refused one. TestRFC7313BoRRRoutesEoRRInOneSequence requires the BoRR first on both event rails, the rib-from-disable test and refresh-on-peer-rib-does-not-feed.ci read the order on the wire, a refused BoRR lets no route and no EoRR leave, and a peer without capability 70 gets the route alone. Every tag has a mutant record. Limits: no tag of this row drives refreshStep of the selecting owner; TestRFC2545SelectedRefreshOnFlip, tagged for RFC7313-4-2, requires one BoRR there.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_marker_refused_test.go#L31" title="internal/component/bgp/plugins/rib/rfc7313_refresh_marker_refused_test.go" target="_blank" rel="noopener"><code>TestRefreshFailsWhenMarkerDoesNotLeave</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_request_without_capability_test.go#L35" title="internal/component/bgp/reactor/rfc7313_request_without_capability_test.go" target="_blank" rel="noopener"><code>TestRFC7313RequestFromPeerWithoutCapabilityGetsNoBoRR</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/routerefresh_test.go#L139" title="internal/component/bgp/message/routerefresh_test.go" target="_blank" rel="noopener"><code>TestRouteRefreshSubtypes</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go#L134" title="internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_sequence_test.go#L146" title="internal/component/bgp/plugins/rib/rfc7313_sequence_test.go" target="_blank" rel="noopener"><code>TestRFC7313BoRRRoutesEoRRInOneSequence</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_test.go#L63" title="internal/component/bgp/plugins/rib/rfc7313_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBracketsReadvertisementWithBoRRAndEoRR</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_test.go#L64" title="internal/component/bgp/plugins/rib/rfc7313_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBracketsReadvertisementWithBoRRAndEoRR</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go#L92" title="internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go" target="_blank" rel="noopener"><code>TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/refresh-on-peer-rib-does-not-feed.ci#L16" title="test/plugin/refresh-on-peer-rib-does-not-feed.ci" target="_blank" rel="noopener"><code>refresh-on-peer-rib-does-not-feed.ci</code></a></td>
 <td>functional/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc7313-4-2"><code>RFC7313-4-2</code></a></h3>
 <p>After the speaker completes the re-advertisement of the entire Adj-RIB-Out to the peer, it MUST send an EoRR message. (§4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/message/routerefresh_test.go::TestRouteRefreshSubtypes, internal/component/bgp/plugins/rib/rfc7313_sequence_test.go::TestRFC7313BoRRRoutesEoRRInOneSequence, internal/component/bgp/plugins/rib/rfc7313_sequence_test.go::consumeRefreshCommand, internal/component/bgp/plugins/rib/rfc7313_sequence_test.go::consumedRefreshRoutes, internal/component/bgp/plugins/rib/rfc7313_sequence_test.go::parseRefreshCommand, internal/component/bgp/plugins/rib/rfc7313_sequence_test.go::requireBracketedReadvertisement, internal/component/bgp/plugins/rib/rfc7313_sequence_test.go::rfc7313SequencedRIB, internal/component/bgp/plugins/rib/rfc7313_test.go::TestRFC7313RefreshBracketsReadvertisementWithBoRRAndEoRR, internal/component/bgp/plugins/rib/rfc7313_test.go::rfc7313ReadyRIB, internal/component/bgp/plugins/rib/rib.go::RIBManager.handleRefresh, internal/component/bgp/plugins/rib/rib_commands.go::RIBManager.sendRoutes, internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.currentRefreshSession, internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.queueSelectedRefresh, internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.replayLegacyRefresh, internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go::RIBManager.replayConfiguredSent, internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go::ribOutEntry.configuredForSession, internal/component/bgp/plugins/rib/rib_structured.go::RIBManager.handleRefreshStructured, internal/component/bgp/plugins/rib/ribout_entry.go::RIBManager.collectRibOutRoutes, internal/component/bgp/reactor/peer_send.go::Peer.sendQueuedRefreshMarker, internal/component/bgp/reactor/peer_send.go::Peer.sendRefreshMarker, internal/component/bgp/reactor/reactor_api_forward.go::reactorAPIAdapter.sendRouteRefreshContext, internal/component/bgp/reactor/reactor_readvertise_selected_test.go::TestRFC2545SelectedRefreshOnFlip, internal/component/bgp/reactor/reactor_rib_refresh.go::Reactor.ResendDirectAndConfiguredForPeer, internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go::TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer, internal/component/bgp/reactor/rfc7313_refresh_order_test.go::TestRFC7313EoRRFollowsTheRoutesItCloses, internal/component/bgp/reactor/rfc7313_refresh_order_test.go::TestRFC7313EoRRFollowsTheRoutesItCloses#2, internal/component/bgp/reactor/rfc7313_refresh_order_test.go::answerRefresh, internal/component/bgp/reactor/rfc7313_refresh_order_test.go::refreshWireLabels, internal/component/bgp/reactor/selected_refresh.go::Session.sendEngineRefreshMarker, internal/component/bgp/reactor/session_handlers.go::Session.handleRouteRefresh, test/plugin/refresh-on-peer-rib-does-not-feed.ci moved. Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 7313 Section 4: &#34;After the speaker completes the re-advertisement of the entire Adj-RIB-Out to the peer, it MUST send an EoRR message.&#34; Stale because three cited producers changed (4844fb0172, e825c1ded0, 8bbf334691). Peer.sendRefreshMarker now takes the session its caller chose and answers ErrNotConnected when the peer has left that session; the ordering mechanism the requirement rests on is unchanged: under one p.mu hold it reads the initial-sync gate and, when the gate is closed or opQueue is non-empty, appends the marker to opQueue behind the refresh&#39;s routes, else writes it at once. Peer.sendQueuedRefreshMarker now writes through Session.sendRouteRefresh (acquireWrite, writeRouteRefreshHeld: Established, not tearing down, then writeRawPacketHeld) instead of SendRawMessage, so a marker can no longer reach a later connection of the same Session, and still counts the marker once sent. reactorAPIAdapter.sendRouteRefreshContext chooses its targets with the session captured (chooseRefreshTargets) and releases the reactor lock before writing, then sends BoRR/EoRR through sendRefreshMarker(data, session). None of these reorders an EoRR before the routes it closes. All tagged units are byte-identical: TestRFC7313EoRRFollowsTheRoutesItCloses still pins EoRR after the last route and its suppression on retirement or cancellation, and TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer still asserts [borr, route, eorr]. Verdict remains enforced; producer guard keys retained.</p>
+<p>Records cover only part of this requirement: tested &#34;it MUST send an EoRR message&#34;; gap &#34;After the speaker completes the re-advertisement of the entire Adj-RIB-Out to the peer&#34;; the split is by case, not by clause: after its process is started again, bgp-rib joins the running sessions and does not learn which configured and direct routes Ze sent before, so internal/component/bgp/plugins/rib/rib_selected_refresh.go::selectedDispatch.refreshStep cannot tell whether the re-advertisement is complete. While bgp-rib has applied no sent event of the session as late as the UPDATE that the BoRR names, a refresh ends without an EoRR and none is owed, also toward a neighbor that was sent every route again. Once it has applied one, the EoRR leaves although those configured and direct routes were not sent again, and the neighbor removes them. plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-client-copies-out-of-step.md, G-7, owns it; they do not verify the whole requirement.</p>
+<p><strong>Audit verdict:</strong> partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Independent re-judgement 2026-12-31 of the uncommitted working tree, by reading; no test was run. RFC 7313 Section 4. Tested &#34;it MUST send an EoRR message&#34;; Gap &#34;After the speaker completes the re-advertisement of the entire Adj-RIB-Out to the peer&#34;; producer internal/component/bgp/plugins/rib/rib_selected_refresh.go::selectedDispatch.refreshStep. The gap is still there. attachReplacedProcess tells a restarted bgp-rib nothing of the configured and direct routes sent before. While no late enough sent event is applied, endUnrecordedRefresh sends no EoRR and owes none on such a session; after one, refreshStep sends the EoRR without those routes. plan/release/fixes/spec-bgp-graceful-restart-rfc-defects-client-copies-out-of-step.md owns it as G-7, and is a skeleton with no fix written. What changed is text: finishRefresh, resendExcludedFamily, endUnrecordedRefresh and handleRouteRefresh pass the network instance to the command that a log line or an error names. The conditions for the EoRR are the same, and refreshAnswerError wraps the error, so errors.Is still finds errRefreshUnanswered. The tagged tests are unchanged and prove Tested: one EoRR, last, on both bgp-rib rails, the selecting owner, the reactor and the wire, and none while a route is owed, unanswered or refused. Every tag has a mutant record. The late sent event has only untagged tests (rib_refresh_sent_order_test.go).</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_unsettled_test.go#L333" title="internal/component/bgp/plugins/rib/rfc7313_refresh_unsettled_test.go" target="_blank" rel="noopener"><code>TestRefreshEndWaitsForOwedPrefix</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_unsettled_test.go#L455" title="internal/component/bgp/plugins/rib/rfc7313_refresh_unsettled_test.go" target="_blank" rel="noopener"><code>TestRefreshWithoutFilterAnswerSendsNoEoRR</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_rib_source_readvertise_test.go#L409" title="internal/component/bgp/plugins/rib/rfc7313_rib_source_readvertise_test.go" target="_blank" rel="noopener"><code>TestExcludingOwnerResendGoesOnAfterFailure</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_rib_source_readvertise_test.go#L341" title="internal/component/bgp/plugins/rib/rfc7313_rib_source_readvertise_test.go" target="_blank" rel="noopener"><code>TestExcludingOwnerResendRetriesOwedPrefix</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_refresh_order_test.go#L81" title="internal/component/bgp/reactor/rfc7313_refresh_order_test.go" target="_blank" rel="noopener"><code>TestRFC7313EoRRFollowsTheRoutesItCloses</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/routerefresh_test.go#L142" title="internal/component/bgp/message/routerefresh_test.go" target="_blank" rel="noopener"><code>TestRouteRefreshSubtypes</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_unsettled_test.go#L332" title="internal/component/bgp/plugins/rib/rfc7313_refresh_unsettled_test.go" target="_blank" rel="noopener"><code>TestRefreshEndWaitsForOwedPrefix</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_unsettled_test.go#L454" title="internal/component/bgp/plugins/rib/rfc7313_refresh_unsettled_test.go" target="_blank" rel="noopener"><code>TestRefreshWithoutFilterAnswerSendsNoEoRR</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_rib_source_readvertise_test.go#L340" title="internal/component/bgp/plugins/rib/rfc7313_rib_source_readvertise_test.go" target="_blank" rel="noopener"><code>TestExcludingOwnerResendRetriesOwedPrefix</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_sequence_test.go#L149" title="internal/component/bgp/plugins/rib/rfc7313_sequence_test.go" target="_blank" rel="noopener"><code>TestRFC7313BoRRRoutesEoRRInOneSequence</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_test.go#L65" title="internal/component/bgp/plugins/rib/rfc7313_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBracketsReadvertisementWithBoRRAndEoRR</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_test.go#L66" title="internal/component/bgp/plugins/rib/rfc7313_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBracketsReadvertisementWithBoRRAndEoRR</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_readvertise_selected_test.go#L704" title="internal/component/bgp/reactor/reactor_readvertise_selected_test.go" target="_blank" rel="noopener"><code>TestRFC2545SelectedRefreshOnFlip</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go#L93" title="internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go" target="_blank" rel="noopener"><code>TestRFC7313ReactorBracketsRefreshWithBoRRAndEoRRForRIBFromDisablePeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_refresh_order_test.go#L79" title="internal/component/bgp/reactor/rfc7313_refresh_order_test.go" target="_blank" rel="noopener"><code>TestRFC7313EoRRFollowsTheRoutesItCloses</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/refresh-on-peer-rib-does-not-feed.ci#L17" title="test/plugin/refresh-on-peer-rib-does-not-feed.ci" target="_blank" rel="noopener"><code>refresh-on-peer-rib-does-not-feed.ci</code></a></td>
 <td>functional/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc7313-4-3"><code>RFC7313-4-3</code></a></h3>
 <p>In processing a ROUTE-REFRESH message from a peer, the BGP speaker MUST examine the &#34;message subtype&#34; field of the message and take the appropriate actions. (§4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/session_test.go::TestHandleRouteRefreshBoRR, internal/component/bgp/reactor/session_test.go::TestHandleRouteRefreshEoRR, internal/component/bgp/reactor/session_test.go::TestHandleRouteRefreshUnknown moved. The differentiated action is now asserted on the RIB, which takes it. TestRFC7313SubtypeZeroStartsTheRefresh: body 00 01 00 01 on handleRefreshStructured and event kind refresh on dispatch each yield exactly BoRR, the two IPv4 routes of the Adj-RIB-Out, EoRR (requireBracketedReadvertisement, IPv6 route excluded). TestRFC7313PeerMarkersStartNoRefresh: the same up peer and Adj-RIB-Out with subtype 1 or 2 (both rails) emits nothing. Judge break (overlay, rib_structured.go: subtype != 0 widened to subtype &gt; 2) turned the new negative red and the positive green. Revert records on handleRefreshStructured both polarities. The HEAD reactor tags (NoError/Established for every subtype) remain supplementary and unrecorded. The BoRR/EoRR stale handling itself stays the {gap} rows 4-4/4-5. Independent companion-fixture rejudgment against RFC 7313 Sections 3.2, 4 and 5, every one of the six tagged entries and their assertion-producing helpers. The repaired handler fixture is Established with Enhanced Route Refresh negotiated before subtype 3, 100 and 255 inputs; the narrowed tag correctly asserts only the observed NoError behavior. It cannot by itself establish consumer-action suppression. The row&#39;s stronger subtype-action pair remains unchanged: a normal subtype 0 yields exactly the requested family&#39;s two routes bracketed by BoRR then EoRR, while peer markers 1 and 2 yield no fresh route-refresh sequence, on both DirectBridge and JSON event rails. The existing reactor marker/unknown units remain supplementary. The exact six-entry population, enforced verdict and existing separate stale-route handling gap qualifications remain unchanged; no new runtime or stale-route conformance is inferred from fixture maintenance.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. The differentiated action is now asserted on the RIB, which takes it. TestRFC7313SubtypeZeroStartsTheRefresh: body 00 01 00 01 on handleRefreshStructured and event kind refresh on dispatch each yield exactly BoRR, the two IPv4 routes of the Adj-RIB-Out, EoRR (requireBracketedReadvertisement, IPv6 route excluded). TestRFC7313PeerMarkersStartNoRefresh: the same up peer and Adj-RIB-Out with subtype 1 or 2 (both rails) emits nothing. Judge break (overlay, rib_structured.go: subtype != 0 widened to subtype &gt; 2) turned the new negative red and the positive green. Revert records on handleRefreshStructured both polarities. The HEAD reactor tags (NoError/Established for every subtype) remain supplementary and unrecorded. The BoRR/EoRR stale handling itself stays the {gap} rows 4-4/4-5. Independent companion-fixture rejudgment against RFC 7313 Sections 3.2, 4 and 5, every one of the six tagged entries and their assertion-producing helpers. The repaired handler fixture is Established with Enhanced Route Refresh negotiated before subtype 3, 100 and 255 inputs; the narrowed tag correctly asserts only the observed NoError behavior. It cannot by itself establish consumer-action suppression. The row&#39;s stronger subtype-action pair remains unchanged: a normal subtype 0 yields exactly the requested family&#39;s two routes bracketed by BoRR then EoRR, while peer markers 1 and 2 yield no fresh route-refresh sequence, on both DirectBridge and JSON event rails. The existing reactor marker/unknown units remain supplementary. The exact six-entry population, enforced verdict and existing separate stale-route handling gap qualifications remain unchanged; no new runtime or stale-route conformance is inferred from fixture maintenance.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -793,7 +863,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_subtype_action_test.go#L70" title="internal/component/bgp/plugins/rib/rfc7313_subtype_action_test.go" target="_blank" rel="noopener"><code>TestRFC7313PeerMarkersStartNoRefresh</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_handlers_test.go#L503" title="internal/component/bgp/reactor/session_handlers_test.go" target="_blank" rel="noopener"><code>TestHandleRouteRefresh_UnknownSubtype</code></a></td>
@@ -808,7 +878,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_subtype_action_test.go#L62" title="internal/component/bgp/plugins/rib/rfc7313_subtype_action_test.go" target="_blank" rel="noopener"><code>TestRFC7313SubtypeZeroStartsTheRefresh</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_test.go#L2529" title="internal/component/bgp/reactor/session_test.go" target="_blank" rel="noopener"><code>TestHandleRouteRefreshBoRR</code></a></td>
@@ -826,7 +896,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <h3><a href="#rfc7313-4-4"><code>RFC7313-4-4</code></a></h3>
 <p>When a BGP speaker receives a BoRR message from a peer, it MUST mark all the routes with the given Address Family Identifier and Subsequent Address Family Identifier, &lt;AFI, SAFI&gt; [RFC2918], from that peer as stale. (§4)</p>
 <p>Records cover only part of this requirement: tested &#34;it MUST mark&#34;; gap &#34;all the routes with the given Address Family Identifier and Subsequent Address Family Identifier&#34;; the split is by store, not by clause: bgp-rib and the session&#39;s received route set mark the family stale, and the tests prove those two; bgp-adj-rib-in holds its own copy of the peer&#39;s routes and marks none of them, because internal/component/bgp/plugins/adj_rib_in/rib.go::AdjRIBInManager.dispatch and the structured event handler beside it treat a BoRR as an event that does not change Adj-RIB-In; they do not verify the whole requirement.</p>
-<p><strong>Audit verdict:</strong> enforced (INVALID: enforced on partial scope; zero whole-requirement credit), stale-requirement. Independent re-judgment against RFC 7313 Section 4 (standards/rfc/full/rfc7313.txt: &#39;When a BGP speaker receives a BoRR message from a peer, it MUST mark all the routes with the given Address Family Identifier and Subsequent Address Family Identifier, &lt;AFI, SAFI&gt; [RFC2918], from that peer as stale.&#39;, scoped by &#39;applicable only if a BGP speaker has received the &#34;Enhanced Route Refresh Capability&#34; from a peer&#39;). Since the last verdict, TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale changed only by dropping the local-AS argument from six insertSelectedRoute calls (commit f6df6a226f, already in HEAD, no working-tree diff); every assertion (all peer 1 IPv4 routes stale on BoRR, peer 1 IPv6, peer 2 IPv4 and a subtype-0 refresh left fresh, on the structured and JSON rails) is intact. New negative TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet drives ReadAndProcess through the peer&#39;s own receiver and asserts, from a peer without capability 70, a third octet of 1 delivered as subtype 0 (&#39;type&#39;:&#39;refresh&#39;), no RefreshBegin import observation and no route moved into the session&#39;s stale set; its paired arm with capability 70 asserts &#39;borr&#39;, RefreshBegin and both routes moved, so the negative cannot pass on a receiver that ignores every BoRR. That isolates the capability scope and proves the session&#39;s received route set (applyReceivedRefreshMarker, markStale) moves with bgp-rib. TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR still pins the normalization. Verdict remains enforced.</p>
+<p><strong>Audit verdict:</strong> partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Partial audit against RFC 7313 Section 4: Tested &#34;it MUST mark&#34; (bgp-rib and the session&#39;s received route set mark the family stale); Gap &#34;all the routes with the given Address Family Identifier and Subsequent Address Family Identifier&#34; (bgp-adj-rib-in holds its own copy of the peer&#39;s routes and marks none of them because internal/component/bgp/plugins/adj_rib_in/rib.go::AdjRIBInManager.dispatch and adjRIBHost.handleStructuredEvents treat EventKindBoRR as no-op). Within the Tested scope, all four audit questions pass: (1) TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale asserts RFC §4 stale marking on both structured and JSON rails (and identical-attribute re-advertisement clearing stale) and TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet proves Session.ReadAndProcess -&gt; normalizeReceivedRouteRefresh -&gt; applyReceivedRefreshMarker moves the session&#39;s received route set to stale; (2) exact StaleLevel and stale-set cardinality assertions would fail on non-compliance, backed by mutant records against handleBoRRForPeer and normalizeReceivedRouteRefresh; (3) clean isolated routes and 4-octet frames avoid confounding rules; (4) covers stale marking and Cap-70 scoping for bgp-rib and the session set, with distinct positive (BoRR with Cap 70) and negative (wrong family, wrong peer, subtype 0, and non-Cap-70 reserved octet in TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR and TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet) polarities.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -834,22 +904,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go#L64" title="internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go" target="_blank" rel="noopener"><code>TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go#L179" title="internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go" target="_blank" rel="noopener"><code>TestRFC7313RxNonEnhancedPeerReservedOctetNotBoRR</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_received_set_test.go#L380" title="internal/component/bgp/reactor/rfc7313_received_set_test.go" target="_blank" rel="noopener"><code>TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go#L63" title="internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go" target="_blank" rel="noopener"><code>TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -857,7 +927,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <h3><a href="#rfc7313-4-5"><code>RFC7313-4-5</code></a></h3>
 <p>When a BGP speaker receives an EoRR message from a peer, it MUST immediately remove any routes from the peer that are still marked as stale for that &lt;AFI, SAFI&gt;. (§4)</p>
 <p>Records cover only part of this requirement: tested &#34;it MUST immediately remove&#34;; gap &#34;any routes from the peer that are still marked as stale for that &lt;AFI, SAFI&gt;&#34;; the split is by store, not by clause: bgp-rib and the session&#39;s received route set remove the stale routes, and the tests prove those two; bgp-adj-rib-in keeps them, because internal/component/bgp/plugins/adj_rib_in/rib.go::AdjRIBInManager.dispatch and the structured event handler beside it ignore an EoRR, and AdjRIBInManager.walkReplayRoutes then replays such a route to a bgp-rs or bgp-rr client that connects later; they do not verify the whole requirement.</p>
-<p><strong>Audit verdict:</strong> enforced (INVALID: enforced on partial scope; zero whole-requirement credit), stale-requirement. Independent re-judgment against RFC 7313 Section 4 (standards/rfc/full/rfc7313.txt: &#39;When a BGP speaker receives an EoRR message from a peer, it MUST immediately remove any routes from the peer that are still marked as stale for that &lt;AFI, SAFI&gt;.&#39;). TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale changed only by dropping the local-AS argument from insertSelectedRoute (commit f6df6a226f, in HEAD); its assertions (still-stale pDrop and pBackup removed at once on EoRR, pDrop withdrawn from Loc-RIB with BestChangeWithdraw, pBackup failing over to peer 2, refreshed pKeep and stale sibling family and peer routes kept, an EoRR with no BoRR ignored) are intact. New negative TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet asserts that from a peer without capability 70 a third octet of 2 is delivered as subtype 0, raises no RefreshEnd and leaves routes-received at 2, while its capability-70 arm asserts &#39;eorr&#39;, RefreshEnd and routes-received falling to 0, so the session&#39;s received route set (purgeStale) removes the stale routes immediately as bgp-rib does and the negative cannot pass vacuously. Verdict remains enforced.</p>
+<p><strong>Audit verdict:</strong> partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Independent re-judgment of partial RFC 7313 Section 4 EoRR stale-purge requirement after commit fc4cbd100f wrapped RIBManager.handleEoRRForPeer election publishing in beginForkedBatch/publishElected (still flushed synchronously before return). Verified against HEAD that the annotation matches reality: Tested &#34;it MUST immediately remove&#34; (bgp-rib and the session received route set immediately purge stale routes); Gap &#34;any routes from the peer that are still marked as stale for that &lt;AFI, SAFI&gt;&#34; (bgp-adj-rib-in retains and replays them because Producer internal/component/bgp/plugins/adj_rib_in/rib.go::AdjRIBInManager.dispatch and adjRIBHost.handleStructuredEvents ignore EventKindEoRR, and AdjRIBInManager.walkReplayRoutes replays unpurged routes to bgp-rs/bgp-rr clients). Within the Tested scope, all four audit questions pass: TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale proves immediate Adj-RIB-In purge, Loc-RIB withdrawal with BestChangeWithdraw, and backup failover on structured and JSON rails while preserving refreshed routes, simultaneously-stale sibling family and sibling peer routes, and unsolicited EoRR without prior BoRR; TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet proves the capability-70 boundary and session received route set purge (dropping routes-received from 2 to 0 with cap 70 and leaving it at 2 without cap 70). Backed by 3 mutant discrimination records. Verdict remains partial while the {partial} gap stands.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -865,24 +935,24 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go#L66" title="internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go" target="_blank" rel="noopener"><code>TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_received_set_test.go#L381" title="internal/component/bgp/reactor/rfc7313_received_set_test.go" target="_blank" rel="noopener"><code>TestRFC7313RxNonEnhancedPeerReservedOctetsMoveNoSet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go#L65" title="internal/component/bgp/plugins/rib/rfc7313_borr_eorr_and_local_refresh_test.go" target="_blank" rel="noopener"><code>TestRFC7313BoRRMarksStaleAndEoRRPurgesRemainingStale</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc7313-5-1"><code>RFC7313-5-1</code></a></h3>
 <p>If the length, excluding the fixed-size message header, of the received ROUTE-REFRESH message with Message Subtype 1 and 2 is not 4, then the BGP speaker MUST send a NOTIFICATION message with the Error Code of &#34;ROUTE-REFRESH Message Error&#34; and the subcode of &#34;Invalid Message Length&#34;. (§5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/reactor/session_handlers.go::Session.handleRouteRefresh moved. Independent re-judgment against RFC 7313 Section 5 (standards/rfc/full/rfc7313.txt: &#39;If the length, excluding the fixed-size message header, of the received ROUTE-REFRESH message with Message Subtype 1 and 2 is not 4, then the BGP speaker MUST send a NOTIFICATION message with the Error Code of &#34;ROUTE-REFRESH Message Error&#34; and the subcode of &#34;Invalid Message Length&#34;.&#39;, scoped by &#39;applicable only when a BGP speaker has received the &#34;Enhanced Route Refresh Capability&#34; from a peer&#39;) after commit 2389f7a306 changed Session.handleRouteRefresh and added normalizeReceivedRouteRefresh and applyReceivedRefreshMarker to processValidatedMessage. Both run after screenRouteRefresh -&gt; validateRouteRefreshLength, which still sends the 7/1 NOTIFICATION with the complete message (or 1/2 with the Length field for subtype 0, a body under 3 octets, or a peer without capability 70) and returns before any delivery; normalization touches only 4-octet bodies from a peer without capability 70, so it cannot reach a length error. All seven tagged entries are byte-identical and still assert the exact code, subcode and Data field per subtype and capability, silence for unknown subtypes at any length, and delivery for a valid 4-octet body. Verdict remains enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2026-12-31 of the uncommitted working tree, by reading; no test was run. RFC 7313 Section 5: a ROUTE-REFRESH of Message Subtype 1 or 2 whose body is not 4 octets draws ROUTE-REFRESH Message Error (7), Invalid Message Length (1), when the peer sent capability 70. Of the cited code only Session.handleRouteRefresh changed, in the error text of a warning for a valid subtype 0 request; validateRouteRefreshLength decides before that. The tests read the NOTIFICATION on the pipe: both subtypes, 3 and 5 octets, exact code, subcode and data, and no delivery. The negatives take each condition away in turn: no capability 70 and subtype 0 draw 1/2, an unknown subtype draws nothing at any length, and a 4-octet body draws nothing. Limit: only the unknown-subtype negative has a discrimination record (validateRouteRefreshLength); the two positive tests have none.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -900,7 +970,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_error_scope_test.go#L271" title="internal/component/bgp/reactor/rfc7313_error_scope_test.go" target="_blank" rel="noopener"><code>TestRouteRefreshUnknownSubtypeIsIgnoredWhateverItsLength</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_error_scope_test.go#L172" title="internal/component/bgp/reactor/rfc7313_error_scope_test.go" target="_blank" rel="noopener"><code>TestRouteRefreshWellFormedWithoutCapability70DrawsNoNotification</code></a></td>
@@ -940,7 +1010,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_error_scope_test.go#L206" title="internal/component/bgp/reactor/rfc7313_error_scope_test.go" target="_blank" rel="noopener"><code>TestRouteRefreshBadLengthByMessageSubtype</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_test.go#L2383" title="internal/component/bgp/reactor/session_test.go" target="_blank" rel="noopener"><code>TestRouteRefreshInvalidLengthNotDelivered</code></a></td>
@@ -952,7 +1022,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7313-5-3"><code>RFC7313-5-3</code></a></h3>
 <p>When the BGP speaker receives a ROUTE-REFRESH message with a &#34;Message Subtype&#34; field other than 0, 1, or 2, it MUST ignore the received ROUTE-REFRESH message. (§5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/rfc7313_error_scope_test.go::TestRouteRefreshUnknownSubtypeIsIgnoredWhateverItsLength, internal/component/bgp/reactor/session_test.go::TestHandleRouteRefreshBoRR, internal/component/bgp/reactor/session_test.go::TestHandleRouteRefreshReserved, internal/component/bgp/reactor/session_test.go::TestHandleRouteRefreshUnknown moved. Forbidden: acting on a ROUTE-REFRESH whose subtype is not 0, 1 or 2. Defect fixed at the producer: screenRouteRefresh now calls routeRefreshSubtypeUnknown (peer sent capability 70), so the read path drops the message before onMessageReceived. TestRouteRefreshUnknownSubtypeNeverDelivered asserts 0 onMessageReceived and 0 onRefreshRecv, no NOTIFICATION and Established for 4-octet subtypes 3/5/42/255; negative: subtypes 0/1/2 through the same exchange are delivered once each. TestRouteRefreshUnknownSubtypeIsIgnoredWhateverItsLength extends this to wrong-length unknown subtypes (0 deliveries, no NOTIFICATION). The session_test.go units prove only no teardown.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Forbidden: acting on a ROUTE-REFRESH whose subtype is not 0, 1 or 2. Defect fixed at the producer: screenRouteRefresh now calls routeRefreshSubtypeUnknown (peer sent capability 70), so the read path drops the message before onMessageReceived. TestRouteRefreshUnknownSubtypeNeverDelivered asserts 0 onMessageReceived and 0 onRefreshRecv, no NOTIFICATION and Established for 4-octet subtypes 3/5/42/255; negative: subtypes 0/1/2 through the same exchange are delivered once each. TestRouteRefreshUnknownSubtypeIsIgnoredWhateverItsLength extends this to wrong-length unknown subtypes (0 deliveries, no NOTIFICATION). The session_test.go units prove only no teardown.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -960,7 +1030,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_reactor_b_test.go#L26" title="internal/component/bgp/reactor/rfc7313_reactor_b_test.go" target="_blank" rel="noopener"><code>TestRouteRefreshUnknownSubtypeNeverDelivered</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_test.go#L2532" title="internal/component/bgp/reactor/session_test.go" target="_blank" rel="noopener"><code>TestHandleRouteRefreshBoRR</code></a></td>
@@ -970,12 +1040,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_error_scope_test.go#L269" title="internal/component/bgp/reactor/rfc7313_error_scope_test.go" target="_blank" rel="noopener"><code>TestRouteRefreshUnknownSubtypeIsIgnoredWhateverItsLength</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_reactor_b_test.go#L25" title="internal/component/bgp/reactor/rfc7313_reactor_b_test.go" target="_blank" rel="noopener"><code>TestRouteRefreshUnknownSubtypeNeverDelivered</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_test.go#L2628" title="internal/component/bgp/reactor/session_test.go" target="_blank" rel="noopener"><code>TestHandleRouteRefreshReserved</code></a></td>
@@ -992,19 +1062,64 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7313-4-6"><code>RFC7313-4-6</code></a></h3>
 <p>For a BGP speaker that supports the BGP Graceful Restart, it MUST NOT send a BoRR for an &lt;AFI, SAFI&gt; to a neighbor before it sends the EoR for the &lt;AFI, SAFI&gt; to the neighbor. (§4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 7313 Section 4: &#34;For a BGP speaker that supports the BGP Graceful Restart, it MUST NOT send a BoRR for an &lt;AFI, SAFI&gt; to a neighbor before it sends the EoR for the &lt;AFI, SAFI&gt; to the neighbor.&#34; e825c1ded0 changed only a comment in TestRFC7313TxBoRRBlockedBeforeEoRWhenGRSupported: the direct SendRawMessage check is now described as writing the frame the way the opQueue drain does (writeRawPacketHeld). Verified at the producer: the drain now writes through Peer.sendQueuedRefreshMarker -&gt; Session.sendRouteRefresh -&gt; writeRouteRefreshHeld -&gt; writeRawPacketHeld, which runs checkRawBoRRAllowedHeld under the write path, and sendRouteRefreshContext still calls session.checkBoRRAllowed(fam) before queueing or writing a BoRR, so the comment is accurate and every BoRR sender stays gated. Capability setup, paths and assertions are unchanged: positive (localGR=true) refuses IPv4 BoRR with errBoRRBeforeEOR and writes zero BoRR frames before IPv4 EoR, also via SendRawMessage and after IPv6 EoR (per-&lt;AFI, SAFI&gt; isolation); negative shows IPv4 BoRR reaches the wire after IPv4 EoR and, with localGR=false, before EoR. Verdict remains enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2026-12-31 of the working tree, by reading; no test was run. RFC 7313 Section 4: a speaker that supports graceful restart sends no BoRR for a family before the End-of-RIB of that family. sendBoundMarker now also answers an UPDATE ID, and TestRFC7313TxBoRRBlockedBeforeEoRWhenGRSupported only drops that value; every assertion is as before. checkBoRRAllowedHeld still decides under the write lock ahead of each BoRR. The test proves the refusal on SendBoRR, SendRawMessage, SelectRefresh and sendBoundMarker, that an IPv6 End-of-RIB does not open IPv4, and that the BoRR leaves after the End-of-RIB or without graceful restart. The refresh that Ze now sends by itself when a late event comes passes the same check. The rib-from-disable test proves it for the answer of the reactor, and the .ci tests read the order on the wire. The bgp-rib unit tests answer from a stand-in for the refusal, so they prove the postponement alone. The two records of the changed test are stale.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go#L133" title="internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go#L42" title="internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go" target="_blank" rel="noopener"><code>TestRFC7313TxBoRRBlockedBeforeEoRWhenGRSupported</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go#L81" title="internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go" target="_blank" rel="noopener"><code>TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go#L132" title="internal/component/bgp/plugins/rib/rfc7313_refresh_before_end_of_rib_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBeforeEndOfRIBIsAnsweredAfterIt</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_before_peer_up_test.go#L54" title="internal/component/bgp/plugins/rib/rfc7313_refresh_before_peer_up_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBeforePeerUpIsAnsweredAfterEndOfRIB</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_before_peer_up_test.go#L134" title="internal/component/bgp/plugins/rib/rfc7313_refresh_before_peer_up_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBeforePeerUpWithoutSelectingOwner</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go#L41" title="internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go" target="_blank" rel="noopener"><code>TestRFC7313TxBoRRBlockedBeforeEoRWhenGRSupported</code></a></td>
 <td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go#L80" title="internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go" target="_blank" rel="noopener"><code>TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/gr-refresh-during-update-delay-forked.ci#L11" title="test/plugin/gr-refresh-during-update-delay-forked.ci" target="_blank" rel="noopener"><code>gr-refresh-during-update-delay-forked.ci</code></a></td>
+<td>functional/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/gr-refresh-during-update-delay.ci#L12" title="test/plugin/gr-refresh-during-update-delay.ci" target="_blank" rel="noopener"><code>gr-refresh-during-update-delay.ci</code></a></td>
+<td>functional/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/refresh-before-end-of-rib.ci#L14" title="test/plugin/refresh-before-end-of-rib.ci" target="_blank" rel="noopener"><code>refresh-before-end-of-rib.ci</code></a></td>
+<td>functional/verify</td>
 <td>revert, verified</td>
 </tr>
 </tbody>
@@ -1020,12 +1135,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go#L259" title="internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go" target="_blank" rel="noopener"><code>TestRFC7313RxBoRRIgnoredBeforeEoRFromGRPeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go#L258" title="internal/component/bgp/reactor/rfc7313_gr_eor_gate_test.go" target="_blank" rel="noopener"><code>TestRFC7313RxBoRRIgnoredBeforeEoRFromGRPeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1191,7 +1306,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 31 December 2026 13:47 UTC</span>
                 </div>
             </div>
         </footer>

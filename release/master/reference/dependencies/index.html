@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>Dependencies - Ze</title>
-        <meta name="description" content="Ze&#39;s direct Go dependencies and why each is used, with versions from go.mod: 70 packages across 9 groups." />
+        <meta name="description" content="Ze&#39;s direct Go dependencies and why each is used, with versions from go.mod: 71 packages across 9 groups." />
         <meta property="og:title" content="Dependencies - Ze" />
-        <meta property="og:description" content="Ze&#39;s direct Go dependencies and why each is used, with versions from go.mod: 70 packages across 9 groups." />
+        <meta property="og:description" content="Ze&#39;s direct Go dependencies and why each is used, with versions from go.mod: 71 packages across 9 groups." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="Dependencies - Ze" />
-        <meta name="twitter:description" content="Ze&#39;s direct Go dependencies and why each is used, with versions from go.mod: 70 packages across 9 groups." />
+        <meta name="twitter:description" content="Ze&#39;s direct Go dependencies and why each is used, with versions from go.mod: 71 packages across 9 groups." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
@@ -47,7 +47,7 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Setup</span>
     <h1 id="dependencies-title">Dependencies</h1>
-    <p>Ze uses 70 direct Go dependencies. The list and versions come from <code>go.mod</code>, and each entry explains how Ze uses that dependency, with references to the code that imports it.</p>
+    <p>Ze uses 71 direct Go dependencies. The list and versions come from <code>go.mod</code>, and each entry explains how Ze uses that dependency, with references to the code that imports it.</p>
 </div>
                 <input id="dep-search" type="search" placeholder="Filter dependencies (e.g. nftables, ssh, prometheus)..." aria-label="Filter dependencies" />
 <details class="dep-group" open>
@@ -136,7 +136,7 @@
 <tr><td><code class="concept-software">golang.org/x/vuln</code></td><td><code>v1.9.0</code></td><td><code>BSD-3-Clause</code></td><td>The Go Authors</td><td>Build-time only: govulncheck, pinned through the tools.go tracking file, which reports known vulnerabilities in the modules Ze vendors.</td></tr>
 </tbody></table></details>
 <details class="dep-group" open>
-<summary>Testing &amp; Build Tooling <span class="dep-group-count">17</span></summary>
+<summary>Testing &amp; Build Tooling <span class="dep-group-count">18</span></summary>
 <table><thead><tr><th>Module</th><th>Version</th><th>Licence</th><th>Copyright</th><th>Why we use it</th></tr></thead><tbody>
 <tr><td><code class="concept-software">github.com/google/rpmpack</code></td><td><code>v0.7.1</code></td><td><code>Apache-2.0</code></td><td>Google LLC</td><td>Builds reproducible RPM packages for Ze releases.</td></tr>
 <tr><td><code class="concept-software">github.com/cavaliergopher/cpio</code></td><td><code>v1.0.1</code></td><td><code>BSD-3-Clause</code></td><td>Ryan Armstrong</td><td>Reads the payload of the RPM packages Ze builds, in the test that checks what they install.</td></tr>
@@ -150,6 +150,7 @@
 <tr><td><code class="concept-software">github.com/gokrazy/tools</code></td><td><code>v0.0.0-20261026191944-942a8faaca93</code></td><td><code>BSD-3-Clause</code></td><td>the gokrazy authors</td><td>Drives gokrazy appliance image builds from Ze&#39;s appliance build tooling.</td></tr>
 <tr><td><code class="concept-software">github.com/gokrazy/updater</code></td><td><code>v0.0.0-20260620140544-0a84d8ab3878</code></td><td><code>BSD-3-Clause</code></td><td>the gokrazy authors</td><td>Referenced only in a regression test against Ze&#39;s own vendored update-push logic, written locally after a bug was found upstream. Not used in production.</td></tr>
 <tr><td><code class="concept-software">github.com/sivchari/gomu</code></td><td><code>v0.3.0</code></td><td><code>MIT</code></td><td>sivchari</td><td>Mutation-testing tool, run as a native Go command to advisory-score how well the test suite exercises the code. Not a build or CI gate.</td></tr>
+<tr><td><code class="concept-software">github.com/ulikunitz/xz</code></td><td><code>v0.5.18</code></td><td><code>BSD-3-Clause</code></td><td>Ulrich Kunitz</td><td>Unpacks the zig compiler that <code>./le setup install</code> downloads, which is published as a .tar.xz archive. It is part of the development tools, not of Ze.</td></tr>
 <tr><td><code class="concept-software">gopkg.in/yaml.v3</code></td><td><code>v3.0.1</code></td><td><code>MIT AND Apache-2.0</code></td><td>Kirill Simonov, Canonical Ltd</td><td>Parses GitHub Actions workflow YAML in verification tests so aliases, duplicate keys, and malformed trigger structures fail closed.</td></tr>
 <tr><td><code class="concept-software">github.com/golangci/golangci-lint/v2</code></td><td><code>v2.15.0</code></td><td><code>GPL-3.0</code></td><td>No copyright holder stated</td><td>The linter behind <code>./le go lint run</code>, pinned through the tools.go tracking file so every machine and every CI job lints with one version.</td></tr>
 <tr><td><code class="concept-software">honnef.co/go/tools</code></td><td><code>v0.8.2</code></td><td><code>MIT</code></td><td>Dominik Honnef</td><td>Staticcheck, run beside golangci-lint from the same tools.go pin, for the analyses golangci-lint does not carry.</td></tr>
@@ -370,7 +371,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:40 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:20 UTC · Updated 31 December 2026 21:09 UTC</span>
                 </div>
             </div>
         </footer>

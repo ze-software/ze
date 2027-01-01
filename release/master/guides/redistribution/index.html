@@ -76,6 +76,7 @@ mechanisms. The filters come first, and
 <li><a href="#the-export-chain-of-an-igp">The export chain of an IGP</a></li>
 <li><a href="#sources-and-destinations">Sources and Destinations</a></li>
 <li><a href="#rules-in-a-network-instance">Rules in a Network Instance</a></li>
+<li><a href="#cross-instance-route-leaking">Cross-Instance Route Leaking</a></li>
 <li><a href="#what-the-rules-wire-for-you">What the Rules Wire For You</a></li>
 <li><a href="#startup-order-does-not-decide-the-outcome">Startup Order Does Not Decide the Outcome</a></li>
 <li><a href="#when-redistribution-cannot-work">When Redistribution Cannot Work</a></li>
@@ -203,7 +204,12 @@ route. RPKI origin validation is not a chain member: configure it under
 </ol>
 <h3 id="deactivating-filters">Deactivating Filters</h3>
 <p>Default filters can be deactivated per-peer using the inline <code>inactive:</code> prefix:</p>
-<pre><code class="language-ze">bgp {
+<pre><code class="language-ze">policy {
+    loop-detection no-self-as {
+    }
+}
+
+bgp {
     router-id 192.0.2.1
     session {
         asn {
@@ -211,6 +217,19 @@ route. RPKI origin validation is not a chain member: configure it under
         }
     }
     peer special {
+        connection {
+            local {
+                ip 192.0.2.1
+            }
+            remote {
+                ip 192.0.2.2
+            }
+        }
+        session {
+            asn {
+                remote 65001
+            }
+        }
         filter {
             import {
                 filters [ inactive:no-self-as ];
@@ -349,6 +368,19 @@ bgp {
         }
     }
     peer customer {
+        connection {
+            local {
+                ip 192.0.2.254
+            }
+            remote {
+                ip 192.0.2.2
+            }
+        }
+        session {
+            asn {
+                remote 65001
+            }
+        }
         filter {
             import {
                 filters [ blackhole-to-discard ];
@@ -641,7 +673,7 @@ token first.</p>
 <tr>
 <td><code>kernel</code></td>
 <td>the kernel plugin</td>
-<td>routes another program installed in the main table of the OS FIB; a route in any other table is not imported, nor is an IPv6 route limited to a source prefix (<code>from</code>). When a prefix has several such routes, the one with the lowest metric is announced, and the prefix is withdrawn when the last one goes. When Linux drops an IPv4 route because its link went down or lost its address, it does not say so, and ze reads the table to find out. The next best route takes over within about a second, and a prefix with no other route is withdrawn within about two. Where a read of the table takes long, add for the first the time of one IPv6 read and ten times that of an IPv4 read, and for the second twice as much. Linux reports the loss of an IPv6 route, and ze follows it at once, unless <code>net.ipv6.route.skip_notify_on_dev_down</code> is 1 or <code>net.ipv4.nexthop_compat_mode</code> is 0. Ze then reads the IPv6 table after a link or next-hop change, and with the first setting also after the removal of an IPv6 address: another route takes over within the same times, with the two families exchanged, but a prefix with no other route stays announced for as long as IPv6 routes are removed during every read. With the first setting, the routes of a link that has no IPv6 address stay announced when <code>disable_ipv6</code> of that link becomes 1, until another such change. All are withdrawn when the plugin stops</td>
+<td>routes another program installed in the OS FIB of the default instance (main table <code>254</code>) or a configured <a href="#rules-in-a-network-instance">network instance</a> (that instance's table <code>1000..1999</code>); a route in an unconfigured table is not imported, nor is an IPv6 route limited to a source prefix (<code>from</code>). When a prefix has several such routes in one table, the one with the lowest metric is announced, and the prefix is withdrawn when the last one goes. When Linux drops an IPv4 route because its link went down or lost its address, it does not say so, and ze reads the table to find out. The next best route takes over within about a second, and a prefix with no other route is withdrawn within about two. Where a read of the table takes long, add for the first the time of one IPv6 read and ten times that of an IPv4 read, and for the second twice as much. Linux reports the loss of an IPv6 route, and ze follows it at once, unless <code>net.ipv6.route.skip_notify_on_dev_down</code> is 1 or <code>net.ipv4.nexthop_compat_mode</code> is 0. Ze then reads the IPv6 table after a link or next-hop change, and with the first setting also after the removal of an IPv6 address: another route takes over within the same times, with the two families exchanged, but a prefix with no other route stays announced for as long as IPv6 routes are removed during every read. With the first setting, the routes of a link that has no IPv6 address stay announced when <code>disable_ipv6</code> of that link becomes 1, until another such change. All are withdrawn when the plugin stops or when the instance is removed on reload</td>
 </tr>
 <tr>
 <td><code>isis</code>, <code>ospf</code></td>
@@ -742,10 +774,56 @@ refuses the rule and prints the command that deletes it:</p>
 </code></pre>
 <p>A <code>bgp</code>, <code>isis</code>, or <code>ospf</code> block at the top level does not help, because that protocol runs
 in the default instance.</p>
-<p>A source must have routes in an instance. Today <code>connected</code>, <code>static</code>, <code>isis</code>, and <code>ospf</code>
-do. Ze refuses every other source there, such as <code>kernel</code> or <code>as112</code>.</p>
+<p>A source must have routes in an instance. Today <code>connected</code>, <code>static</code>, <code>kernel</code>, <code>isis</code>, <code>ospf</code>, and <code>bgp</code> (<code>ibgp</code>, <code>ebgp</code>) do. Ze refuses every other source there, such as <code>as112</code>.</p>
 <!-- test: internal/component/config/loader_redistribute_instance_test.go TestRedistributeSourceWithoutInstanceRouteRefused -->
 <!-- test: internal/component/plugin/all/redistribute_parity_test.go TestInstanceRouteSourcesAreThoseThatStateThem -->
+<h3 id="cross-instance-route-leaking">Cross-Instance Route Leaking</h3>
+<p>Intra-instance <code>redistribute</code> moves routes between protocols in the same routing
+table. To leak routes across routing tables, configure an <code>import</code> block under
+<code>network</code> (importing into the <code>default</code> instance, table <code>254</code>) or under
+<code>network { instance &lt;name&gt; }</code> (importing into that instance's table):</p>
+<pre><code class="language-ze">policy {
+    statement ALLOW-V4 {
+        rule customer-range {
+            when { prefix 198.51.100.0/24; }
+            action accept;
+        }
+        default deny;
+    }
+}
+
+network {
+    import {
+        from red {
+            ipv4;
+        }
+    }
+    instance red {
+        table 1001;
+        import {
+            from default {
+                ipv4 {
+                    filters [ ALLOW-V4 ];
+                    final deny;
+                }
+                ipv6;
+            }
+        }
+    }
+}
+</code></pre>
+<p>Each <code>from &lt;instance&gt;</code> entry names <code>default</code> or a declared network instance,
+refuses self-import (<code>default</code> from <code>default</code>, <code>red</code> from <code>red</code>), and must
+enable at least one of <code>ipv4</code> or <code>ipv6</code>. An empty family container (<code>ipv4;</code> or
+<code>ipv6;</code>) accepts all unicast routes of that family from the source instance;
+adding <code>filters [ ... ]</code> requires an explicit <code>final accept;</code> or <code>final deny;</code>.</p>
+<p>Accepted routes are installed into the target instance's Loc-RIB under the
+internal non-redistributable protocol <code>vrf-leak</code> with <code>NextHopTableID</code> set to
+the source instance's table (<code>254</code> for <code>default</code>, <code>1000..1999</code> for a named
+instance) and the source route's administrative distance preserved, so next hops
+resolve in the source table without colliding with native routes in the target
+table. Re-leaking an already-leaked route (<code>NextHopTableID != 0</code>) across a
+third instance is blocked to prevent transitive leaking loops.</p>
 <h3 id="what-the-rules-wire-for-you">What the Rules Wire For You</h3>
 <p>A <code>redistribute</code> rule needs no per-peer <code>bus</code> block. Registered bus defaults
 cover both paths automatically, and each applies only when a rule uses it.</p>
@@ -831,8 +909,8 @@ and the error names what you typed:</p>
 <td>the load, <code>ze config validate</code> and a commit fail: <code>redistribute: "destination ospv3" names no protocol that receives redistributed routes</code>, then a line listing the declared destinations (read from the registry, so it is what this build carries) and the fix</td>
 </tr>
 <tr>
-<td><code>import kernel</code> in the instance <code>red</code>, or any source with no route in an instance</td>
-<td>the load, <code>ze config validate</code> and a commit fail: <code>network instance red redistribute destination bgp import kernel: the source kernel has no route in the table of a network instance</code>, with the command that deletes the rule</td>
+<td><code>import as112</code> in the instance <code>red</code>, or any source with no route in an instance</td>
+<td>the load, <code>ze config validate</code> and a commit fail: <code>network instance red redistribute destination bgp import as112: the source as112 has no route in the table of a network instance</code>, with the command that deletes the rule</td>
 </tr>
 <tr>
 <td><code>destination bgp</code> in the instance <code>red</code>, which has no <code>bgp { }</code> block of its own</td>
@@ -965,7 +1043,7 @@ reload of the rules withdraws it there again under the same admission.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 13:47 UTC</span>
                 </div>
             </div>
         </footer>

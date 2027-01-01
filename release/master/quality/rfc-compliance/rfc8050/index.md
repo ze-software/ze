@@ -178,12 +178,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMRTWinningCollisionPreservesOPEN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8050_collision_epoch_test.go#L35) | unit/verify | revert, verified |
-| negative | [`TestRFC8050MessageCallbackPreservesEncodingAndFraming`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8050_mrt_observer_test.go#L24) | unit/verify | revert, verified |
-| negative | [`TestRFC8050BGP4MPAddPathAS2Subtypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc8050_message_addpath_as2_test.go#L34) | unit/verify | revert, verified |
-| positive | [`TestMRTWinningCollisionPreservesOPEN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8050_collision_epoch_test.go#L34) | unit/verify | revert, verified |
-| positive | [`TestRFC8050MessageCallbackPreservesEncodingAndFraming`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8050_mrt_observer_test.go#L23) | unit/verify | revert, verified |
-| positive | [`TestRFC8050BGP4MPAddPathAS2Subtypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc8050_message_addpath_as2_test.go#L33) | unit/verify | revert, verified |
+| negative | [`TestMRTWinningCollisionPreservesOPEN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8050_collision_epoch_test.go#L35) | unit/verify | mutant, verified |
+| negative | [`TestRFC8050MessageCallbackPreservesEncodingAndFraming`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8050_mrt_observer_test.go#L24) | unit/verify | mutant, verified |
+| negative | [`TestRFC8050BGP4MPAddPathAS2Subtypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc8050_message_addpath_as2_test.go#L34) | unit/verify | mutant, verified |
+| positive | [`TestMRTWinningCollisionPreservesOPEN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8050_collision_epoch_test.go#L34) | unit/verify | mutant, verified |
+| positive | [`TestRFC8050MessageCallbackPreservesEncodingAndFraming`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8050_mrt_observer_test.go#L23) | unit/verify | mutant, verified |
+| positive | [`TestRFC8050BGP4MPAddPathAS2Subtypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc8050_message_addpath_as2_test.go#L33) | unit/verify | mutant, verified |
 
 ### [`RFC8050-4.1-1`](#rfc8050-4.1-1)
 
@@ -193,15 +193,15 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8050MRTSnapshotPreservesPathIDs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8050_mrt_addpath_test.go#L45) | unit/verify | revert, verified |
-| negative | [`TestRFC8050MRTDumpMixedAddPathState`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8050_mrt_dump_path_test.go#L229) | unit/verify | revert, verified |
-| negative | [`TestRIBRecordRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/mrt/mrt_test.go#L216) | unit/verify | revert, verified |
-| negative | [`TestRFC8050DumpV2AddPathStoresPathID`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc8050_dump_addpath_test.go#L39) | unit/verify | revert, verified |
-| positive | [`TestRFC8050MRTSnapshotPreservesPathIDs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8050_mrt_addpath_test.go#L40) | unit/verify | revert, verified |
-| positive | [`TestRFC8050MRTDumpDefaultConfigKeepsPathIDs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8050_mrt_dump_path_test.go#L144) | unit/verify | revert, verified |
-| positive | [`TestRIBRecordAddPathRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/mrt/mrt_test.go#L264) | unit/verify | revert, verified |
-| positive | [`TestRFC8050AddPathRIBEntryFollowsFigure1`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_layout_test.go#L167) | unit/verify | revert, verified |
-| positive | [`TestRFC8050DumpV2AddPathStoresPathID`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc8050_dump_addpath_test.go#L34) | unit/verify | revert, verified |
+| negative | [`TestRFC8050MRTSnapshotPreservesPathIDs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8050_mrt_addpath_test.go#L45) | unit/verify | mutant, verified |
+| negative | [`TestRFC8050MRTDumpMixedAddPathState`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8050_mrt_dump_path_test.go#L229) | unit/verify | mutant, verified |
+| negative | [`TestRIBRecordRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/mrt/mrt_test.go#L216) | unit/verify | mutant, verified |
+| negative | [`TestRFC8050DumpV2AddPathStoresPathID`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc8050_dump_addpath_test.go#L39) | unit/verify | mutant, verified |
+| positive | [`TestRFC8050MRTSnapshotPreservesPathIDs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8050_mrt_addpath_test.go#L40) | unit/verify | mutant, verified |
+| positive | [`TestRFC8050MRTDumpDefaultConfigKeepsPathIDs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8050_mrt_dump_path_test.go#L144) | unit/verify | mutant, verified |
+| positive | [`TestRIBRecordAddPathRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/mrt/mrt_test.go#L264) | unit/verify | mutant, verified |
+| positive | [`TestRFC8050AddPathRIBEntryFollowsFigure1`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_layout_test.go#L167) | unit/verify | mutant, verified |
+| positive | [`TestRFC8050DumpV2AddPathStoresPathID`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc8050_dump_addpath_test.go#L34) | unit/verify | mutant, verified |
 
 ### [`RFC8050-4.2-1`](#rfc8050-4.2-1)
 
@@ -211,12 +211,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8050MRTDumpLabeledGenericWithoutAddPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8050_mrt_dump_labeled_test.go#L69) | unit/verify | revert, verified |
-| negative | [`TestRFC8050MRTDumpGenericWithoutAddPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8050_mrt_dump_path_test.go#L177) | unit/verify | revert, verified |
-| negative | [`TestRIBGenericRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/mrt/mrt_test.go#L312) | unit/verify | revert, verified |
-| positive | [`TestRFC8050MRTDumpLabeledGenericWithAddPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8050_mrt_dump_labeled_test.go#L98) | unit/verify | revert, verified |
-| positive | [`TestRFC8050MRTDumpGenericWithAddPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8050_mrt_dump_path_test.go#L202) | unit/verify | revert, verified |
-| positive | [`TestRIBGenericAddPathRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/mrt/mrt_test.go#L515) | unit/verify | revert, verified |
+| negative | [`TestRFC8050MRTDumpLabeledGenericWithoutAddPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8050_mrt_dump_labeled_test.go#L69) | unit/verify | mutant, verified |
+| negative | [`TestRFC8050MRTDumpGenericWithoutAddPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8050_mrt_dump_path_test.go#L177) | unit/verify | mutant, verified |
+| negative | [`TestRIBGenericRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/mrt/mrt_test.go#L312) | unit/verify | mutant, verified |
+| positive | [`TestRFC8050MRTDumpLabeledGenericWithAddPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8050_mrt_dump_labeled_test.go#L98) | unit/verify | mutant, verified |
+| positive | [`TestRFC8050MRTDumpGenericWithAddPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8050_mrt_dump_path_test.go#L202) | unit/verify | mutant, verified |
+| positive | [`TestRIBGenericAddPathRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/mrt/mrt_test.go#L515) | unit/verify | mutant, verified |
 
 ### [`RFC8050-x-2`](#rfc8050-x-2)
 
@@ -227,7 +227,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. reju
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | positive | [`TestRIBRecordAddPathRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/mrt/mrt_test.go#L268) | unit/verify | not verified |
-| positive | [`TestRFC8050AddPathRIBEntryFollowsFigure1`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_layout_test.go#L173) | unit/verify | revert, verified |
+| positive | [`TestRFC8050AddPathRIBEntryFollowsFigure1`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_layout_test.go#L173) | unit/verify | mutant, verified |
 
 ### [`RFC8050-x-3`](#rfc8050-x-3)
 
@@ -238,9 +238,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestBGP4MPStateChangeRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/mrt/mrt_test.go#L427) | unit/verify | not verified |
-| negative | [`TestRFC8050AddPathRecordAddsNoFieldToTheBaseLayout`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc8050_addpath_record_test.go#L31) | unit/verify | revert, verified |
-| positive | [`TestBGP4MPMessageRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/mrt/mrt_test.go#L367) | unit/verify | revert, verified |
-| positive | [`TestRFC8050AddPathBGP4MPRecordsKeepTheBaseFields`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_layout_test.go#L99) | unit/verify | revert, verified |
+| negative | [`TestRFC8050AddPathRecordAddsNoFieldToTheBaseLayout`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc8050_addpath_record_test.go#L31) | unit/verify | mutant, verified |
+| positive | [`TestBGP4MPMessageRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/mrt/mrt_test.go#L367) | unit/verify | mutant, verified |
+| positive | [`TestRFC8050AddPathBGP4MPRecordsKeepTheBaseFields`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_layout_test.go#L99) | unit/verify | mutant, verified |
 
 ### [`RFC8050-x-4`](#rfc8050-x-4)
 
@@ -250,27 +250,27 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMRTEmptyMPFamilyRequiresContext`](https://github.com/ze-software/ze/blob/main/internal/analyze/rfc8050_boundary_test.go#L28) | unit/verify | revert, verified |
-| negative | [`TestRFC8050CommandsRequireMixedContext`](https://github.com/ze-software/ze/blob/main/internal/analyze/rfc8050_session_commands_test.go#L88) | unit/verify | revert, verified |
-| negative | [`TestRFC8050MessageCallbackPreservesEncodingAndFraming`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8050_mrt_observer_test.go#L25) | unit/verify | revert, verified |
+| negative | [`TestMRTEmptyMPFamilyRequiresContext`](https://github.com/ze-software/ze/blob/main/internal/analyze/rfc8050_boundary_test.go#L28) | unit/verify | mutant, verified |
+| negative | [`TestRFC8050CommandsRequireMixedContext`](https://github.com/ze-software/ze/blob/main/internal/analyze/rfc8050_session_commands_test.go#L88) | unit/verify | mutant, verified |
+| negative | [`TestRFC8050MessageCallbackPreservesEncodingAndFraming`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8050_mrt_observer_test.go#L25) | unit/verify | mutant, verified |
 | negative | [`TestIsAddPathHelpers`](https://github.com/ze-software/ze/blob/main/internal/mrt/mrt_test.go#L674) | unit/verify | not verified |
-| negative | [`TestRFC8050SubtypeControlsEveryNLRILocation`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_context_test.go#L17) | unit/verify | revert, verified |
-| negative | [`TestRFC8050NoOPENSubtypeDecodesExactNLRI`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_no_open_test.go#L22) | unit/verify | revert, verified |
-| negative | [`TestMRTContextCapabilityASNBoundaries`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_session_context_boundaries_test.go#L20) | unit/verify | revert, verified |
-| negative | [`TestRFC8050SessionContextDecodesMixedDirections`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_session_context_test.go#L73) | unit/verify | revert, verified |
-| positive | [`TestMRTEmptyMPFamilyRequiresContext`](https://github.com/ze-software/ze/blob/main/internal/analyze/rfc8050_boundary_test.go#L27) | unit/verify | revert, verified |
-| positive | [`TestRFC8050CommandsReadSubtypeContext`](https://github.com/ze-software/ze/blob/main/internal/analyze/rfc8050_commands_test.go#L17) | unit/verify | revert, verified |
-| positive | [`TestRFC8050CommandsRequireMixedContext`](https://github.com/ze-software/ze/blob/main/internal/analyze/rfc8050_session_commands_test.go#L87) | unit/verify | revert, verified |
+| negative | [`TestRFC8050SubtypeControlsEveryNLRILocation`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_context_test.go#L17) | unit/verify | mutant, verified |
+| negative | [`TestRFC8050NoOPENSubtypeDecodesExactNLRI`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_no_open_test.go#L22) | unit/verify | mutant, verified |
+| negative | [`TestMRTContextCapabilityASNBoundaries`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_session_context_boundaries_test.go#L20) | unit/verify | mutant, verified |
+| negative | [`TestRFC8050SessionContextDecodesMixedDirections`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_session_context_test.go#L73) | unit/verify | mutant, verified |
+| positive | [`TestMRTEmptyMPFamilyRequiresContext`](https://github.com/ze-software/ze/blob/main/internal/analyze/rfc8050_boundary_test.go#L27) | unit/verify | mutant, verified |
+| positive | [`TestRFC8050CommandsReadSubtypeContext`](https://github.com/ze-software/ze/blob/main/internal/analyze/rfc8050_commands_test.go#L17) | unit/verify | mutant, verified |
+| positive | [`TestRFC8050CommandsRequireMixedContext`](https://github.com/ze-software/ze/blob/main/internal/analyze/rfc8050_session_commands_test.go#L87) | unit/verify | mutant, verified |
 | positive | [`TestMRTCollisionWinnerReservation`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8050_collision_epoch_test.go#L54) | unit/verify | mutant, verified |
-| positive | [`TestMRTWinningCollisionPreservesOPEN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8050_collision_epoch_test.go#L36) | unit/verify | revert, verified |
-| positive | [`TestMRTMigrationEpochUsesActualLocalOPEN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8050_migration_epoch_test.go#L27) | unit/verify | revert, verified |
-| positive | [`TestRFC8050MessageCallbackPreservesEncodingAndFraming`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8050_mrt_observer_test.go#L22) | unit/verify | revert, verified |
+| positive | [`TestMRTWinningCollisionPreservesOPEN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8050_collision_epoch_test.go#L36) | unit/verify | mutant, verified |
+| positive | [`TestMRTMigrationEpochUsesActualLocalOPEN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8050_migration_epoch_test.go#L27) | unit/verify | mutant, verified |
+| positive | [`TestRFC8050MessageCallbackPreservesEncodingAndFraming`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8050_mrt_observer_test.go#L22) | unit/verify | mutant, verified |
 | positive | [`TestIsAddPathHelpers`](https://github.com/ze-software/ze/blob/main/internal/mrt/mrt_test.go#L665) | unit/verify | not verified |
-| positive | [`TestRFC8050AddPathBGP4MPUpdateNLRIReadBySubtype`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_addpath_nlri_test.go#L22) | unit/verify | revert, verified |
-| positive | [`TestRFC8050SubtypeControlsEveryNLRILocation`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_context_test.go#L16) | unit/verify | revert, verified |
-| positive | [`TestRFC8050NoOPENSubtypeDecodesExactNLRI`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_no_open_test.go#L21) | unit/verify | revert, verified |
-| positive | [`TestMRTContextCapabilityASNBoundaries`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_session_context_boundaries_test.go#L19) | unit/verify | revert, verified |
-| positive | [`TestRFC8050SessionContextDecodesMixedDirections`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_session_context_test.go#L72) | unit/verify | revert, verified |
+| positive | [`TestRFC8050AddPathBGP4MPUpdateNLRIReadBySubtype`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_addpath_nlri_test.go#L22) | unit/verify | mutant, verified |
+| positive | [`TestRFC8050SubtypeControlsEveryNLRILocation`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_context_test.go#L16) | unit/verify | mutant, verified |
+| positive | [`TestRFC8050NoOPENSubtypeDecodesExactNLRI`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_no_open_test.go#L21) | unit/verify | mutant, verified |
+| positive | [`TestMRTContextCapabilityASNBoundaries`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_session_context_boundaries_test.go#L19) | unit/verify | mutant, verified |
+| positive | [`TestRFC8050SessionContextDecodesMixedDirections`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc8050_session_context_test.go#L72) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

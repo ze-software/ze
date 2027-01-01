@@ -173,8 +173,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 |---|---|---|---|
 | negative | [`TestRFC4754SignatureIsRConcatS`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc4754_auth_test.go#L84) | unit/verify | mutant, verified |
 | positive | [`TestRFC4754SignatureIsRConcatS`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc4754_auth_test.go#L83) | unit/verify | mutant, verified |
-| positive | [`TestRFC4754SignerPadsRAndS`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_legacy_auth_test.go#L320) | unit/verify | revert, verified |
-| positive | [`TestRFC8247LegacySignatureWithoutNotify`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_legacy_auth_test.go#L73) | unit/verify | revert, verified |
+| positive | [`TestRFC4754SignerPadsRAndS`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_legacy_auth_test.go#L320) | unit/verify | mutant, verified |
+| positive | [`TestRFC8247LegacySignatureWithoutNotify`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_legacy_auth_test.go#L73) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

@@ -166,9 +166,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestLDPSyncTECostUntouched`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ldp_sync_test.go#L406) | unit/verify | not verified |
-| negative | [`TestRFC5443BroadcastCostOutCoversWholeSegment`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc6138_broadcast_origination_test.go#L161) | unit/verify | revert, verified |
+| negative | [`TestRFC5443BroadcastCostOutCoversWholeSegment`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc6138_broadcast_origination_test.go#L161) | unit/verify | mutant, verified |
 | positive | [`TestLDPSyncTECostUntouched`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ldp_sync_test.go#L403) | unit/verify | not verified |
-| positive | [`TestRFC6138CutEdgeTransitLinkNotDelayed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc6138_broadcast_origination_test.go#L185) | unit/verify | revert, verified |
+| positive | [`TestRFC6138CutEdgeTransitLinkNotDelayed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc6138_broadcast_origination_test.go#L185) | unit/verify | mutant, verified |
 
 ### [`RFC6138-x-1`](#rfc6138-x-1)
 
@@ -178,9 +178,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC6138PendingSPFNeverLeavesStaleCutEdge`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc6138_cutedge_pending_spf_test.go#L74) | unit/verify | revert, verified |
-| positive | [`TestRFC6138PendingSPFRunBeforeCutEdgeAfterLinkLoss`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc6138_cutedge_pending_spf_test.go#L61) | unit/verify | revert, verified |
-| positive | [`TestLDPSyncCutEdgeUsesFreshSPF`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc6138_ldp_sync_cutedge_test.go#L57) | unit/verify | revert, verified |
+| negative | [`TestRFC6138PendingSPFNeverLeavesStaleCutEdge`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc6138_cutedge_pending_spf_test.go#L74) | unit/verify | mutant, verified |
+| positive | [`TestRFC6138PendingSPFRunBeforeCutEdgeAfterLinkLoss`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc6138_cutedge_pending_spf_test.go#L61) | unit/verify | mutant, verified |
+| positive | [`TestLDPSyncCutEdgeUsesFreshSPF`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc6138_ldp_sync_cutedge_test.go#L57) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

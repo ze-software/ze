@@ -1,4 +1,4 @@
-# `show system kernel-log`
+# `show system kernel log`
 
 Show kernel log messages \(dmesg\-style\)\.
 
@@ -6,8 +6,8 @@ Vendor map last reviewed 21 December 2026.
 
 ## Ze command
 
-- Usage: `show system kernel-log`
-- Registry path: `show system kernel-log`
+- Usage: `show system kernel log`
+- Registry path: `show system kernel log`
 - Mode: Read\-only
 - Wire method: `ze-host:show-system-kernel-log`
 - Backends: any backend

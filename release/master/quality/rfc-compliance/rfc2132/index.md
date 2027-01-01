@@ -493,7 +493,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestEveryEmittedOptionHasLengthOctet`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/handler_test.go#L1395) | unit/verify | revert, verified |
+| positive | [`TestEveryEmittedOptionHasLengthOctet`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/handler_test.go#L1395) | unit/verify | mutant, verified |
 
 ### [`RFC2132-2-2`](#rfc2132-2-2)
 

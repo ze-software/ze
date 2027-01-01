@@ -134,6 +134,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 9 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 9 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
 <article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>44</strong><b>44 of 63 tests linked to requirements, 19 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Audit verdicts</span><strong>9</strong><b>of 9 mandatory requirements reviewed</b><p>0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -201,7 +202,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
 </tr>
 <tr><td>Audit verdicts</td>
-<td><span class="rfc-swatch rfc-warn"></span> warn</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
 <td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
 </tr>
 <tr><td>Mandatory requirements (MUST level)</td>
@@ -594,7 +595,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior. A requirement the Linux kernel or a library Ze uses performs needs no such record.</p>
 <h3><a href="#rfc7911-2-1"><code>RFC7911-2-1</code></a></h3>
 <p>However, the Path Identifier MUST be assigned in such a way that the BGP speaker is able to use the (Prefix, Path Identifier) to uniquely identify a path advertised to a neighbor. (Section 2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/reactor/adj_rib_out.go::clearRoutes, internal/component/bgp/reactor/session_ownership.go::allow, internal/component/bgp/reactor/session_ownership_walk.go::recordNLRI, internal/component/bgp/reactor/session_rfc7607.go::Session.transmittedASZeroAttribute, internal/component/bgp/reactor/session_rfc7607.go::Session.writeASZeroAsWithdrawal, internal/component/bgp/reactor/session_write.go::writeUpdateBodyWithOptions moved. Independent re-judgment 2026-12-22 (auditor authored none of the change). RFC 7911 Section 2: &#34;However, the Path Identifier MUST be assigned in such a way that the BGP speaker is able to use the (Prefix, Path Identifier) to uniquely identify a path advertised to a neighbor.&#34; Producer change judged: beginAdjOut (57c914f871). After it takes adjOut.mu it asks forwardedSourceEnded whether a live source&#39;s session has ended, and if so refuses the write before clearRoutes, before a write state exists and before any identifier is bound or reserved. Nothing in it assigns, rewrites or releases an identifier. It narrows a race: a route is either recorded, with its identifier retained by recordNLRI, before the departure reads the table, or it is not written. A write already recorded now finishes instead of being cut, and its slot keeps the identifier reserved until the withdrawal or session end, so mintLocked cannot give it to another path meanwhile. generatePath and generate return one stable identifier per ingress path; mintLocked skips every identifier in use and never issues 0. bindSourcePath gives a path that meets another owner&#39;s slot a reserved identifier. TestForwardPathIDsDifferForCollidingSources (negative) sends one received identifier for one prefix from two sources and requires two outgoing identifiers. TestForwardPathIDStableAcrossUpdates (positive) requires one path to keep its identifier across UPDATEs. Both read the identifier and exact prefix from the destination frame, and fail if the received identifier is relayed or one is minted per message. Both stop at buildFwdBody, so neither reaches beginAdjOut: collision handling at the final writer is covered by untagged tests in policy_replay_identity_test.go, and the new refusal by untagged TestSourceEndBeforeTheRouteIsRecordedRefusesIt. The code map now also names forwardedSourceEnded, which decides that refusal.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2026-12-31 of the working tree, by reading; no test was run. RFC 7911 Section 2: &#34;the Path Identifier MUST be assigned in such a way that the BGP speaker is able to use the (Prefix, Path Identifier) to uniquely identify a path advertised to a neighbor.&#34; The one changed producer, writeUpdateBodyWithOptions, gained a single call after the sent event is published: noteUpdatePublishedHeld stores the message ID of that UPDATE. It reads and writes no NLRI and no Path Identifier. The tagged units are unchanged. TestForwardPathIDsDifferForCollidingSources and TestForwardPathIDStableAcrossUpdates read the prefix and identifier octets, and fail when received identifiers are relayed or an identifier is minted again for each UPDATE. Limit: both stop at buildFwdBody.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -614,7 +615,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7911-2-2"><code>RFC7911-2-2</code></a></h3>
 <p>A BGP speaker that re-advertises a route MUST generate its own Path Identifier to be associated with the re-advertised route. (Section 2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/reactor/adj_rib_out.go::clearRoutes, internal/component/bgp/reactor/forward_body.go::buildFwdBody, internal/component/bgp/reactor/forward_path_id.go::fwdRegenerateRawPathIDs, internal/component/bgp/reactor/session_ownership.go::allow, internal/component/bgp/reactor/session_ownership_walk.go::recordNLRI, internal/component/bgp/reactor/session_rfc7607.go::Session.transmittedASZeroAttribute, internal/component/bgp/reactor/session_rfc7607.go::Session.writeASZeroAsWithdrawal, internal/component/bgp/reactor/session_write.go::writeUpdateBodyWithOptions moved. Independent re-judgment 2026-12-22 (auditor authored none of the change). RFC 7911 Section 2: &#34;A BGP speaker that re-advertises a route MUST generate its own Path Identifier to be associated with the re-advertised route.&#34; Producer change judged: beginAdjOut (57c914f871). After it takes adjOut.mu it asks forwardedSourceEnded whether a live source&#39;s session has ended, and if so refuses the write before clearRoutes, before a write state exists and before any identifier is bound or reserved. Nothing in it assigns, rewrites or releases an identifier. It narrows a race: a route is either recorded, with its identifier retained by recordNLRI, before the departure reads the table, or it is not written. A write already recorded now finishes instead of being cut, and its slot keeps the identifier reserved until the withdrawal or session end, so mintLocked cannot give it to another path meanwhile. buildFwdBody still rewrites the received identifier on both branches (fwdRegenerateRawPathIDs for a shared encoding context, fwdReencodeNLRIs and fwdReencodeMPAttributes otherwise). The identifier comes from generatePath, or from generate for a source that frames none, and at the final writer bindSourcePath replaces it with the one this recipient already holds for the path, or with a reserved one when another owner holds the slot. The tagged tests force two sources onto one received identifier for one prefix over IPv4 and MP NLRI, same-context, cross-context and unframed, and require distinct outgoing identifiers that stay stable through replacement and withdrawal; the negatives cover the collision and allocator wrap. The four churn tests drive reactorForwardRS through beginAdjOut with a current source and require the exact announced and withdrawn identifiers on the connection, so a wrong refusal there turns them red. test/plugin/adj-rib-in-replay-addpath-source.ci pins exact wire hex: the first source leaves under 2 live and on replay, the colliding source under 3. checkAddPathReadvertiseCollision requires FRR to hold two paths with the same identifiers after a session reset. TestForwardPathIDsFreedOnRelayedWithdraw alone would also pass on relayed identifiers; the collision tests carry that proof. The code map now also names forwardedSourceEnded, which decides the new refusal.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2026-12-31 of the working tree, by reading; no test was run. RFC 7911 Section 2: &#34;A BGP speaker that re-advertises a route MUST generate its own Path Identifier to be associated with the re-advertised route.&#34; The one changed producer, writeUpdateBodyWithOptions, only stores the message ID of a published UPDATE after the write (noteUpdatePublishedHeld); the identifiers are written before that, in buildFwdBody. The tagged units are unchanged: same-context, cross-context and MP rewrites, unframed sources, the boundary values, the full namespace, withdrawals, one wire test and one FRR scenario. A relayed received identifier turns them red.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -622,87 +623,87 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go#L247" title="internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go" target="_blank" rel="noopener"><code>TestForwardPathIDFiniteNamespace</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_forward_path_id_mp_test.go#L26" title="internal/component/bgp/reactor/rfc7911_forward_path_id_mp_test.go" target="_blank" rel="noopener"><code>TestForwardPathIDMPGeneration</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_forward_path_id_test.go#L90" title="internal/component/bgp/reactor/rfc7911_forward_path_id_test.go" target="_blank" rel="noopener"><code>TestForwardPathIDStableAcrossUpdates</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_forward_path_id_churn_test.go#L303" title="internal/component/bgp/reactor/rfc7911_forward_path_id_churn_test.go" target="_blank" rel="noopener"><code>TestForwardPathIDKeepsTheSourceOfARebuiltFrame</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_forward_path_id_churn_test.go#L345" title="internal/component/bgp/reactor/rfc7911_forward_path_id_churn_test.go" target="_blank" rel="noopener"><code>TestForwardPathIDKeptWhenOneUpdateWithdrawsAndAnnouncesIt</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_forward_path_id_churn_test.go#L248" title="internal/component/bgp/reactor/rfc7911_forward_path_id_churn_test.go" target="_blank" rel="noopener"><code>TestForwardPathIDWithdrawCarriesTheAnnouncedValue</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_forward_path_id_churn_test.go#L209" title="internal/component/bgp/reactor/rfc7911_forward_path_id_churn_test.go" target="_blank" rel="noopener"><code>TestForwardPathIDsFreedOnRelayedWithdraw</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go#L166" title="internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go" target="_blank" rel="noopener"><code>TestForwardPathIDBoundaryReceivedValues</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go#L48" title="internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go" target="_blank" rel="noopener"><code>TestForwardPathIDDiffersForTwoSourcePeers</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go#L245" title="internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go" target="_blank" rel="noopener"><code>TestForwardPathIDFiniteNamespace</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go#L75" title="internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go" target="_blank" rel="noopener"><code>TestForwardPathIDMatchesAnnounceAndWithdraw</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go#L137" title="internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go" target="_blank" rel="noopener"><code>TestForwardPathIDSeparatesNonAddPathSources</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go#L190" title="internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go" target="_blank" rel="noopener"><code>TestForwardPathIDStableForEachDestination</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go#L108" title="internal/component/bgp/reactor/rfc7911_forward_path_id_gen_test.go" target="_blank" rel="noopener"><code>TestForwardPathIDSurvivesAttributeChange</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_forward_path_id_mp_test.go#L25" title="internal/component/bgp/reactor/rfc7911_forward_path_id_mp_test.go" target="_blank" rel="noopener"><code>TestForwardPathIDMPGeneration</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_forward_path_id_test.go#L33" title="internal/component/bgp/reactor/rfc7911_forward_path_id_test.go" target="_blank" rel="noopener"><code>TestForwardPathIDsDifferForCollidingSources</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_zz_pathid_growth_probe_test.go#L22" title="internal/component/bgp/reactor/rfc7911_zz_pathid_growth_probe_test.go" target="_blank" rel="noopener"><code>TestPathIDKeyFollowsWhatTheSourceFramed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L17" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkAddPathReadvertiseCollision</code></a></td>
@@ -779,7 +780,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7911-4-1"><code>RFC7911-4-1</code></a></h3>
 <p>A BGP speaker that wishes to indicate support for multiple AFI/SAFIs MUST do so by including the information in a single instance of the ADD-PATH Capability. (Section 4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/core/bgp/capability/capability_test.go::TestAddPathCapability, internal/core/bgp/capability/capability_test.go::TestAddPathMultipleFamilies moved. Now reads Ze&#39;s built OPEN. Positive: default send/receive over two families -&gt; exactly one code-69 instance listing both, mode 3. Negative: per-family overrides only over three families with directions 2/1/3 -&gt; still one instance holding all three. Judge break: config_capabilities.go appending one AddPath capability per family turned both red. Old parse-level TestAddPathCapability/TestAddPathMultipleFamilies tags are supplementary.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against HEAD. RFC 7911 Section 4 requires a speaker advertising ADD-PATH for multiple AFI/SAFIs to include them in a single instance of Capability Code 69. Commit 19522b471a removed the obsolete parse-only tags in capability_test.go (which only parsed incoming TLVs); the remaining tagged pair in rfc_open_family_capability_test.go drives parsePeerFromTree, Session.buildOpen, buildOpenMessage, and coalesceAddPath, then parses the serialized OPEN optional parameters back. TestRFC7911OpenCarriesOneAddPathInstance (positive, default send/receive over IPv4 and IPv6 unicast) and TestRFC7911PerFamilyAddPathStaysOneInstance (negative, per-family overrides only over IPv4 unicast send, IPv6 unicast receive, and L2VPN EVPN both) each assert exactly one code-69 instance holding all configured families and exact Send/Receive modes.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -787,19 +788,19 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc_open_family_capability_test.go#L194" title="internal/component/bgp/reactor/rfc_open_family_capability_test.go" target="_blank" rel="noopener"><code>TestRFC7911PerFamilyAddPathStaysOneInstance</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc_open_family_capability_test.go#L174" title="internal/component/bgp/reactor/rfc_open_family_capability_test.go" target="_blank" rel="noopener"><code>TestRFC7911OpenCarriesOneAddPathInstance</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc7911-5-1"><code>RFC7911-5-1</code></a></h3>
 <p>For a BGP speaker to be able to send multiple paths to its peer, that BGP speaker MUST advertise the ADD-PATH Capability with the Send/ Receive field set to either 2 or 3, and MUST receive from its peer the ADD-PATH Capability with the Send/Receive field set to either 1 or 3, for the corresponding &lt;AFI, SAFI&gt;. (Section 5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/core/bgp/context/rfc7911_negotiated_test.go::TestFromNegotiatedAddPath, internal/core/bgp/context/rfc7911_negotiated_test.go::TestFromNegotiatedAddPath#2 moved. RFC 7911 Section 5: &#34;For a BGP speaker to be able to send multiple paths to its peer, that BGP speaker MUST advertise the ADD-PATH Capability with the Send/Receive field set to either 2 or 3, and MUST receive from its peer the ADD-PATH Capability with the Send/Receive field set to either 1 or 3, for the corresponding &lt;AFI, SAFI&gt;.&#34; All three current carriers read: capability/negotiated_test.go TestNegotiateAddPath, context/rfc7911_negotiated_test.go TestFromNegotiatedAddPath (all nine direction-mode pairs), capability/rfc7911_family_scope_test.go TestRFC7911AddPathNegotiationIsPerFamily. The new matrix crosses IPv4/IPv6 and unicast/multicast, both send-capable local modes and both receive-capable peer modes, while MP negotiation offers all families; exactly the intersection family can send. Thus local Receive-only, remote Send-only, wrong AFI and wrong SAFI independently cannot grant send. Negotiate keys both mode maps by the full Family and FromNegotiatedSend/Recv preserve the directional result. This closes the prior family-blindness gap rather than merely re-sealing it. Independent source rejudgment only; no test, mutation, build or gate was executed by this auditor. Native observed-red renewal is a separate parent step. Post-lint independent source rejudgment: TestRFC7911AddPathNegotiationIsPerFamily now computes matchingFamilies = (localFamily == remoteFamily), then wantSend = matchingFamilies &amp;&amp; (fam == localFamily). By equality transitivity this is exactly (fam == localFamily &amp;&amp; fam == remoteFamily): false for crossed AFI or SAFI; true only for the matching queried family. All three session families are offered by MP on both sides, so lack of MP negotiation cannot mask leakage. All four local-send/remote-receive combinations and all nine family pairs still run. Re-read both companion carriers, including the nine direction-mode context matrix, and Negotiate maps indexed by the full Family. Positive and negative tags test distinct matrix inputs. Enforced remains; all four existing records on this changed unit require native renewal, which is not observed here.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against HEAD. RFC 7911 Section 5 requires the local speaker to advertise Send (2) or Both (3) and receive Receive (1) or Both (3) for the corresponding &lt;AFI, SAFI&gt; before sending multiple paths. Commit 19522b471a edited only the RFC requirement comment wording on TestFromNegotiatedAddPath; all assertions are unchanged. TestFromNegotiatedAddPath proves all 9 (Receive, Send, Both) pairs through Negotiate and FromNegotiatedSend/Recv, enabling send iff local is Send/Both and remote is Receive/Both and keeping send false for local Receive-only. TestRFC7911AddPathNegotiationIsPerFamily crosses IPv4/IPv6 and unicast/multicast across all 4 valid local-send/remote-receive mode pairs while MP offers all 3 families, proving send is enabled solely for the exact matching &lt;AFI, SAFI&gt;. TestNegotiateAddPath confirms Both/Receive yields AddPathSend.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -807,7 +808,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc7911_family_scope_test.go#L13" title="internal/core/bgp/capability/rfc7911_family_scope_test.go" target="_blank" rel="noopener"><code>TestRFC7911AddPathNegotiationIsPerFamily</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/context/rfc7911_negotiated_test.go#L168" title="internal/core/bgp/context/rfc7911_negotiated_test.go" target="_blank" rel="noopener"><code>TestFromNegotiatedAddPath</code></a></td>
@@ -822,7 +823,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc7911_family_scope_test.go#L12" title="internal/core/bgp/capability/rfc7911_family_scope_test.go" target="_blank" rel="noopener"><code>TestRFC7911AddPathNegotiationIsPerFamily</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/context/rfc7911_negotiated_test.go#L167" title="internal/core/bgp/context/rfc7911_negotiated_test.go" target="_blank" rel="noopener"><code>TestFromNegotiatedAddPath</code></a></td>
@@ -834,7 +835,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7911-5-2"><code>RFC7911-5-2</code></a></h3>
 <p>For a BGP speaker to be able to send multiple paths to its peer, that BGP speaker MUST advertise the ADD-PATH Capability with the Send/ Receive field set to either 2 or 3, and MUST receive from its peer the ADD-PATH Capability with the Send/Receive field set to either 1 or 3, for the corresponding &lt;AFI, SAFI&gt;. (Section 5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/core/bgp/context/rfc7911_negotiated_test.go::TestFromNegotiatedAddPath, internal/core/bgp/context/rfc7911_negotiated_test.go::TestFromNegotiatedAddPath#2 moved. RFC 7911 Section 5: &#34;For a BGP speaker to be able to send multiple paths to its peer, that BGP speaker MUST advertise the ADD-PATH Capability with the Send/Receive field set to either 2 or 3, and MUST receive from its peer the ADD-PATH Capability with the Send/Receive field set to either 1 or 3, for the corresponding &lt;AFI, SAFI&gt;.&#34; All three current carriers read: capability/negotiated_test.go TestNegotiateAddPath, context/rfc7911_negotiated_test.go TestFromNegotiatedAddPath (all nine direction-mode pairs), capability/rfc7911_family_scope_test.go TestRFC7911AddPathNegotiationIsPerFamily. The new matrix crosses IPv4/IPv6 and unicast/multicast, both send-capable local modes and both receive-capable peer modes, while MP negotiation offers all families; exactly the intersection family can send. Thus local Receive-only, remote Send-only, wrong AFI and wrong SAFI independently cannot grant send. Negotiate keys both mode maps by the full Family and FromNegotiatedSend/Recv preserve the directional result. This closes the prior family-blindness gap rather than merely re-sealing it. Independent source rejudgment only; no test, mutation, build or gate was executed by this auditor. Native observed-red renewal is a separate parent step. Post-lint independent source rejudgment: the family-equality hoist preserves the truth table, not merely the assertion count. A queried family is send-enabled exactly when localFamily == remoteFamily == fam; crossed AFI, crossed SAFI, or a different queried family are false. Both remote Receive and Both and local Send and Both are crossed while MP offers all families. The companion TestNegotiateAddPath pins Both/Receive to exact Send, and TestFromNegotiatedAddPath tests all nine modes including peer Send-only disabling transmission. Negotiate reads localModes[f] and remoteModes[f] for each negotiated family. Enforced remains, with native renewal owed for both polarities of each row on the changed family-scope unit.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against HEAD. RFC 7911 Section 5 requires receiving ADD-PATH Receive (1) or Both (3) from the peer alongside local Send (2) or Both (3) for the corresponding &lt;AFI, SAFI&gt; before sending multiple paths. Commit 19522b471a edited only the RFC requirement comment wording on TestFromNegotiatedAddPath; all test code and assertions are unchanged. TestFromNegotiatedAddPath proves all 9 mode pairs through Negotiate and FromNegotiatedSend/Recv, enabling send in the 4 pairs where peer advertises Receive/Both and local advertises Send/Both, and keeping send false when peer advertises Send-only. TestRFC7911AddPathNegotiationIsPerFamily crosses IPv4/IPv6 and unicast/multicast across all 4 valid mode pairs while MP negotiates all 3 families, proving remote receive capability for one AFI or SAFI never enables send for another. TestNegotiateAddPath confirms Both/Receive yields AddPathSend.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -842,7 +843,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc7911_family_scope_test.go#L15" title="internal/core/bgp/capability/rfc7911_family_scope_test.go" target="_blank" rel="noopener"><code>TestRFC7911AddPathNegotiationIsPerFamily</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/context/rfc7911_negotiated_test.go#L170" title="internal/core/bgp/context/rfc7911_negotiated_test.go" target="_blank" rel="noopener"><code>TestFromNegotiatedAddPath</code></a></td>
@@ -857,7 +858,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc7911_family_scope_test.go#L14" title="internal/core/bgp/capability/rfc7911_family_scope_test.go" target="_blank" rel="noopener"><code>TestRFC7911AddPathNegotiationIsPerFamily</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/context/rfc7911_negotiated_test.go#L169" title="internal/core/bgp/context/rfc7911_negotiated_test.go" target="_blank" rel="noopener"><code>TestFromNegotiatedAddPath</code></a></td>
@@ -877,7 +878,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_family_generation_test.go#L22" title="internal/component/bgp/reactor/rfc7911_family_generation_test.go" target="_blank" rel="noopener"><code>TestRFC7911GeneratedPathsAreScopedToTheNegotiatedFamily</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_forward_body_test.go#L24" title="internal/component/bgp/reactor/rfc7911_forward_body_test.go" target="_blank" rel="noopener"><code>TestForwardSplitConvertsAddPathContext</code></a></td>
@@ -892,19 +893,19 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_family_generation_test.go#L21" title="internal/component/bgp/reactor/rfc7911_family_generation_test.go" target="_blank" rel="noopener"><code>TestRFC7911GeneratedPathsAreScopedToTheNegotiatedFamily</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_forward_body_test.go#L128" title="internal/component/bgp/reactor/rfc7911_forward_body_test.go" target="_blank" rel="noopener"><code>TestForwardSplitSameContextKeepsRawSplit</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc7911-5-4"><code>RFC7911-5-4</code></a></h3>
 <p>A BGP speaker MUST follow the procedures defined in [RFC4271] when generating an UPDATE message for a particular &lt;AFI, SAFI&gt; to a peer unless the BGP speaker advertises the ADD-PATH Capability to the peer indicating its ability to send multiple paths for the &lt;AFI, SAFI&gt;, and also receives the ADD-PATH Capability from the peer indicating its ability to receive multiple paths for the &lt;AFI, SAFI&gt;, in which case the speaker MUST generate a route update for the &lt;AFI, SAFI&gt; based on the combination of the address prefix and the Path Identifier, and use the extended NLRI encodings specified in this document. (Section 5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/reactor/reactor_test.go::TestWriteAnnounceUpdateWithAddPath, internal/component/bgp/reactor/reactor_test.go::TestWriteAnnounceUpdateWithAddPath#2 moved. RFC 7911 Section 5: &#34;A BGP speaker MUST follow the procedures defined in [RFC4271] when generating an UPDATE message for a particular &lt;AFI, SAFI&gt; to a peer unless the BGP speaker advertises the ADD-PATH Capability to the peer indicating its ability to send multiple paths for the &lt;AFI, SAFI&gt;, and also receives the ADD-PATH Capability from the peer indicating its ability to receive multiple paths for the &lt;AFI, SAFI&gt;, in which case the speaker MUST generate a route update for the &lt;AFI, SAFI&gt; based on the combination of the address prefix and the Path Identifier, and use the extended NLRI encodings specified in this document.&#34; All six tagged covers were read. The family-generation positive and negative tags require exact output for two identifiers 7 and 9 on the same prefix, with no extended framing leaking into the crossed family. Its existing actual capability.Negotiate result is now also published to Session; inputs and exact byte comparisons are unchanged. The producer uses each NLRI&#39;s stored identifier and the destination family&#39;s negotiated addPath fact, so prefix-only collapse, wrong identifiers, unconditional identifier fields or family leakage fail. TestWriteAnnounceUpdateWithAddPath is only a four-octet width/attribute-length control and is not treated as an exact content proof. TestSplitUpdateAddPathEndToEnd and TestSplitUpdateEndToEnd compare all concatenated extended/plain NLRI and retained attributes through the shared Splitter; despite their historical names/comments, collectSplit calls Splitter.Split directly, not a socket send path. The exact family-generation API test supplies the recipient-byte boundary. Retain enforced for pair-based generation and extended versus ordinary framing, without claiming all base-BGP decisions, socket integration or foreign interoperability. Native renewal of the four family-generation covers remains a main-thread prerequisite to stamping.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against HEAD. RFC 7911 Section 5 requires standard RFC 4271 UPDATE generation unless ADD-PATH send is mutually negotiated for the &lt;AFI, SAFI&gt;, in which case the speaker must generate updates based on (Prefix, Path Identifier) using extended NLRI encoding. Commit 19522b471a edited only the RFC requirement comment on TestWriteAnnounceUpdateWithAddPath to clarify it is a 4-octet length control that does not inspect NLRI octets; no test code changed. TestRFC7911GeneratedPathsAreScopedToTheNegotiatedFamily carries the exact wire-byte proof across IPv4 unicast, IPv6 unicast, and IPv4 multicast via capability.Negotiate, FromNegotiatedSend, and AnnounceNLRIBatch: on the negotiated family it emits both paths (IDs 7 and 9) for the same prefix with 4-octet Path IDs in native NLRI or MP_REACH_NLRI, while on unnegotiated families it emits plain RFC 4271 encoding without Path IDs even when input NLRIs carry one. TestSplitUpdateAddPathEndToEnd and TestSplitUpdateEndToEnd verify exact extended and plain NLRI preservation across Splitter.Split.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -917,12 +918,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_family_generation_test.go#L24" title="internal/component/bgp/reactor/rfc7911_family_generation_test.go" target="_blank" rel="noopener"><code>TestRFC7911GeneratedPathsAreScopedToTheNegotiatedFamily</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_forward_split_test.go#L254" title="internal/component/bgp/reactor/rfc7911_forward_split_test.go" target="_blank" rel="noopener"><code>TestSplitUpdateEndToEnd</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_test.go#L515" title="internal/component/bgp/reactor/reactor_test.go" target="_blank" rel="noopener"><code>TestWriteAnnounceUpdateWithAddPath</code></a></td>
@@ -932,12 +933,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_family_generation_test.go#L23" title="internal/component/bgp/reactor/rfc7911_family_generation_test.go" target="_blank" rel="noopener"><code>TestRFC7911GeneratedPathsAreScopedToTheNegotiatedFamily</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_forward_split_test.go#L304" title="internal/component/bgp/reactor/rfc7911_forward_split_test.go" target="_blank" rel="noopener"><code>TestSplitUpdateAddPathEndToEnd</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -952,7 +953,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_reactor_b_test.go#L79" title="internal/component/bgp/reactor/rfc7911_reactor_b_test.go" target="_blank" rel="noopener"><code>TestRFC7911AddPathStateAppliesPerFamily</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_session_addpath_test.go#L122" title="internal/component/bgp/reactor/rfc7911_session_addpath_test.go" target="_blank" rel="noopener"><code>TestEnforceRFC7606_IPv4BodyAddPathLargePathIDAccepted</code></a></td>
@@ -967,7 +968,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_reactor_b_test.go#L78" title="internal/component/bgp/reactor/rfc7911_reactor_b_test.go" target="_blank" rel="noopener"><code>TestRFC7911AddPathStateAppliesPerFamily</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_session_addpath_test.go#L121" title="internal/component/bgp/reactor/rfc7911_session_addpath_test.go" target="_blank" rel="noopener"><code>TestEnforceRFC7606_IPv4BodyAddPathLargePathIDAccepted</code></a></td>
@@ -982,7 +983,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_validation_nlritype_bypass_test.go#L88" title="internal/component/bgp/reactor/session_validation_nlritype_bypass_test.go" target="_blank" rel="noopener"><code>TestRFC7606Section54ReadsTypedNLRIUnderAddPath</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -997,12 +998,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_invalid_mode_session_test.go#L87" title="internal/component/bgp/reactor/rfc7911_invalid_mode_session_test.go" target="_blank" rel="noopener"><code>TestRFC7911DefinedModesAreNotIgnoredAtTheSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7911_invalid_mode_session_test.go#L51" title="internal/component/bgp/reactor/rfc7911_invalid_mode_session_test.go" target="_blank" rel="noopener"><code>TestRFC7911InvalidModeIgnoresTheCapabilityAtTheSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1185,7 +1186,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

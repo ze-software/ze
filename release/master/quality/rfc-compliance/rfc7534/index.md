@@ -186,9 +186,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestZoneAnswer_OutOfZoneRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/as112/zones_test.go#L169) | unit/verify | revert, verified |
-| positive | [`TestRFC7534EveryDirectDelegationZoneAuthoritativeAndBare`](https://github.com/ze-software/ze/blob/main/internal/plugins/as112/rfc7534_direct_delegation_test.go#L28) | unit/verify | revert, verified |
-| positive | [`TestZoneAnswer_ReverseZoneNoData`](https://github.com/ze-software/ze/blob/main/internal/plugins/as112/zones_test.go#L85) | unit/verify | revert, verified |
+| negative | [`TestZoneAnswer_OutOfZoneRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/as112/zones_test.go#L169) | unit/verify | mutant, verified |
+| positive | [`TestRFC7534EveryDirectDelegationZoneAuthoritativeAndBare`](https://github.com/ze-software/ze/blob/main/internal/plugins/as112/rfc7534_direct_delegation_test.go#L28) | unit/verify | mutant, verified |
+| positive | [`TestZoneAnswer_ReverseZoneNoData`](https://github.com/ze-software/ze/blob/main/internal/plugins/as112/zones_test.go#L85) | unit/verify | mutant, verified |
 
 ### [`RFC7534-3.5-2`](#rfc7534-3.5-2)
 
@@ -198,9 +198,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSOA_RFCMandatedParameters`](https://github.com/ze-software/ze/blob/main/internal/plugins/as112/zones_test.go#L293) | unit/verify | revert, verified |
-| positive | [`TestRFC7534EveryDirectDelegationZoneAuthoritativeAndBare`](https://github.com/ze-software/ze/blob/main/internal/plugins/as112/rfc7534_direct_delegation_test.go#L35) | unit/verify | revert, verified |
-| positive | [`TestZoneAnswer_ReverseZoneNoData`](https://github.com/ze-software/ze/blob/main/internal/plugins/as112/zones_test.go#L88) | unit/verify | revert, verified |
+| negative | [`TestSOA_RFCMandatedParameters`](https://github.com/ze-software/ze/blob/main/internal/plugins/as112/zones_test.go#L293) | unit/verify | mutant, verified |
+| positive | [`TestRFC7534EveryDirectDelegationZoneAuthoritativeAndBare`](https://github.com/ze-software/ze/blob/main/internal/plugins/as112/rfc7534_direct_delegation_test.go#L35) | unit/verify | mutant, verified |
+| positive | [`TestZoneAnswer_ReverseZoneNoData`](https://github.com/ze-software/ze/blob/main/internal/plugins/as112/zones_test.go#L88) | unit/verify | mutant, verified |
 
 ### [`RFC7534-3.5-3`](#rfc7534-3.5-3)
 

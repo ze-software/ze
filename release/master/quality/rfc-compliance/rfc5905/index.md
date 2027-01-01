@@ -248,7 +248,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestKissOfDeathTimestampsDoNotMoveTheClock`](https://github.com/ze-software/ze/blob/main/internal/plugins/ntp/rfc5905_kiss_reply_wire_test.go#L28) | unit/verify | revert, verified |
+| negative | [`TestKissOfDeathTimestampsDoNotMoveTheClock`](https://github.com/ze-software/ze/blob/main/internal/plugins/ntp/rfc5905_kiss_reply_wire_test.go#L28) | unit/verify | mutant, verified |
 | positive | [`TestKissOfDeathTimestampsDoNotMoveTheClock`](https://github.com/ze-software/ze/blob/main/internal/plugins/ntp/rfc5905_kiss_reply_wire_test.go#L23) | unit/verify | mutant, verified |
 
 ### [`RFC5905-11.2.3-1`](#rfc5905-11.2.3-1)

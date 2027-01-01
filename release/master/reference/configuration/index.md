@@ -1,6 +1,6 @@
 # Configuration Reference
 
-The complete Ze configuration as one tree: 38 top-level sections (26 provided by plugins, the rest core), generated live from the YANG schema with `ze yang tree`. This is about the structure of the configuration -- every section, searchable and inspectable. See [the Configuration guide](https://ze-software.net/release/master/features/bgp-configuration/) for a narrative walkthrough of BGP peer config specifically.
+The complete Ze configuration as one tree: 38 top-level sections (27 provided by plugins, the rest core), generated live from the YANG schema with `ze yang tree`. This is about the structure of the configuration -- every section, searchable and inspectable. See [the Configuration guide](https://ze-software.net/release/master/features/bgp-configuration/) for a narrative walkthrough of BGP peer config specifically.
 
 ## anomaly
 
@@ -186,6 +186,8 @@ A peer inherits from its group defaults. A group inherits from this global level
       Ze dials each collector from its own session. Ze retries a failed connection after 30 seconds, then doubles the wait to a limit of 720 seconds. A collector whose address, port and source-address a reload does not change keeps its session, and keeps everything the collector learned on it.
       - **address** `ip-address`: Collector IP address.
         Set the IP address of the remote collector.
+      - **network-instance** `network-instance-name`: Network instance used to reach this BMP collector.
+        The network instance whose VRF device sends BMP connections to this collector. When omitted or set to default, Ze uses the default network instance.
       - **port** `port`: Collector TCP port
         11019 is also the default port of the BMP receiver of Ze, under environment bmp server. Two Ze boxes therefore connect with no port written on either side. The port is part of the session identity, so a reload that changes it opens a new session.
       - **source-address** `source-address-value`: Local source IP address or auto.
@@ -708,6 +710,10 @@ A peer inherits from its group defaults. A group inherits from this global level
         RFC 8097 Section 2 requires implementations to drop the BGP Prefix Origin Validation State extended community (type 0x43, sub-type 0x00) when received from an EBGP peer by default, without processing it further. Set this leaf to true only for a trusted EBGP peer (such as a route server or adjacent AS under common administration) to accept and process the community. Has no effect on IBGP sessions, where the community is always processed.
       - **accept-srv6-prefix-sid** `boolean`: Accept the BGP Prefix-SID attribute (code 40) with SRv6 TLVs from this EBGP peer.
         RFC 8669 Section 4 states that a PrefixSID from an EBGP peer outside the SR domain MUST be discarded, unless the speaker is configured to accept it. The leaf has no effect on IBGP, where Ze always accepts the attribute.
+      - **advertise-llgr-stale** `enumeration`: Long-lived stale routes toward an internal neighbor without LLGR.
+        Ze withdraws a long-lived stale route from every neighbor that did not advertise the Long-Lived Graceful Restart capability (RFC 9494 Section 4.3). With enable, an internal neighbor without that capability gets the route with LLGR_STALE, NO_EXPORT and LOCAL_PREF 0 instead (RFC 9494 Section 4.6). Routers that do not know LLGR can then select differently, which can form a forwarding loop (RFC 9494 Section 5.2). The value of a peer replaces the value of its group. When neither has the leaf, the route is withdrawn. Ze refuses enable for an external peer. A group with a listen range can have it, and Ze then withholds the route from each external member that did not advertise the capability.
+        - `disable`: Withdraw stale routes from a neighbor without LLGR
+        - `enable`: Send stale routes to an internal neighbor without LLGR
       - **aigp** `container`: Accumulated IGP metric policy for this session.
         RFC 7311 session boundary and origination policy. Enable external sessions only inside one AIGP administrative domain.
         - **domain-as** `asn[]`: External AS numbers inside the AIGP domain.
@@ -779,15 +785,21 @@ A peer inherits from its group defaults. A group inherits from this global level
           - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
           - `require`: Advertise the capability; refuse the session when the peer does not offer it
         - **graceful-restart** `container`: Graceful Restart capability configuration (codes 64 and 71).
-          The container carries presence, so writing it makes Ze send the Graceful Restart capability, code 64, to this peer. With no short-lived container, code 64 carries Restart Time 0 and no address family tuple, which RFC 4724 Section 3 reads as a Receiving Speaker that preserves nothing of its own and RFC 9494 Section 4.1 uses to skip the conventional GR phase when long-lived is configured. A container on the peer replaces the container on the group rather than adding to it.
+          The container carries presence, so writing it makes Ze send the Graceful Restart capability, code 64, to this peer. With no short-lived container, code 64 carries Restart Time 0 and no address family tuple, which RFC 4724 Section 3 reads as a Receiving Speaker that preserves nothing of its own and RFC 9494 Section 4.1 uses to skip the conventional GR phase when long-lived is configured. A container on the peer replaces the container on the group rather than adding to it. Written as a word, the statement is a capability mode: enable (or the bare name) is an empty container, disable sends no code 64, require also refuses a peer that does not send code 64, and refuse also refuses a peer that sends it.
+          - **end-of-rib-wait** `uint16`: Longest wait for a returned peer's End-of-RIB, in seconds.
+            How long Ze keeps the stale routes of a peer that is back within its Restart Time and has not sent its End-of-RIB marker, counted from the return of the session. When the time ends, Ze removes the routes the peer did not send again, as it does at the End-of-RIB, and logs the peer and the address families (RFC 4724 Section 4.2). A family in its long-lived period keeps its own timer. The setting changes nothing Ze sends, and it also applies without short-lived. A change does not touch a wait that runs: it applies when a session next returns.
+          - **forwarding-state-always** `address-family[]`: Address families whose Forwarding State bit is always set.
+            The address families for which Ze sets the Forwarding State bit in every OPEN, in codes 64 and 71, wherever that capability lists the family. A first start and the return after a crash are included. It is for a router that forwards no traffic for the family, such as a dedicated route reflector (RFC 9494 Section 5). On a router that forwards, a peer can send traffic to routes that Ze no longer has. Without it, the bit is set only when the routes stayed in the forwarding plane over a planned restart. Each family must be one the session carries and one that code 64 or code 71 lists. The Restart State bit does not change.
           - **long-lived** `container`: Long-Lived Graceful Restart phase (RFC 9494, code 71).
             Configures the Long-Lived Graceful Restart capability (RFC 9494, code 71) per address family. Nested inside graceful-restart so code 71 is never advertised without code 64 (RFC 9494 Section 4.1). LLGR is off by default and requires an explicit family entry with a stale-time for each AFI/SAFI (RFC 9494 Section 5).
             - **family <name>** `list`: Per-family LLGR stale time configuration (code 71).
               Address families advertised in the Long-Lived Graceful Restart capability, code 71, each with its own 24-bit Long-Lived Stale Time (RFC 9494 Section 3.1). Every listed family must be one the peer's session carries. Families absent from this list are omitted from code 71 and do not run LLGR procedures even if the remote peer advertises them (RFC 9494 Section 5).
-              - **stale-time** `uint32`: Long-Lived Stale Time in seconds (0..16777215).
+              - **max-stale-time** `long-lived-stale-time`: Longest stale time Ze accepts from the peer, in seconds.
+                The peer states in its own capability how long Ze is to keep its stale routes of this family, up to 194 days. Ze lowers a longer time to this limit when the session goes down, and logs both values (RFC 9494 Section 4.2). A shorter time stays as the peer sent it. Zero keeps no long-lived stale route of this family. The limit does not change what Ze advertises, which is stale-time. A change does not touch a timer that runs: it applies when the session is next lost.
+              - **stale-time** `long-lived-stale-time`: Long-Lived Stale Time in seconds (0..16777215).
                 Long-Lived Stale Time in seconds for this address family (RFC 9494 Section 3.1). The field is 24 bits, so the maximum value is 16777215 (about 194 days). Zero advertises LLGR capability support for this family with a zero-second stale period.
           - **short-lived** `container`: Conventional Graceful Restart phase (RFC 4724, code 64).
-            Enables the conventional Graceful Restart phase (RFC 4724, code 64) for this peer. Ze names every address family the peer carries in code 64 unless the family list below narrows the set, so the peer retains Ze's routes while the session is down (RFC 4724 Section 4.2). The Forwarding State bit is set at connection time when the forwarding plane kept Ze's routes across a restart. Omitting this container sends code 64 with Restart Time 0 and no family tuples.
+            Enables the conventional Graceful Restart phase (RFC 4724, code 64) for this peer. Ze names every address family the peer carries in code 64 unless the family list below narrows the set, so the peer retains Ze's routes while the session is down (RFC 4724 Section 4.2). The Forwarding State bit is set at connection time when the forwarding plane kept Ze's routes across a restart, and always for a family under forwarding-state-always. Omitting this container sends code 64 with Restart Time 0 and no family tuples.
             - **family <name>** `list`: Address families Ze names in the GR capability (code 64).
               Narrows the address families Ze names in the Graceful Restart capability, code 64. When absent, code 64 names every family the peer carries. When present, code 64 names only the listed families. Every listed family must be one the peer's session carries, and Ze omits any family the RIB plugin cannot store with a warning (RFC 4724 Section 4). This list governs code 64 alone and never affects code 71.
             - **restart-time** `uint16`: Restart Time in seconds (RFC 4724 Section 3, 0..4095).
@@ -1282,6 +1294,10 @@ A peer inherits from its group defaults. A group inherits from this global level
       RFC 8097 Section 2 requires implementations to drop the BGP Prefix Origin Validation State extended community (type 0x43, sub-type 0x00) when received from an EBGP peer by default, without processing it further. Set this leaf to true only for a trusted EBGP peer (such as a route server or adjacent AS under common administration) to accept and process the community. Has no effect on IBGP sessions, where the community is always processed.
     - **accept-srv6-prefix-sid** `boolean`: Accept the BGP Prefix-SID attribute (code 40) with SRv6 TLVs from this EBGP peer.
       RFC 8669 Section 4 states that a PrefixSID from an EBGP peer outside the SR domain MUST be discarded, unless the speaker is configured to accept it. The leaf has no effect on IBGP, where Ze always accepts the attribute.
+    - **advertise-llgr-stale** `enumeration`: Long-lived stale routes toward an internal neighbor without LLGR.
+      Ze withdraws a long-lived stale route from every neighbor that did not advertise the Long-Lived Graceful Restart capability (RFC 9494 Section 4.3). With enable, an internal neighbor without that capability gets the route with LLGR_STALE, NO_EXPORT and LOCAL_PREF 0 instead (RFC 9494 Section 4.6). Routers that do not know LLGR can then select differently, which can form a forwarding loop (RFC 9494 Section 5.2). The value of a peer replaces the value of its group. When neither has the leaf, the route is withdrawn. Ze refuses enable for an external peer. A group with a listen range can have it, and Ze then withholds the route from each external member that did not advertise the capability.
+      - `disable`: Withdraw stale routes from a neighbor without LLGR
+      - `enable`: Send stale routes to an internal neighbor without LLGR
     - **aigp** `container`: Accumulated IGP metric policy for this session.
       RFC 7311 session boundary and origination policy. Enable external sessions only inside one AIGP administrative domain.
       - **domain-as** `asn[]`: External AS numbers inside the AIGP domain.
@@ -1353,15 +1369,21 @@ A peer inherits from its group defaults. A group inherits from this global level
         - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
         - `require`: Advertise the capability; refuse the session when the peer does not offer it
       - **graceful-restart** `container`: Graceful Restart capability configuration (codes 64 and 71).
-        The container carries presence, so writing it makes Ze send the Graceful Restart capability, code 64, to this peer. With no short-lived container, code 64 carries Restart Time 0 and no address family tuple, which RFC 4724 Section 3 reads as a Receiving Speaker that preserves nothing of its own and RFC 9494 Section 4.1 uses to skip the conventional GR phase when long-lived is configured. A container on the peer replaces the container on the group rather than adding to it.
+        The container carries presence, so writing it makes Ze send the Graceful Restart capability, code 64, to this peer. With no short-lived container, code 64 carries Restart Time 0 and no address family tuple, which RFC 4724 Section 3 reads as a Receiving Speaker that preserves nothing of its own and RFC 9494 Section 4.1 uses to skip the conventional GR phase when long-lived is configured. A container on the peer replaces the container on the group rather than adding to it. Written as a word, the statement is a capability mode: enable (or the bare name) is an empty container, disable sends no code 64, require also refuses a peer that does not send code 64, and refuse also refuses a peer that sends it.
+        - **end-of-rib-wait** `uint16`: Longest wait for a returned peer's End-of-RIB, in seconds.
+          How long Ze keeps the stale routes of a peer that is back within its Restart Time and has not sent its End-of-RIB marker, counted from the return of the session. When the time ends, Ze removes the routes the peer did not send again, as it does at the End-of-RIB, and logs the peer and the address families (RFC 4724 Section 4.2). A family in its long-lived period keeps its own timer. The setting changes nothing Ze sends, and it also applies without short-lived. A change does not touch a wait that runs: it applies when a session next returns.
+        - **forwarding-state-always** `address-family[]`: Address families whose Forwarding State bit is always set.
+          The address families for which Ze sets the Forwarding State bit in every OPEN, in codes 64 and 71, wherever that capability lists the family. A first start and the return after a crash are included. It is for a router that forwards no traffic for the family, such as a dedicated route reflector (RFC 9494 Section 5). On a router that forwards, a peer can send traffic to routes that Ze no longer has. Without it, the bit is set only when the routes stayed in the forwarding plane over a planned restart. Each family must be one the session carries and one that code 64 or code 71 lists. The Restart State bit does not change.
         - **long-lived** `container`: Long-Lived Graceful Restart phase (RFC 9494, code 71).
           Configures the Long-Lived Graceful Restart capability (RFC 9494, code 71) per address family. Nested inside graceful-restart so code 71 is never advertised without code 64 (RFC 9494 Section 4.1). LLGR is off by default and requires an explicit family entry with a stale-time for each AFI/SAFI (RFC 9494 Section 5).
           - **family <name>** `list`: Per-family LLGR stale time configuration (code 71).
             Address families advertised in the Long-Lived Graceful Restart capability, code 71, each with its own 24-bit Long-Lived Stale Time (RFC 9494 Section 3.1). Every listed family must be one the peer's session carries. Families absent from this list are omitted from code 71 and do not run LLGR procedures even if the remote peer advertises them (RFC 9494 Section 5).
-            - **stale-time** `uint32`: Long-Lived Stale Time in seconds (0..16777215).
+            - **max-stale-time** `long-lived-stale-time`: Longest stale time Ze accepts from the peer, in seconds.
+              The peer states in its own capability how long Ze is to keep its stale routes of this family, up to 194 days. Ze lowers a longer time to this limit when the session goes down, and logs both values (RFC 9494 Section 4.2). A shorter time stays as the peer sent it. Zero keeps no long-lived stale route of this family. The limit does not change what Ze advertises, which is stale-time. A change does not touch a timer that runs: it applies when the session is next lost.
+            - **stale-time** `long-lived-stale-time`: Long-Lived Stale Time in seconds (0..16777215).
               Long-Lived Stale Time in seconds for this address family (RFC 9494 Section 3.1). The field is 24 bits, so the maximum value is 16777215 (about 194 days). Zero advertises LLGR capability support for this family with a zero-second stale period.
         - **short-lived** `container`: Conventional Graceful Restart phase (RFC 4724, code 64).
-          Enables the conventional Graceful Restart phase (RFC 4724, code 64) for this peer. Ze names every address family the peer carries in code 64 unless the family list below narrows the set, so the peer retains Ze's routes while the session is down (RFC 4724 Section 4.2). The Forwarding State bit is set at connection time when the forwarding plane kept Ze's routes across a restart. Omitting this container sends code 64 with Restart Time 0 and no family tuples.
+          Enables the conventional Graceful Restart phase (RFC 4724, code 64) for this peer. Ze names every address family the peer carries in code 64 unless the family list below narrows the set, so the peer retains Ze's routes while the session is down (RFC 4724 Section 4.2). The Forwarding State bit is set at connection time when the forwarding plane kept Ze's routes across a restart, and always for a family under forwarding-state-always. Omitting this container sends code 64 with Restart Time 0 and no family tuples.
           - **family <name>** `list`: Address families Ze names in the GR capability (code 64).
             Narrows the address families Ze names in the Graceful Restart capability, code 64. When absent, code 64 names every family the peer carries. When present, code 64 names only the listed families. Every listed family must be one the peer's session carries, and Ze omits any family the RIB plugin cannot store with a warning (RFC 4724 Section 4). This list governs code 64 alone and never affects code 71.
           - **restart-time** `uint16`: Restart Time in seconds (RFC 4724 Section 3, 0..4095).
@@ -2095,6 +2117,10 @@ A peer inherits from its group defaults. A group inherits from this global level
       RFC 8097 Section 2 requires implementations to drop the BGP Prefix Origin Validation State extended community (type 0x43, sub-type 0x00) when received from an EBGP peer by default, without processing it further. Set this leaf to true only for a trusted EBGP peer (such as a route server or adjacent AS under common administration) to accept and process the community. Has no effect on IBGP sessions, where the community is always processed.
     - **accept-srv6-prefix-sid** `boolean`: Accept the BGP Prefix-SID attribute (code 40) with SRv6 TLVs from this EBGP peer.
       RFC 8669 Section 4 states that a PrefixSID from an EBGP peer outside the SR domain MUST be discarded, unless the speaker is configured to accept it. The leaf has no effect on IBGP, where Ze always accepts the attribute.
+    - **advertise-llgr-stale** `enumeration`: Long-lived stale routes toward an internal neighbor without LLGR.
+      Ze withdraws a long-lived stale route from every neighbor that did not advertise the Long-Lived Graceful Restart capability (RFC 9494 Section 4.3). With enable, an internal neighbor without that capability gets the route with LLGR_STALE, NO_EXPORT and LOCAL_PREF 0 instead (RFC 9494 Section 4.6). Routers that do not know LLGR can then select differently, which can form a forwarding loop (RFC 9494 Section 5.2). The value of a peer replaces the value of its group. When neither has the leaf, the route is withdrawn. Ze refuses enable for an external peer. A group with a listen range can have it, and Ze then withholds the route from each external member that did not advertise the capability.
+      - `disable`: Withdraw stale routes from a neighbor without LLGR
+      - `enable`: Send stale routes to an internal neighbor without LLGR
     - **aigp** `container`: Accumulated IGP metric policy for this session.
       RFC 7311 session boundary and origination policy. Enable external sessions only inside one AIGP administrative domain.
       - **domain-as** `asn[]`: External AS numbers inside the AIGP domain.
@@ -2166,15 +2192,21 @@ A peer inherits from its group defaults. A group inherits from this global level
         - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
         - `require`: Advertise the capability; refuse the session when the peer does not offer it
       - **graceful-restart** `container`: Graceful Restart capability configuration (codes 64 and 71).
-        The container carries presence, so writing it makes Ze send the Graceful Restart capability, code 64, to this peer. With no short-lived container, code 64 carries Restart Time 0 and no address family tuple, which RFC 4724 Section 3 reads as a Receiving Speaker that preserves nothing of its own and RFC 9494 Section 4.1 uses to skip the conventional GR phase when long-lived is configured. A container on the peer replaces the container on the group rather than adding to it.
+        The container carries presence, so writing it makes Ze send the Graceful Restart capability, code 64, to this peer. With no short-lived container, code 64 carries Restart Time 0 and no address family tuple, which RFC 4724 Section 3 reads as a Receiving Speaker that preserves nothing of its own and RFC 9494 Section 4.1 uses to skip the conventional GR phase when long-lived is configured. A container on the peer replaces the container on the group rather than adding to it. Written as a word, the statement is a capability mode: enable (or the bare name) is an empty container, disable sends no code 64, require also refuses a peer that does not send code 64, and refuse also refuses a peer that sends it.
+        - **end-of-rib-wait** `uint16`: Longest wait for a returned peer's End-of-RIB, in seconds.
+          How long Ze keeps the stale routes of a peer that is back within its Restart Time and has not sent its End-of-RIB marker, counted from the return of the session. When the time ends, Ze removes the routes the peer did not send again, as it does at the End-of-RIB, and logs the peer and the address families (RFC 4724 Section 4.2). A family in its long-lived period keeps its own timer. The setting changes nothing Ze sends, and it also applies without short-lived. A change does not touch a wait that runs: it applies when a session next returns.
+        - **forwarding-state-always** `address-family[]`: Address families whose Forwarding State bit is always set.
+          The address families for which Ze sets the Forwarding State bit in every OPEN, in codes 64 and 71, wherever that capability lists the family. A first start and the return after a crash are included. It is for a router that forwards no traffic for the family, such as a dedicated route reflector (RFC 9494 Section 5). On a router that forwards, a peer can send traffic to routes that Ze no longer has. Without it, the bit is set only when the routes stayed in the forwarding plane over a planned restart. Each family must be one the session carries and one that code 64 or code 71 lists. The Restart State bit does not change.
         - **long-lived** `container`: Long-Lived Graceful Restart phase (RFC 9494, code 71).
           Configures the Long-Lived Graceful Restart capability (RFC 9494, code 71) per address family. Nested inside graceful-restart so code 71 is never advertised without code 64 (RFC 9494 Section 4.1). LLGR is off by default and requires an explicit family entry with a stale-time for each AFI/SAFI (RFC 9494 Section 5).
           - **family <name>** `list`: Per-family LLGR stale time configuration (code 71).
             Address families advertised in the Long-Lived Graceful Restart capability, code 71, each with its own 24-bit Long-Lived Stale Time (RFC 9494 Section 3.1). Every listed family must be one the peer's session carries. Families absent from this list are omitted from code 71 and do not run LLGR procedures even if the remote peer advertises them (RFC 9494 Section 5).
-            - **stale-time** `uint32`: Long-Lived Stale Time in seconds (0..16777215).
+            - **max-stale-time** `long-lived-stale-time`: Longest stale time Ze accepts from the peer, in seconds.
+              The peer states in its own capability how long Ze is to keep its stale routes of this family, up to 194 days. Ze lowers a longer time to this limit when the session goes down, and logs both values (RFC 9494 Section 4.2). A shorter time stays as the peer sent it. Zero keeps no long-lived stale route of this family. The limit does not change what Ze advertises, which is stale-time. A change does not touch a timer that runs: it applies when the session is next lost.
+            - **stale-time** `long-lived-stale-time`: Long-Lived Stale Time in seconds (0..16777215).
               Long-Lived Stale Time in seconds for this address family (RFC 9494 Section 3.1). The field is 24 bits, so the maximum value is 16777215 (about 194 days). Zero advertises LLGR capability support for this family with a zero-second stale period.
         - **short-lived** `container`: Conventional Graceful Restart phase (RFC 4724, code 64).
-          Enables the conventional Graceful Restart phase (RFC 4724, code 64) for this peer. Ze names every address family the peer carries in code 64 unless the family list below narrows the set, so the peer retains Ze's routes while the session is down (RFC 4724 Section 4.2). The Forwarding State bit is set at connection time when the forwarding plane kept Ze's routes across a restart. Omitting this container sends code 64 with Restart Time 0 and no family tuples.
+          Enables the conventional Graceful Restart phase (RFC 4724, code 64) for this peer. Ze names every address family the peer carries in code 64 unless the family list below narrows the set, so the peer retains Ze's routes while the session is down (RFC 4724 Section 4.2). The Forwarding State bit is set at connection time when the forwarding plane kept Ze's routes across a restart, and always for a family under forwarding-state-always. Omitting this container sends code 64 with Restart Time 0 and no family tuples.
           - **family <name>** `list`: Address families Ze names in the GR capability (code 64).
             Narrows the address families Ze names in the Graceful Restart capability, code 64. When absent, code 64 names every family the peer carries. When present, code 64 names only the listed families. Every listed family must be one the peer's session carries, and Ze omits any family the RIB plugin cannot store with a warning (RFC 4724 Section 4). This list governs code 64 alone and never affects code 71.
           - **restart-time** `uint16`: Restart Time in seconds (RFC 4724 Section 3, 0..4095).
@@ -2688,6 +2720,8 @@ A peer inherits from its group defaults. A group inherits from this global level
       Ze reads the ASPA records over version 2 of the RTR protocol.
   - **cache-server <address>** `list`: RTR cache servers Ze reads the validated ROA and ASPA records from.
     The list key is an IP address or a hostname. Ze tries entries in increasing preference order, publishes only a completed cache response, and replaces the selected cache's records atomically. An empty list leaves validation off. When port is absent, TCP uses 323 and TLS uses 324.
+    - **network-instance** `network-instance-name`: Network instance used to reach this RTR cache server.
+      The network instance whose VRF device sends RTR connections to this cache server. When omitted or set to default, Ze uses the default network instance.
     - **port** `port`: Remote TCP port.
       Set the destination TCP port for the connection.
     - **preference** `uint8`: Cache selection order: a lower value is preferred.
@@ -3014,11 +3048,11 @@ A peer inherits from its group defaults. A group inherits from this global level
     - **withdraw** `boolean`: Hold routes until explicitly announced (default false)
       With true, bgp-watchdog holds every route of the block until request bgp watchdog announce <name>. With false, or when this leaf is omitted, the plugin announces the routes when the session reaches Established. The default matches ExaBGP. Changing this setting on reload preserves the runtime state of an existing route; a new route uses the configured initial state.
 - **update-delay** `container`: Hold the first advertisement at startup until the RIB settles.
-  An absent container is the default, and it keeps the behavior Ze had before the container existed: each peer advertises as soon as it reaches Established. The container holds max-delay, which enables the feature and bounds the wait, and establish-wait, which can end the wait early. While Ze holds, sessions negotiate, reach Established and receive UPDATE messages as usual. Ze sends no UPDATE and no End-of-RIB marker until the hold ends. RFC 4724 Section 4.1 prescribes the same deferral for a speaker that restarts, and requires the configurable upper bound max-delay supplies. The hold applies at startup alone: a reload validates a changed value and Ze keeps the hold it already armed, or none, so a new value takes effect at the next restart. Some neighbors also limit how long they keep stale routes after the session is back (RFC 4724 Section 4.2 allows such a limit, RFC 8538 Section 4.1 requires one). Stale routes are the routes a neighbor kept while Ze restarted. Keep max-delay below that limit, or the neighbor removes them before Ze sends them again. Read `show bgp update-delay` to see whether a speaker is holding and what it waits for.
+  At a start, Ze can hold back what it advertises until its neighbors have sent it their routes. The container holds max-delay, which bounds the wait, and establish-wait, which can end the wait early. With an absent container Ze holds after a restart of BGP only: for at most 120 seconds, and only when a peer has graceful restart. Each network instance has a hold of its own. While Ze holds, sessions negotiate, reach Established and receive UPDATE messages as usual. Ze sends no UPDATE and no End-of-RIB marker until the hold ends. RFC 4724 Section 4.1 prescribes the same deferral for a speaker that restarts, and requires the configurable upper bound max-delay supplies. The hold applies at startup alone: a reload validates a changed value and Ze keeps the hold it already armed, or none, so a new value takes effect at the next restart. Some neighbors also limit how long they keep stale routes after the session is back (RFC 4724 Section 4.2 allows such a limit, RFC 8538 Section 4.1 requires one). Stale routes are the routes a neighbor kept while Ze restarted. Keep max-delay below that limit, or the neighbor removes them before Ze sends them again. Read `show bgp update-delay` to see whether a speaker is holding and what it waits for.
   - **establish-wait** `uint16`: Seconds after which the peers that are held end the hold. Must not exceed max-delay.
-    The leaf is optional, and an absent leaf lets only max-delay and full convergence end the hold. When these seconds elapse and one or more peers are held, Ze ends the hold and advertises to them, whether or not they sent an End-of-RIB marker. When no peer is held, Ze keeps waiting until max-delay, because there is no peer to advertise to yet. Ze refuses a configuration where this value is more than max-delay.
-  - **max-delay** `uint16`: Seconds to hold the first advertisement. 0 disables the hold.
-    0 is the default and disables the feature. A value of more than 0 arms the hold when the daemon starts its peers. The hold ends when every configured peer sends its End-of-RIB marker, or when establish-wait ends it early, or when these seconds elapse, whichever comes first. Ze waits for the marker and not for Established, because Established says only that the neighbor answered. RFC 4724 Section 4.1 excludes a peer that advertised no graceful-restart capability and a peer that is itself restarting, and Ze excludes the same two. A peer that never comes up cannot extend the wait past this number.
+    The leaf is optional, and an absent leaf lets only max-delay and full convergence end the hold. When these seconds elapse and one or more peers are held, Ze ends the hold and advertises to them, whether or not they sent an End-of-RIB marker. When no peer is held, Ze keeps waiting until max-delay, because there is no peer to advertise to yet. Ze refuses a configuration where this value is more than max-delay. The leaf has no effect after a restart of BGP in a network instance where a peer has graceful restart: RFC 4724 Section 4.1 lets only the End-of-RIB markers or max-delay end that wait.
+  - **max-delay** `uint16`: Seconds to hold the first advertisement. 0 disables it. Unset: 120 after a restart.
+    An absent leaf and 0 are not the same. With an absent leaf, a restart of BGP holds for at most 120 seconds when a peer of the network instance has graceful restart, and a first start does not hold. 0 disables the hold at every start. A value of more than 0 arms the hold when the daemon starts its peers. The hold ends when every configured peer sends its End-of-RIB marker, or when establish-wait ends it early, or when these seconds elapse, whichever comes first. Ze waits for the marker and not for Established, because Established says only that the neighbor answered. RFC 4724 Section 4.1 excludes a peer that advertised no graceful-restart capability and a peer that is itself restarting, and Ze excludes the same two. Ze does not wait for a peer that a shutdown container keeps down, or for one that a reload removes. A peer that never comes up cannot extend the wait past this number. Then Ze finishes its route selection before it advertises, for at most 30 seconds more than the longest max-delay of all network instances.
 
 ## bus
 
@@ -3129,6 +3163,8 @@ Declares message bus endpoints, central participant filters, and the hub transpo
       Name of a pki ca entry holding the certificate authority root of the hub this client connects to. The client validates the hub certificate chain against that root and refuses any other chain, so it sends no token to a hub it did not authenticate. Export the root from the hub and paste it into a pki ca block on this client. A leaf the hub reissues still validates, because the root is the anchor and not the certificate.
     - **port** `port`: Remote TCP port.
       Set the destination TCP port for the connection.
+    - **relay-profile** `string`: Authorization profile for the commands the hub runs on this device.
+      Authorization profile that limits the commands this hub may run on this device. It names a profile defined under system authorization, or a built-in one: admin or read-only. With no value the hub may run no command here. A name that no profile holds is refused at commit. At start this device keeps it, reports it as an error, and the hub may run no command until it is corrected. The leaf changes nothing for the users who log in to this device.
     - **secret** `string`: Auth token (min 32 chars)
       The token this daemon sends to the hub at authentication. It holds at least 32 characters and the config is refused below that length. It MUST equal the secret of the matching client entry in the hub's server block, so rotate both sides in one change. The CLI masks the value on display, and the committed config file holds it in the clear.
     - **source-address** `source-address-value`: Source IP address for outbound hub connections, or auto.
@@ -3167,6 +3203,10 @@ Declares message bus endpoints, central participant filters, and the hub transpo
       The port range is 0 to 65535. Port 0 makes the operating system pick a free port at bind time, so no client can know the port before the listener starts. ze doctor tries to bind each configured endpoint and reports the one the host refuses.
     - **secret** `string`: Auth token for plugin connections (min 32 chars)
       The token this listener accepts from a connection whose name matches no plugin this daemon started and no client entry in this block. A plugin the daemon starts receives a random per-name token in its environment instead, so no operator copies this value into a plugin. It holds at least 32 characters and the config is refused below that length. With no server block the daemon generates a random secret at each start, which no process outside it can know. The CLI masks the value on display, and the committed config file holds it in the clear.
+  - **tasks** `container`: Managed fleet task retention settings.
+    Configures the centralized hub fleet task retention settings.
+    - **max-finished** `uint32`: Maximum retained finished fleet tasks (1..384).
+      Maximum number of finished fleet tasks retained in the hub store before oldest finished tasks are evicted on completion or configuration reload. Allowed range is 1..384.
 - **participant <path>** `list`: Central bus delivery and filtering rules for a participant path.
   Applies bus delivery and filtering rules centrally to any participant or bus subtree identified by its short-form path (for example '/bus/endpoint/collector'). Compiles with any bus block written directly on the participant into one filter; disagreeing content for the same field is refused at commit naming both lines, while identical content is accepted.
   - **receive** `container`: Inbound message bus delivery and filtering rules.
@@ -3892,6 +3932,8 @@ Ze copies the ordinary environment settings in this block into environment varia
     The list key is the name leaf, so one entry exists for each server.
     - **address** `string`: Hostname or IP address of the NTP server.
       The value is an IPv4 address, an IPv6 address, or a hostname.
+    - **network-instance** `network-instance-name`: Network instance used to reach this NTP server.
+      The network instance whose VRF device sends queries to this NTP server. When omitted or set to default, Ze uses the default network instance.
     - **source-address** `source-address-value`: Local source IP address or auto.
       Bind to this local IP address, or set auto to let the kernel choose the source.
       - `auto`: Let the operating system choose the source address.
@@ -4237,10 +4279,14 @@ Ze-managed nftables firewall tables. Table names are bare in config, and the com
           ICMPv6 type. It accepts symbolic names from nftables, such as echo-request, nd-neighbor-solicit and packet-too-big. It also accepts a numeric byte value 0..255.
         - **input-interface** `interface-member`: Input interface name, prefix wildcard ('eth*'), or @interface-group.
           Input interface name, trailing '*' prefix wildcard (for example 'l2tp*'), or @name referencing a policy interface-group.
+        - **input-network-instance** `network-instance-name`: Input network instance ('default' or named instance).
+          Match packets arriving on 'default' or a named network instance (ingress, prerouting, input, or forward hooks).
         - **mark** `mark-value`: Packet mark value/mask
           The value is decimal or 0x-prefixed, and an optional /mask follows in the same form. An absent mask means 0xffffffff, so the whole 32-bit mark MUST be equal. With a mask, Ze ANDs the packet mark with it before the compare, so the other bits do not matter. The mark lives for one packet.
         - **output-interface** `interface-member`: Output interface name, prefix wildcard ('veth*'), or @interface-group.
           Output interface name, trailing '*' prefix wildcard (for example 'veth*'), or @name referencing a policy interface-group.
+        - **output-network-instance** `network-instance-name`: Output network instance ('default' or named instance).
+          Match packets leaving via 'default' or a named network instance (forward, output, postrouting, or egress hooks).
         - **protocol** `protocol-name`: L4 protocol
           The names are tcp, udp, icmp, icmpv6, sctp, gre, esp, ah, ospf and vrrp. The match reads the kernel meta field l4proto rather than an IP header byte, so one term serves IPv4 and IPv6 alike.
           - `ah`: Match IPsec AH, IP protocol 51.
@@ -4654,8 +4700,8 @@ An interface name must not be one of the CLI reserved keywords: brief, scan, typ
       The range is 1 to 4094, which is what IEEE 802.1Q allows. Ze creates a kernel 802.1Q subinterface named <parent>.<vlan-id>. An L3 tunnel refuses a unit that carries this leaf, because only gretap and ip6gretap carry Ethernet frames.
   - **up-delay** `uint32`: Link-up debounce delay in milliseconds.
     Delay in milliseconds before enabling a member after link-up. Must be a multiple of miimon when miimon is greater than 0.
-- **bridge <name>** `list`: Linux bridge interface, which forwards Ethernet frames between member ports at L2.
-  Ze creates the bridge when it does not exist. Ze enslaves the member interfaces at apply time.
+- **bridge <name>** `list`: Bridge interface (Linux or VPP bridge domain), which forwards frames between ports.
+  Ze creates the bridge when it does not exist (netlink bridge on kernel; VPP bridge domain plus BVI loopback on vpp). Ze enslaves the member interfaces at apply time.
   - **class-of-service** `string`: Name of a class-of-service ieee-802.1p profile, or 'none'.
     The value is the name of an ieee-802.1p profile. An interface passes its profile to every VLAN unit that sets none, and a unit that sets its own profile keeps that one. The value 'none' applies no profile: on a unit, it stops the unit from inheriting the profile of the parent interface.
   - **description** `string`: Interface description
@@ -5654,10 +5700,6 @@ An interface name must not be one of the CLI reserved keywords: brief, scan, typ
       The built-in profiles are dsr, router, hardened, multihomed and proxy. A user-defined profile comes from a sysctl { profile ... } config block. Ze applies the profiles in order, and the last one wins on a key that two profiles both set.
     - **vlan-id** `vlan-id`: VLAN identifier
       The range is 1 to 4094, which is what IEEE 802.1Q allows. Ze creates a kernel 802.1Q subinterface named <parent>.<vlan-id>. An L3 tunnel refuses a unit that carries this leaf, because only gretap and ip6gretap carry Ethernet frames.
-- **monitor** `container`: Interface monitoring settings
-  Ze reads no value under this container, so nothing below it changes the behavior of the daemon.
-  - **loopback** `boolean`: Monitor loopback interface
-    Ze reads no value under the monitor container, so this leaf changes no behavior whether it is true or false. The default is false.
 - **pppoe-client <name>** `list`: PPPoE client interface (RFC 2516).
   The client dials an access concentrator over a physical Ethernet interface, negotiates LCP, authentication, IPCP and, when ipv6 is enabled, IPv6CP, and presents the PPP session as a routable interface with server-assigned addresses. Ze creates the kernel device under the configured name through rtnetlink (kind ppp with IFLA_PPP_DEV_FD), so the name an operator writes is the name static routes, firewall matches and NAT see on every session and every reconnect.
   - **ac-name** `string`: Desired access concentrator name.
@@ -6906,11 +6948,11 @@ L2TPv2 tunnel subsystem settings (RFC 2661). Presence of this block with any con
   - **timeout** `uint16`: PPP auth-phase timeout in seconds, 30 by default.
     PPP auth-phase timeout in seconds. A session that does not complete authentication within this window is torn down. The default is 30 seconds.
 - **cqm-enabled** `boolean`: Enable the CQM (Customer Quality Monitor) observer.
-  Enable the CQM (Customer Quality Monitor) observer. When this leaf is true, Ze pre-allocates per-session event rings and per-login sample rings at subsystem start. Ze also overrides the PPP echo interval to 1s for RTT measurement.
+  Enable the CQM (Customer Quality Monitor) observer. When this leaf is true, Ze keeps an event ring for each session and a sample ring for each login, and takes their memory in blocks as sessions and logins need it. Ze also overrides the PPP echo interval to 1s for RTT measurement.
 - **enabled** `boolean`: Enable L2TP subsystem. Defaults to true when the l2tp block is present; set to false to disable.
   The l2tp block itself starts the subsystem. This leaf stops the subsystem where the block must stay, and it is filler where no other setting is needed. A change is restart-only. The reload logs that it ignored the flip and asks for a restart, and the running state stays as it is.
 - **event-ring-size-per-session** `uint16`: Number of events in each per-session event ring. When full, oldest events are overwritten.
-  Ze pre-allocates one ring for each session the subsystem can hold, and each ring holds this many slots. The value therefore multiplies into the memory the subsystem takes at startup. A full ring overwrites its oldest event. A session therefore keeps its most recent events and loses the older ones. A change is restart-only, and the reload logs that it ignored it.
+  Ze keeps one ring for each session, and each ring holds this many slots. The value therefore multiplies into the memory that each connected session needs. A full ring overwrites its oldest event. A session therefore keeps its most recent events and loses the older ones. A change is restart-only, and the reload logs that it ignored it.
 - **hello-interval** `uint16`: Seconds of peer silence before Ze sends HELLO.
   Seconds of peer silence before sending HELLO. RFC 2661 recommends 60s. A value more than 3600, which is one hour, is rejected, because it disables keepalive.
 - **hello-retries** `uint8`: Unanswered HELLO intervals tolerated before the peer is declared dead.
@@ -6926,7 +6968,7 @@ L2TPv2 tunnel subsystem settings (RFC 2661). Presence of this block with any con
   - **restart-timer** `uint16`: PPP Restart timer in milliseconds, 100 to 60000, default 3000.
     Ze waits this long after each Configure-Request before it sends the next one. The default of three seconds follows RFC 1661 Section 4.6. A shorter timer can exhaust the retries on a lossy link and wakes each session more often. A change applies to new sessions only.
 - **max-logins** `uint32`: Maximum concurrent PPP logins the CQM observer tracks.
-  Maximum concurrent PPP logins tracked by the CQM observer. The value controls the size of the pre-allocated sample ring pool. When the maximum is exceeded, the least recently used login's data is evicted.
+  Maximum concurrent PPP logins tracked by the CQM observer. The value controls how many sample rings Ze can hold. When the maximum is exceeded, the least recently used login's data is evicted.
 - **max-retransmit** `uint8`: Retransmissions of an unacknowledged control message before the tunnel is cleared.
   Retransmissions of an unacknowledged control message before the tunnel and all its sessions are cleared, as RFC 2661 Section 5.8 requires. The first retransmission waits 1s and each later one doubles the wait up to 16s, so each retransmission above the default 5 adds 16s to the time a silent tunnel takes to clear. The value applies to tunnels created after it is set; a reload leaves established tunnels on the count they started with.
 - **max-sessions** `uint16`: Maximum concurrent sessions per tunnel.
@@ -7033,16 +7075,8 @@ L2TPv2 tunnel subsystem settings (RFC 2661). Presence of this block with any con
     Per-remote CHAP-MD5 tunnel-authentication secret (RFC 2661 Section 5.1.1). It overrides the subsystem-level shared-secret for tunnels dialed to this remote. When it is empty, this dial carries no Challenge AVP. The value is masked in CLI output.
 - **sample-retention-seconds** `uint32`: Duration of CQM sample retention per login, in seconds.
   Duration of CQM sample retention per login, in seconds. The duration is divided by the 100-second bucket interval to determine ring capacity. The default of 86400, which is 24 hours, gives 864 buckets.
-- **shaper** `container`: Traffic shaping applied to each L2TP subscriber interface.
-  Ze installs the queueing discipline and the ingress policer on the pppN interface when the session starts. The queueing discipline carries the download rate and the policer carries the upload rate. A rate changed here reaches the sessions that start after the change. A running session keeps the rate it was given, and a RADIUS CoA changes it.
-  - **default-rate** `rate`: Default download rate applied to a new session.
-    Default download rate applied to new sessions. The format is a number followed by a suffix, for example 10mbit or 100kbit. Ze enforces it with the queueing discipline it installs on the pppN interface, which shapes what leaves the interface toward the subscriber.
-  - **qdisc-type** `enumeration`: Queueing discipline type for subscriber interfaces.
-    The default is tbf, and the value reaches every subscriber interface. With tbf Ze installs one class that carries the rate of the session. With htb Ze installs one default class whose rate and ceiling are both that rate, so the class cannot borrow. Ze refuses a token that is not tbf or htb.
-    - `htb`: Hierarchical Token Bucket (classful).
-    - `tbf`: Token Bucket Filter (single rate limiter).
-  - **upload-rate** `rate`: Default upload rate. When omitted, defaults to default-rate.
-    The format is a number and a suffix, for example 5mbit, and the suffixes are bit, kbit, mbit, gbit, bps, kbps, mbps and gbps. Ze enforces it with a policer on the pppN interface ingress hook, which drops what the subscriber sends above the rate. A queueing discipline cannot carry this direction, because the ingress hook holds no queue to delay a packet into. Ze applies default-rate instead when the leaf is absent. A RADIUS Filter-Id of the form rate:20mbit/5mbit replaces both this rate and the download rate on that session, and a RADIUS CoA changes both on a running session. The 'show l2tp shaper' command reports the rate in force.
+- **shaper** `string`: Named policy shaper applied to L2TP subscriber sessions.
+  Name of a policy shaper entry applied to new L2TP subscriber sessions when RADIUS does not specify another rate or shaper policy. A running session keeps the policy it started with unless RADIUS CoA updates it.
 - **shared-secret** `string`: Shared secret that computes CHAP-MD5 Challenge Responses (RFC 2661).
   Shared secret used to compute CHAP-MD5 Challenge Responses (RFC 2661 Section 5.1.1, and the AVPs are defined in Section 4.4.3). When the leaf is unset and a peer sends a Challenge AVP, the subsystem rejects the tunnel with StopCCN Result Code 4 (Not Authorized). The value is masked in CLI output and cleared from the process environment after the first read.
 
@@ -7148,10 +7182,31 @@ The container holds the extended-timestamp switch, the peer filter, the directio
 
 Network instances (VRFs) of this router.
 
-A router with no network block runs one network instance, default, in the kernel main table. Each entry here adds one more instance. Ze makes it with a Linux VRF device, so it needs Linux, a kernel with VRF support and the kernel data plane, and Ze refuses it elsewhere.
+A router with no network block runs one network instance, default, in the main table. Each entry here adds one more instance. On the kernel data plane Ze makes it with a Linux VRF device, which needs a kernel with VRF support. On the vpp data plane Ze makes it with an IPv4 and an IPv6 table of VPP. Ze refuses a named instance on a system that is not Linux.
 
+- **import** `container`: Import routes from other network instances.
+  *Provided by `redistribute-orchestrator`*
+  Import routes from other network instances into this instance's routing table.
+  - **from <instance>** `list`: Source network instance to import routes from.
+    Import routes from the named source network instance (default or a named instance).
+    - **ipv4** `container`: Import IPv4 routes from this source instance.
+      Import IPv4 unicast routes from the source instance, optionally filtered through route policy.
+      - **filters** `string[]`: Ordered filter instance references
+        Run the named filters in order. Each filter can reject the route or pass it to the next filter. Deactivate a member with inactive: filters NAME.
+      - **final** `filter-decision`: Decision after every filter passes.
+        Decision after every filter passes. An import with filters must set final; without filters or final, all IPv4 routes are accepted.
+        - `accept`: Accept a route that passes every filter
+        - `deny`: Deny a route that passes every filter
+    - **ipv6** `container`: Import IPv6 routes from this source instance.
+      Import IPv6 unicast routes from the source instance, optionally filtered through route policy.
+      - **filters** `string[]`: Ordered filter instance references
+        Run the named filters in order. Each filter can reject the route or pass it to the next filter. Deactivate a member with inactive: filters NAME.
+      - **final** `filter-decision`: Decision after every filter passes.
+        Decision after every filter passes. An import with filters must set final; without filters or final, all IPv6 routes are accepted.
+        - `accept`: Accept a route that passes every filter
+        - `deny`: Deny a route that passes every filter
 - **instance <name>** `list`: Named network instance (VRF).
-  One entry gives a set of interfaces a routing table of its own, apart from the default instance. SSH can listen in it. Routing protocols and the other services of Ze run in the default instance only, so Ze refuses one that uses an interface of a named instance.
+  One entry gives a set of interfaces a routing table of its own, apart from the default instance. Static routes, IS-IS, OSPF and unicast BGP can run in it, and the remote management services, such as SSH, can listen in it. LDP, RSVP-TE, VRRP, DHCP and TFTP run in the default instance only. Ze refuses one of these that uses an interface of a named instance.
   - **bgp** `container`: BGP routing configuration for this network instance.
     *Provided by `bgp` ([ze-bgp-api.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/yang/ze-bgp-api.yang), [ze-bgp-conf.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/yang/ze-bgp-conf.yang)); `bgp-filter-community` ([ze-filter-community.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/yang/ze-filter-community.yang)); `bgp-filter-irr` ([ze-filter-irr-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_irr/yang/ze-filter-irr-cmd.yang), [ze-filter-irr.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_irr/yang/ze-filter-irr.yang)); `bgp-gr` ([ze-graceful-restart.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/yang/ze-graceful-restart.yang)); `bgp-hostname` ([ze-hostname.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/hostname/yang/ze-hostname.yang)); `bgp-llnh` ([ze-link-local-nexthop.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/llnh/yang/ze-link-local-nexthop.yang)); `bgp-rib` ([ze-rib-api.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/yang/ze-rib-api.yang), [ze-rib.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/yang/ze-rib.yang)); `bgp-role` ([ze-role-asn-set.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/yang/ze-role-asn-set.yang), [ze-role.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/yang/ze-role.yang)); `bgp-route-refresh` ([ze-refresh-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/route_refresh/yang/ze-refresh-cmd.yang), [ze-route-refresh-api.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/route_refresh/yang/ze-route-refresh-api.yang)); `bgp-rpki` ([ze-rpki-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/yang/ze-rpki-cmd.yang), [ze-rpki.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/yang/ze-rpki.yang)); `bgp-rs` ([ze-rs-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/yang/ze-rs-cmd.yang), [ze-rs-conf.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/yang/ze-rs-conf.yang)); `bgp-softver` ([ze-softver.yang](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/softver/yang/ze-softver.yang))*
     BGP routing configuration scoped to this network instance. A peer inherits from its group defaults and a group inherits from this network-instance BGP block, isolated from the default instance and from other network instances.
@@ -7661,6 +7716,10 @@ A router with no network block runs one network instance, default, in the kernel
             RFC 8097 Section 2 requires implementations to drop the BGP Prefix Origin Validation State extended community (type 0x43, sub-type 0x00) when received from an EBGP peer by default, without processing it further. Set this leaf to true only for a trusted EBGP peer (such as a route server or adjacent AS under common administration) to accept and process the community. Has no effect on IBGP sessions, where the community is always processed.
           - **accept-srv6-prefix-sid** `boolean`: Accept the BGP Prefix-SID attribute (code 40) with SRv6 TLVs from this EBGP peer.
             RFC 8669 Section 4 states that a PrefixSID from an EBGP peer outside the SR domain MUST be discarded, unless the speaker is configured to accept it. The leaf has no effect on IBGP, where Ze always accepts the attribute.
+          - **advertise-llgr-stale** `enumeration`: Long-lived stale routes toward an internal neighbor without LLGR.
+            Ze withdraws a long-lived stale route from every neighbor that did not advertise the Long-Lived Graceful Restart capability (RFC 9494 Section 4.3). With enable, an internal neighbor without that capability gets the route with LLGR_STALE, NO_EXPORT and LOCAL_PREF 0 instead (RFC 9494 Section 4.6). Routers that do not know LLGR can then select differently, which can form a forwarding loop (RFC 9494 Section 5.2). The value of a peer replaces the value of its group. When neither has the leaf, the route is withdrawn. Ze refuses enable for an external peer. A group with a listen range can have it, and Ze then withholds the route from each external member that did not advertise the capability.
+            - `disable`: Withdraw stale routes from a neighbor without LLGR
+            - `enable`: Send stale routes to an internal neighbor without LLGR
           - **aigp** `container`: Accumulated IGP metric policy for this session.
             RFC 7311 session boundary and origination policy. Enable external sessions only inside one AIGP administrative domain.
             - **domain-as** `asn[]`: External AS numbers inside the AIGP domain.
@@ -7732,15 +7791,21 @@ A router with no network block runs one network instance, default, in the kernel
               - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
               - `require`: Advertise the capability; refuse the session when the peer does not offer it
             - **graceful-restart** `container`: Graceful Restart capability configuration (codes 64 and 71).
-              The container carries presence, so writing it makes Ze send the Graceful Restart capability, code 64, to this peer. With no short-lived container, code 64 carries Restart Time 0 and no address family tuple, which RFC 4724 Section 3 reads as a Receiving Speaker that preserves nothing of its own and RFC 9494 Section 4.1 uses to skip the conventional GR phase when long-lived is configured. A container on the peer replaces the container on the group rather than adding to it.
+              The container carries presence, so writing it makes Ze send the Graceful Restart capability, code 64, to this peer. With no short-lived container, code 64 carries Restart Time 0 and no address family tuple, which RFC 4724 Section 3 reads as a Receiving Speaker that preserves nothing of its own and RFC 9494 Section 4.1 uses to skip the conventional GR phase when long-lived is configured. A container on the peer replaces the container on the group rather than adding to it. Written as a word, the statement is a capability mode: enable (or the bare name) is an empty container, disable sends no code 64, require also refuses a peer that does not send code 64, and refuse also refuses a peer that sends it.
+              - **end-of-rib-wait** `uint16`: Longest wait for a returned peer's End-of-RIB, in seconds.
+                How long Ze keeps the stale routes of a peer that is back within its Restart Time and has not sent its End-of-RIB marker, counted from the return of the session. When the time ends, Ze removes the routes the peer did not send again, as it does at the End-of-RIB, and logs the peer and the address families (RFC 4724 Section 4.2). A family in its long-lived period keeps its own timer. The setting changes nothing Ze sends, and it also applies without short-lived. A change does not touch a wait that runs: it applies when a session next returns.
+              - **forwarding-state-always** `address-family[]`: Address families whose Forwarding State bit is always set.
+                The address families for which Ze sets the Forwarding State bit in every OPEN, in codes 64 and 71, wherever that capability lists the family. A first start and the return after a crash are included. It is for a router that forwards no traffic for the family, such as a dedicated route reflector (RFC 9494 Section 5). On a router that forwards, a peer can send traffic to routes that Ze no longer has. Without it, the bit is set only when the routes stayed in the forwarding plane over a planned restart. Each family must be one the session carries and one that code 64 or code 71 lists. The Restart State bit does not change.
               - **long-lived** `container`: Long-Lived Graceful Restart phase (RFC 9494, code 71).
                 Configures the Long-Lived Graceful Restart capability (RFC 9494, code 71) per address family. Nested inside graceful-restart so code 71 is never advertised without code 64 (RFC 9494 Section 4.1). LLGR is off by default and requires an explicit family entry with a stale-time for each AFI/SAFI (RFC 9494 Section 5).
                 - **family <name>** `list`: Per-family LLGR stale time configuration (code 71).
                   Address families advertised in the Long-Lived Graceful Restart capability, code 71, each with its own 24-bit Long-Lived Stale Time (RFC 9494 Section 3.1). Every listed family must be one the peer's session carries. Families absent from this list are omitted from code 71 and do not run LLGR procedures even if the remote peer advertises them (RFC 9494 Section 5).
-                  - **stale-time** `uint32`: Long-Lived Stale Time in seconds (0..16777215).
+                  - **max-stale-time** `long-lived-stale-time`: Longest stale time Ze accepts from the peer, in seconds.
+                    The peer states in its own capability how long Ze is to keep its stale routes of this family, up to 194 days. Ze lowers a longer time to this limit when the session goes down, and logs both values (RFC 9494 Section 4.2). A shorter time stays as the peer sent it. Zero keeps no long-lived stale route of this family. The limit does not change what Ze advertises, which is stale-time. A change does not touch a timer that runs: it applies when the session is next lost.
+                  - **stale-time** `long-lived-stale-time`: Long-Lived Stale Time in seconds (0..16777215).
                     Long-Lived Stale Time in seconds for this address family (RFC 9494 Section 3.1). The field is 24 bits, so the maximum value is 16777215 (about 194 days). Zero advertises LLGR capability support for this family with a zero-second stale period.
               - **short-lived** `container`: Conventional Graceful Restart phase (RFC 4724, code 64).
-                Enables the conventional Graceful Restart phase (RFC 4724, code 64) for this peer. Ze names every address family the peer carries in code 64 unless the family list below narrows the set, so the peer retains Ze's routes while the session is down (RFC 4724 Section 4.2). The Forwarding State bit is set at connection time when the forwarding plane kept Ze's routes across a restart. Omitting this container sends code 64 with Restart Time 0 and no family tuples.
+                Enables the conventional Graceful Restart phase (RFC 4724, code 64) for this peer. Ze names every address family the peer carries in code 64 unless the family list below narrows the set, so the peer retains Ze's routes while the session is down (RFC 4724 Section 4.2). The Forwarding State bit is set at connection time when the forwarding plane kept Ze's routes across a restart, and always for a family under forwarding-state-always. Omitting this container sends code 64 with Restart Time 0 and no family tuples.
                 - **family <name>** `list`: Address families Ze names in the GR capability (code 64).
                   Narrows the address families Ze names in the Graceful Restart capability, code 64. When absent, code 64 names every family the peer carries. When present, code 64 names only the listed families. Every listed family must be one the peer's session carries, and Ze omits any family the RIB plugin cannot store with a warning (RFC 4724 Section 4). This list governs code 64 alone and never affects code 71.
                 - **restart-time** `uint16`: Restart Time in seconds (RFC 4724 Section 3, 0..4095).
@@ -8235,6 +8300,10 @@ A router with no network block runs one network instance, default, in the kernel
           RFC 8097 Section 2 requires implementations to drop the BGP Prefix Origin Validation State extended community (type 0x43, sub-type 0x00) when received from an EBGP peer by default, without processing it further. Set this leaf to true only for a trusted EBGP peer (such as a route server or adjacent AS under common administration) to accept and process the community. Has no effect on IBGP sessions, where the community is always processed.
         - **accept-srv6-prefix-sid** `boolean`: Accept the BGP Prefix-SID attribute (code 40) with SRv6 TLVs from this EBGP peer.
           RFC 8669 Section 4 states that a PrefixSID from an EBGP peer outside the SR domain MUST be discarded, unless the speaker is configured to accept it. The leaf has no effect on IBGP, where Ze always accepts the attribute.
+        - **advertise-llgr-stale** `enumeration`: Long-lived stale routes toward an internal neighbor without LLGR.
+          Ze withdraws a long-lived stale route from every neighbor that did not advertise the Long-Lived Graceful Restart capability (RFC 9494 Section 4.3). With enable, an internal neighbor without that capability gets the route with LLGR_STALE, NO_EXPORT and LOCAL_PREF 0 instead (RFC 9494 Section 4.6). Routers that do not know LLGR can then select differently, which can form a forwarding loop (RFC 9494 Section 5.2). The value of a peer replaces the value of its group. When neither has the leaf, the route is withdrawn. Ze refuses enable for an external peer. A group with a listen range can have it, and Ze then withholds the route from each external member that did not advertise the capability.
+          - `disable`: Withdraw stale routes from a neighbor without LLGR
+          - `enable`: Send stale routes to an internal neighbor without LLGR
         - **aigp** `container`: Accumulated IGP metric policy for this session.
           RFC 7311 session boundary and origination policy. Enable external sessions only inside one AIGP administrative domain.
           - **domain-as** `asn[]`: External AS numbers inside the AIGP domain.
@@ -8306,15 +8375,21 @@ A router with no network block runs one network instance, default, in the kernel
             - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
             - `require`: Advertise the capability; refuse the session when the peer does not offer it
           - **graceful-restart** `container`: Graceful Restart capability configuration (codes 64 and 71).
-            The container carries presence, so writing it makes Ze send the Graceful Restart capability, code 64, to this peer. With no short-lived container, code 64 carries Restart Time 0 and no address family tuple, which RFC 4724 Section 3 reads as a Receiving Speaker that preserves nothing of its own and RFC 9494 Section 4.1 uses to skip the conventional GR phase when long-lived is configured. A container on the peer replaces the container on the group rather than adding to it.
+            The container carries presence, so writing it makes Ze send the Graceful Restart capability, code 64, to this peer. With no short-lived container, code 64 carries Restart Time 0 and no address family tuple, which RFC 4724 Section 3 reads as a Receiving Speaker that preserves nothing of its own and RFC 9494 Section 4.1 uses to skip the conventional GR phase when long-lived is configured. A container on the peer replaces the container on the group rather than adding to it. Written as a word, the statement is a capability mode: enable (or the bare name) is an empty container, disable sends no code 64, require also refuses a peer that does not send code 64, and refuse also refuses a peer that sends it.
+            - **end-of-rib-wait** `uint16`: Longest wait for a returned peer's End-of-RIB, in seconds.
+              How long Ze keeps the stale routes of a peer that is back within its Restart Time and has not sent its End-of-RIB marker, counted from the return of the session. When the time ends, Ze removes the routes the peer did not send again, as it does at the End-of-RIB, and logs the peer and the address families (RFC 4724 Section 4.2). A family in its long-lived period keeps its own timer. The setting changes nothing Ze sends, and it also applies without short-lived. A change does not touch a wait that runs: it applies when a session next returns.
+            - **forwarding-state-always** `address-family[]`: Address families whose Forwarding State bit is always set.
+              The address families for which Ze sets the Forwarding State bit in every OPEN, in codes 64 and 71, wherever that capability lists the family. A first start and the return after a crash are included. It is for a router that forwards no traffic for the family, such as a dedicated route reflector (RFC 9494 Section 5). On a router that forwards, a peer can send traffic to routes that Ze no longer has. Without it, the bit is set only when the routes stayed in the forwarding plane over a planned restart. Each family must be one the session carries and one that code 64 or code 71 lists. The Restart State bit does not change.
             - **long-lived** `container`: Long-Lived Graceful Restart phase (RFC 9494, code 71).
               Configures the Long-Lived Graceful Restart capability (RFC 9494, code 71) per address family. Nested inside graceful-restart so code 71 is never advertised without code 64 (RFC 9494 Section 4.1). LLGR is off by default and requires an explicit family entry with a stale-time for each AFI/SAFI (RFC 9494 Section 5).
               - **family <name>** `list`: Per-family LLGR stale time configuration (code 71).
                 Address families advertised in the Long-Lived Graceful Restart capability, code 71, each with its own 24-bit Long-Lived Stale Time (RFC 9494 Section 3.1). Every listed family must be one the peer's session carries. Families absent from this list are omitted from code 71 and do not run LLGR procedures even if the remote peer advertises them (RFC 9494 Section 5).
-                - **stale-time** `uint32`: Long-Lived Stale Time in seconds (0..16777215).
+                - **max-stale-time** `long-lived-stale-time`: Longest stale time Ze accepts from the peer, in seconds.
+                  The peer states in its own capability how long Ze is to keep its stale routes of this family, up to 194 days. Ze lowers a longer time to this limit when the session goes down, and logs both values (RFC 9494 Section 4.2). A shorter time stays as the peer sent it. Zero keeps no long-lived stale route of this family. The limit does not change what Ze advertises, which is stale-time. A change does not touch a timer that runs: it applies when the session is next lost.
+                - **stale-time** `long-lived-stale-time`: Long-Lived Stale Time in seconds (0..16777215).
                   Long-Lived Stale Time in seconds for this address family (RFC 9494 Section 3.1). The field is 24 bits, so the maximum value is 16777215 (about 194 days). Zero advertises LLGR capability support for this family with a zero-second stale period.
             - **short-lived** `container`: Conventional Graceful Restart phase (RFC 4724, code 64).
-              Enables the conventional Graceful Restart phase (RFC 4724, code 64) for this peer. Ze names every address family the peer carries in code 64 unless the family list below narrows the set, so the peer retains Ze's routes while the session is down (RFC 4724 Section 4.2). The Forwarding State bit is set at connection time when the forwarding plane kept Ze's routes across a restart. Omitting this container sends code 64 with Restart Time 0 and no family tuples.
+              Enables the conventional Graceful Restart phase (RFC 4724, code 64) for this peer. Ze names every address family the peer carries in code 64 unless the family list below narrows the set, so the peer retains Ze's routes while the session is down (RFC 4724 Section 4.2). The Forwarding State bit is set at connection time when the forwarding plane kept Ze's routes across a restart, and always for a family under forwarding-state-always. Omitting this container sends code 64 with Restart Time 0 and no family tuples.
               - **family <name>** `list`: Address families Ze names in the GR capability (code 64).
                 Narrows the address families Ze names in the Graceful Restart capability, code 64. When absent, code 64 names every family the peer carries. When present, code 64 names only the listed families. Every listed family must be one the peer's session carries, and Ze omits any family the RIB plugin cannot store with a warning (RFC 4724 Section 4). This list governs code 64 alone and never affects code 71.
               - **restart-time** `uint16`: Restart Time in seconds (RFC 4724 Section 3, 0..4095).
@@ -8986,6 +9061,10 @@ A router with no network block runs one network instance, default, in the kernel
           RFC 8097 Section 2 requires implementations to drop the BGP Prefix Origin Validation State extended community (type 0x43, sub-type 0x00) when received from an EBGP peer by default, without processing it further. Set this leaf to true only for a trusted EBGP peer (such as a route server or adjacent AS under common administration) to accept and process the community. Has no effect on IBGP sessions, where the community is always processed.
         - **accept-srv6-prefix-sid** `boolean`: Accept the BGP Prefix-SID attribute (code 40) with SRv6 TLVs from this EBGP peer.
           RFC 8669 Section 4 states that a PrefixSID from an EBGP peer outside the SR domain MUST be discarded, unless the speaker is configured to accept it. The leaf has no effect on IBGP, where Ze always accepts the attribute.
+        - **advertise-llgr-stale** `enumeration`: Long-lived stale routes toward an internal neighbor without LLGR.
+          Ze withdraws a long-lived stale route from every neighbor that did not advertise the Long-Lived Graceful Restart capability (RFC 9494 Section 4.3). With enable, an internal neighbor without that capability gets the route with LLGR_STALE, NO_EXPORT and LOCAL_PREF 0 instead (RFC 9494 Section 4.6). Routers that do not know LLGR can then select differently, which can form a forwarding loop (RFC 9494 Section 5.2). The value of a peer replaces the value of its group. When neither has the leaf, the route is withdrawn. Ze refuses enable for an external peer. A group with a listen range can have it, and Ze then withholds the route from each external member that did not advertise the capability.
+          - `disable`: Withdraw stale routes from a neighbor without LLGR
+          - `enable`: Send stale routes to an internal neighbor without LLGR
         - **aigp** `container`: Accumulated IGP metric policy for this session.
           RFC 7311 session boundary and origination policy. Enable external sessions only inside one AIGP administrative domain.
           - **domain-as** `asn[]`: External AS numbers inside the AIGP domain.
@@ -9057,15 +9136,21 @@ A router with no network block runs one network instance, default, in the kernel
             - `refuse`: Do not advertise the capability; refuse the session when the peer offers it
             - `require`: Advertise the capability; refuse the session when the peer does not offer it
           - **graceful-restart** `container`: Graceful Restart capability configuration (codes 64 and 71).
-            The container carries presence, so writing it makes Ze send the Graceful Restart capability, code 64, to this peer. With no short-lived container, code 64 carries Restart Time 0 and no address family tuple, which RFC 4724 Section 3 reads as a Receiving Speaker that preserves nothing of its own and RFC 9494 Section 4.1 uses to skip the conventional GR phase when long-lived is configured. A container on the peer replaces the container on the group rather than adding to it.
+            The container carries presence, so writing it makes Ze send the Graceful Restart capability, code 64, to this peer. With no short-lived container, code 64 carries Restart Time 0 and no address family tuple, which RFC 4724 Section 3 reads as a Receiving Speaker that preserves nothing of its own and RFC 9494 Section 4.1 uses to skip the conventional GR phase when long-lived is configured. A container on the peer replaces the container on the group rather than adding to it. Written as a word, the statement is a capability mode: enable (or the bare name) is an empty container, disable sends no code 64, require also refuses a peer that does not send code 64, and refuse also refuses a peer that sends it.
+            - **end-of-rib-wait** `uint16`: Longest wait for a returned peer's End-of-RIB, in seconds.
+              How long Ze keeps the stale routes of a peer that is back within its Restart Time and has not sent its End-of-RIB marker, counted from the return of the session. When the time ends, Ze removes the routes the peer did not send again, as it does at the End-of-RIB, and logs the peer and the address families (RFC 4724 Section 4.2). A family in its long-lived period keeps its own timer. The setting changes nothing Ze sends, and it also applies without short-lived. A change does not touch a wait that runs: it applies when a session next returns.
+            - **forwarding-state-always** `address-family[]`: Address families whose Forwarding State bit is always set.
+              The address families for which Ze sets the Forwarding State bit in every OPEN, in codes 64 and 71, wherever that capability lists the family. A first start and the return after a crash are included. It is for a router that forwards no traffic for the family, such as a dedicated route reflector (RFC 9494 Section 5). On a router that forwards, a peer can send traffic to routes that Ze no longer has. Without it, the bit is set only when the routes stayed in the forwarding plane over a planned restart. Each family must be one the session carries and one that code 64 or code 71 lists. The Restart State bit does not change.
             - **long-lived** `container`: Long-Lived Graceful Restart phase (RFC 9494, code 71).
               Configures the Long-Lived Graceful Restart capability (RFC 9494, code 71) per address family. Nested inside graceful-restart so code 71 is never advertised without code 64 (RFC 9494 Section 4.1). LLGR is off by default and requires an explicit family entry with a stale-time for each AFI/SAFI (RFC 9494 Section 5).
               - **family <name>** `list`: Per-family LLGR stale time configuration (code 71).
                 Address families advertised in the Long-Lived Graceful Restart capability, code 71, each with its own 24-bit Long-Lived Stale Time (RFC 9494 Section 3.1). Every listed family must be one the peer's session carries. Families absent from this list are omitted from code 71 and do not run LLGR procedures even if the remote peer advertises them (RFC 9494 Section 5).
-                - **stale-time** `uint32`: Long-Lived Stale Time in seconds (0..16777215).
+                - **max-stale-time** `long-lived-stale-time`: Longest stale time Ze accepts from the peer, in seconds.
+                  The peer states in its own capability how long Ze is to keep its stale routes of this family, up to 194 days. Ze lowers a longer time to this limit when the session goes down, and logs both values (RFC 9494 Section 4.2). A shorter time stays as the peer sent it. Zero keeps no long-lived stale route of this family. The limit does not change what Ze advertises, which is stale-time. A change does not touch a timer that runs: it applies when the session is next lost.
+                - **stale-time** `long-lived-stale-time`: Long-Lived Stale Time in seconds (0..16777215).
                   Long-Lived Stale Time in seconds for this address family (RFC 9494 Section 3.1). The field is 24 bits, so the maximum value is 16777215 (about 194 days). Zero advertises LLGR capability support for this family with a zero-second stale period.
             - **short-lived** `container`: Conventional Graceful Restart phase (RFC 4724, code 64).
-              Enables the conventional Graceful Restart phase (RFC 4724, code 64) for this peer. Ze names every address family the peer carries in code 64 unless the family list below narrows the set, so the peer retains Ze's routes while the session is down (RFC 4724 Section 4.2). The Forwarding State bit is set at connection time when the forwarding plane kept Ze's routes across a restart. Omitting this container sends code 64 with Restart Time 0 and no family tuples.
+              Enables the conventional Graceful Restart phase (RFC 4724, code 64) for this peer. Ze names every address family the peer carries in code 64 unless the family list below narrows the set, so the peer retains Ze's routes while the session is down (RFC 4724 Section 4.2). The Forwarding State bit is set at connection time when the forwarding plane kept Ze's routes across a restart, and always for a family under forwarding-state-always. Omitting this container sends code 64 with Restart Time 0 and no family tuples.
               - **family <name>** `list`: Address families Ze names in the GR capability (code 64).
                 Narrows the address families Ze names in the Graceful Restart capability, code 64. When absent, code 64 names every family the peer carries. When present, code 64 names only the listed families. Every listed family must be one the peer's session carries, and Ze omits any family the RIB plugin cannot store with a warning (RFC 4724 Section 4). This list governs code 64 alone and never affects code 71.
               - **restart-time** `uint16`: Restart Time in seconds (RFC 4724 Section 3, 0..4095).
@@ -9806,11 +9891,32 @@ A router with no network block runs one network instance, default, in the kernel
         - **withdraw** `boolean`: Hold routes until explicitly announced (default false)
           With true, bgp-watchdog holds every route of the block until request bgp watchdog announce <name>. With false, or when this leaf is omitted, the plugin announces the routes when the session reaches Established. The default matches ExaBGP. Changing this setting on reload preserves the runtime state of an existing route; a new route uses the configured initial state.
     - **update-delay** `container`: Hold the first advertisement at startup until the RIB settles.
-      An absent container is the default, and it keeps the behavior Ze had before the container existed: each peer advertises as soon as it reaches Established. The container holds max-delay, which enables the feature and bounds the wait, and establish-wait, which can end the wait early. While Ze holds, sessions negotiate, reach Established and receive UPDATE messages as usual. Ze sends no UPDATE and no End-of-RIB marker until the hold ends. RFC 4724 Section 4.1 prescribes the same deferral for a speaker that restarts, and requires the configurable upper bound max-delay supplies. The hold applies at startup alone: a reload validates a changed value and Ze keeps the hold it already armed, or none, so a new value takes effect at the next restart. Some neighbors also limit how long they keep stale routes after the session is back (RFC 4724 Section 4.2 allows such a limit, RFC 8538 Section 4.1 requires one). Stale routes are the routes a neighbor kept while Ze restarted. Keep max-delay below that limit, or the neighbor removes them before Ze sends them again. Read `show bgp update-delay` to see whether a speaker is holding and what it waits for.
+      At a start, Ze can hold back what it advertises until its neighbors have sent it their routes. The container holds max-delay, which bounds the wait, and establish-wait, which can end the wait early. With an absent container Ze holds after a restart of BGP only: for at most 120 seconds, and only when a peer has graceful restart. Each network instance has a hold of its own. While Ze holds, sessions negotiate, reach Established and receive UPDATE messages as usual. Ze sends no UPDATE and no End-of-RIB marker until the hold ends. RFC 4724 Section 4.1 prescribes the same deferral for a speaker that restarts, and requires the configurable upper bound max-delay supplies. The hold applies at startup alone: a reload validates a changed value and Ze keeps the hold it already armed, or none, so a new value takes effect at the next restart. Some neighbors also limit how long they keep stale routes after the session is back (RFC 4724 Section 4.2 allows such a limit, RFC 8538 Section 4.1 requires one). Stale routes are the routes a neighbor kept while Ze restarted. Keep max-delay below that limit, or the neighbor removes them before Ze sends them again. Read `show bgp update-delay` to see whether a speaker is holding and what it waits for.
       - **establish-wait** `uint16`: Seconds after which the peers that are held end the hold. Must not exceed max-delay.
-        The leaf is optional, and an absent leaf lets only max-delay and full convergence end the hold. When these seconds elapse and one or more peers are held, Ze ends the hold and advertises to them, whether or not they sent an End-of-RIB marker. When no peer is held, Ze keeps waiting until max-delay, because there is no peer to advertise to yet. Ze refuses a configuration where this value is more than max-delay.
-      - **max-delay** `uint16`: Seconds to hold the first advertisement. 0 disables the hold.
-        0 is the default and disables the feature. A value of more than 0 arms the hold when the daemon starts its peers. The hold ends when every configured peer sends its End-of-RIB marker, or when establish-wait ends it early, or when these seconds elapse, whichever comes first. Ze waits for the marker and not for Established, because Established says only that the neighbor answered. RFC 4724 Section 4.1 excludes a peer that advertised no graceful-restart capability and a peer that is itself restarting, and Ze excludes the same two. A peer that never comes up cannot extend the wait past this number.
+        The leaf is optional, and an absent leaf lets only max-delay and full convergence end the hold. When these seconds elapse and one or more peers are held, Ze ends the hold and advertises to them, whether or not they sent an End-of-RIB marker. When no peer is held, Ze keeps waiting until max-delay, because there is no peer to advertise to yet. Ze refuses a configuration where this value is more than max-delay. The leaf has no effect after a restart of BGP in a network instance where a peer has graceful restart: RFC 4724 Section 4.1 lets only the End-of-RIB markers or max-delay end that wait.
+      - **max-delay** `uint16`: Seconds to hold the first advertisement. 0 disables it. Unset: 120 after a restart.
+        An absent leaf and 0 are not the same. With an absent leaf, a restart of BGP holds for at most 120 seconds when a peer of the network instance has graceful restart, and a first start does not hold. 0 disables the hold at every start. A value of more than 0 arms the hold when the daemon starts its peers. The hold ends when every configured peer sends its End-of-RIB marker, or when establish-wait ends it early, or when these seconds elapse, whichever comes first. Ze waits for the marker and not for Established, because Established says only that the neighbor answered. RFC 4724 Section 4.1 excludes a peer that advertised no graceful-restart capability and a peer that is itself restarting, and Ze excludes the same two. Ze does not wait for a peer that a shutdown container keeps down, or for one that a reload removes. A peer that never comes up cannot extend the wait past this number. Then Ze finishes its route selection before it advertises, for at most 30 seconds more than the longest max-delay of all network instances.
+  - **import** `container`: Import routes from other network instances.
+    *Provided by `redistribute-orchestrator`*
+    Import routes from other network instances into this instance's routing table.
+    - **from <instance>** `list`: Source network instance to import routes from.
+      Import routes from the named source network instance (default or a named instance).
+      - **ipv4** `container`: Import IPv4 routes from this source instance.
+        Import IPv4 unicast routes from the source instance, optionally filtered through route policy.
+        - **filters** `string[]`: Ordered filter instance references
+          Run the named filters in order. Each filter can reject the route or pass it to the next filter. Deactivate a member with inactive: filters NAME.
+        - **final** `filter-decision`: Decision after every filter passes.
+          Decision after every filter passes. An import with filters must set final; without filters or final, all IPv4 routes are accepted.
+          - `accept`: Accept a route that passes every filter
+          - `deny`: Deny a route that passes every filter
+      - **ipv6** `container`: Import IPv6 routes from this source instance.
+        Import IPv6 unicast routes from the source instance, optionally filtered through route policy.
+        - **filters** `string[]`: Ordered filter instance references
+          Run the named filters in order. Each filter can reject the route or pass it to the next filter. Deactivate a member with inactive: filters NAME.
+        - **final** `filter-decision`: Decision after every filter passes.
+          Decision after every filter passes. An import with filters must set final; without filters or final, all IPv6 routes are accepted.
+          - `accept`: Accept a route that passes every filter
+          - `deny`: Deny a route that passes every filter
   - **interface** `configured-interface[]`: Interfaces that belong to this network instance.
     Each value names an interface this config declares, or a VLAN unit written <interface>.<vlan-id>. An interface belongs to one instance, and an interface no entry lists stays in the default instance.
   - **isis** `container`: IS-IS routing configuration for this network instance.
@@ -10845,13 +10951,25 @@ A router with no network block runs one network instance, default, in the kernel
           The decision after every filter passes. An import with filters must set it. An import with neither filters nor final imports every route from the source.
           - `accept`: Accept a route that passes every filter
           - `deny`: Deny a route that passes every filter
+  - **route-distinguisher** `route-distinguisher`: Route Distinguisher (<asn>:<n>, <asdot>:<n>, or <ipv4>:<n>).
+    RFC 4364 Route Distinguisher for this network instance's L3VPN routes.
+  - **route-target** `container`: Route Target import and export policy.
+    RFC 4364 Route Target import and export policy.
+    - **allow-ce** `route-target[]`: CE Route Target(s) preserved on VPN export.
+      RFC 4364 Section 4.3.1 Route Targets permitted from CE BGP peers on export; when omitted, all CE Route Targets are stripped.
+    - **both** `route-target[]`: Route Target(s) expanded into both import and export lists.
+      Shorthand configuring both import and export Route Targets; expanded into import and export lists on load, format, and commit.
+    - **export** `route-target[]`: Export Route Target(s) (<asn>:<n>, <asdot>:<n>, or <ipv4>:<n>).
+      Route Targets attached when exporting instance routes as VPN routes.
+    - **import** `route-target[]`: Import Route Target(s) (<asn>:<n>, <asdot>:<n>, or <ipv4>:<n>).
+      Route Targets accepted when importing VPN routes into this instance.
   - **static** `container`: Static routes of this network instance.
     *Provided by `static` ([ze-static-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/static/yang/ze-static-cmd.yang), [ze-static-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/static/yang/ze-static-conf.yang))*
     Ze puts these routes in the routing table of this network instance, and the next hop of each is looked up there. They compete with the routes of the other protocols of the instance at the distance rib distance static declares. A next hop that names an interface outside the instance is refused.
     - **route <prefix>** `list`: A static route entry.
       The prefix is the key, so one table holds one entry for each prefix. Ze compares every leaf of the entry at a reload, the description included, and reprograms the route when one of them changed.
       - **action** `choice`: What to do with matching packets.
-        One case is required. Ze stops the load for a route that names no action, and it names the prefix in the error. A route of the main table or of a network instance takes next, blackhole or reject, and reaches the redistribute bus. A named routing table also accepts local on the kernel data plane.
+        One case is required. Ze stops the load for a route that names no action, and it names the prefix in the error. A route of the main table or of a network instance takes next, next-table, blackhole or reject, and reaches the redistribute bus. A named routing table refuses next-table and accepts local on the kernel data plane.
         - **discard** `case`: Drop the packet and tell the sender nothing.
           The case holds the blackhole container, and the presence of that container selects the action. Ze installs the route with the kernel blackhole type, so the kernel drops the packet and answers nothing.
           - **blackhole** `container`: Drop the packet and send no ICMP message to the sender.
@@ -10876,6 +10994,10 @@ A router with no network block runs one network instance, default, in the kernel
               Forward through the interface only, with no gateway address. This form serves point-to-point links, such as PPPoE and GRE tunnels, where the next-hop is implicit. Multiple entries can coexist with gateway next-hops for mixed ECMP.
               - **weight** `uint16`: Relative weight of the next hop.
                 A larger weight gives this next hop a larger share of traffic among equal-cost paths.
+        - **next-table** `case`: Continue route lookup in another network instance's routing table.
+          Redirect matching packets to perform their next lookup in another network instance's routing table. Accepted in the default instance and in named network instances, and refused in named routing tables.
+          - **next-table** `network-instance-name`: Target network instance name for table redirection.
+            Target network instance name (default or a declared network instance) whose routing table resolves matching packets. Refused in named routing tables.
         - **unreachable** `case`: Drop the packet and answer the sender.
           The case holds the reject container, and the presence of that container selects the action. Ze installs the route with the kernel unreachable type, so the kernel answers with ICMP destination unreachable.
           - **reject** `container`: Drop the packet and send an ICMP unreachable to the sender.
@@ -10888,8 +11010,8 @@ A router with no network block runs one network instance, default, in the kernel
         In a named routing table Ze writes the value into the netlink route priority, and the kernel prefers the lower one when two routes cover the same prefix; 0 leaves the attribute out, so the kernel applies its own default. In the main table and in a network instance the kernel priority is the route's administrative distance, and the metric only decides between routes of equal distance. The redistribute event carries the metric.
       - **tag** `uint32`: Opaque tag Ze attaches to this route for policy and redistribution.
         Ze prints the value in the tag attribute of show rib static and in the config diff. A redistribute import rule can select routes by tag: write the same value in a tag leaf under redistribute destination <proto> import static. When Ze redistributes the route into OSPF, it writes the value into the External Route Tag of the AS-external LSA, and the tag on the route wins over the tag configured for the source. Ze writes the value into no kernel route, because Linux has no route tag attribute. A change to tag alone re-applies the route, because the config diff compares the field.
-  - **table** `uint32`: Kernel routing table ID (1000-1999, unique per instance).
-    The kernel routing table that holds the routes of this instance. Ze holds the range for network instances, and two instances cannot use one table.
+  - **table** `uint32`: Routing table ID (1000-1999, unique per instance).
+    The routing table that holds the routes of this instance: a table of the Linux kernel, or of VPP on the vpp data plane. Ze holds the range for network instances, and two instances cannot use one table.
 
 ## ospf
 
@@ -11987,20 +12109,22 @@ Each filter type is a list that its plugin adds through an augment and marks ze:
   Ze applies the rules of this policy to packets that arrive on the listed interfaces. A policy that lists no interface matches on any ingress interface. Rules that send to the same table or next-hop share one fwmark from range 0x50000 to 0x5FFFF, and an ip rule maps that mark to the table. A policy on an interface of a network instance has to name that interface.
   - **interface** `string[]`: Ingress interfaces to match, where a trailing '*' matches by prefix.
     Name one interface, or several. The entries are an OR: Ze installs one nftables rule for each entry, and a packet that arrives on any one of them matches. A trailing * matches by prefix, so the entry ppp* matches ppp0 and ppp1. Each entry keeps its own wildcard state, so one list holds eth0 and ppp* together. With no interface named, the policy matches every ingress interface. When a rule has a table or a next-hop, an interface of a network instance has to be named itself: Ze refuses a pattern that matches one, and, while an instance has an interface, a policy that names none.
-  - **rule <name>** `list`: Ordered list of match/action rules.
-    Ze sorts the rules by the order leaf, lowest first, and it breaks a tie by name. The position of a rule in the config file does not decide its position in the chain. A rule with no order leaf takes 0 and runs first. Each rule becomes one nftables term for each interface the policy names, and one term when it names none. The terms of one rule stay together, so the order leaf still decides which rule the kernel reads first.
-    - **order** `uint32`: Evaluation order of this rule, lower values first.
-      Evaluation order (lower values first). Rules with equal order are sorted by name. If omitted, defaults to 0.
-    - **then** `container`: Action for matching packets.
-      The block carries one terminal action: accept, drop, table, or next-hop. Two terminal actions in one rule are refused at commit, and the error names both. tcp-mss is not terminal, so it combines with one of the four. A then block with no terminal action sets no fwmark, so the packet keeps the main table.
-      - **accept** `empty`: Skip this policy (packet routes normally).
-        Ze emits the nftables accept verdict and sets no fwmark, so the packet keeps the routing decision of the main table. The verdict ends the ze_pr chain, so no later rule of any policy reads that packet. Put an accept rule in front of a table rule to carve an exception out of it.
+  - **rule <name>** `list`: Match/action rules, which run in the order they are written.
+    A packet meets the rules in the order they are written, from the first to the last. The insert command moves a rule before or after another one. Each rule becomes one nftables term for each interface the policy names, and one term when it names none. The terms of one rule stay together, so the kernel reads the rules in the written order.
+    - **then** `container`: Action and explicit disposition for matching packets.
+      Each rule states one explicit disposition: accept, drop, or continue. accept ends ze_pr chain evaluation after applying any routing target or TCP MSS adjustment; continue applies those actions and keeps evaluating later rules; drop discards matching packets without routing targets or TCP MSS clamping. At most one routing target (table, next-hop, or network-instance) may accompany accept or continue. Missing or conflicting dispositions and targets are refused at commit.
+      - **accept** `empty`: Stop evaluating later policy rules after this rule.
+        Ends ze_pr chain evaluation for matching packets. Alone, the packet sets no fwmark and keeps the routing decision of the main table. Combined with table or next-hop, Ze sets the fwmark and stops ze_pr evaluation (first-match-wins) so later rules cannot overwrite the mark.
+      - **continue** `empty`: Continue evaluating later policy rules after applying actions.
+        Keeps evaluating later rules in ze_pr after applying any tcp-mss adjustment, table fwmark, or next-hop fwmark on matching packets. When followed by another matching steering rule, the later rule's fwmark replaces this rule's mark.
       - **drop** `empty`: Drop matching packets.
-        Ze emits the nftables drop verdict in the ze_pr chain, which runs at the prerouting hook with priority -150. The kernel discards the packet before it makes a routing decision, and it sends the source no ICMP answer.
-      - **next-hop** `string`: Redirect matching packets to this next-hop.
-        An IPv4 address. Ze allocates a kernel routing table from range 2000-2999 for this next-hop. Ze then manages the default route, the fwmark, and the ip rule in that table internally. All policies together can use 500 different next hops. On an interface of a network instance, the next-hop has to be inside an IPv4 prefix of an interface of the same instance.
+        Ze emits the nftables drop verdict in the ze_pr chain, which runs at the prerouting hook with priority -150. The kernel discards the packet before it makes a routing decision, and it sends the source no ICMP answer. Cannot combine with table, next-hop, or tcp-mss.
+      - **network-instance** `network-instance-name`: Steer matching packets into a network instance's routing table.
+        Steer matching packets into the named network instance's routing table (default or a configured network instance). Combine with accept or continue; mutually exclusive with table, next-hop, and drop.
+      - **next-hop** `ipv4-address`: Redirect matching packets to this next-hop.
+        An IPv4 address. Policy routing has no IPv6 next hops, so an IPv6 address is refused. Ze allocates a kernel routing table from range 2000-2999 for this next-hop. Ze then manages the default route, the fwmark, and the ip rule in that table internally. All policies together can use 500 different next hops. On an interface of a network instance, the next-hop has to be inside an IPv4 prefix of an interface of the same instance. Combine with accept or continue.
       - **table** `operator-table-id`: Route matching packets through this kernel routing table.
-        Ze routes matching packets through this kernel routing table. Select a table outside the kernel and Ze reserved ranges.
+        Ze routes matching packets through this kernel routing table. Select a table outside the kernel and Ze reserved ranges, and combine with accept or continue.
       - **tcp-mss** `uint16`: Clamp the TCP MSS to at most this many bytes.
         Match TCP SYN packets with tcp-flags syn. Ze lowers a larger MSS to this value and leaves a smaller MSS unchanged. It does not add a missing MSS option. Choose a value from 1 to 65535 bytes. A firewall table must have family ip, ip6 or inet. A policy route can also specify a terminal action in the same rule.
     - **when** `container`: Packet match criteria.
@@ -12029,6 +12153,18 @@ Each filter type is a list that its plugin adds through an augment and marks ze:
         The value is one port, a range such as 80-90, a comma list such as 22,80,443, or @name for a policy port-group. Verify refuses a port of 0, an inverted range, an overlapping or adjacent literal pair, and more than 128 comma entries. Several literal ranges lower to one anonymous interval set in the kernel; a @name reference builds one shared named set in this table.
       - **tcp-flags** `tcp-flags`: TCP flags to match (<flags>, <flags>/<mask>, or none/<mask>).
         TCP header flag match written as <flags>, <flags>/<mask>, or none/<mask> (flag names: fin, syn, rst, psh, ack, urg). When /<mask> is omitted, Ze builds the mask from <flags> so omitted flags are ignored. Use none/<mask> to match packets with none of the masked flags set. The kernel backend guards the match with meta l4proto tcp, and the vpp backend maps it to TCP ACL flag masks. Valid in ip, ip6, and inet tables; verify refuses it in arp tables.
+- **shaper <name>** `list`: Named subscriber traffic shaping policy.
+  *Provided by `l2tp-shaper` ([ze-l2tp-shaper-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/shaper/yang/ze-l2tp-shaper-cmd.yang), [ze-l2tp-shaper-conf.yang](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/shaper/yang/ze-l2tp-shaper-conf.yang))*
+  Named subscriber shaping policy carrying an enforcement mode and download and upload rates. A transport block (l2tp or pppoe), a PPPoE interface, or a RADIUS Filter-Id shaper:<name> selects a policy by this key.
+  - **download-rate** `rate`: Router-to-subscriber download rate.
+    Router-to-subscriber download rate, written as a number followed by a unit suffix such as 10mbit, 100kbit, or 1gbps. Enforced on pppN egress on kernel or toward the subscriber on VPP.
+  - **mode** `enumeration`: Subscriber rate enforcement mode (tbf, htb, or policer).
+    Enforcement mechanism used by this policy. Kernel L2TP and kernel PPPoE accept tbf, htb, and policer. VPP PPPoE accepts policer and refuses tbf and htb.
+    - `htb`: Kernel Hierarchical Token Bucket on download and ingress policer on upload.
+    - `policer`: Per-session policers on both download and upload (VPP or kernel clsact).
+    - `tbf`: Kernel Token Bucket Filter on download and ingress policer on upload.
+  - **upload-rate** `rate`: Subscriber-to-router upload rate, defaulting to download-rate.
+    Subscriber-to-router upload rate, written as a number followed by a suffix (bit, kbit, mbit, gbit, bps, kbps, mbps, gbps). Defaults to download-rate when omitted. A RADIUS Filter-Id of the form rate:20mbit/5mbit or WISPr-Bandwidth-Max-Down/Up overrides both download-rate and upload-rate while keeping the policy mode.
 - **statement <name>** `list`: Named composable route policy statement with ordered rules.
   An ordered list of policy rules evaluated top-to-bottom. Each matching rule applies its edits and takes its action: accept or deny ends the whole chain immediately, next steps to the next rule (or default after the last rule), and continue exits the statement past default to the next statement in the chain.
   - **default** `enumeration`: Default action when no rule terminates evaluation (default continue).
@@ -12163,6 +12299,8 @@ Each filter type is a list that its plugin adds through an augment and marks ze:
 
 ## pppoe
 
+*Provided by `l2tp-shaper` ([ze-l2tp-shaper-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/shaper/yang/ze-l2tp-shaper-cmd.yang), [ze-l2tp-shaper-conf.yang](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/shaper/yang/ze-l2tp-shaper-conf.yang))*
+
 PPPoE access concentrator settings (RFC 2516).
 
 This block with any content in it enables the subsystem. Use 'enabled false' to disable it explicitly. Use 'enabled true' as a filler when no other settings are needed.
@@ -12194,6 +12332,8 @@ This block with any content in it enables the subsystem. Use 'enabled false' to 
     Ze takes the global max-sessions-per-mac when this leaf is absent or 0. A PADR from a MAC already at the cap gets a PADS carrying an error tag and session ID 0x0000 instead of a new session.
   - **service-name** `string[]`: Per-interface Service-Name filter. Overrides the global service-name list when set.
     Ze answers a PADI whose Service-Name tag holds a value of this list, and it answers a PADI whose tag is empty. A PADI naming any other service gets no PADO. An empty list here takes the global list, and an empty global list accepts every Service-Name.
+  - **shaper** `string`: Named policy shaper for this interface, or none.
+    Name of a policy shaper entry for subscribers on this PPPoE interface, overriding the global pppoe shaper leaf. Write none to leave sessions on this interface unshaped when a global pppoe shaper is configured.
 - **lcp** `container`: LCP retransmission timer and limits for new sessions.
   LCP retransmission settings for new sessions. Established sessions retain their admitted values. The Restart timer also runs after each Terminate-Request, and after LCP zeroes the Restart counter.
   - **max-configure** `uint8`: Unanswered Configure-Request transmission limit, 1 to 255, default 10.
@@ -12212,6 +12352,8 @@ This block with any content in it enables the subsystem. Use 'enabled false' to 
   The default is 100 and the range is 1 to 10000. Ze counts the PADI packets of one interface inside a one-second window and discards every packet over the count. Ze also discards a second PADI from one source MAC address inside the same second. The range starts at 1, so no configuration turns the limiter off.
 - **service-name** `string[]`: Accepted Service-Name values (RFC 2516 Section 5.1).
   An empty list accepts any Service-Name. The per-interface service-name list overrides this global list.
+- **shaper** `string`: Default named policy shaper for PPPoE subscriber sessions.
+  Name of a policy shaper entry applied to new PPPoE subscriber sessions on interfaces that do not override shaper, when RADIUS does not specify another rate or shaper policy.
 
 ## redistribute
 
@@ -12304,7 +12446,7 @@ Named kernel routing tables and standalone fwmark policy routing rules. Define n
     - **route <prefix>** `list`: A static route entry.
       The prefix is the key, so one table holds one entry for each prefix. Ze compares every leaf of the entry at a reload, the description included, and reprograms the route when one of them changed.
       - **action** `choice`: What to do with matching packets.
-        One case is required. Ze stops the load for a route that names no action, and it names the prefix in the error. A route of the main table or of a network instance takes next, blackhole or reject, and reaches the redistribute bus. A named routing table also accepts local on the kernel data plane.
+        One case is required. Ze stops the load for a route that names no action, and it names the prefix in the error. A route of the main table or of a network instance takes next, next-table, blackhole or reject, and reaches the redistribute bus. A named routing table refuses next-table and accepts local on the kernel data plane.
         - **discard** `case`: Drop the packet and tell the sender nothing.
           The case holds the blackhole container, and the presence of that container selects the action. Ze installs the route with the kernel blackhole type, so the kernel drops the packet and answers nothing.
           - **blackhole** `container`: Drop the packet and send no ICMP message to the sender.
@@ -12335,6 +12477,10 @@ Named kernel routing tables and standalone fwmark policy routing rules. Define n
             Install a kernel local route (RTN_LOCAL) in this named routing table so matching packets are delivered to local sockets on the named interface, as used for transparent proxy interception. Supported only on the kernel data plane and never placed in the main table or shared Loc-RIB.
             - **interface** `string`: Local delivery interface name (for example lo).
               Name of the local interface (such as lo) on which matching packets are delivered locally. Ze resolves the name to its kernel interface index through the interface resolver; maximum 15 characters matching Linux IFNAMSIZ.
+        - **next-table** `case`: Continue route lookup in another network instance's routing table.
+          Redirect matching packets to perform their next lookup in another network instance's routing table. Accepted in the default instance and in named network instances, and refused in named routing tables.
+          - **next-table** `network-instance-name`: Target network instance name for table redirection.
+            Target network instance name (default or a declared network instance) whose routing table resolves matching packets. Refused in named routing tables.
         - **unreachable** `case`: Drop the packet and answer the sender.
           The case holds the reject container, and the presence of that container selects the action. Ze installs the route with the kernel unreachable type, so the kernel answers with ICMP destination unreachable.
           - **reject** `container`: Drop the packet and send an ICMP unreachable to the sender.
@@ -12357,7 +12503,7 @@ RSVP-TE traffic engineering configuration
 RSVP-TE traffic engineering configuration. Signaling is IPv4 only. Without a router-id the engine stays idle, and no tunnel and no bypass signals. RSVP-TE does not consume a traffic-engineering database or run CSPF, so paths are configured explicitly.
 
 - **bypass <name>** `list`: Facility-backup bypass LSP from this PLR to a merge point (RFC 4090 Section 3.2).
-  Facility-backup bypass LSP (RFC 4090 Section 3.2): an LSP from this PLR to a merge point, explicitly routed to avoid the protected resource. A protected transit LSP is redirected onto this bypass on a local failure. The redirected LSP is one whose next hop (link protection) or next-next hop (node protection) is this bypass's merge point. RSVP-TE does not consume a traffic-engineering database or run CSPF to compute a backup path.
+  Facility-backup bypass LSP (RFC 4090 Section 3.2): an LSP from this PLR to a merge point, explicitly routed to avoid the protected resource. A protected transit LSP is redirected onto this bypass on a local failure. The redirected LSP is one whose next hop (link protection) or next-next hop (node protection) is this bypass's merge point. RSVP-TE does not consume a traffic-engineering database or run CSPF to compute a backup path. Facility-backup bypass control contexts require interface { backend kernel } and are refused on backend vpp.
   - **explicit-route <index>** `list`: Bypass path hops (must avoid the protected resource)
     Bypass path hops. The route has to avoid the link or the node this bypass protects, because a backup that crosses the protected resource fails with it. RSVP-TE does not run CSPF, so the operator supplies the hops. The hops are ordered by the numeric index key.
     - **address** `string`: Hop address (IPv4 prefix)
@@ -12613,6 +12759,8 @@ The settings of the network services that Ze hosts. Each service module adds its
         - `self`: Ze's own address on the interface the client is on.
     - **server <ip>** `list`: Upstream resolver address
       One upstream resolver. The resolver tries the entries in the order they are configured and moves to the next when one does not answer.
+      - **network-instance** `network-instance-name`: Network instance used to reach this upstream resolver.
+        Network instance (VRF) used to reach this upstream resolver. Determines which instance owns source-address, filters listener and source-listener matching, and binds forwarded UDP and TCP queries to that VRF.
       - **port** `port`: Upstream resolver port
         The upstream resolver's port. Port 853 is refused, because Ze forwards cleartext DNS and RFC 7858 Section 3.1 forbids sending cleartext DNS to the DNS over TLS port.
       - **source-address** `listener-source-address-value`: Local source IP address, auto, or listener.
@@ -12810,7 +12958,7 @@ Ze programs each route into the kernel through netlink, or into the VPP dataplan
   - **route <prefix>** `list`: A static route entry.
     The prefix is the key, so one table holds one entry for each prefix. Ze compares every leaf of the entry at a reload, the description included, and reprograms the route when one of them changed.
     - **action** `choice`: What to do with matching packets.
-      One case is required. Ze stops the load for a route that names no action, and it names the prefix in the error. A route of the main table or of a network instance takes next, blackhole or reject, and reaches the redistribute bus. A named routing table also accepts local on the kernel data plane.
+      One case is required. Ze stops the load for a route that names no action, and it names the prefix in the error. A route of the main table or of a network instance takes next, next-table, blackhole or reject, and reaches the redistribute bus. A named routing table refuses next-table and accepts local on the kernel data plane.
       - **discard** `case`: Drop the packet and tell the sender nothing.
         The case holds the blackhole container, and the presence of that container selects the action. Ze installs the route with the kernel blackhole type, so the kernel drops the packet and answers nothing.
         - **blackhole** `container`: Drop the packet and send no ICMP message to the sender.
@@ -12835,6 +12983,10 @@ Ze programs each route into the kernel through netlink, or into the VPP dataplan
             Forward through the interface only, with no gateway address. This form serves point-to-point links, such as PPPoE and GRE tunnels, where the next-hop is implicit. Multiple entries can coexist with gateway next-hops for mixed ECMP.
             - **weight** `uint16`: Relative weight of the next hop.
               A larger weight gives this next hop a larger share of traffic among equal-cost paths.
+      - **next-table** `case`: Continue route lookup in another network instance's routing table.
+        Redirect matching packets to perform their next lookup in another network instance's routing table. Accepted in the default instance and in named network instances, and refused in named routing tables.
+        - **next-table** `network-instance-name`: Target network instance name for table redirection.
+          Target network instance name (default or a declared network instance) whose routing table resolves matching packets. Refused in named routing tables.
       - **unreachable** `case`: Drop the packet and answer the sender.
         The case holds the reject container, and the presence of that container selects the action. Ze installs the route with the kernel unreachable type, so the kernel answers with ICMP destination unreachable.
         - **reject** `container`: Drop the packet and send an ICMP unreachable to the sender.
@@ -12976,6 +13128,8 @@ The container holds the host and domain names, authentication and authorization,
       Ze sends the Access-Request to the first server, and it moves to the next one when that server does not answer. The order is the config order, because the list is ordered-by user. Each server gets a new Identifier, a new Request Authenticator, and the User-Password hidden again under the key of that server. RFC 2865 Section 4.1 requires the new Request Authenticator: 'The Request Authenticator value MUST be changed each time a new Identifier is used.' Where every server fails, the AAA chain moves on to the local accounts, so an unreachable server never locks the operator out. A server row without a usable source-address stays in the configuration at start and is not contacted, while validate, commit and reload refuse it.
       - **key** `string`: RADIUS shared secret (RFC 2865).
         RFC 2865 Section 3 states that the secret MUST NOT be empty (length 0). An empty secret lets an attacker forge packets.
+      - **network-instance** `network-instance-name`: Network instance used to reach this RADIUS server.
+        The network instance whose VRF device sends packets to this RADIUS server. When omitted or set to default, Ze uses the default network instance.
       - **port** `port`: RADIUS authentication port.
         Send Access-Request packets to this UDP port on the RADIUS server.
       - **require-message-authenticator** `boolean`: Discard answers without Message-Authenticator (default true)
@@ -12995,6 +13149,8 @@ The container holds the host and domain names, authentication and authorization,
       Ze tries the servers in the order you write them and moves to the next one when a connection or an exchange fails. The order is the config order, because the list is ordered-by user. Where every server fails, the AAA chain moves on to the local backend, so the local accounts still answer.
       - **key** `string`: Shared secret this server obfuscates its packets with
         The key is the shared secret RFC 8907 Section 4.5 builds the MD5 pseudo-pad from, and both ends must hold the same value. A client with no secret has no conformant packet to send. Section 10.5.2 requires a shared secret and forbids a client to set TAC_PLUS_UNENCRYPTED_FLAG. Omitting the key refuses the config: a commit, a load and a boot all stop on the missing mandatory field. The leaf is sensitive, so display paths mask it. Keys of 32 characters or longer are supported. Use at least 16 characters; doctor warns about shorter keys. A $9$-encoded value is decoded on read; this is reversible obfuscation, not encryption. Protect configuration files, exports and backups as secrets.
+      - **network-instance** `network-instance-name`: Network instance used to reach this TACACS+ server.
+        The network instance whose VRF device connects to this TACACS+ server. When omitted or set to default, Ze uses the default network instance.
       - **port** `port`: TCP port (default 49)
         Port 49 is the port IANA assigns to TACACS+, and RFC 8907 Section 3.4 names it. Ze opens one TCP connection to this port and reuses it where the server agrees to the single-connect flag. The type sets no lower bound, so a commit takes 0 and every connection to that server then fails.
       - **source-address** `source-address-value`: Local source IP address or auto.
@@ -13259,6 +13415,8 @@ The container holds the host and domain names, authentication and authorization,
 - **irr** `container`: IRR server and refresh settings for every IRR consumer.
   *Provided by `irr` ([ze-irr-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/irr/yang/ze-irr-cmd.yang), [ze-irr-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/irr/yang/ze-irr-conf.yang))*
   One server, one source address and one refresh period serve every consumer, so an AS-SET that BGP and the firewall both name is fetched once and stored once. A stored list is loaded at start and is not fetched again until its refresh is due.
+  - **network-instance** `network-instance-name`: Network instance used to reach the IRR whois server.
+    Network instance (VRF) used to reach the IRR whois server. Determines which instance owns source-address and which VRF outbound whois TCP connections bind to.
   - **refresh-interval** `uint32`: Seconds between automatic IRR refreshes (0 = manual only).
     Each stored dataset is fetched again this long after the server last answered for it. 0 means manual only: no automatic refresh, while an AS-SET with nothing stored is still fetched once at once, and update irr fetches on demand. A failed fetch keeps the stored list and is retried every minute.
   - **server** `string`: IRR whois server hostname or host:port.
@@ -13286,7 +13444,7 @@ The container holds the host and domain names, authentication and authorization,
     - `info`: Emit info, warn, and error records.
     - `warn`: Emit warn and error records.
   - **relay** `log-level`: Minimum log level relayed from forked plugins (default: warn).
-    Minimum severity relayed from forked plugin stderr into the daemon log. Overridden by ze.log.relay / ze.system.log.relay or --log-relay. Set to disabled to silence forked plugin stderr relay.
+    Minimum severity relayed from forked plugin stderr into the daemon log. Overridden by ze.log.relay / ze.system.log.relay or the CLI log-relay option. Set to disabled to silence forked plugin stderr relay.
     - `debug`: Emit debug, info, warn, and error records.
     - `disabled`: Silence logging completely.
     - `err`: Emit error records only.
@@ -13295,7 +13453,7 @@ The container holds the host and domain names, authentication and authorization,
   - **stderr** `container`: Standard error log output settings.
     Standard error console log output stream. Enabled by default so warnings and errors reach systemd or an attached terminal.
     - **color** `log-color-mode`: Color mode for standard error output (default: auto).
-      ANSI color mode for standard error output. NO_COLOR and TERM=dumb always disable color; ze.log.color and --color/--no-color override.
+      ANSI color mode for standard error output. NO_COLOR and TERM=dumb always disable color; ze.log.color and the CLI color option override.
       - `auto`: Use ANSI color when writing to an interactive terminal.
       - `false`: Disable ANSI color on this stream.
       - `true`: Always emit ANSI color unless NO_COLOR or TERM=dumb is set.
@@ -13304,7 +13462,7 @@ The container holds the host and domain names, authentication and authorization,
   - **stdout** `container`: Standard output log stream settings.
     Standard output console log stream. Disabled by default so CLI commands and pipeline protocols keep stdout clean.
     - **color** `log-color-mode`: Color mode for standard output (default: auto).
-      ANSI color mode for standard output. NO_COLOR and TERM=dumb always disable color; ze.log.color and --color/--no-color override.
+      ANSI color mode for standard output. NO_COLOR and TERM=dumb always disable color; ze.log.color and the CLI color option override.
       - `auto`: Use ANSI color when writing to an interactive terminal.
       - `false`: Disable ANSI color on this stream.
       - `true`: Always emit ANSI color unless NO_COLOR or TERM=dumb is set.
@@ -13346,7 +13504,7 @@ The container holds the host and domain names, authentication and authorization,
       - `user`: User-level messages.
       - `uucp`: UUCP subsystem.
     - **host <address>** `list`: Remote UDP syslog collector hosts.
-      Remote syslog collectors contacted over UDP. Multiple hosts are supported, each with its own port, mandatory outbound source-address, and optional facility override.
+      Remote syslog collectors contacted over UDP. Multiple hosts are supported, each with its own port, mandatory outbound source-address, optional facility override, and optional network-instance.
       - **facility** `syslog-facility`: Optional per-host syslog facility override.
         Optional syslog facility override for datagrams sent to this collector. When omitted, inherits system log syslog facility.
         - `auth`: Security and authorization messages.
@@ -13369,6 +13527,8 @@ The container holds the host and domain names, authentication and authorization,
         - `syslog`: Messages the syslog daemon generates.
         - `user`: User-level messages.
         - `uucp`: UUCP subsystem.
+      - **network-instance** `network-instance-name`: Network instance (VRF) used to reach this collector.
+        Network instance (VRF) from which UDP datagrams are sent to this syslog collector. Records buffer in memory while the VRF device is absent and flush in order once it appears.
       - **port** `port`: Collector UDP port (default: 514).
         UDP port number of the remote syslog collector (1..65535, default 514).
       - **source-address** `source-address-value`: Local source IP address or auto for this collector.
@@ -13404,6 +13564,8 @@ The container holds the host and domain names, authentication and authorization,
         - `uucp`: UUCP subsystem.
 - **name-server <address>** `list`: Static DNS name servers used by Ze's internal resolver and optional resolv.conf output.
   The configured source of the router's resolvers. Under the default dns-source list, Ze writes each address with a usable source-address to the resolv.conf file named by dns/resolv-conf-path, and its own resolver asks those servers in order, whenever any entry is present. When environment mtu reference-address is not set, show mtu measures the first server with a usable source-address as its reference address.
+  - **network-instance** `network-instance-name`: Network instance used to reach this DNS name server.
+    Network instance (VRF) used to reach this DNS name server. Determines which instance owns source-address and which VRF DNS queries bind to.
   - **source-address** `source-address-value`: Local source IP address or auto.
     Bind to this local IP address, or set auto to let the kernel choose the source.
     - `auto`: Let the operating system choose the source address.
@@ -13647,6 +13809,11 @@ Ze declares one subsystem under it today, which is ipsec. That subsystem holds t
         - `aes256gcm`: AES-GCM-256, 16-byte ICV (RFC 4106).
         - `chacha20poly1305`: ChaCha20-Poly1305 AEAD (RFC 7634). ESP only; omit hash.
         - `null`: NULL encryption (RFC 2410): integrity-only ESP, which needs a hash. ESP only.
+      - **esn** `esn-mode`: Extended Sequence Numbers mode for ESP Child SAs: disabled, optional, or required.
+        Extended Sequence Numbers (RFC 7296 Section 3.3.2 Transform Type 5, RFC 4303 Section 3.3.3) extend the ESP anti-replay counter from 32 to 64 bits. disabled offers only No-ESN (value 0). required offers only ESN (value 1) and rejects peers that do not select ESN. optional offers both values (0 and 1) and prefers ESN when both sides permit it.
+        - `disabled`: Use 32-bit ESP sequence numbers only (RFC 7296 Transform Type 5 value 0).
+        - `optional`: Offer both 32-bit and 64-bit ESN, preferring 64-bit ESN when the peer supports it.
+        - `required`: Require 64-bit Extended Sequence Numbers (RFC 7296 Transform Type 5 value 1).
       - **hash** `hash-algo`: Integrity algorithm.
         Integrity algorithm. It is required beside a non-AEAD cipher, and refused beside an AEAD cipher. RFC 7296 Section 3.3 gives an AEAD cipher its own integrity, so an ESP proposal offers the integrity transform NONE. An ESP proposal carries no PRF transform, so this leaf never names one. sha1 selects legacy HMAC-SHA-1-96 with a 160-bit key. It is supported for ESP integrity only, not for IKE.
         - `sha1`: HMAC-SHA-1-96 (RFC 2404), legacy ESP integrity only; not an IKE PRF.
@@ -13696,6 +13863,11 @@ Ze declares one subsystem under it today, which is ipsec. That subsystem holds t
         - `aes256gcm`: AES-GCM-256, 16-byte ICV (RFC 4106).
         - `chacha20poly1305`: ChaCha20-Poly1305 AEAD (RFC 7634). ESP only; omit hash.
         - `null`: NULL encryption (RFC 2410): integrity-only ESP, which needs a hash. ESP only.
+      - **esn** `esn-mode`: Accepted for symmetry with ESP proposals; inert on IKE SA proposals (RFC 7296).
+        Accepted on IKE proposals for configuration symmetry with ESP proposals and stored in the model, but inert on the wire. RFC 7296 Section 3.3.2 defines Transform Type 5 (ESN) for AH and ESP proposals only, so Ze never emits an ESN transform in an IKE SA proposal regardless of this setting.
+        - `disabled`: Use 32-bit ESP sequence numbers only (RFC 7296 Transform Type 5 value 0).
+        - `optional`: Offer both 32-bit and 64-bit ESN, preferring 64-bit ESN when the peer supports it.
+        - `required`: Require 64-bit Extended Sequence Numbers (RFC 7296 Transform Type 5 value 1).
       - **hash** `hash-algo`: PRF and integrity algorithm.
         It is required beside every cipher, and an AEAD cipher is no exception. RFC 7296 Section 3.3.3 makes the PRF a mandatory transform for an IKE proposal, and this leaf names it. An ESP proposal reads the same leaf as integrity alone, and refuses it beside an AEAD cipher. sha1 is ESP-only integrity in this build and has no IKE PRF, so it is refused here. The refusal lists the algorithms the build implements for IKE.
         - `sha1`: HMAC-SHA-1-96 (RFC 2404), legacy ESP integrity only; not an IKE PRF.
@@ -13950,34 +14122,32 @@ Ze declares one subsystem under it today, which is ipsec. That subsystem holds t
 
 VPP data plane configuration.
 
-Ze writes /etc/vpp/startup.conf from this subtree, then starts /usr/bin/vpp. A commit that changes startup settings here stops VPP and starts it again with the new settings, while changes limited to stats groups or stats poll-interval hot-reload telemetry in place without restarting VPP. VPP forwards no traffic until it is ready again. A commit elsewhere also restarts VPP when it changes which plugins VPP must load, as the first use of firewall backend vpp does. Other commits leave VPP running. If VPP does not become ready with the new settings, Ze refuses the commit and starts VPP again with the previous ones. When external is true, Ze never stops or starts VPP: it only opens its connection again. The enabled leaf is false by default; explicit vpp stats settings are refused while enabled is false, and every other leaf here changes nothing until you set enabled to true.
+Ze writes /run/ze-vpp/startup.conf from this subtree and manages every VPP it runs. Ze detects how to start VPP from the host: it drives ze-vpp@<release>.service on a host running systemd, and starts its own child process on the appliance, in a container, or on a host without systemd. A commit that changes startup settings here stops VPP and starts it again with the new settings, while changes limited to stats groups, stats poll-interval, or recovery limits leave a healthy VPP running. VPP forwards no traffic until it is ready again. A commit elsewhere also restarts VPP when it changes which plugins VPP must load, as the first use of firewall backend vpp does. Other commits leave VPP running. If VPP does not become ready with the new settings, Ze refuses the commit and starts VPP again with the previous ones. The enabled leaf is false by default; explicit vpp stats settings are refused while enabled is false, and every other leaf here changes nothing until you set enabled to true.
 
 - **api-socket** `string`: GoVPP binary API Unix socket path.
-  Ze writes this path into the socksvr section of startup.conf and then connects to it through GoVPP. The path MUST be absolute, MUST NOT contain "..", and MUST be 108 characters or less, which is the Unix socket path limit. Under external true Ze writes no startup.conf, so this leaf is the only setting Ze needs to reach a VPP process another supervisor started. Ze retries the connection 10 times, one second apart, inside a 30-second budget.
+  Ze writes this path into the socksvr section of startup.conf and then connects to it through GoVPP. The path MUST be absolute, MUST NOT contain "..", and MUST be 108 characters or less, which is the Unix socket path limit. Ze retries the connection 10 times, one second apart, inside a 30-second budget.
 - **cpu** `container`: VPP CPU pinning configuration.
   These leaves write the cpu section of startup.conf, and the main-core leaf pins the VPP main thread. The workers leaf asks for a count, and Ze takes those cores from the set the kernel isolated, which it reads from /sys/devices/system/cpu/isolated. The worker-cores leaf names the cores instead, and it MUST NOT be set beside workers. The poll-sleep leaf sits here for the operator, and Ze emits it in the unix section, because that is where VPP reads poll-sleep-usec. Omit every leaf to let VPP place its own threads, and Ze checks a placement leaf you set at commit. Ze refuses a core the host does not hold, a worker core that is also main-core, and a worker count the host cannot satisfy.
   - **main-core** `uint8`: CPU core for VPP main thread. Omit for automatic assignment.
     Ze writes this core number into the cpu section of startup.conf as main-core. The core is excluded from the worker set, so the main thread and a worker never share a CPU. Omit the leaf and VPP picks the main core itself, and Ze still counts the worker list from core 1. A core the host does not hold online is refused at commit.
-  - **poll-sleep** `string`: Fixed sleep between VPP main-loop polls, in whole milliseconds.
-    Fixed sleep between VPP main-loop polls, expressed in whole milliseconds, which is the only accepted unit, for example 10ms. Ze emits it as unix { poll-sleep-usec N } in startup.conf, where 1ms is 1000 microseconds. Omit the leaf for VPP's default, where the workers busy-poll at 100% CPU with no sleep, and the latency is lowest. Set a non-zero value up to 100ms on a shared or dev host, to trade latency for idle CPU. An explicit 0ms is emitted and equals the default.
+  - **poll-sleep** `string`: Fixed sleep between VPP main-loop polls, in ms (0ms..100ms) or us (0us..100000us).
+    Fixed sleep between VPP main-loop polls, expressed in whole milliseconds (0ms..100ms) or whole microseconds (0us..100000us), for example 10ms or 500us. Ze emits it as unix { poll-sleep-usec N } in startup.conf, where 1ms is 1000 microseconds. Omit the leaf for VPP's default, where the workers busy-poll at 100% CPU with no sleep, and the latency is lowest. Set a non-zero value up to 100ms (100000us) on a shared or dev host, to trade latency for idle CPU. An explicit 0ms or 0us is emitted and equals the default.
   - **worker-cores** `string`: Explicit CPU core list for the VPP worker threads.
     Ze writes these cores into the corelist-workers line of the cpu section in startup.conf, and writes no line when neither leaf is set. The syntax is the one the kernel uses for isolcpus: single cores, ranges, or both, as in 2-4 or 2,4,6. Set this leaf when the isolated set holds cores to keep for something else, and omit it to derive the cores from workers. It MUST NOT be set beside workers, because the two are separate answers to the same question, and Ze refuses a config that carries both. A core the host does not hold online, a core that is also main-core, and a core listed twice are each refused at commit. Cores outside the kernel's isolated set are accepted, and the vpp-cpu-isolation doctor check reports them.
   - **workers** `uint8`: Number of VPP worker threads. Omit for automatic (one per available core).
     Ze turns this count into the corelist-workers line of the cpu section in startup.conf, and the worker-cores leaf names those cores instead. Ze takes the cores from the set the kernel isolated at boot, lowest first, with main-core excluded. Isolated 2-4 with main-core 2 and workers 2 therefore emits corelist-workers 3-4. When the kernel isolated no core, the list is contiguous and starts one core after main-core, so 4 workers with main-core 1 emits corelist-workers 2-5. The vpp-cpu-isolation doctor check then reports that the workers share their CPUs with Linux. A count the host cannot satisfy is refused at commit, and a value of 0 emits no line, which is what an absent leaf does.
 - **dpdk** `container`: DPDK NIC configuration.
-  Every NIC listed here is unbound from its kernel driver and bound to vfio-pci before VPP starts, so Linux loses the interface. Ze saves the original driver name and rebinds it when the daemon stops. Under external true Ze binds nothing, because the external supervisor owns that step. An empty list emits no dpdk section in startup.conf.
+  Every NIC listed here is unbound from its kernel driver and bound to vfio-pci before VPP starts, so Linux loses the interface. On exec hosts Ze saves the original driver name and rebinds it when the daemon stops; on systemd hosts the unit helper binds and restores the NICs. An empty list emits no dpdk section in startup.conf.
   - **interface <pci-address>** `list`: DPDK-managed network interface.
     The list key is the PCI address, so this list holds one entry for each NIC. Ze loads the vfio, vfio_pci and vfio_iommu_type1 kernel modules, then binds each listed address to vfio-pci. A bind failure on one NIC unbinds every NIC Ze bound in the same pass, and VPP does not start.
     - **name** `string`: Short interface name (e.g. xe0, e1). Used in ze CLI and config.
       Ze writes this name into the dev entry of the dpdk section in startup.conf, so VPP calls the interface by it. The name is 1 to 15 characters of letters, digits, underscore, hyphen and dot, and a hyphen or a dot MUST NOT come first. Omit the leaf and Ze writes no name line, so VPP picks the interface name itself.
     - **rx-queues** `uint8`: Number of receive queues. Omit for VPP default.
-      Ze writes this count into the dev entry of the dpdk section as num-rx-queues. An explicit 0 is written out, so it is not the same as an absent leaf. Omit the leaf and the line is absent, which leaves VPP on its own default. Ze does not compare the count against the queues the NIC holds.
+      Ze writes this count into the dev entry of the dpdk section as num-rx-queues. An explicit 0 is written out, so it is not the same as an absent leaf. Omit the leaf and the line is absent, which leaves VPP on its own default. When the PCI device is still bound to a kernel driver, validate and commit check configured non-zero counts against ETHTOOL_GCHANNELS limits and refuse values above the NIC maximum; at VPP startup, an over-maximum directive is skipped with a warning instead of blocking boot.
     - **tx-queues** `uint8`: Number of transmit queues. Omit for VPP default.
-      Ze writes this count into the dev entry of the dpdk section as num-tx-queues. An explicit 0 is written out, so it is not the same as an absent leaf. Omit the leaf and the line is absent, which leaves VPP on its own default. Ze does not compare the count against the queues the NIC holds.
+      Ze writes this count into the dev entry of the dpdk section as num-tx-queues. An explicit 0 is written out, so it is not the same as an absent leaf. Omit the leaf and the line is absent, which leaves VPP on its own default. When the PCI device is still bound to a kernel driver, validate and commit check configured non-zero counts against ETHTOOL_GCHANNELS limits and refuse values above the NIC maximum; at VPP startup, an over-maximum directive is skipped with a warning instead of blocking boot.
 - **enabled** `boolean`: Enable VPP integration, so Ze manages the VPP lifecycle.
   Enable VPP integration. When this leaf is true, Ze manages the VPP lifecycle. Ze generates startup.conf, binds the DPDK NICs, starts the VPP process, and connects through GoVPP.
-- **external** `boolean`: Let an external supervisor own the VPP process, false by default.
-  When this leaf is true, Ze does not exec or supervise the VPP process, generate startup.conf, or bind DPDK NICs. The external supervisor owns all of that. Ze only connects through GoVPP to api-socket. Use this leaf for systemd-managed VPP, for a container sidecar deployment, or for the `le test vpp` stub harness. The default is false, where Ze owns the VPP lifecycle.
 - **lcp** `container`: Linux Control Plane plugin settings.
   Linux Control Plane plugin. The plugin creates TAP mirrors in Linux for VPP interfaces. A routing daemon such as ze BGP can then use Linux TCP on a VPP-managed NIC.
   - **auto-subint** `boolean`: Auto-create sub-TAPs for dot1q/QinQ sub-interfaces.
@@ -14009,8 +14179,24 @@ Ze writes /etc/vpp/startup.conf from this subtree, then starts /usr/bin/vpp. A c
     Load lacp_plugin.so so the vpp interface backend can program IEEE 802.3ad LACP bonds. Static bond modes (active-backup, balance-xor, broadcast, balance-rr) do not require this plugin.
   - **wireguard** `boolean`: Load wireguard_plugin.so for the vpp interface backend.
     Load wireguard_plugin.so so the vpp interface backend can program WireGuard tunnels. The tunnels are configured as interface wireguard under backend vpp.
+- **recovery** `container`: VPP failure detection and recovery limits.
+  Timing and crash-loop thresholds governing VPP loss declaration, same-process adoption, recovery deadline withdrawal, and bounded long-read silence.
+  - **alive-time** `uint16`: Seconds of missed API probes before declaring VPP lost (2..300).
+    Seconds of missed probes on an intact API socket before Ze declares VPP lost.
+  - **crash-loop** `container`: VPP crash-loop withdrawal threshold.
+    Repeated-restart threshold within a sliding time window that triggers immediate withdrawal and bounded return stability waits.
+    - **count** `uint8`: Restart count inside window that triggers crash-loop withdrawal (2..20).
+      Number of VPP restarts within crash-loop window that triggers withdrawal before attempting the count-th restart.
+    - **window** `uint32`: Sliding window in seconds for counting VPP restarts (60..86400).
+      Sliding window duration in seconds over which VPP restarts are counted toward crash-loop count.
+  - **deadline** `uint16`: Seconds from loss declaration before withdrawing VPP routes (30..3600).
+    Total seconds from loss declaration until Ze withdraws VPP-backed interfaces and routes if recovery has not completed. Must exceed alive-time plus verify-time.
+  - **long-read-time** `uint16`: Seconds of silence allowed during a declared long VPP read (10..3600).
+    Seconds of silence allowed while an owner declares a long barrier-holding VPP read. Must not be less than alive-time.
+  - **verify-time** `uint16`: Seconds to verify and adopt the same VPP process before restart (1..300).
+    Seconds after loss declaration to reconnect and adopt the same VPP process before terminating and restarting it.
 - **startup-cli-file** `string`: Original CLI command file to execute during managed VPP startup.
-  Optional original VPP CLI command file. After the retained API Unix peer matches the supervised child's atomic process descriptor, Ze waits for synchronous native command completion on that same API generation before statistics and service readiness. The path must be absolute and contain no whitespace, control characters, braces, quotes, backslashes, comment or command separators. Managed startup refuses a missing, unreadable or nonregular file before starting the child; ze doctor names the original path and its repair. An empty or absent setting makes no request. The generated unix section omits asynchronous exec for this setting. Native command failure stops activation and kills and reaps the original child before runOnce returns. The independent retained process observer alone proves physical death. External supervision neither inspects nor executes this file. Native VPP owns its grammar.
+  Optional original VPP CLI command file. After the retained API Unix peer matches the supervised process descriptor, Ze waits for synchronous native command completion on that same API generation before statistics and service readiness. The path must be absolute and contain no whitespace, control characters, braces, quotes, backslashes, comment or command separators. Startup refuses a missing, unreadable or nonregular file before starting VPP; ze doctor names the original path and its repair. An empty or absent setting makes no request. The generated unix section omits asynchronous exec for this setting. Native command failure stops activation and ends the VPP process before runOnce returns. The independent retained process observer alone proves physical death. Native VPP owns its grammar.
 - **stats** `container`: VPP stats segment configuration.
   The stats segment is the shared memory area VPP writes its counters into. Ze connects to it separately from the binary API and reads enabled stat groups into Prometheus metrics at the interval poll-interval sets. Explicit stats settings are refused while vpp enabled is false. A failed stats connection or group read warns under doctor-vpp-stats while leaving VPP forwarding and healthy groups running.
   - **groups** `enumeration[]`: VPP stats-segment metric groups to export to Prometheus.

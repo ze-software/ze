@@ -693,6 +693,12 @@ needs: the module carries the help and the arguments.</p>
 <td>Time to wait for the answer in seconds, from 1 to 3600. Omit it or set it to zero for the 30-second default</td>
 </tr>
 <tr>
+<td><code>AfterQueuedEvents</code></td>
+<td>bool</td>
+<td>No</td>
+<td>Whether the command runs after the events that already wait for your plugin. The wait counts toward <code>Timeout</code>. Omit it for a command that can overtake them. Wire key <code>after-queued-events</code></td>
+</tr>
+<tr>
 <td><code>Shape</code></td>
 <td>string</td>
 <td>No</td>
@@ -1399,7 +1405,7 @@ set <code>ze:hidden true</code> on it or on a parent to hide the whole branch.</
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

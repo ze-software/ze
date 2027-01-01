@@ -183,8 +183,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8671OFlagBit4`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/header_test.go#L222) | unit/verify | revert, verified |
-| positive | [`TestRFC8671OFlagBit4`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/header_test.go#L219) | unit/verify | revert, verified |
+| negative | [`TestRFC8671OFlagBit4`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/header_test.go#L222) | unit/verify | mutant, verified |
+| positive | [`TestRFC8671OFlagBit4`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/header_test.go#L219) | unit/verify | mutant, verified |
 
 ### [`RFC8671-x-2`](#rfc8671-x-2)
 
@@ -194,8 +194,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestPeerHeaderFromEventAdjRIBIn`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/event_test.go#L81) | unit/verify | revert, verified |
-| positive | [`TestPeerHeaderFromEventAdjRIBOut`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/event_test.go#L58) | unit/verify | revert, verified |
+| negative | [`TestPeerHeaderFromEventAdjRIBIn`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/event_test.go#L81) | unit/verify | mutant, verified |
+| positive | [`TestPeerHeaderFromEventAdjRIBOut`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/event_test.go#L58) | unit/verify | mutant, verified |
 
 ### [`RFC8671-x-3`](#rfc8671-x-3)
 
@@ -205,9 +205,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestBMPPeerUpRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_msg_test.go#L104) | unit/verify | revert, verified |
-| positive | [`TestRFC8671PeerDownDoesNotDependOnTheMonitoredRIB`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go#L361) | unit/verify | revert, verified |
-| positive | [`TestRFC8671PeerUpDoesNotDependOnTheMonitoredRIB`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go#L416) | unit/verify | revert, verified |
+| positive | [`TestBMPPeerUpRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_msg_test.go#L104) | unit/verify | mutant, verified |
+| positive | [`TestRFC8671PeerDownDoesNotDependOnTheMonitoredRIB`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go#L361) | unit/verify | mutant, verified |
+| positive | [`TestRFC8671PeerUpDoesNotDependOnTheMonitoredRIB`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go#L416) | unit/verify | mutant, verified |
 
 ### [`RFC8671-4-1`](#rfc8671-4-1)
 
@@ -217,8 +217,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8671ReservedPeerFlagsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L108) | unit/verify | revert, verified |
-| positive | [`TestRFC8671ReservedPeerFlagsTransmittedAsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L66) | unit/verify | revert, verified |
+| negative | [`TestRFC8671ReservedPeerFlagsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L108) | unit/verify | mutant, verified |
+| positive | [`TestRFC8671ReservedPeerFlagsTransmittedAsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L66) | unit/verify | mutant, verified |
 
 ### [`RFC8671-5.1-1`](#rfc8671-5.1-1)
 
@@ -229,8 +229,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8671AdjRIBOutConveysNoUntransmittedUpdate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L229) | unit/verify | not verified |
-| negative | [`TestRFC8671PostPolicyConveysUnknownAttributeUnchanged`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L194) | unit/verify | revert, verified |
-| positive | [`TestRFC8671PostPolicyConveysTransmittedBytes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L164) | unit/verify | revert, verified |
+| negative | [`TestRFC8671PostPolicyConveysUnknownAttributeUnchanged`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L194) | unit/verify | mutant, verified |
+| positive | [`TestRFC8671PostPolicyConveysTransmittedBytes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L164) | unit/verify | mutant, verified |
 
 ### [`RFC8671-5.2-1`](#rfc8671-5.2-1)
 
@@ -240,8 +240,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8671PrePolicyAdjRIBOutDistinguishesFromPostPolicyAndDefaultOff`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go#L181) | unit/verify | revert, verified |
-| positive | [`TestRFC8671PrePolicyAdjRIBOutSetsLFlagZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go#L88) | unit/verify | revert, verified |
+| negative | [`TestRFC8671PrePolicyAdjRIBOutDistinguishesFromPostPolicyAndDefaultOff`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go#L181) | unit/verify | mutant, verified |
+| positive | [`TestRFC8671PrePolicyAdjRIBOutSetsLFlagZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go#L88) | unit/verify | mutant, verified |
 
 ### [`RFC8671-5.2-2`](#rfc8671-5.2-2)
 
@@ -251,8 +251,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8671PrePolicyAdjRIBOutPreservesKnownMandatoryAttrsAndWithdrawals`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go#L390) | unit/verify | revert, verified |
-| positive | [`TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go#L238) | unit/verify | revert, verified |
+| negative | [`TestRFC8671PrePolicyAdjRIBOutPreservesKnownMandatoryAttrsAndWithdrawals`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go#L390) | unit/verify | mutant, verified |
+| positive | [`TestRFC8671PrePolicyAdjRIBOutNormalizesUnknownMandatoryAttrs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_pre_policy_out_test.go#L238) | unit/verify | mutant, verified |
 
 ### [`RFC8671-6.1-1`](#rfc8671-6.1-1)
 
@@ -262,8 +262,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8671OFlagClearOnAdjRIBInMessages`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L306) | unit/verify | revert, verified |
-| positive | [`TestRFC8671OFlagSetOnAdjRIBOutMessages`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L268) | unit/verify | revert, verified |
+| negative | [`TestRFC8671OFlagClearOnAdjRIBInMessages`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L306) | unit/verify | mutant, verified |
+| positive | [`TestRFC8671OFlagSetOnAdjRIBOutMessages`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L268) | unit/verify | mutant, verified |
 
 ### [`RFC8671-6.2-1`](#rfc8671-6.2-1)
 
@@ -273,7 +273,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC8671StatisticsReportOnTheWireClearsTheOFlag`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/statistics_test.go#L556) | unit/verify | revert, verified |
+| positive | [`TestRFC8671StatisticsReportOnTheWireClearsTheOFlag`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/statistics_test.go#L556) | unit/verify | mutant, verified |
 
 ### [`RFC8671-6.3.1-1`](#rfc8671-6.3.1-1)
 
@@ -283,8 +283,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8671AdminLabelReversedOrderPreserved`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L476) | unit/verify | revert, verified |
-| positive | [`TestRFC8671AdminLabelOrderPreserved`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L459) | unit/verify | revert, verified |
+| negative | [`TestRFC8671AdminLabelReversedOrderPreserved`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L476) | unit/verify | mutant, verified |
+| positive | [`TestRFC8671AdminLabelOrderPreserved`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L459) | unit/verify | mutant, verified |
 
 ### [`RFC8671-7.2-1`](#rfc8671-7.2-1)
 
@@ -295,8 +295,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8671RemovingEveryCollectorBouncesTheSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L1024) | unit/verify | not verified |
-| negative | [`TestRFC8671UnrelatedBGPChangeBouncesNothing`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L969) | unit/verify | revert, verified |
-| positive | [`TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L850) | unit/verify | revert, verified |
+| negative | [`TestRFC8671UnrelatedBGPChangeBouncesNothing`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L969) | unit/verify | mutant, verified |
+| positive | [`TestRFC8671BehaviorChangeBouncesEachPeerAndKeepsTheSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L850) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

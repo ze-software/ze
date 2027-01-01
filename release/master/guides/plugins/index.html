@@ -117,7 +117,10 @@
 <li><a href="#peer-up-barrier">Peer-Up Barrier</a></li>
 <li><a href="#session-ready-report">Session-Ready Report</a></li>
 <li><a href="#startup-timing">Startup Timing</a></li>
-<li><a href="#debugging-plugins">Debugging Plugins</a></li>
+<li><a href="#debugging-plugins">Debugging Plugins</a>
+<ol>
+<li><a href="#who-may-open-it-and-what-it-may-do">Who may open it, and what it may do</a></li>
+</ol></li>
 </ol></details></nav><div class="doc-body">
 <h2 id="choosing-plugins">Choosing plugins</h2>
 <table>
@@ -397,9 +400,9 @@ bus {
 </code></pre>
 <p>An ExaBGP script uses the same <code>network-instance red;</code> leaf alongside
 <code>run "ze exabgp plugin ...";</code>. Ze refuses <code>network-instance</code> on an <code>internal</code>
-endpoint and refuses any undeclared VRF name. Live multi-VRF BGP sessions land
-in the next step (<code>4e-2+</code>); <code>network { instance &lt;vrf&gt; { bgp { ... } } }</code>
-currently shares the BGP YANG schema for validation.</p>
+endpoint and refuses any undeclared VRF name. See
+<a href="../network-instances/#bgp-in-a-network-instance">BGP in a network instance</a> for the
+sessions themselves.</p>
 <p>An <code>external</code> endpoint needs a shell on the host, because the <code>run</code> string is
 given to <code>/bin/sh -c</code>. A gokrazy appliance image carries none, so an appliance
 runs its plugins from <code>internal</code> endpoints. <code>ze doctor</code> reports the missing shell
@@ -595,6 +598,10 @@ bus endpoints (<code>/bus/endpoint/&lt;name&gt;</code>), and plugins with their 
 section (such as <code>/bgp/route-server</code>) — registers which messages it sends and
 receives. With nothing written by the operator, every configured participant
 automatically sends and receives what it registered for, and <code>show config running | implied</code> prints those registered defaults beside what you wrote.</p>
+<p>A BGP peer or group of a named <a href="../network-instances/#bgp-in-a-network-instance">network instance</a>
+has the instance in its path: <code>/network/instance/&lt;instance&gt;/bgp/peer/&lt;name&gt;</code> and
+<code>/network/instance/&lt;instance&gt;/bgp/group/&lt;group&gt;</code>. The <code>/bgp/ip/&lt;address&gt;</code> form
+names a peer of the default instance only.</p>
 <p>Write a <code>bus { ... }</code> block on a participant — or directly inside
 <code>bus { endpoint &lt;name&gt; { ... } }</code> or centrally under
 <code>bus { participant &lt;path&gt; { ... } }</code> — only when you want to override those
@@ -2320,7 +2327,7 @@ session a plain ssh client reaches. It does NOT resolve in <code>ze cli</code> w
 command argument, which expands the chain in the client process and answers
 <code>pipe error: unknown pipe operator: totals</code>.</p>
 <h2 id="dependencies">Dependencies</h2>
-<p>Plugins can declare dependencies on other plugins. The engine starts plugins in dependency order and delivers state/EOR events to dependents first.</p>
+<p>Plugins can declare dependencies on other plugins. The engine starts plugins in dependency order and delivers state/EOR events to dependents first. It waits until one plugin has finished with the event before it hands it to the next only at the start and the end of a session. It hands an End-of-RIB to each plugin in that order and does not wait, so a plugin MUST NOT assume that the plugins which depend on it have finished with that End-of-RIB.</p>
 <pre><code># bgp-gr depends on bgp-rib and policy
 # bgp-rpki depends on bgp-adj-rib-in
 # bgp-rs optionally uses bgp-adj-rib-in
@@ -2406,68 +2413,88 @@ backend. Cycles among selected plugins are refused for order-only edges too.</p>
 <p>A plugin that decides on the peer-up event whether a peer may receive traffic declares <code>PeerUpBarrier: true</code>. The engine then holds that peer's initial-sync End-of-RIB until every barrier-declaring plugin subscribed to state events has taken delivery of the peer-up event, so "End-of-RIB sent" means "every barrier plugin has registered this peer".</p>
 <p><code>bgp-rs</code> declares it: it registers the peer as a forward target on that event, and an UPDATE arriving before that is forwarded nowhere. The engine delivers the peer-up event to one plugin at a time and waits for each delivery's result before the peer's initial sync starts. A plugin whose delivery fails or is refused does not delay the End-of-RIB: the engine lowers the count to the acknowledgements it received and logs a WARN naming the peer and the shortfall. A barrier the sync still finds shut is bounded by a 2 second timeout, which logs its own WARN. The expected count is taken over the plugins the event is actually delivered to, so declaring the field without subscribing to state events does not stall anything. It is separate from the session-ready report below: merging them would let a route sender's report satisfy a registrar's obligation.</p>
 <h2 id="session-ready-report">Session-Ready Report</h2>
-<p>A plugin that reports completion of its peer-up route replay declares <code>SignalsSessionReady: true</code> and dispatches <code>request peer &lt;addr&gt; plugin session ready session &lt;captured-token&gt;</code> when its replay attempts finish, including an empty replay. Capture the nonzero uint64 <code>initial-replay</code> token from the original peer-UP event before beginning that replay; never fetch a later session's token to finish old work. This report does not assert successful delivery and does not delay the peer's End-of-RIB marker.</p>
+<p>A plugin that reports completion of its peer-up route replay declares <code>SignalsSessionReady: true</code> and dispatches <code>request peer &lt;addr&gt; plugin session ready session &lt;captured-token&gt;</code> when its replay attempts finish, including an empty replay. Capture the nonzero uint64 <code>initial-replay</code> token from the original peer-UP event before beginning that replay; never fetch a later session's token to finish old work. This report does not assert successful delivery. It delays the peer's End-of-RIB marker only when the plugin also declares the replay fence (below).</p>
 <p>A plugin that pushes routes on its own schedule can omit the declaration. Permission to send <code>bgp:update</code> alone does not make the plugin a session-ready reporter.</p>
 <p>An external plugin has the same declaration under a different name. It is registered nowhere in this tree, so it declares <code>signals-session-ready</code> in its Stage-1 <code>declare-registration</code> instead, and the engine reads it off the running process. Declaring nothing stays the default there too.</p>
 <p>The name your report is credited to is the endpoint name in <code>bus { endpoint &lt;name&gt; { ... } }</code>, whatever your plugin is called. <code>bus { endpoint rs { internal bgp-rs; } }</code> runs the endpoint as <code>rs</code>, and the engine resolves that alias back to the <code>bgp-rs</code> registration identity before it asks whether you declared. Your report carries the endpoint name, so it is credited to <code>rs</code> as well. Running the same compiled-in plugin with <code>process separate;</code> preserves the same registration identity and grants.</p>
 <p>Three facts have to hold before a peer names your endpoint in its barrier, and each one is something you can check in your own config. The compiled bus filter admits <code>bgp:update</code> or <code>bgp:raw</code> toward the peer. The plugin declares the field. The compiled bus filter admits <code>bgp:state</code> from the peer, because the report answers the peer-up event: an endpoint the peer never tells about the session cannot push into that session's initial update, so it is never named.</p>
 <p>Report once per establishment, from your peer-up handler, and report even when you had nothing to replay: completion accounting must distinguish "finished with nothing to send" from "still working".</p>
-<p><strong>Your report does not hold the peer's End-of-RIB.</strong> A process that creates routes counts as a peer when the marker is decided, and Ze does not wait for a peer's marker before sending its own. The marker follows the routes Ze owns, after the separate peer-up registration barrier. Routes a process pushes after the marker are ordinary updates.</p>
-<p>Replay ordering is a separate obligation. A reporter whose registration also declares <code>FencesLiveForwards</code> holds live forwarding behind its peer-up replay. Once all fence owners report, the engine releases those live forwards. A reporter without that declaration does not hold the forwarding fence, but a fence owner that never reports can leave live forwards held; neither case holds End-of-RIB.</p>
+<p><strong>Declare the replay fence only when you send a part of the peer's initial update.</strong> A reporter that also declares <code>FencesLiveForwards</code> (<code>fences-live-forwards</code> at Stage 1) holds two things until it reports: the live forwards to that peer, and Ze's automatic End-of-RIB. The marker tells the peer that the initial update is complete, so it follows your replay. Once all fence owners report, the live forwards that waited leave in their order, and the marker goes behind them.</p>
+<p>A fence owner that never reports delays both. The fence falls when no first route was written or decided against for 150 seconds, or at once when the process exits. Ze then logs <code>doctor-bgp-replay-fence-released</code> with the name of the owner.</p>
+<p>Without the declaration you hold nothing. A process that only creates routes counts as a peer when the marker is decided, and Ze does not wait for a peer's marker before sending its own. Routes such a process pushes after the marker are ordinary updates.</p>
 <h2 id="startup-timing">Startup Timing</h2>
 <p>Each handshake stage is bounded by progress, not by wall clock. A stage fails only when the whole startup tier goes <code>ze.plugin.stage.timeout</code> (default 5s) without any plugin completing a stage; every completion re-arms the window. A BGP config puts twenty or more plugins in one tier (<code>bgp</code>, <code>bgp-bmp</code>, <code>bgp-rpki</code>, every <code>bgp-filter-*</code>), and a flat per-tier budget meant a CPU-starved or slow-disk host could lose all of them at once and come up with its BGP plugins missing.</p>
 <p>The wait stays bounded three ways: a repeated stage completion is ignored, so a looping plugin cannot hold the window open; a wedged tier trips within one timeout of the last progress; and shutdown ends the wait. Worst case is <code>(plugins + 1) x timeout</code> per stage.</p>
+<p>The <code>timeout</code> of an <code>external</code> endpoint takes the place of <code>ze.plugin.stage.timeout</code> for that endpoint. When an external plugin connects and sends no declaration in that time, Ze stops it. The message names the setting that gave the limit, so a plugin that is only slow to start needs a longer value there. When the endpoint has its own <code>timeout</code>, a change of <code>ze.plugin.stage.timeout</code> has no effect on it.</p>
 <h2 id="debugging-plugins">Debugging Plugins</h2>
-<p>The plugin debug shell lets you manually interact with the engine using the plugin protocol. This is useful when debugging plugin code -- you can send individual commands and inspect responses.</p>
+<p>The plugin debug shell runs Ze commands over the plugin protocol. Use it when you debug plugin code, to see the answer that a plugin gets for a command.</p>
 <pre><code>ze bgp plugin cli
 </code></pre>
 <p>The debug shell:</p>
 <ol>
-<li>Asks about handshake parameters (plugin name, families) with defaults -- hit Enter to accept</li>
-<li>Connects to the daemon via SSH</li>
+<li>Asks for a plugin name. Press Enter to accept the default, or give the name with <code>--name &lt;name&gt;</code></li>
+<li>Connects to the daemon via SSH, as the user that <code>--user &lt;user&gt;</code> names</li>
 <li>Runs the 5-stage plugin handshake over the SSH channel</li>
-<li>Enters interactive command mode</li>
+<li>Reads one line at a time</li>
 </ol>
-<p>Available post-handshake commands:</p>
 <table>
 <thead>
 <tr>
-<th>Command</th>
-<th>Description</th>
+<th>You type</th>
+<th>What the shell does</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>dispatch-command &lt;cmd&gt;</code></td>
-<td>Dispatch an engine command</td>
-</tr>
-<tr>
-<td><code>subscribe-events &lt;events&gt;</code></td>
-<td>Subscribe to events</td>
-</tr>
-<tr>
-<td><code>unsubscribe-events</code></td>
-<td>Unsubscribe from events</td>
-</tr>
-<tr>
-<td><code>decode-nlri &lt;family&gt; &lt;hex&gt;</code></td>
-<td>Decode NLRI from hex. The text command carries no ADD-PATH token, so the hex holds no Path Identifier</td>
-</tr>
-<tr>
-<td><code>encode-nlri &lt;family&gt; &lt;args&gt;</code></td>
-<td>Encode NLRI</td>
+<td>a Ze command, such as <code>system command list</code></td>
+<td>Runs it as a plugin does, and writes the status and the data of the answer</td>
 </tr>
 <tr>
 <td><code>bye</code></td>
-<td>Disconnect</td>
+<td>Disconnects</td>
 </tr>
 </tbody>
 </table>
-<p>Use <code>--name &lt;name&gt;</code> to set a custom plugin name for the session.</p>
-<p>The engine assigns each SSH plugin connection its own authorization identity.
-An SDK client can dispatch <code>system command list</code> from its <code>OnStarted</code> callback
-when it declares <code>cli:system command list</code> in its Stage 1 sends and the bus
-policy permits it. The command permission lasts for that connection.</p>
+<p>The shell can run each command that the user may run, except to subscribe to events,
+which never reach it. To watch them, run <code>ze cli -c "monitor event"</code>.</p>
+<!-- test: test/plugin/plugin-cli-debug.ci -->
+<h3 id="who-may-open-it-and-what-it-may-do">Who may open it, and what it may do</h3>
+<p>To open the session, a user needs the right to run <code>plugin protocol</code>, which Ze judges
+as a command that changes state. The built-in <code>admin</code> profile has that right and
+<code>read-only</code> does not. In a profile that denies by default, allow it in the <code>edit</code>
+section. With TACACS+ authorization on, the server decides. A router with no
+authorization configured lets every user in, as it does for every other command.</p>
+<pre><code class="language-ze-security-profile">edit {
+    default-action deny
+    entry 10 {
+        action allow
+        match "plugin protocol"
+    }
+}
+</code></pre>
+<p>The session has no rights of its own. Each command it gives is the command of the user
+who logged in: their profile or the TACACS+ server judges it, and the accounting record
+has their name and address. A route update needs the right to run <code>send bgp</code>.</p>
+<p>What the session declares is a second limit and never a grant. The shell declares no send,
+so the rights of the user are the only limit on its commands. An SDK client can declare
+sends in its Stage 1, to test the limits that its plugin will have. It can then dispatch
+<code>system command list</code> from its <code>OnStarted</code> callback only when it declares
+<code>cli:system command list</code>, the bus policy permits it, and the user may run that command.
+A route update always needs its message declared. The session may declare the sends
+<code>cli:&lt;command&gt;</code> and <code>bgp:update</code>. To run a command in a network instance,
+write the instance in the command, as in the CLI: <code>show network instance red rib</code>. Ze
+refuses the <code>network-instance</code> field of a request there.</p>
+<p>Beside commands and route updates, the session can decode and encode NLRI. Ze refuses
+every other plugin operation there, also to an administrator, and says so: to give a
+command with its arguments apart (<code>dispatch-command-args</code>), pass on a stored route,
+inject a raw route, subscribe to events, emit an event, install a route, store state, publish a metric or report an issue.
+It also refuses a session that asks for a part of the configuration or for events, or that
+declares another send, a family, a command, a filter or a capability. To test a plugin
+that needs these, run it as an endpoint of the <code>bus</code> block.</p>
+<p>When you take rights from a user whose session is open, their next command is judged by
+the new rights.</p>
+<!-- test: internal/component/plugin/server/operator_session_limits_test.go TestOperatorOperationRefused, TestOperatorSessionWantsNoConfiguration, TestOperatorReceivesNoCommit, TestOperatorDeclaresOnlySendsItCanUse, TestOperatorSessionWithoutSends -->
+<!-- test: internal/component/plugin/server/operator_session_test.go TestAdHocSessionRefusesWithoutAGrant, TestAdHocSessionCommandsAreTheOperators -->
 </div>
 </div>
             </section>
@@ -2531,7 +2558,7 @@ policy permits it. The command permission lasts for that connection.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:15 UTC</span>
                 </div>
             </div>
         </footer>

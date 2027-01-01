@@ -31,6 +31,12 @@ Only the named peer\'s SAs are terminated\. A name that matches no configured pe
 | --- | --- | --- | --- | --- | --- |
 | `name` | string | yes | any value of this type | Peer name\. | The peer name as configured under the IPsec connection\. |
 
+## Failures
+
+| Error | Why | Fix |
+| --- | --- | --- |
+| ipsec engine not running | the IKEv2 engine is not running\, so IPsec security associations cannot be read or cleared\; this is not an empty SA table\. Configure vpn ipsec and commit to start it\, or run show doctor if vpn ipsec is already configured | `show vpn ipsec \| status` |
+
 ## Mapping intents
 
 ### Tear down the IPsec security associations of one peer

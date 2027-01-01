@@ -65,6 +65,7 @@ engineering scenarios where destination-based routing is insufficient.</p>
 <ol>
 <li><a href="#table-action">table action</a></li>
 <li><a href="#next-hop-action">next-hop action</a></li>
+<li><a href="#network-instance-action">network-instance action</a></li>
 <li><a href="#what-stays-after-a-stop-or-a-crash">What stays after a stop or a crash</a></li>
 </ol></li>
 <li><a href="#rule-ordering">Rule ordering</a></li>
@@ -172,7 +173,6 @@ are refused at commit.</p>
             }
         }
         rule block-quic {
-            order 20;
             when {
                 destination-address 0.0.0.0/0;
                 destination-port 80,443;
@@ -183,7 +183,6 @@ are refused at commit.</p>
             }
         }
         rule surfprotect-syn {
-            order 30;
             when {
                 destination-address 0.0.0.0/0;
                 destination-port 80,443;
@@ -193,10 +192,10 @@ are refused at commit.</p>
             then {
                 table 100;
                 tcp-mss 1436;
+                accept;
             }
         }
         rule surfprotect-tcp {
-            order 40;
             when {
                 destination-address 0.0.0.0/0;
                 destination-port 80,443;
@@ -204,6 +203,7 @@ are refused at commit.</p>
             }
             then {
                 table 100;
+                accept;
             }
         }
     }
@@ -259,7 +259,10 @@ firewall ruleset from being applied.</p>
                 protocol tcp;
                 destination-port 80,443;
             }
-            then { table 100; }
+            then {
+                table 100;
+                accept;
+            }
         }
     }
 }
@@ -282,13 +285,13 @@ backend puts the counter after the rule's matches, so each row counts
 the packets that arrived on the interface the row names. An interface
 that carries nothing reads zero while its siblings climb.</p>
 <p>A policy that names no interface matches every ingress interface.</p>
-<p>The <code>order</code> leaf still decides which rule runs first. The nftables rules
+<p>The rules run in <a href="#rule-ordering">the order you write them</a>. The nftables rules
 of one policy rule stay together, in the order the interfaces are
 listed.</p>
 <h3 id="interfaces-of-a-network-instance">Interfaces of a network instance</h3>
 <p>A policy also works on an interface of a <a href="../network-instances/">network instance</a>.
 As soon as an instance lists an interface, Ze checks every policy of the router that has a
-rule with <code>table</code> or <code>next-hop</code>:</p>
+rule with <code>table</code>, <code>next-hop</code>, or <code>network-instance</code>:</p>
 <ul>
 <li>The policy must name its interfaces. Ze refuses a policy with no <code>interface</code>, and a
 pattern such as <code>eth*</code> that matches an interface or the device of an instance. Delete
@@ -314,8 +317,8 @@ again every 5 seconds, so the finding goes by itself once the cause is gone. If 
 compare the addresses of the instance with the sets <code>member4_&lt;instance&gt;</code> and
 <code>member6_&lt;instance&gt;</code> of <code>ze_pr</code> in <code>ze show firewall ruleset</code>.</p>
 <p>If the kernel has an interface in another instance than your configuration says when Ze
-installs the policy, Ze drops the packets of that interface that a <code>table</code> or <code>next-hop</code> rule
-matches. The policy would send them by the wrong routes. An interface that you move by hand
+installs the policy, Ze drops the packets of that interface that a <code>table</code>, <code>next-hop</code>, or
+<code>network-instance</code> rule matches. The policy would send them by the wrong routes. An interface that you move by hand
 after that gets no drop. <code>ze show doctor</code> reports <code>doctor-policy-route-held</code> with the
 interface, the policy, both instances and what to do, for example
 <code>ip link set dev eth1 nomaster</code>. The drop ends by itself within 5 seconds once the interface
@@ -323,7 +326,7 @@ is in its place, with no commit. If a commit did not end, Ze looks again 10 minu
 began. The next commit of a policy route can end the drop sooner.</p>
 <h3 id="a-commit-that-moves-an-interface">A commit that moves an interface</h3>
 <p>A commit moves an interface when it changes its network instance, or the table of that
-instance. If a <code>table</code> or <code>next-hop</code> rule matches packets of the interface, Ze drops those
+instance. If a <code>table</code>, <code>next-hop</code>, or <code>network-instance</code> rule matches packets of the interface, Ze drops those
 packets from before the move until the new policy is installed. The rule would otherwise send
 them by the routes of the wrong instance.</p>
 <ul>
@@ -411,35 +414,53 @@ and ignores the other flags. <code>syn/syn,rst</code> also requires RST to be cl
 <thead>
 <tr>
 <th>Keyword</th>
+<th>Role</th>
 <th>Description</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>accept</code></td>
-<td>Skip this policy, packet routes normally</td>
+<td>disposition</td>
+<td>Stop evaluating later <code>policy route</code> rules after applying any <code>table</code>, <code>next-hop</code>, or <code>tcp-mss</code> (or route normally via <code>main</code> if used alone)</td>
 </tr>
 <tr>
 <td><code>drop</code></td>
-<td>Drop the packet</td>
+<td>disposition</td>
+<td>Drop matching packets at prerouting (cannot combine with <code>table</code>, <code>next-hop</code>, or <code>tcp-mss</code>)</td>
+</tr>
+<tr>
+<td><code>continue</code></td>
+<td>disposition</td>
+<td>Apply any <code>table</code>, <code>next-hop</code>, or <code>tcp-mss</code> and keep evaluating later rules in <code>ze_pr</code></td>
 </tr>
 <tr>
 <td><code>table N</code></td>
-<td>Route via kernel table N (user must populate the table)</td>
+<td>target</td>
+<td>Route via kernel table N (user must populate the table; pair with <code>accept</code> or <code>continue</code>)</td>
 </tr>
 <tr>
 <td><code>next-hop IP</code></td>
-<td>Route via the specified next-hop (table auto-managed)</td>
+<td>target</td>
+<td>Route via the specified next-hop (table auto-managed; pair with <code>accept</code> or <code>continue</code>)</td>
+</tr>
+<tr>
+<td><code>network-instance NAME</code></td>
+<td>target</td>
+<td>Steer matching packets into the named network instance's routing table (<code>default</code> or a configured instance; pair with <code>accept</code> or <code>continue</code>)</td>
 </tr>
 <tr>
 <td><code>tcp-mss N</code></td>
-<td>Clamp TCP MSS to at most N bytes (combinable with <code>table</code> or <code>next-hop</code>)</td>
+<td>modifier</td>
+<td>Clamp TCP MSS to at most N bytes (combine with <code>accept</code> or <code>continue</code>, with or without <code>table</code>, <code>next-hop</code>, or <code>network-instance</code>)</td>
 </tr>
 </tbody>
 </table>
-<p>Only one terminal action (<code>accept</code>, <code>drop</code>, <code>table</code>, or <code>next-hop</code>) is
-allowed per rule. <code>tcp-mss</code> is a modifier and can be combined with a
-terminal action.</p>
+<p>Every rule MUST end with exactly one disposition (<code>accept</code>, <code>drop</code>, or
+<code>continue</code>). At most one routing target (<code>table</code>, <code>next-hop</code>, or
+<code>network-instance</code>) may accompany <code>accept</code> or <code>continue</code>. Missing
+dispositions, conflicting dispositions or targets, and <code>drop</code> paired with
+<code>table</code>, <code>next-hop</code>, <code>network-instance</code>, or <code>tcp-mss</code> are refused at commit.</p>
 <p><code>tcp-mss N</code> is an upper bound, never a value written over the one a host
 offered. A SYN that offers a larger MSS leaves with N, one that offers N or less
 leaves unchanged, and a SYN with no MSS option gains none. Only a SYN carries
@@ -448,12 +469,13 @@ minus the fixed IP and TCP headers: 40 bytes for IPv4 and 60 for IPv6, so a
 1492-byte PPPoE link takes 1452 for IPv4 and 1432 for IPv6, and the example
 above, 1436, fits a 1476-byte GRE tunnel.</p>
 <h3 id="table-action">table action</h3>
-<p><code>then { table 100; }</code> internally allocates an fwmark from the reserved
-range 0x50000-0x5FFFF, adds a SetMark action to the nftables rule, and
-creates a kernel ip rule mapping that fwmark to table 100. The user
-must populate table 100 (e.g., via static routes).</p>
+<p><code>then { table 100; accept; }</code> internally allocates an fwmark from the reserved
+range 0x50000-0x5FFFF, adds a <code>SetMark</code> action plus <code>accept</code> to the nftables
+rule (use <code>continue;</code> instead of <code>accept;</code> to evaluate later rules after
+marking), and creates a kernel ip rule mapping that fwmark to table 100. The
+user must populate table 100 (e.g., via static routes).</p>
 <h3 id="next-hop-action">next-hop action</h3>
-<p><code>then { next-hop 10.0.0.1; }</code> works like <code>table</code> but also auto-manages
+<p><code>then { next-hop 10.0.0.1; accept; }</code> works like <code>table</code> but also auto-manages
 the kernel routing table. Ze allocates a table from range 2000-2999,
 adds a default route via the specified next-hop, and creates the fwmark
 and ip rule. Multiple rules targeting the same next-hop share a single
@@ -462,7 +484,7 @@ reload or shutdown. The next hop is an IPv4 address: Ze refuses an IPv6 one.</p>
 <p>A configuration can name at most 500 different next hops, because a commit needs
 the tables of the old and the new policies at once. Ze refuses the commit above
 that. Use fewer next hops, or send some rules to a table with
-<code>then { table 100; }</code>.</p>
+<code>then { table 100; accept; }</code>.</p>
 <p>A next hop can be behind an interface that is down, missing or without its
 address. When the next hop is in an IPv4 prefix that the <code>interface</code> block
 configures, Ze accepts the commit, and the packets of the rule take the ordinary
@@ -476,6 +498,32 @@ of that instance: the one whose configured IPv4 prefix holds the next hop. With 
 the longest prefix wins, then the first name. Ze refuses the commit when no prefix of the
 instance holds the next hop, or when the next hop is an address of the router. The same
 next hop in two instances counts as two.</p>
+<h3 id="network-instance-action">network-instance action</h3>
+<p><code>then { network-instance &lt;name&gt;; accept; }</code> (or <code>continue;</code>) steers matching
+packets directly into the routing table of <code>default</code> (kernel table <code>254</code>) or
+a configured <a href="../network-instances/">network instance</a> (kernel table
+<code>1000-1999</code>). Like <code>table</code>, it allocates an fwmark from <code>0x50000-0x5FFFF</code> and
+installs <code>ip rule</code> entries pointing straight to the target instance's kernel
+table. It allocates no table in <code>2000-2999</code> and installs no static default
+route.</p>
+<!-- test: internal/plugins/policyroute/network_instance_test.go TestPolicyRouteNetworkInstance -->
+<p>When <code>when</code> omits <code>source-address</code> and <code>destination-address</code>, Ze installs both
+IPv4 and IPv6 <code>ip rule</code> entries so dual-stack traffic reaches the target
+instance's table. When <code>when</code> includes address filters, Ze installs <code>ip rule</code>
+entries only for the surviving address families. Unknown network instance
+names are refused at commit and in <code>ze config validate</code>, even when the router
+has no member interfaces assigned.</p>
+<p>When a policy binds to an interface of a named network instance (<code>bandMember</code>
+priorities <code>100-999</code>), the rule carries the same <code>member4_</code>/<code>member6_</code> return
+guards as <code>table</code>. Note that Linux retains the <code>fwmark</code> when forwarding IPv6
+packets outbound through a VRF device (<code>vrf_process_v6_outbound</code>): an IPv6
+member-interface rule whose target table routes out of a VRF device circles
+until its hop limit expires. Policies on default-instance interfaces
+(<code>bandDefault</code> priorities <code>10000-19999</code>, after <code>l3mdev</code> at <code>1000</code> and <code>local</code>
+at <code>1001</code>) steer both IPv4 and IPv6 traffic into a named instance cleanly.</p>
+<p>Policy routing programs Linux kernel <code>ip rule</code> entries and nftables marks only,
+so <code>policy route</code> rules using <code>network-instance</code> are refused under
+<code>interface { backend vpp; }</code>.</p>
 <h3 id="what-stays-after-a-stop-or-a-crash">What stays after a stop or a crash</h3>
 <p>A crash leaves the nftables table, the ip rules and the routes in the kernel, and so
 does a shutdown with <code>firewall { flush-on-shutdown false; }</code>
@@ -491,30 +539,45 @@ command that deletes it.</p>
 <p>Do not start a second Ze with no policy in the network namespace of a Ze that has one:
 it removes the policy routing of the first, which stays without it until its restart.</p>
 <h2 id="rule-ordering">Rule ordering</h2>
-<p>Rules are evaluated in <code>order</code> value order (lower first). Rules with
-equal order are sorted alphabetically by name. If <code>order</code> is omitted,
-it defaults to 0.</p>
+<p>The rules of a policy run from the first to the last, in the order you write them, as the
+terms of a firewall chain do. The name of a rule does not decide when it runs. In this
+example <code>steer-net</code> never sees a packet for 192.0.2.10, because <code>keep-host</code> ends the
+evaluation for it:</p>
 <pre><code class="language-ze">policy {
     route example {
         interface eth1;
-        rule first {
-            order 10;
+        rule keep-host {
             when { destination-address 192.0.2.10; }
             then { accept; }
         }
-        rule second {
-            order 20;
+        rule steer-net {
             when { destination-address 192.0.2.0/24; }
-            then { table 100; }
+            then {
+                table 100;
+                accept;
+            }
         }
-        rule third {
-            order 30;
-            when { destination-address 0.0.0.0/0; }
-            then { accept; }
+        rule block-smtp {
+            when { protocol tcp; destination-port 25; }
+            then { drop; }
         }
     }
 }
 </code></pre>
+<p>A rule that you add goes to the end. To put a rule in another place, use <code>insert</code> in the
+configuration editor:</p>
+<pre><code>insert policy route example rule block-smtp before keep-host
+</code></pre>
+<p>The new order takes effect at <code>commit</code>, and <code>show | compare</code> shows the moved rule before
+that. <a href="../config-editor/#moving-a-list-entry">Moving a list entry</a> describes the command.</p>
+<p>A move can cut off the session you type in, for example when a <code>drop</code> rule that matches it
+now runs before the rule that accepts it. If the commit changes which rules run before a
+rule that drops or steers your session, Ze refuses a plain <code>commit now</code> from a remote
+session and names that rule. Use <code>commit confirmed 120</code>: if you lose access and cannot type
+<code>commit accept</code>, Ze goes back to the earlier configuration.</p>
+<p>This is the order of the rules in one policy. When several policies match a packet, Ze runs
+the policies in the alphabetical order of their names, wherever they stand in the
+configuration. To decide which of two rules comes first, put both in one policy.</p>
 <h2 id="reserved-ranges">Reserved ranges</h2>
 <p>Ze reserves these ranges to prevent collisions:</p>
 <table>
@@ -805,7 +868,7 @@ Term names follow the pattern <code>&lt;policy&gt;-&lt;rule&gt;</code> (and <cod
 the IPv6 twin of a dual-family rule, with <code>-&lt;N&gt;</code> per interface when several
 interfaces are listed). Referenced policy groups become table-local sets
 (<code>pg4_</code>, <code>pg6_</code>, <code>pgp_</code>, <code>pgh_</code>, <code>pg4__empty</code>, <code>pg6__empty</code>) inside <code>ze_pr</code>.</p>
-<p>When a rule has <code>table</code> or <code>next-hop</code>, the table starts with a rule that jumps to the
+<p>When a rule has <code>table</code>, <code>next-hop</code>, or <code>network-instance</code>, the table starts with a rule that jumps to the
 chain <code>arrival</code>. It clears the mark of a packet that comes back into the router, so the
 policies judge it again. For an interface of a network instance the mark is set in a
 chain <code>guard-&lt;N&gt;</code>, which first returns the packets for the router: the sets
@@ -881,7 +944,7 @@ policy-routes runs inside the daemon only: a commit refuses
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

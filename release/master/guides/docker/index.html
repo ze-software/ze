@@ -209,7 +209,7 @@ read-only file mount prevents the editor from saving commits back to the file.</
 </tr>
 <tr>
 <td>VPP data plane</td>
-<td>Not supported in containers. Outside containers, VPP works, but it is not supported in the first release (<a href="../vpp/">VPP guide</a>)</td>
+<td>Not supported in containers. The images that you build on this page hold no VPP. Ze does not refuse to start the VPP of an image that holds one. That container needs <code>--cap-add NET_ADMIN</code>, <code>--cap-add NET_RAW</code>, and <code>--ulimit memlock=-1</code> or <code>--cap-add IPC_LOCK</code> (<code>ze doctor</code> warns under <code>doctor-vpp-start-method</code> if <code>RLIMIT_MEMLOCK</code> is below 256 MiB without <code>CAP_IPC_LOCK</code>) (<a href="../vpp/">VPP guide</a>)</td>
 </tr>
 <tr>
 <td>L2TP tunnels</td>
@@ -291,7 +291,7 @@ The scratch image has no shell: use <code>/ze</code> directly with <code>docker 
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:15 UTC</span>
                 </div>
             </div>
         </footer>

@@ -639,8 +639,12 @@ from the union of <code>// Design:</code> headers and <code>&lt;!-- source: --&g
 <p>The check also judges the anchors of the website's own pages: every <code>.md</code> and
 <code>.html</code> file under <code>website/</code>, the comparison pages included, except
 <code>website/AI.md</code>, <code>website/changes/</code>, <code>website/blog/</code>, <code>website/talks/</code> and
-<code>website/assets/</code>. A stale path or an undeclared symbol there is a finding like
-any other. The report counts these pages and their links on a line of their own.</p>
+<code>website/assets/</code>. Index, contributor, license, reference, and style pages that
+state no Ze behavior carry no <code>&lt;!-- source: --&gt;</code> link, and <code>drawnPage</code>
+templates under <code>website/pages/</code> (<code>internal/le/site/drawn.go</code>) follow their
+own template shell rather than Markdown/authored source stripping. A stale path
+or an undeclared symbol in an anchored page is a finding like any other. The
+report counts these pages and their links on a line of their own.</p>
 <p>They are a second population, and the first never holds them. A link on a
 website page does not put that page in the two indexes, does not count as
 documentation coverage, and does not make the page required reading before an
@@ -854,7 +858,7 @@ command validation, and changed-file wiring</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

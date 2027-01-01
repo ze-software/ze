@@ -83,7 +83,8 @@
 <li><a href="self-update/">Self-update</a> — Update a deployed Ze binary and check the router after the change. <a href="../features/#feature-self-update">Self-Update overview</a>.</li>
 <li><a href="ze-install/">Install Ze</a> covers installation on an existing host.</li>
 <li><a href="ubuntu-build-install/">Build on Ubuntu</a> walks through compilation, installation and SSH setup.</li>
-<li><a href="containers/">Containers</a> and <a href="container-shell/">container shells</a> describe work in development for running workloads on a router.</li>
+<li><a href="containers/">Containers on the router</a> — Run standard OCI container images under Ze, without Docker. <a href="../features/#feature-containers">Containers on the Router overview</a>.</li>
+<li><a href="container-shell/">Container shells</a> covers sessions and commands inside a running container.</li>
 </ul>
 <h2 id="configure-and-maintain-ze">Configure and maintain Ze</h2>
 <ul>
@@ -94,6 +95,7 @@
 <li><a href="config-reload/">Configuration reload</a> — Apply configuration changes while the daemon is running. <a href="../features/#feature-reload">Configuration Reload overview</a>.</li>
 <li><a href="config-archive/">Configuration archives</a> — Keep a history of committed configurations outside the live store. <a href="../features/#feature-archive">Configuration Archives overview</a>.</li>
 <li><a href="operations/#offline-data-access">Backup and restore</a> — Recover a configuration or an entire store from a backup. <a href="../features/#feature-restore">Backup and Restore overview</a>.</li>
+<li><a href="operations/#daemon-wont-start">Configuration rescue</a> — Start from the last good configuration when Ze refuses the current one. <a href="../features/#feature-config-rescue">Configuration Rescue overview</a>.</li>
 <li><a href="operations/#draining-before-stop">Shutdown drain</a> — Prepare routing sessions for a planned daemon shutdown. <a href="../features/#feature-drain">Shutdown Drain overview</a>.</li>
 <li><a href="environment-variables/">Environment variables</a> — Change selected runtime defaults for a Ze process. <a href="../features/#feature-environment">Environment Variables overview</a>.</li>
 <li><a href="configuration-model/#sysctl-configuration">Kernel tunables</a> — Apply Linux kernel settings from the router configuration. <a href="../features/#feature-kernel-tunables">Kernel Tunables overview</a>.</li>
@@ -117,7 +119,7 @@
 <li><a href="mpls/">MPLS and LDP</a> — Forward labelled traffic and signal paths through an MPLS network. <a href="../features/#feature-mpls">MPLS / LDP / RSVP-TE overview</a>.</li>
 <li><a href="bgp-peering/#exchange-srv6-routes">SRv6</a> — Exchange SRv6 service information across a BGP session. <a href="../features/#feature-segment-routing">Segment Routing over IPv6 overview</a>.</li>
 <li><a href="policy-routing/">Policy routing</a> — Choose a next hop or routing table based on packet fields. <a href="../features/#feature-policy-routing">Policy Routing overview</a>.</li>
-<li><a href="network-instances/">Network instances (VRF)</a> gives interfaces a routing table of their own on Linux.</li>
+<li><a href="network-instances/">Network instances (VRF)</a> — Keep several networks apart on one router, even when they use the same addresses. <a href="../features/#feature-network-instances">Network Instances (VRF) overview</a>.</li>
 <li><a href="rsvp-te/">RSVP-TE</a> sets up explicit paths through an MPLS network.</li>
 </ul>
 <h2 id="run-bgp">Run BGP</h2>
@@ -161,12 +163,13 @@
 <li><a href="firewall/">Firewall</a> — Filter packets and translate addresses on the router. <a href="../features/#feature-firewall">Firewall overview</a>.</li>
 <li><a href="firewall/#control-plane-protection-copp">Control plane policing</a> — Limit new connections to the router’s BGP ports. <a href="../features/#feature-copp">Control Plane Policing overview</a>.</li>
 <li><a href="anomaly/">Anomaly detection</a> — Identify unusual traffic and decide how to respond to an incident. <a href="../features/#feature-anomaly-detection">DDoS and Anomaly Detection overview</a>.</li>
+<li><a href="configuration-model/#address-groups">Address groups</a> — Write a list of addresses once and use it by name. <a href="../features/#feature-address-groups">Address Groups overview</a>.</li>
 <li><a href="source-access-lists/">Service access lists</a> — Restrict which clients can connect to router services. <a href="../features/#feature-source-access">Service Access Lists overview</a>.</li>
 <li><a href="configuration-model/#named-listeners">Named listeners</a> — Choose where management services accept connections. <a href="../features/#feature-listeners">Service Listeners overview</a>.</li>
 <li><a href="configuration-model/#pki-certificate-store">PKI certificates</a> — Keep certificates and trust chains in one place for Ze services. <a href="../features/#feature-pki-store">PKI Store overview</a>.</li>
 <li><a href="flowspec-protected-router/">FlowSpec on a protected router</a> applies received rules locally.</li>
 <li><a href="flowspec-route-reflector/">FlowSpec route reflection</a> distributes rules to other routers.</li>
-<li><a href="ddos-mitigation/">DDoS mitigation</a> covers responses to traffic spikes.</li>
+<li><a href="ddos-mitigation/">DDoS mitigation</a> detects a flood, then drops it on this router or asks the upstream network to drop it.</li>
 </ul>
 <h2 id="manage-operator-access">Manage operator access</h2>
 <ul>
@@ -183,6 +186,7 @@
 <li><a href="web-interface/">Web interface</a> — Manage Ze in a browser using the same configuration model as the CLI. <a href="../features/#feature-web-workbench">Web Workbench overview</a>.</li>
 <li><a href="looking-glass/">Looking glass</a> — Let operators or visitors inspect the routes seen by a router. <a href="../features/#feature-looking-glass">Looking Glass overview</a>.</li>
 <li><a href="fleet-config/">Fleet configuration</a> — Distribute each router’s configuration from a central hub. <a href="../features/#feature-fleet-management">Fleet Management overview</a>.</li>
+<li><a href="fleet-interface/">Fleet interface</a> explains when a hub serves web pages for its devices.</li>
 <li><a href="api/">REST and gRPC</a> — Automate configuration and operational queries from an external client. <a href="../features/#feature-programmable">Management APIs overview</a>.</li>
 <li><a href="plugins/">Plugins</a> — Extend the router with plugins that provide commands, configuration and events. <a href="../features/#feature-plugins">Plugin System overview</a>.</li>
 <li><a href="plugins/#config-driven-loading">Modular deployment</a> — Start only the router subsystems required by the active configuration. <a href="../features/#feature-modular">Modular Deployment overview</a>.</li>
@@ -275,7 +279,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

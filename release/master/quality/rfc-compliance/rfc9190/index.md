@@ -10,8 +10,8 @@ what Ze has
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Tested both ways | 34 | of 53 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
-| One polarity plus reason | 8 | of 53 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
+| Tested both ways | 30 | of 53 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
+| One polarity plus reason | 2 | of 53 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 53 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Tests shown to detect a fault | 126 | 126 of 134 tests linked to requirements, 8 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
 
@@ -32,7 +32,7 @@ measures that are neither good news nor bad
 |---|---:|---|---|
 | Out of scope | 0 | of 53 mandatory requirements | an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page |
 | Not applicable | 0 | of 53 mandatory requirements | a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to |
-| Met below Ze | 1 | of 53 mandatory requirements | a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze's own code. Until there is such a test, the requirement is an OS testing gap. |
+| Met below Ze | 11 | of 53 mandatory requirements | a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze's own code. Until there is such a test, the requirement is an OS testing gap. |
 | Optional feature declined | 0 | of 53 mandatory requirements | a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to |
 | Linux cannot do this | 0 | of 53 mandatory requirements | Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze's code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit |
 
@@ -97,8 +97,8 @@ No entry in the public support list, so its summary declares `| Support | - |` a
 
 | Bucket | Count | What it counts |
 |---|---|---|
-| Positive and negative tests | 34 | one part of the mandatory requirements |
-| Annotated (including scoped evidence) | 16 | one part of the mandatory requirements |
+| Positive and negative tests | 30 | one part of the mandatory requirements |
+| Annotated (including scoped evidence) | 20 | one part of the mandatory requirements |
 | Only a positive or negative test | 0 | one part of the mandatory requirements |
 | No test and no annotation | 3 | one part of the mandatory requirements |
 | Partial test coverage (subset of annotated; zero whole-requirement credit) | 1 | also counted in one of the groups above |
@@ -106,9 +106,9 @@ No entry in the public support list, so its summary declares `| Support | - |` a
 | Derived from other rows | 0 | excluded from the total: each summarizes the status of other requirements, which are already counted above |
 | **Mandatory requirements (MUST level), not checked** | **53** | every mandatory requirement appears in exactly one group above |
 
-**Positive and negative tests (34):** [`RFC9190-1-1`](#rfc9190-1-1), [`RFC9190-2.1-2`](#rfc9190-2.1-2), [`RFC9190-2.1-8`](#rfc9190-2.1-8), [`RFC9190-2.1.1-1`](#rfc9190-2.1.1-1), [`RFC9190-2.1.1-2`](#rfc9190-2.1.1-2), [`RFC9190-2.1.2-1`](#rfc9190-2.1.2-1), [`RFC9190-2.1.3-1`](#rfc9190-2.1.3-1), [`RFC9190-2.1.3-2`](#rfc9190-2.1.3-2), [`RFC9190-2.1.4-1`](#rfc9190-2.1.4-1), [`RFC9190-2.1.4-2`](#rfc9190-2.1.4-2), [`RFC9190-2.1.4-3`](#rfc9190-2.1.4-3), [`RFC9190-2.1.8-1`](#rfc9190-2.1.8-1), [`RFC9190-2.1.8-2`](#rfc9190-2.1.8-2), [`RFC9190-2.1.8-3`](#rfc9190-2.1.8-3), [`RFC9190-2.1.8-4`](#rfc9190-2.1.8-4), [`RFC9190-2.1.9-1`](#rfc9190-2.1.9-1), [`RFC9190-2.1.9-2`](#rfc9190-2.1.9-2), [`RFC9190-2.3-2`](#rfc9190-2.3-2), [`RFC9190-2.3-3`](#rfc9190-2.3-3), [`RFC9190-2.4-1`](#rfc9190-2.4-1), [`RFC9190-2.4-2`](#rfc9190-2.4-2), [`RFC9190-2.5-1`](#rfc9190-2.5-1), [`RFC9190-5.4-1`](#rfc9190-5.4-1), [`RFC9190-5.4-2`](#rfc9190-5.4-2), [`RFC9190-5.4-3`](#rfc9190-5.4-3), [`RFC9190-5.4-4`](#rfc9190-5.4-4), [`RFC9190-5.4-5`](#rfc9190-5.4-5), [`RFC9190-5.7-1`](#rfc9190-5.7-1), [`RFC9190-5.7-2`](#rfc9190-5.7-2), [`RFC9190-5.7-3`](#rfc9190-5.7-3), [`RFC9190-5.7-4`](#rfc9190-5.7-4), [`RFC9190-5.7-5`](#rfc9190-5.7-5), [`RFC9190-5.7-6`](#rfc9190-5.7-6), [`RFC9190-5.10-1`](#rfc9190-5.10-1)
+**Positive and negative tests (30):** [`RFC9190-1-1`](#rfc9190-1-1), [`RFC9190-2.1-8`](#rfc9190-2.1-8), [`RFC9190-2.1.1-1`](#rfc9190-2.1.1-1), [`RFC9190-2.1.1-2`](#rfc9190-2.1.1-2), [`RFC9190-2.1.2-1`](#rfc9190-2.1.2-1), [`RFC9190-2.1.3-1`](#rfc9190-2.1.3-1), [`RFC9190-2.1.4-1`](#rfc9190-2.1.4-1), [`RFC9190-2.1.4-2`](#rfc9190-2.1.4-2), [`RFC9190-2.1.4-3`](#rfc9190-2.1.4-3), [`RFC9190-2.1.8-1`](#rfc9190-2.1.8-1), [`RFC9190-2.1.8-2`](#rfc9190-2.1.8-2), [`RFC9190-2.1.8-3`](#rfc9190-2.1.8-3), [`RFC9190-2.1.8-4`](#rfc9190-2.1.8-4), [`RFC9190-2.1.9-1`](#rfc9190-2.1.9-1), [`RFC9190-2.1.9-2`](#rfc9190-2.1.9-2), [`RFC9190-2.3-2`](#rfc9190-2.3-2), [`RFC9190-2.3-3`](#rfc9190-2.3-3), [`RFC9190-2.4-1`](#rfc9190-2.4-1), [`RFC9190-2.5-1`](#rfc9190-2.5-1), [`RFC9190-5.4-1`](#rfc9190-5.4-1), [`RFC9190-5.4-2`](#rfc9190-5.4-2), [`RFC9190-5.4-3`](#rfc9190-5.4-3), [`RFC9190-5.4-4`](#rfc9190-5.4-4), [`RFC9190-5.4-5`](#rfc9190-5.4-5), [`RFC9190-5.7-1`](#rfc9190-5.7-1), [`RFC9190-5.7-2`](#rfc9190-5.7-2), [`RFC9190-5.7-3`](#rfc9190-5.7-3), [`RFC9190-5.7-4`](#rfc9190-5.7-4), [`RFC9190-5.7-5`](#rfc9190-5.7-5), [`RFC9190-5.7-6`](#rfc9190-5.7-6)
 
-**Annotated (including scoped evidence) (16):** [`RFC9190-2.1-3`](#rfc9190-2.1-3), [`RFC9190-2.1-4`](#rfc9190-2.1-4), [`RFC9190-2.1-5`](#rfc9190-2.1-5), [`RFC9190-2.1-6`](#rfc9190-2.1-6), [`RFC9190-2.1-7`](#rfc9190-2.1-7), [`RFC9190-2.1.2-2`](#rfc9190-2.1.2-2), [`RFC9190-2.1.2-3`](#rfc9190-2.1.2-3), [`RFC9190-2.1.2-4`](#rfc9190-2.1.2-4), [`RFC9190-2.3-1`](#rfc9190-2.3-1), [`RFC9190-2.3-4`](#rfc9190-2.3-4), [`RFC9190-2.5-2`](#rfc9190-2.5-2), [`RFC9190-5.6-1`](#rfc9190-5.6-1), [`RFC9190-5.6-2`](#rfc9190-5.6-2), [`RFC9190-5.8-1`](#rfc9190-5.8-1), [`RFC9190-5.8-2`](#rfc9190-5.8-2), [`RFC9190-5.8-3`](#rfc9190-5.8-3)
+**Annotated (including scoped evidence) (20):** [`RFC9190-2.1-2`](#rfc9190-2.1-2), [`RFC9190-2.1-3`](#rfc9190-2.1-3), [`RFC9190-2.1-4`](#rfc9190-2.1-4), [`RFC9190-2.1-5`](#rfc9190-2.1-5), [`RFC9190-2.1-6`](#rfc9190-2.1-6), [`RFC9190-2.1-7`](#rfc9190-2.1-7), [`RFC9190-2.1.2-2`](#rfc9190-2.1.2-2), [`RFC9190-2.1.2-3`](#rfc9190-2.1.2-3), [`RFC9190-2.1.2-4`](#rfc9190-2.1.2-4), [`RFC9190-2.1.3-2`](#rfc9190-2.1.3-2), [`RFC9190-2.3-1`](#rfc9190-2.3-1), [`RFC9190-2.3-4`](#rfc9190-2.3-4), [`RFC9190-2.4-2`](#rfc9190-2.4-2), [`RFC9190-2.5-2`](#rfc9190-2.5-2), [`RFC9190-5.6-1`](#rfc9190-5.6-1), [`RFC9190-5.6-2`](#rfc9190-5.6-2), [`RFC9190-5.8-1`](#rfc9190-5.8-1), [`RFC9190-5.8-2`](#rfc9190-5.8-2), [`RFC9190-5.8-3`](#rfc9190-5.8-3), [`RFC9190-5.10-1`](#rfc9190-5.10-1)
 
 **No test and no annotation (3):** [`RFC9190-2.2-1`](#rfc9190-2.2-1), [`RFC9190-5.6-3`](#rfc9190-5.6-3), [`RFC9190-5.6-4`](#rfc9190-5.6-4)
 
@@ -116,8 +116,8 @@ No entry in the public support list, so its summary declares `| Support | - |` a
 
 ## Figures
 
-- **MUST bar**: Ze verified 42, OS verified 1, Not assessed 3, Not built 7
-- **Overview bar**: Ze MUST verified 42, OS verified 1, SHOULD verified 2, Not assessed 44, Not built 7
+- **MUST bar**: Ze verified 32, OS verified 11, Not assessed 3, Not built 7
+- **Overview bar**: Ze MUST verified 32, OS verified 11, SHOULD verified 2, Not assessed 44, Not built 7
 
 | Figure | Rows |
 |---|---|
@@ -126,8 +126,8 @@ No entry in the public support list, so its summary declares `| Support | - |` a
 | Mandatory requirements complete | not complete |
 | MUST rows | 53 |
 | MUST rows kept (the MUST bar) | 53 |
-| Ze verified | 42 |
-| OS verified | 1 |
+| Ze verified | 32 |
+| OS verified | 11 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
@@ -159,21 +159,21 @@ Source: [data/rfc/rfc9190.json](../../../../../data/rfc/rfc9190.json).
 | Requirement | Text | Level | Section | Tests |
 |---|---|---|---|---|
 | `RFC9190-1-1` | Therefore, implementations MUST limit the maximum TLS version they use to 1.3, unless later versions are explicitly enabled by the administrator. (§1) | MUST | 1 | **positive:** `unit/verify` [`TestEAPTLSCapsBothRolesAtTLS13`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_version_cap_test.go#L52). **negative:** `unit/verify` [`TestEAPTLSVersionCapLeavesTLS12Reachable`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_version_cap_test.go#L111) |
-| `RFC9190-2.1-2` | * Early Data MUST NOT be used in EAP-TLS. (§2.1) | MUST NOT | 2.1 | **positive:** `unit/verify` [`TestEAPTLS13PeerClientHelloOffersNoEarlyDataOrPostHandshakeAuth`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L145). **negative:** `unit/verify` [`TestEAPTLS13AuthenticatorRefusesAClientHelloOfferingEarlyData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L430) |
-| `RFC9190-2.1-3` | EAP-TLS servers MUST NOT send an early_data extension (§2.1) | MUST NOT | 2.1 | **positive:** `unit/verify` [`TestEAPTLS13AuthenticatorConfigSendsNoEarlyDataOrPostHandshakeRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L317). **negative:** no negative test. **{single-polarity}:** Go crypto/tls performs this: it writes early_data into EncryptedExtensions only on a QUIC connection (serverHandshakeStateTLS13), and ze runs it over the EAP-TLS stream transport with the tls.Config internal/core/eap/eap_tls.go::newTLSMethod builds, so no input to ze's authenticator yields the extension a negative would need; the positive asserts that config and decrypts the EncryptedExtensions; owner decision 2026-10-11, "Test Ze's TLS config + name Go TLS" |
-| `RFC9190-2.1-4` | clients MUST NOT send an EndOfEarlyData message (§2.1) | MUST NOT | 2.1 | **positive:** `unit/verify` [`TestEAPTLS13PeerClientHelloOffersNoEarlyDataOrPostHandshakeAuth`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L149). **negative:** no negative test. **{single-polarity}:** Go crypto/tls performs this: it sends EndOfEarlyData only after a server accepted early data, which it offers only on QUIC and only with a matching ALPN, and the tls.Config internal/core/eap/peer.go::tlsClientConfig builds offers neither, so no input to ze's peer yields the message a negative would need; owner decision 2026-10-11, "Test Ze's TLS config + name Go TLS" |
+| `RFC9190-2.1-2` | * Early Data MUST NOT be used in EAP-TLS. (§2.1) | MUST NOT | 2.1 | **positive:** `unit/verify` [`TestEAPTLS13PeerClientHelloOffersNoEarlyDataOrPostHandshakeAuth`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L145). **negative:** `unit/verify` [`TestEAPTLS13AuthenticatorRefusesAClientHelloOfferingEarlyData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L430). **{lower-layer}:** Go's TLS library, go:crypto/tls; internal/core/eap/peer.go::PeerSession.tlsClientConfig and internal/core/eap/eap_tls.go::newTLSMethod build the tls.Config instances over stream transport without QUIC, so Go crypto/tls never emits ClientHello early_data on the peer while the server refusal of ClientHello early_data is covered by TestEAPTLS13AuthenticatorRefusesAClientHelloOfferingEarlyData; internal/core/eap/rfc9190_handshake_rules_test.go::TestEAPTLS13PeerClientHelloOffersNoEarlyDataOrPostHandshakeAuth reads the peer ClientHello directly. Recorded finding, approved by the owner on 2026-12-30 |
+| `RFC9190-2.1-3` | EAP-TLS servers MUST NOT send an early_data extension (§2.1) | MUST NOT | 2.1 | **positive:** `unit/verify` [`TestEAPTLS13AuthenticatorConfigSendsNoEarlyDataOrPostHandshakeRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L317). **negative:** no negative test. **{lower-layer}:** Go's TLS library, go:crypto/tls; internal/core/eap/eap_tls.go::newTLSMethod builds the tls.Config over EAP-TLS stream transport, and Go crypto/tls writes early_data into EncryptedExtensions only on QUIC connections; internal/core/eap/rfc9190_tls_layer_test.go::TestEAPTLS13AuthenticatorConfigSendsNoEarlyDataOrPostHandshakeRequest verifies the server EncryptedExtensions contains no early_data. Recorded finding, approved by the owner on 2026-12-30 |
+| `RFC9190-2.1-4` | clients MUST NOT send an EndOfEarlyData message (§2.1) | MUST NOT | 2.1 | **positive:** `unit/verify` [`TestEAPTLS13PeerClientHelloOffersNoEarlyDataOrPostHandshakeAuth`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L149). **negative:** no negative test. **{lower-layer}:** Go's TLS library, go:crypto/tls; internal/core/eap/peer.go::PeerSession.tlsClientConfig builds the peer tls.Config over stream transport with no QUIC or early data, so Go crypto/tls never sends EndOfEarlyData; internal/core/eap/rfc9190_handshake_rules_test.go::TestEAPTLS13PeerClientHelloOffersNoEarlyDataOrPostHandshakeAuth verifies the peer ClientHello and handshake messages directly. Recorded finding, approved by the owner on 2026-12-30 |
 | `RFC9190-2.1-5` | Post-handshake authentication MUST NOT be used in EAP-TLS (§2.1) | MUST NOT | 2.1 | **positive:** `unit/verify` [`TestEAPTLS13AuthenticatorConfigSendsNoEarlyDataOrPostHandshakeRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L321). **negative:** no negative test. **{single-polarity}:** Go crypto/tls performs this: it has no post-handshake authentication in either role, so no input to ze yields the exchange a negative would need; the positive asserts the in-handshake client-certificate demand internal/core/eap/eap_tls.go::newTLSMethod installs and decrypts the records after the server Finished; owner decision 2026-10-11, "Test Ze's TLS config + name Go TLS" |
-| `RFC9190-2.1-6` | Clients MUST NOT send a "post_handshake_auth" extension (§2.1) | MUST NOT | 2.1 | **positive:** `unit/verify` [`TestEAPTLS13PeerClientHelloOffersNoEarlyDataOrPostHandshakeAuth`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L154). **negative:** no negative test. **{single-polarity}:** Go crypto/tls performs this: its client has no post_handshake_auth extension to send, so no input to the peer built by internal/core/eap/peer.go::tlsClientConfig yields one for a negative; owner decision 2026-10-11, "Test Ze's TLS config + name Go TLS" |
+| `RFC9190-2.1-6` | Clients MUST NOT send a "post_handshake_auth" extension (§2.1) | MUST NOT | 2.1 | **positive:** `unit/verify` [`TestEAPTLS13PeerClientHelloOffersNoEarlyDataOrPostHandshakeAuth`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L154). **negative:** no negative test. **{lower-layer}:** Go's TLS library, go:crypto/tls; internal/core/eap/peer.go::PeerSession.tlsClientConfig builds the peer tls.Config without any post-handshake auth toggle because Go crypto/tls client has no post_handshake_auth extension to emit; internal/core/eap/rfc9190_handshake_rules_test.go::TestEAPTLS13PeerClientHelloOffersNoEarlyDataOrPostHandshakeAuth inspects the ClientHello directly. Recorded finding, approved by the owner on 2026-12-30 |
 | `RFC9190-2.1-7` | Servers MUST NOT request post-handshake client authentication (§2.1) | MUST NOT | 2.1 | **positive:** `unit/verify` [`TestEAPTLS13AuthenticatorConfigSendsNoEarlyDataOrPostHandshakeRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L326). **negative:** no negative test. **{single-polarity}:** Go crypto/tls performs this: its server has no post-handshake CertificateRequest, so no input to the authenticator built by internal/core/eap/eap_tls.go::newTLSMethod yields one for a negative; the positive decrypts every record after the server Finished; owner decision 2026-10-11, "Test Ze's TLS config + name Go TLS" |
 | `RFC9190-2.1-8` | When EAP-TLS is used with TLS version 1.3, the formatting and processing of the TLS handshake SHALL be done as specified in version 1.3 of TLS. (§2.1) | SHALL | 2.1 | **positive:** `unit/verify` [`TestEAPTLS13EachEndAnswersWithRecordsOfTheNegotiatedVersion`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L307). **negative:** `unit/verify` [`TestEAPTLS12EachEndAnswersWithRecordsOfTheNegotiatedVersion`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L345) |
 | `RFC9190-2.1.1-1` | The EAP-TLS server MUST authenticate with a certificate (§2.1.1) | MUST | 2.1.1 | **positive:** `unit/verify` [`TestEAPTLS13AuthenticatorAuthenticatesWithItsCertificate`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L206). **negative:** `unit/verify` [`TestEAPTLSAuthenticatorWithoutACertificateIsRefused`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L232) |
 | `RFC9190-2.1.1-2` | Pre-Shared Key (PSK) authentication SHALL NOT be used except for resumption. (§2.1.1) | SHALL NOT | 2.1.1 | **positive:** `unit/verify` [`TestEAPTLS13PSKIsUsedToResumeATicketTheAuthenticatorIssued`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L612). **negative:** `unit/verify` [`TestEAPTLS13PSKTheAuthenticatorDidNotIssueIsNotUsed`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L642) |
 | `RFC9190-2.1.2-1` | To enable resumption when using EAP-TLS with TLS 1.3, the EAP-TLS server MUST send one or more post-handshake NewSessionTicket messages (each associated with a PSK, a PSK identity, a ticket lifetime, and other parameters) in the initial authentication. (§2.1.2) | MUST | 2.1.2 | **positive:** `unit/verify` [`TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L106). **negative:** `unit/verify` [`TestEAPTLS13IssuesNoTicketToAClientThatOffersNoPSKMode`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L60). **negative:** `unit/verify` [`TestEAPTLS13ResumptionOffRunsAFullHandshakeAndStillIssuesATicket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L356) |
-| `RFC9190-2.1.2-2` | Note that TLS 1.3 [RFC8446] limits the ticket lifetime to a maximum of 604800 seconds (7 days) and EAP-TLS servers MUST respect this upper limit when issuing tickets. (§2.1.2) | MUST | 2.1.2 | **positive:** `unit/verify` [`TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L111). **negative:** no negative test. **{single-polarity}:** Go 1.27.3 crypto/tls Conn.sendSessionTicket fixes the advertised lifetime at maxSessionTicketLifetime (7 days), and Conn.handleNewSessionTicket rejects a longer lifetime before caching; internal/core/eap/eap_tls.go::newTLSMethod uses that patched lower-layer producer with no configurable issuance lifetime, so no Ze input yields an over-limit issuance for a negative; owner ruling 2026-10-11, "Test Ze's TLS config + name Go TLS" |
-| `RFC9190-2.1.2-3` | The NewSessionTicket message MUST NOT include an "early_data" extension (§2.1.2) | MUST NOT | 2.1.2 | **positive:** `unit/verify` [`TestEAPTLS13AuthenticatorConfigSendsNoEarlyDataOrPostHandshakeRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L330). **positive:** `unit/verify` [`TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L118). **negative:** no negative test. **{single-polarity}:** Go crypto/tls performs this: it writes max_early_data into a NewSessionTicket only on a QUIC connection, and ze runs the authenticator built by internal/core/eap/eap_tls.go::newTLSMethod over the EAP-TLS stream transport, so no input yields the extension a negative would need; owner decision 2026-10-11, "Test Ze's TLS config + name Go TLS" |
-| `RFC9190-2.1.2-4` | If the "early_data" extension is received, then it MUST be ignored (§2.1.2) | MUST | 2.1.2 | **positive:** `unit/verify` [`TestEAPTLS13PeerOffersNoEarlyDataFromATicketThatPermitsIt`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L459). **negative:** no negative test. **{single-polarity}:** Go crypto/tls performs this: it records early-data permission from a NewSessionTicket only on QUIC and offers 0-RTT only with the ALPN the ticket was issued for, and the tls.Config internal/core/eap/peer.go::tlsClientConfig builds offers none, so no input to ze's peer yields early data for a negative; owner decision 2026-10-11, "Test Ze's TLS config + name Go TLS" |
+| `RFC9190-2.1.2-2` | Note that TLS 1.3 [RFC8446] limits the ticket lifetime to a maximum of 604800 seconds (7 days) and EAP-TLS servers MUST respect this upper limit when issuing tickets. (§2.1.2) | MUST | 2.1.2 | **positive:** `unit/verify` [`TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L111). **negative:** no negative test. **{lower-layer}:** Go's TLS library, go:crypto/tls; internal/core/eap/resumption.go::Resumption.TicketKeys supplies [32]byte session ticket encryption keys to internal/core/eap/eap_tls.go::newTLSMethod, and Go crypto/tls Conn.sendSessionTicket fixes the advertised ticket lifetime at maxSessionTicketLifetime (7 days) with no configurable lifetime knob; internal/core/eap/rfc9190_resumption_test.go::TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems verifies the issued ticket lifetime directly. Recorded finding, approved by the owner on 2026-12-30 |
+| `RFC9190-2.1.2-3` | The NewSessionTicket message MUST NOT include an "early_data" extension (§2.1.2) | MUST NOT | 2.1.2 | **positive:** `unit/verify` [`TestEAPTLS13AuthenticatorConfigSendsNoEarlyDataOrPostHandshakeRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L330). **positive:** `unit/verify` [`TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L118). **negative:** no negative test. **{lower-layer}:** Go's TLS library, go:crypto/tls; internal/core/eap/resumption.go::Resumption.TicketKeys and internal/core/eap/eap_tls.go::newTLSMethod run the authenticator over stream transport, and Go crypto/tls omits early_data from NewSessionTicket outside QUIC; TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems and TestEAPTLS13AuthenticatorConfigSendsNoEarlyDataOrPostHandshakeRequest inspect the issued tickets directly. Recorded finding, approved by the owner on 2026-12-30 |
+| `RFC9190-2.1.2-4` | If the "early_data" extension is received, then it MUST be ignored (§2.1.2) | MUST | 2.1.2 | **positive:** `unit/verify` [`TestEAPTLS13PeerOffersNoEarlyDataFromATicketThatPermitsIt`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L459). **negative:** no negative test. **{lower-layer}:** Go's TLS library, go:crypto/tls; internal/core/eap/peer.go::PeerSession.tlsClientConfig builds the peer tls.Config over EAP-TLS stream transport, and Go crypto/tls ignores ticket early_data outside QUIC and never offers 0-RTT; internal/core/eap/rfc9190_tls_layer_test.go::TestEAPTLS13PeerOffersNoEarlyDataFromATicketThatPermitsIt verifies the peer behavior directly. Recorded finding, approved by the owner on 2026-12-30 |
 | `RFC9190-2.1.3-1` | When EAP-TLS is used with TLS version 1.3, EAP-TLS SHALL use a resumption mechanism compatible with version 1.3 of TLS. (§2.1.3) | SHALL | 2.1.3 | **positive:** `unit/verify` [`TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L122). **negative:** `unit/verify` [`TestEAPTLS13ResumptionOffRunsAFullHandshakeAndStillIssuesATicket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L361) |
-| `RFC9190-2.1.3-2` | The "psk_dh_ke" key exchange mode MUST be used for resumption unless the deployment has a local requirement to allow configuration of other mechanisms (§2.1.3) | MUST | 2.1.3 | **positive:** `unit/verify` [`TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L126). **positive:** `unit/verify` [`TestEAPTLS13PeerClientHelloOffersNoEarlyDataOrPostHandshakeAuth`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L158). **negative:** `unit/verify` [`TestEAPTLS13IssuesNoTicketToAClientThatOffersNoPSKMode`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L66) |
+| `RFC9190-2.1.3-2` | The "psk_dh_ke" key exchange mode MUST be used for resumption unless the deployment has a local requirement to allow configuration of other mechanisms (§2.1.3) | MUST | 2.1.3 | **positive:** `unit/verify` [`TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L126). **positive:** `unit/verify` [`TestEAPTLS13PeerClientHelloOffersNoEarlyDataOrPostHandshakeAuth`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L158). **negative:** `unit/verify` [`TestEAPTLS13IssuesNoTicketToAClientThatOffersNoPSKMode`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L66). **{lower-layer}:** Go's TLS library, go:crypto/tls; internal/core/eap/peer.go::PeerSession.tlsClientConfig and internal/core/eap/eap_tls.go::newTLSMethod configure TLS 1.3 resumption on Go crypto/tls, which emits psk_dhe_ke in ClientHello psk_key_exchange_modes and refuses to issue NewSessionTicket when a client offers only psk_ke, while TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems also verifies Ze's redeemTLS13Only guard directly. Recorded finding, approved by the owner on 2026-12-30 |
 | `RFC9190-2.1.4-1` | If the EAP-TLS peer authenticates successfully, the EAP-TLS server MUST send an EAP-Request packet with EAP-Type=EAP-TLS containing TLS records conforming to the version of TLS used (§2.1.4) | MUST | 2.1.4 | **positive:** `unit/verify` [`TestEAPTLS13EachEndAnswersWithRecordsOfTheNegotiatedVersion`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L295). **negative:** `unit/verify` [`TestEAPTLS12EachEndAnswersWithRecordsOfTheNegotiatedVersion`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L335) |
 | `RFC9190-2.1.4-2` | If the EAP-TLS server authenticates successfully, the EAP-TLS peer MUST send an EAP-Response message with EAP-Type=EAP-TLS containing TLS records conforming to the version of TLS used (§2.1.4) | MUST | 2.1.4 | **positive:** `unit/verify` [`TestEAPTLS13EachEndAnswersWithRecordsOfTheNegotiatedVersion`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L301). **negative:** `unit/verify` [`TestEAPTLS12EachEndAnswersWithRecordsOfTheNegotiatedVersion`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L341) |
 | `RFC9190-2.1.4-3` | Whenever an implementation encounters a fatal error condition, it MUST send an appropriate TLS Error alert (§2.1.4) | MUST | 2.1.4 | **positive:** `unit/verify` [`TestEAPTLS13FatalErrorSendsATLSAlert`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L377). **negative:** `unit/verify` [`TestEAPTLS13CompletedExchangeCarriesNoAlert`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L456) |
@@ -189,10 +189,10 @@ Source: [data/rfc/rfc9190.json](../../../../../data/rfc/rfc9190.json).
 | `RFC9190-2.3-3` | If an implementation intends to use only a part of the output of the TLS-Exporter function, then it MUST ask for the full output and then only use the desired part. (§2.3) | MUST | 2.3 | **positive:** `unit/verify` [`TestRFC9190KeyMaterialIsOneFullLengthExport`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L508). **negative:** `unit/verify` [`TestRFC9190KeysAreNotAShorterExport`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L535) |
 | `RFC9190-2.3-4` | Method-Id = TLS-Exporter("EXPORTER_EAP_TLS_Method-Id", Type, 64) Session-Id = Type \|\| Method-Id (§2.3) | SHALL | 2.3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** split 2026-10-11 from RFC9190-2.3-1, whose SHALL names Key_Material and Method-Id together; Ze derives only Key_Material (internal/core/eap/eap_tls.go::exportEAPTLSKeys), and no non-test code exports EXPORTER_EAP_TLS_Method-Id or builds a Session-Id; implementing it needs the owner's scope |
 | `RFC9190-2.4-1` | When EAP-TLS is used with TLS version 1.3, the EAP-TLS peers and EAP- TLS servers MUST comply with the compliance requirements (mandatory- to-implement cipher suites, signature algorithms, key exchange algorithms, extensions, etc.) defined in Section 9 of [RFC8446]. (§2.4) | MUST | 2.4 | **positive:** `unit/verify` [`TestEAPTLS13BothRolesMeetTheRFC8446MandatoryToImplementSet`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cipher_suites_test.go#L203). **negative:** `unit/verify` [`TestEAPTLS13AuthenticatorAbortsAClientHelloWithoutSignatureAlgorithms`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cipher_suites_test.go#L248) |
-| `RFC9190-2.4-2` | In EAP-TLS with TLS 1.3, only cipher suites with confidentiality SHALL be supported (§2.4) | SHALL | 2.4 | **positive:** `unit/verify` [`TestEAPTLS13PeerOffersOnlySuitesWithConfidentiality`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cipher_suites_test.go#L50). **negative:** `unit/verify` [`TestEAPTLSAuthenticatorRefusesSuitesWithoutConfidentiality`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cipher_suites_test.go#L109) |
-| `RFC9190-2.5-1` | To provide a protected success result indication and to decrease the uncertainty for the EAP-TLS peer, the following procedure MUST be followed: When an EAP-TLS server has successfully processed the TLS client Finished and sent its last handshake message (Finished or a post- handshake message), it sends an encrypted TLS record with application data 0x00. The encrypted TLS record with application data 0x00 is a protected success result indication, as defined in [RFC3748]. After sending an EAP-Request that contains the protected success result indication, the EAP-TLS server must not send any more EAP-Requests and may only send an EAP-Success. (§2.5) | MUST | 2.5 | **positive:** `unit/verify` [`TestEAPTLS13ResumedExchangeStillSendsTheSuccessIndication`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L398). **positive:** `unit/verify` [`TestEAPTLS13SendsProtectedSuccessIndication`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_test.go#L156). **negative:** `unit/verify` [`TestEAPTLS12SendsNoProtectedSuccessIndication`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_test.go#L310). **negative:** `unit/verify` [`TestEAPTLS13RefusedClientGetsNoSuccessIndication`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_test.go#L265). **positive:** `interop/nightly` [`checkResponderEAPTLS13`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L582). **negative:** `interop/nightly` [`checkResponderEAPTLS13`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L588) |
+| `RFC9190-2.4-2` | In EAP-TLS with TLS 1.3, only cipher suites with confidentiality SHALL be supported (§2.4) | SHALL | 2.4 | **positive:** `unit/verify` [`TestEAPTLS13PeerOffersOnlySuitesWithConfidentiality`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cipher_suites_test.go#L50). **negative:** `unit/verify` [`TestEAPTLSAuthenticatorRefusesSuitesWithoutConfidentiality`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cipher_suites_test.go#L109). **{lower-layer}:** Go's TLS library, go:crypto/tls; internal/core/eap/peer.go::PeerSession.tlsClientConfig builds the peer tls.Config on Go crypto/tls, which unconditionally advertises its confidential TLS 1.3 cipher suites with no null-encryption suite available while authenticator-side enforcement is covered by TestEAPTLSAuthenticatorRefusesSuitesWithoutConfidentiality; internal/core/eap/rfc9190_cipher_suites_test.go::TestEAPTLS13PeerOffersOnlySuitesWithConfidentiality reads the ClientHello cipher suites directly. Recorded finding, approved by the owner on 2026-12-30 |
+| `RFC9190-2.5-1` | To provide a protected success result indication and to decrease the uncertainty for the EAP-TLS peer, the following procedure MUST be followed: When an EAP-TLS server has successfully processed the TLS client Finished and sent its last handshake message (Finished or a post- handshake message), it sends an encrypted TLS record with application data 0x00. The encrypted TLS record with application data 0x00 is a protected success result indication, as defined in [RFC3748]. After sending an EAP-Request that contains the protected success result indication, the EAP-TLS server must not send any more EAP-Requests and may only send an EAP-Success. (§2.5) | MUST | 2.5 | **positive:** `unit/verify` [`TestEAPTLS13ResumedExchangeStillSendsTheSuccessIndication`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L398). **positive:** `unit/verify` [`TestEAPTLS13SendsProtectedSuccessIndication`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_test.go#L156). **negative:** `unit/verify` [`TestEAPTLS12SendsNoProtectedSuccessIndication`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_test.go#L310). **negative:** `unit/verify` [`TestEAPTLS13RefusedClientGetsNoSuccessIndication`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_test.go#L265). **positive:** `interop/nightly` [`checkResponderEAPTLS13`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L586). **negative:** `interop/nightly` [`checkResponderEAPTLS13`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L592) |
 | `RFC9190-2.5-2` | The EAP-TLS server MUST NOT send an encrypted TLS record with application data 0x00 before it has successfully processed the client Finished and sent its last handshake message (§2.5) | MUST NOT | 2.5 | **positive:** `unit/verify` [`TestEAPTLS13SendsProtectedSuccessIndication`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_test.go#L164). **negative:** `unit/verify` [`TestEAPTLS13RefusedClientGetsNoSuccessIndication`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_test.go#L257). **{lower-layer}:** Go crypto/tls server connection (Conn.Write in conn.go sends nothing until the handshake is complete, which a TLS 1.3 server records only after readClientFinished, and refuses after a failed handshake), go:crypto/tls; internal/core/eap/eap_tls.go::indicateSuccess writes the indication only through Conn.Write, and ze's own handshaked flag only keeps that call from blocking on a handshake still running, so no value ze writes decides when the record can leave |
-| `RFC9190-5.4-1` | When EAP-TLS is used with TLS 1.3, the revocation status of all the certificates in the certificate chains MUST be checked (except the trust anchor). (§5.4) | MUST | 5.4 | **positive:** `unit/verify` [`TestEAPTLS13ExceptsTheTrustAnchorFromRevocation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L266). **positive:** `unit/verify` [`TestEAPTLS13RefusesARevokedClientCertificate`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L53). **positive:** `unit/verify` [`TestEAPTLS13RefusesARevokedIntermediate`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L163). **positive:** `unit/verify` [`TestEAPTLS13RefusesARevokedServerCertificate`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L129). **positive:** `unit/verify` [`TestEAPTLS13RefusesAStaleRevocationList`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L237). **positive:** `unit/verify` [`TestEAPTLS13RefusesAnUncheckableChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L208). **negative:** `unit/verify` [`TestEAPTLS12CompletesWithNoRevocationList`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L325). **negative:** `unit/verify` [`TestEAPTLS13CompletesWithAnUnrevokedChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L299). **negative:** `unit/verify` [`TestEAPTLS13ResumptionStillNeedsARevocationSource`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L221). **positive:** `interop/nightly` [`checkResponderEAPTLS13RevokedClient`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L625) |
+| `RFC9190-5.4-1` | When EAP-TLS is used with TLS 1.3, the revocation status of all the certificates in the certificate chains MUST be checked (except the trust anchor). (§5.4) | MUST | 5.4 | **positive:** `unit/verify` [`TestEAPTLS13ExceptsTheTrustAnchorFromRevocation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L266). **positive:** `unit/verify` [`TestEAPTLS13RefusesARevokedClientCertificate`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L53). **positive:** `unit/verify` [`TestEAPTLS13RefusesARevokedIntermediate`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L163). **positive:** `unit/verify` [`TestEAPTLS13RefusesARevokedServerCertificate`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L129). **positive:** `unit/verify` [`TestEAPTLS13RefusesAStaleRevocationList`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L237). **positive:** `unit/verify` [`TestEAPTLS13RefusesAnUncheckableChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L208). **negative:** `unit/verify` [`TestEAPTLS12CompletesWithNoRevocationList`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L325). **negative:** `unit/verify` [`TestEAPTLS13CompletesWithAnUnrevokedChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L299). **negative:** `unit/verify` [`TestEAPTLS13ResumptionStillNeedsARevocationSource`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L221). **positive:** `interop/nightly` [`checkResponderEAPTLS13RevokedClient`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L629) |
 | `RFC9190-5.4-2` | EAP-TLS servers supporting TLS 1.3 MUST implement Certificate Status Requests (OCSP stapling) as specified in [RFC6066] and Section 4.4.2.1 of [RFC8446]. (§5.4) | MUST | 5.4 | **positive:** `unit/verify` [`TestEAPTLS13StaplesTheConfiguredOCSPResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L163). **negative:** `unit/verify` [`TestEAPTLS13StaplesNothingWhenTheCertificateCarriesNoResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L198) |
 | `RFC9190-5.4-3` | When an EAP-TLS peer uses Certificate Status Requests to check the revocation status of the EAP-TLS server's certificate chain, it MUST treat a CertificateEntry (but not the trust anchor) without a valid CertificateStatus extension as invalid and abort the handshake with an appropriate alert. (§5.4) | MUST | 5.4 | **positive:** `unit/verify` [`TestCertificateStatusRefusesAResponseAboutAnotherCertificate`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L502). **positive:** `unit/verify` [`TestCertificateStatusRefusesAResponseDatedAhead`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L481). **positive:** `unit/verify` [`TestCertificateStatusRefusesAnExpiredResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L460). **positive:** `unit/verify` [`TestCertificateStatusRefusesAnUndelegatedResponder`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L540). **positive:** `unit/verify` [`TestCertificateStatusRefusesAnUnknownStatus`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L520). **positive:** `unit/verify` [`TestEAPTLS13PeerRefusesARevokedStapledStatus`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L282). **positive:** `unit/verify` [`TestEAPTLS13PeerRefusesAnAuthenticatorThatStaplesNothing`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L221). **positive:** `unit/verify` [`TestEAPTLS13PeerRefusesAnIntermediateItCannotReadTheStatusOf`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L334). **positive:** `unit/verify` [`TestStapledChainStatusRefusesAnEmptyChainSet`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L596). **negative:** `unit/verify` [`TestCertificateStatusAcceptsADelegatedResponder`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L562). **negative:** `unit/verify` [`TestEAPTLS13PeerCompletesWithAValidStapledStatus`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L252). **negative:** `unit/verify` [`TestEAPTLS13PeerWithoutTheStatusLeafAcceptsAnAuthenticatorThatStaplesNothing`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L312). **negative:** `unit/verify` [`TestStapledChainStatusExceptsTheTrustAnchor`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L581) |
 | `RFC9190-5.4-4` | EAP-TLS peer implementations MUST also support checking for certificate revocation after authentication completes and network connectivity is available (§5.4) | MUST | 5.4 | **positive:** `unit/verify` [`TestEAPTLS13PeerKeepsTheChainItAcceptedForTheLaterCheck`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L377). **positive:** `unit/verify` [`TestPostAuthenticationCheckClosesTheSAWhenTheResponderReportsRevoked`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc9190_postauth_test.go#L250). **negative:** `unit/verify` [`TestPostAuthenticationCheckLeavesTheSAUpWhenTheResponderReportsGood`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc9190_postauth_test.go#L280) |
@@ -210,7 +210,7 @@ Source: [data/rfc/rfc9190.json](../../../../../data/rfc/rfc9190.json).
 | `RFC9190-5.8-1` | If anonymous NAIs are not used, the privacy-friendly identifiers need to be generated with care. The identities MUST be generated in a cryptographically secure way so that it is computationally infeasible for an attacker to differentiate two identities belonging to the same user from two identities belonging to different users in the same realm. (§5.8) | MUST | 5.8 | **positive:** no positive test. **negative:** no negative test. **{gap}:** RFC 9190 Section 5.8 binds the peer only if anonymous NAIs are not used. ze always sends one: internal/core/eap/nai.go::anonymousNAI answers @realm, or the fixed username anonymous when the identity carries no valid realm. Classifying this conditional obligation is the owner's, and no decision is recorded, so it stays a gap |
 | `RFC9190-5.8-2` | Note that the privacy-friendly usernames also MUST NOT include substrings that can be used to relate the identity to a specific user. (§5.8) | MUST NOT | 5.8 | **positive:** no positive test. **negative:** no negative test. **{gap}:** RFC 9190 Section 5.8 binds the peer only if anonymous NAIs are not used. ze always sends one: internal/core/eap/nai.go::anonymousNAI answers @realm, or the fixed username anonymous when the identity carries no valid realm. Classifying this conditional obligation is the owner's, and no decision is recorded, so it stays a gap |
 | `RFC9190-5.8-3` | Similarly, privacy-friendly usernames MUST NOT be formed by a fixed mapping that stays the same across multiple different authentications. (§5.8) | MUST NOT | 5.8 | **positive:** no positive test. **negative:** no negative test. **{gap}:** RFC 9190 Section 5.8 binds the peer only if anonymous NAIs are not used. ze always sends one: internal/core/eap/nai.go::anonymousNAI answers @realm, or the fixed username anonymous when the identity carries no valid realm. Classifying this conditional obligation is the owner's, and no decision is recorded, so it stays a gap |
-| `RFC9190-5.10-1` | EAP-TLS implementations MUST mitigate known attacks (§5.10) | MUST | 5.10 | **positive:** `unit/verify` [`TestRFC9190MitigationCarriesNoServerName`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L862). **positive:** `unit/verify` [`TestRFC9190MitigationNegotiatesAnAEADSuite`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L681). **positive:** `unit/verify` [`TestRFC9190MitigationNegotiatesEphemeralKeyExchange`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L617). **positive:** `unit/verify` [`TestRFC9190MitigationNegotiatesTLS12OrAbove`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L433). **positive:** `unit/verify` [`TestRFC9190MitigationOffersExtendedMasterSecret`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L553). **positive:** `unit/verify` [`TestRFC9190MitigationOffersOnlyNullCompression`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L745). **positive:** `unit/verify` [`TestRFC9190MitigationOffersSecureRenegotiationInfo`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L575). **positive:** `unit/verify` [`TestRFC9190MitigationUsesANamedGroup`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L798). **negative:** `unit/verify` [`TestRFC9190MitigationDropsBytesPipelinedBehindTheStart`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L954). **negative:** `unit/verify` [`TestRFC9190MitigationOffersNoFiniteFieldDHGroup`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L832). **negative:** `unit/verify` [`TestRFC9190MitigationOffersNoPostHandshakeAuthentication`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L596). **negative:** `unit/verify` [`TestRFC9190MitigationOffersNoRC4Suite`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L716). **negative:** `unit/verify` [`TestRFC9190MitigationOffersNoStaticRSAKeyExchange`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L659). **negative:** `unit/verify` [`TestRFC9190MitigationRefusesACompressingClientHello`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L769). **negative:** `unit/verify` [`TestRFC9190MitigationRefusesAMethodDowngrade`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L900). **negative:** `unit/verify` [`TestRFC9190MitigationRefusesTLS11`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L476) |
+| `RFC9190-5.10-1` | EAP-TLS implementations MUST mitigate known attacks (§5.10) | MUST | 5.10 | **positive:** `unit/verify` [`TestRFC9190MitigationCarriesNoServerName`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L862). **positive:** `unit/verify` [`TestRFC9190MitigationNegotiatesAnAEADSuite`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L681). **positive:** `unit/verify` [`TestRFC9190MitigationNegotiatesEphemeralKeyExchange`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L617). **positive:** `unit/verify` [`TestRFC9190MitigationNegotiatesTLS12OrAbove`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L433). **positive:** `unit/verify` [`TestRFC9190MitigationOffersExtendedMasterSecret`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L553). **positive:** `unit/verify` [`TestRFC9190MitigationOffersOnlyNullCompression`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L745). **positive:** `unit/verify` [`TestRFC9190MitigationOffersSecureRenegotiationInfo`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L575). **positive:** `unit/verify` [`TestRFC9190MitigationUsesANamedGroup`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L798). **negative:** `unit/verify` [`TestRFC9190MitigationDropsBytesPipelinedBehindTheStart`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L954). **negative:** `unit/verify` [`TestRFC9190MitigationOffersNoFiniteFieldDHGroup`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L832). **negative:** `unit/verify` [`TestRFC9190MitigationOffersNoPostHandshakeAuthentication`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L596). **negative:** `unit/verify` [`TestRFC9190MitigationOffersNoRC4Suite`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L716). **negative:** `unit/verify` [`TestRFC9190MitigationOffersNoStaticRSAKeyExchange`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L659). **negative:** `unit/verify` [`TestRFC9190MitigationRefusesACompressingClientHello`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L769). **negative:** `unit/verify` [`TestRFC9190MitigationRefusesAMethodDowngrade`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L900). **negative:** `unit/verify` [`TestRFC9190MitigationRefusesTLS11`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L476). **{lower-layer}:** Go's TLS library, go:crypto/tls; internal/core/eap/peer.go::PeerSession.startTLSClient and internal/core/eap/eap_tls.go::newTLSMethod drive the TLS 1.2/1.3 handshakes through Go crypto/tls, which enforces extended_master_secret, renegotiation_info, null-only compression, named ECDHE groups, and no post-handshake auth with no Ze knobs while Ze-enforced version/suite/method-downgrade mitigations keep their mutant records in internal/core/eap/rfc9190_attack_mitigation_test.go. Recorded finding, approved by the owner on 2026-12-30 |
 | `RFC9190-2.1-1` | Implementations SHOULD NOT send this message (§2.1) | SHOULD NOT | 2.1 | **positive:** no positive test. **negative:** no negative test |
 | `RFC9190-2.1.1-3` | SHOULD require the EAP-TLS peer to authenticate with a certificate (§2.1.1) | SHOULD | 2.1.1 | **positive:** no positive test. **negative:** no negative test |
 | `RFC9190-2.1.3-3` | the EAP-TLS peer SHOULD supply a "key_share" extension when attempting resumption (§2.1.3) | SHOULD | 2.1.3 | **positive:** no positive test. **negative:** no negative test |
@@ -282,8 +282,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLSVersionCapLeavesTLS12Reachable`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_version_cap_test.go#L111) | unit/verify | revert, verified |
-| positive | [`TestEAPTLSCapsBothRolesAtTLS13`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_version_cap_test.go#L52) | unit/verify | revert, verified |
+| negative | [`TestEAPTLSVersionCapLeavesTLS12Reachable`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_version_cap_test.go#L111) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLSCapsBothRolesAtTLS13`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_version_cap_test.go#L52) | unit/verify | mutant, verified |
 
 ### [`RFC9190-2.1-2`](#rfc9190-2.1-2)
 
@@ -293,7 +293,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLS13AuthenticatorRefusesAClientHelloOfferingEarlyData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L430) | unit/verify | revert, verified |
+| negative | [`TestEAPTLS13AuthenticatorRefusesAClientHelloOfferingEarlyData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L430) | unit/verify | mutant, verified |
 | positive | [`TestEAPTLS13PeerClientHelloOffersNoEarlyDataOrPostHandshakeAuth`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L145) | unit/verify | revert, verified |
 
 ### [`RFC9190-2.1-3`](#rfc9190-2.1-3)
@@ -324,7 +324,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestEAPTLS13AuthenticatorConfigSendsNoEarlyDataOrPostHandshakeRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L321) | unit/verify | revert, verified |
+| positive | [`TestEAPTLS13AuthenticatorConfigSendsNoEarlyDataOrPostHandshakeRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L321) | unit/verify | mutant, verified |
 
 ### [`RFC9190-2.1-6`](#rfc9190-2.1-6)
 
@@ -344,7 +344,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestEAPTLS13AuthenticatorConfigSendsNoEarlyDataOrPostHandshakeRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L326) | unit/verify | revert, verified |
+| positive | [`TestEAPTLS13AuthenticatorConfigSendsNoEarlyDataOrPostHandshakeRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L326) | unit/verify | mutant, verified |
 
 ### [`RFC9190-2.1-8`](#rfc9190-2.1-8)
 
@@ -354,8 +354,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLS12EachEndAnswersWithRecordsOfTheNegotiatedVersion`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L345) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13EachEndAnswersWithRecordsOfTheNegotiatedVersion`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L307) | unit/verify | revert, verified |
+| negative | [`TestEAPTLS12EachEndAnswersWithRecordsOfTheNegotiatedVersion`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L345) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13EachEndAnswersWithRecordsOfTheNegotiatedVersion`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L307) | unit/verify | mutant, verified |
 
 ### [`RFC9190-2.1.1-1`](#rfc9190-2.1.1-1)
 
@@ -365,8 +365,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLSAuthenticatorWithoutACertificateIsRefused`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L232) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13AuthenticatorAuthenticatesWithItsCertificate`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L206) | unit/verify | revert, verified |
+| negative | [`TestEAPTLSAuthenticatorWithoutACertificateIsRefused`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L232) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13AuthenticatorAuthenticatesWithItsCertificate`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L206) | unit/verify | mutant, verified |
 
 ### [`RFC9190-2.1.1-2`](#rfc9190-2.1.1-2)
 
@@ -376,8 +376,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLS13PSKTheAuthenticatorDidNotIssueIsNotUsed`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L642) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13PSKIsUsedToResumeATicketTheAuthenticatorIssued`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L612) | unit/verify | revert, verified |
+| negative | [`TestEAPTLS13PSKTheAuthenticatorDidNotIssueIsNotUsed`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L642) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13PSKIsUsedToResumeATicketTheAuthenticatorIssued`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L612) | unit/verify | mutant, verified |
 
 ### [`RFC9190-2.1.2-1`](#rfc9190-2.1.2-1)
 
@@ -387,9 +387,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLS13IssuesNoTicketToAClientThatOffersNoPSKMode`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L60) | unit/verify | revert, verified |
-| negative | [`TestEAPTLS13ResumptionOffRunsAFullHandshakeAndStillIssuesATicket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L356) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L106) | unit/verify | revert, verified |
+| negative | [`TestEAPTLS13IssuesNoTicketToAClientThatOffersNoPSKMode`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L60) | unit/verify | mutant, verified |
+| negative | [`TestEAPTLS13ResumptionOffRunsAFullHandshakeAndStillIssuesATicket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L356) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L106) | unit/verify | mutant, verified |
 
 ### [`RFC9190-2.1.2-2`](#rfc9190-2.1.2-2)
 
@@ -430,8 +430,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLS13ResumptionOffRunsAFullHandshakeAndStillIssuesATicket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L361) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L122) | unit/verify | revert, verified |
+| negative | [`TestEAPTLS13ResumptionOffRunsAFullHandshakeAndStillIssuesATicket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L361) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L122) | unit/verify | mutant, verified |
 
 ### [`RFC9190-2.1.3-2`](#rfc9190-2.1.3-2)
 
@@ -443,7 +443,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 |---|---|---|---|
 | negative | [`TestEAPTLS13IssuesNoTicketToAClientThatOffersNoPSKMode`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L66) | unit/verify | revert, verified |
 | positive | [`TestEAPTLS13PeerClientHelloOffersNoEarlyDataOrPostHandshakeAuth`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L158) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L126) | unit/verify | revert, verified |
+| positive | [`TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L126) | unit/verify | mutant, verified |
 
 ### [`RFC9190-2.1.4-1`](#rfc9190-2.1.4-1)
 
@@ -453,8 +453,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLS12EachEndAnswersWithRecordsOfTheNegotiatedVersion`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L335) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13EachEndAnswersWithRecordsOfTheNegotiatedVersion`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L295) | unit/verify | revert, verified |
+| negative | [`TestEAPTLS12EachEndAnswersWithRecordsOfTheNegotiatedVersion`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L335) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13EachEndAnswersWithRecordsOfTheNegotiatedVersion`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L295) | unit/verify | mutant, verified |
 
 ### [`RFC9190-2.1.4-2`](#rfc9190-2.1.4-2)
 
@@ -464,8 +464,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLS12EachEndAnswersWithRecordsOfTheNegotiatedVersion`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L341) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13EachEndAnswersWithRecordsOfTheNegotiatedVersion`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L301) | unit/verify | revert, verified |
+| negative | [`TestEAPTLS12EachEndAnswersWithRecordsOfTheNegotiatedVersion`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L341) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13EachEndAnswersWithRecordsOfTheNegotiatedVersion`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L301) | unit/verify | mutant, verified |
 
 ### [`RFC9190-2.1.4-3`](#rfc9190-2.1.4-3)
 
@@ -475,8 +475,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLS13CompletedExchangeCarriesNoAlert`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L456) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13FatalErrorSendsATLSAlert`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L377) | unit/verify | revert, verified |
+| negative | [`TestEAPTLS13CompletedExchangeCarriesNoAlert`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L456) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13FatalErrorSendsATLSAlert`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L377) | unit/verify | mutant, verified |
 
 ### [`RFC9190-2.1.8-1`](#rfc9190-2.1.8-1)
 
@@ -486,8 +486,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLS13AuthenticatorRefusesAnAnonymousPeerWithARevokedCertificate`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cached_authorization_test.go#L24) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13AuthenticatorAcceptsAnAnonymousNAI`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_nai_test.go#L259) | unit/verify | revert, verified |
+| negative | [`TestEAPTLS13AuthenticatorRefusesAnAnonymousPeerWithARevokedCertificate`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cached_authorization_test.go#L24) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13AuthenticatorAcceptsAnAnonymousNAI`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_nai_test.go#L259) | unit/verify | mutant, verified |
 
 ### [`RFC9190-2.1.8-2`](#rfc9190-2.1.8-2)
 
@@ -497,9 +497,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPMSCHAPv2PeerSendsItsConfiguredIdentity`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_nai_test.go#L237) | unit/verify | revert, verified |
-| positive | [`TestEAPTLSPeerDropsTheUsernameTheCertificateCarries`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cert_nai_test.go#L375) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13PeerSendsAnAnonymousNAIAndKeepsTheRealm`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_nai_test.go#L70) | unit/verify | revert, verified |
+| negative | [`TestEAPMSCHAPv2PeerSendsItsConfiguredIdentity`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_nai_test.go#L237) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLSPeerDropsTheUsernameTheCertificateCarries`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cert_nai_test.go#L375) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13PeerSendsAnAnonymousNAIAndKeepsTheRealm`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_nai_test.go#L70) | unit/verify | mutant, verified |
 
 ### [`RFC9190-2.1.8-3`](#rfc9190-2.1.8-3)
 
@@ -509,8 +509,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestNAIGrammarMatchesRFC7542Section22`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_nai_test.go#L182) | unit/verify | revert, verified |
-| positive | [`TestEAPTLSPeerAnonymizesEveryConfiguredIdentity`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_nai_test.go#L131) | unit/verify | revert, verified |
+| negative | [`TestNAIGrammarMatchesRFC7542Section22`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_nai_test.go#L182) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLSPeerAnonymizesEveryConfiguredIdentity`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_nai_test.go#L131) | unit/verify | mutant, verified |
 
 ### [`RFC9190-2.1.8-4`](#rfc9190-2.1.8-4)
 
@@ -520,8 +520,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLS13PeerHoldingACertificateSendsIt`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L518) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13AuthenticatorTreatsAnEmptyCertificateListAsTerminal`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_nai_test.go#L362) | unit/verify | revert, verified |
+| negative | [`TestEAPTLS13PeerHoldingACertificateSendsIt`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L518) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13AuthenticatorTreatsAnEmptyCertificateListAsTerminal`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_nai_test.go#L362) | unit/verify | mutant, verified |
 
 ### [`RFC9190-2.1.9-1`](#rfc9190-2.1.9-1)
 
@@ -531,8 +531,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLSSetsNoLengthBitOnAnUnfragmentedMessage`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_fragmentation_test.go#L73) | unit/verify | revert, verified |
-| positive | [`TestEAPTLSKeepsTheLengthBitOnAFragmentedMessage`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_fragmentation_test.go#L147) | unit/verify | revert, verified |
+| negative | [`TestEAPTLSSetsNoLengthBitOnAnUnfragmentedMessage`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_fragmentation_test.go#L73) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLSKeepsTheLengthBitOnAFragmentedMessage`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_fragmentation_test.go#L147) | unit/verify | mutant, verified |
 
 ### [`RFC9190-2.1.9-2`](#rfc9190-2.1.9-2)
 
@@ -542,8 +542,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLSRefusesAnUnfragmentedMessageThatContradictsItself`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_fragmentation_test.go#L246) | unit/verify | revert, verified |
-| positive | [`TestEAPTLSAcceptsAnUnfragmentedMessageWithAndWithoutTheLengthBit`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_fragmentation_test.go#L204) | unit/verify | revert, verified |
+| negative | [`TestEAPTLSRefusesAnUnfragmentedMessageThatContradictsItself`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_fragmentation_test.go#L246) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLSAcceptsAnUnfragmentedMessageWithAndWithoutTheLengthBit`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_fragmentation_test.go#L204) | unit/verify | mutant, verified |
 
 ### [`RFC9190-2.2-1`](#rfc9190-2.2-1)
 
@@ -574,8 +574,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9190KeysAreNotAShorterExport`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L531) | unit/verify | revert, verified |
-| positive | [`TestRFC9190KeyMaterialIsOneFullLengthExport`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L503) | unit/verify | revert, verified |
+| negative | [`TestRFC9190KeysAreNotAShorterExport`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L531) | unit/verify | mutant, verified |
+| positive | [`TestRFC9190KeyMaterialIsOneFullLengthExport`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L503) | unit/verify | mutant, verified |
 
 ### [`RFC9190-2.3-3`](#rfc9190-2.3-3)
 
@@ -585,8 +585,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9190KeysAreNotAShorterExport`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L535) | unit/verify | revert, verified |
-| positive | [`TestRFC9190KeyMaterialIsOneFullLengthExport`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L508) | unit/verify | revert, verified |
+| negative | [`TestRFC9190KeysAreNotAShorterExport`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L535) | unit/verify | mutant, verified |
+| positive | [`TestRFC9190KeyMaterialIsOneFullLengthExport`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L508) | unit/verify | mutant, verified |
 
 ### [`RFC9190-2.3-4`](#rfc9190-2.3-4)
 
@@ -604,8 +604,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLS13AuthenticatorAbortsAClientHelloWithoutSignatureAlgorithms`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cipher_suites_test.go#L248) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13BothRolesMeetTheRFC8446MandatoryToImplementSet`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cipher_suites_test.go#L203) | unit/verify | revert, verified |
+| negative | [`TestEAPTLS13AuthenticatorAbortsAClientHelloWithoutSignatureAlgorithms`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cipher_suites_test.go#L248) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13BothRolesMeetTheRFC8446MandatoryToImplementSet`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cipher_suites_test.go#L203) | unit/verify | mutant, verified |
 
 ### [`RFC9190-2.4-2`](#rfc9190-2.4-2)
 
@@ -615,7 +615,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLSAuthenticatorRefusesSuitesWithoutConfidentiality`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cipher_suites_test.go#L109) | unit/verify | revert, verified |
+| negative | [`TestEAPTLSAuthenticatorRefusesSuitesWithoutConfidentiality`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cipher_suites_test.go#L109) | unit/verify | mutant, verified |
 | positive | [`TestEAPTLS13PeerOffersOnlySuitesWithConfidentiality`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cipher_suites_test.go#L50) | unit/verify | revert, verified |
 
 ### [`RFC9190-2.5-1`](#rfc9190-2.5-1)
@@ -628,10 +628,10 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 |---|---|---|---|
 | negative | [`TestEAPTLS12SendsNoProtectedSuccessIndication`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_test.go#L310) | unit/verify | not verified |
 | negative | [`TestEAPTLS13RefusedClientGetsNoSuccessIndication`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_test.go#L265) | unit/verify | not verified |
-| negative | [`checkResponderEAPTLS13`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L588) | interop/nightly | not verified |
-| positive | [`TestEAPTLS13ResumedExchangeStillSendsTheSuccessIndication`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L398) | unit/verify | revert, verified |
+| negative | [`checkResponderEAPTLS13`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L592) | interop/nightly | not verified |
+| positive | [`TestEAPTLS13ResumedExchangeStillSendsTheSuccessIndication`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L398) | unit/verify | mutant, verified |
 | positive | [`TestEAPTLS13SendsProtectedSuccessIndication`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_test.go#L156) | unit/verify | not verified |
-| positive | [`checkResponderEAPTLS13`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L582) | interop/nightly | not verified |
+| positive | [`checkResponderEAPTLS13`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L586) | interop/nightly | not verified |
 
 ### [`RFC9190-2.5-2`](#rfc9190-2.5-2)
 
@@ -652,16 +652,16 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLS13ResumptionStillNeedsARevocationSource`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L221) | unit/verify | revert, verified |
-| negative | [`TestEAPTLS12CompletesWithNoRevocationList`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L325) | unit/verify | revert, verified |
-| negative | [`TestEAPTLS13CompletesWithAnUnrevokedChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L299) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13ExceptsTheTrustAnchorFromRevocation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L266) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13RefusesARevokedClientCertificate`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L53) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13RefusesARevokedIntermediate`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L163) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13RefusesARevokedServerCertificate`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L129) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13RefusesAStaleRevocationList`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L237) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13RefusesAnUncheckableChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L208) | unit/verify | revert, verified |
-| positive | [`checkResponderEAPTLS13RevokedClient`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L625) | interop/nightly | not verified |
+| negative | [`TestEAPTLS13ResumptionStillNeedsARevocationSource`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L221) | unit/verify | mutant, verified |
+| negative | [`TestEAPTLS12CompletesWithNoRevocationList`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L325) | unit/verify | mutant, verified |
+| negative | [`TestEAPTLS13CompletesWithAnUnrevokedChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L299) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13ExceptsTheTrustAnchorFromRevocation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L266) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13RefusesARevokedClientCertificate`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L53) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13RefusesARevokedIntermediate`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L163) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13RefusesARevokedServerCertificate`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L129) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13RefusesAStaleRevocationList`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L237) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13RefusesAnUncheckableChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L208) | unit/verify | mutant, verified |
+| positive | [`checkResponderEAPTLS13RevokedClient`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L629) | interop/nightly | not verified |
 
 ### [`RFC9190-5.4-2`](#rfc9190-5.4-2)
 
@@ -671,8 +671,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLS13StaplesNothingWhenTheCertificateCarriesNoResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L198) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13StaplesTheConfiguredOCSPResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L163) | unit/verify | revert, verified |
+| negative | [`TestEAPTLS13StaplesNothingWhenTheCertificateCarriesNoResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L198) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13StaplesTheConfiguredOCSPResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L163) | unit/verify | mutant, verified |
 
 ### [`RFC9190-5.4-3`](#rfc9190-5.4-3)
 
@@ -682,19 +682,19 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestCertificateStatusAcceptsADelegatedResponder`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L562) | unit/verify | revert, verified |
-| negative | [`TestEAPTLS13PeerCompletesWithAValidStapledStatus`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L252) | unit/verify | revert, verified |
-| negative | [`TestEAPTLS13PeerWithoutTheStatusLeafAcceptsAnAuthenticatorThatStaplesNothing`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L312) | unit/verify | revert, verified |
-| negative | [`TestStapledChainStatusExceptsTheTrustAnchor`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L581) | unit/verify | revert, verified |
-| positive | [`TestCertificateStatusRefusesAResponseAboutAnotherCertificate`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L502) | unit/verify | revert, verified |
-| positive | [`TestCertificateStatusRefusesAResponseDatedAhead`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L481) | unit/verify | revert, verified |
-| positive | [`TestCertificateStatusRefusesAnExpiredResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L460) | unit/verify | revert, verified |
-| positive | [`TestCertificateStatusRefusesAnUndelegatedResponder`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L540) | unit/verify | revert, verified |
-| positive | [`TestCertificateStatusRefusesAnUnknownStatus`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L520) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13PeerRefusesARevokedStapledStatus`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L282) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13PeerRefusesAnAuthenticatorThatStaplesNothing`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L221) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13PeerRefusesAnIntermediateItCannotReadTheStatusOf`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L334) | unit/verify | revert, verified |
-| positive | [`TestStapledChainStatusRefusesAnEmptyChainSet`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L596) | unit/verify | revert, verified |
+| negative | [`TestCertificateStatusAcceptsADelegatedResponder`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L562) | unit/verify | mutant, verified |
+| negative | [`TestEAPTLS13PeerCompletesWithAValidStapledStatus`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L252) | unit/verify | mutant, verified |
+| negative | [`TestEAPTLS13PeerWithoutTheStatusLeafAcceptsAnAuthenticatorThatStaplesNothing`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L312) | unit/verify | mutant, verified |
+| negative | [`TestStapledChainStatusExceptsTheTrustAnchor`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L581) | unit/verify | mutant, verified |
+| positive | [`TestCertificateStatusRefusesAResponseAboutAnotherCertificate`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L502) | unit/verify | mutant, verified |
+| positive | [`TestCertificateStatusRefusesAResponseDatedAhead`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L481) | unit/verify | mutant, verified |
+| positive | [`TestCertificateStatusRefusesAnExpiredResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L460) | unit/verify | mutant, verified |
+| positive | [`TestCertificateStatusRefusesAnUndelegatedResponder`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L540) | unit/verify | mutant, verified |
+| positive | [`TestCertificateStatusRefusesAnUnknownStatus`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L520) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13PeerRefusesARevokedStapledStatus`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L282) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13PeerRefusesAnAuthenticatorThatStaplesNothing`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L221) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13PeerRefusesAnIntermediateItCannotReadTheStatusOf`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L334) | unit/verify | mutant, verified |
+| positive | [`TestStapledChainStatusRefusesAnEmptyChainSet`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L596) | unit/verify | mutant, verified |
 
 ### [`RFC9190-5.4-4`](#rfc9190-5.4-4)
 
@@ -704,9 +704,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestPostAuthenticationCheckLeavesTheSAUpWhenTheResponderReportsGood`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc9190_postauth_test.go#L280) | unit/verify | revert, verified |
-| positive | [`TestPostAuthenticationCheckClosesTheSAWhenTheResponderReportsRevoked`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc9190_postauth_test.go#L250) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13PeerKeepsTheChainItAcceptedForTheLaterCheck`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L377) | unit/verify | revert, verified |
+| negative | [`TestPostAuthenticationCheckLeavesTheSAUpWhenTheResponderReportsGood`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc9190_postauth_test.go#L280) | unit/verify | mutant, verified |
+| positive | [`TestPostAuthenticationCheckClosesTheSAWhenTheResponderReportsRevoked`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc9190_postauth_test.go#L250) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13PeerKeepsTheChainItAcceptedForTheLaterCheck`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L377) | unit/verify | mutant, verified |
 
 ### [`RFC9190-5.4-5`](#rfc9190-5.4-5)
 
@@ -716,8 +716,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestPostAuthenticationCheckReadsAnHTTPSResponder`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc9190_postauth_test.go#L350) | unit/verify | revert, verified |
-| positive | [`TestPostAuthenticationCheckRefusesAnInsecureResponderURL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc9190_postauth_test.go#L325) | unit/verify | revert, verified |
+| negative | [`TestPostAuthenticationCheckReadsAnHTTPSResponder`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc9190_postauth_test.go#L350) | unit/verify | mutant, verified |
+| positive | [`TestPostAuthenticationCheckRefusesAnInsecureResponderURL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc9190_postauth_test.go#L325) | unit/verify | mutant, verified |
 
 ### [`RFC9190-5.6-1`](#rfc9190-5.6-1)
 
@@ -759,10 +759,10 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLS13TicketIsNotRedeemableUnderAnotherPeeringsKey`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L96) | unit/verify | revert, verified |
-| negative | [`TestEAPTLS13CompletesAResumptionWithAnUnrevokedChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L287) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13ResumptionRefusesARevokedAuthenticatorChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L194) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13ResumptionRefusesARevokedClientChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L236) | unit/verify | revert, verified |
+| negative | [`TestEAPTLS13TicketIsNotRedeemableUnderAnotherPeeringsKey`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L96) | unit/verify | mutant, verified |
+| negative | [`TestEAPTLS13CompletesAResumptionWithAnUnrevokedChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L287) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13ResumptionRefusesARevokedAuthenticatorChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L194) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13ResumptionRefusesARevokedClientChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L236) | unit/verify | mutant, verified |
 
 ### [`RFC9190-5.7-2`](#rfc9190-5.7-2)
 
@@ -772,10 +772,10 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLS13RefusesAResumptionAgainstAReplacedTrustAnchor`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L188) | unit/verify | revert, verified |
-| negative | [`TestEAPTLS13CompletesAResumptionWithAnUnrevokedChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L280) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13PeerRefusesAResumptionItCannotRebuildAChainFor`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L258) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13ResumptionRefusesARevokedAuthenticatorChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L184) | unit/verify | revert, verified |
+| negative | [`TestEAPTLS13RefusesAResumptionAgainstAReplacedTrustAnchor`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L188) | unit/verify | mutant, verified |
+| negative | [`TestEAPTLS13CompletesAResumptionWithAnUnrevokedChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L280) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13PeerRefusesAResumptionItCannotRebuildAChainFor`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L258) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13ResumptionRefusesARevokedAuthenticatorChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L184) | unit/verify | mutant, verified |
 
 ### [`RFC9190-5.7-3`](#rfc9190-5.7-3)
 
@@ -785,8 +785,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLS13ResumptionAuthorizesOnTheCachedChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cached_authorization_test.go#L54) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13ResumptionRefusesARevokedClientChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L241) | unit/verify | revert, verified |
+| negative | [`TestEAPTLS13ResumptionAuthorizesOnTheCachedChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cached_authorization_test.go#L54) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13ResumptionRefusesARevokedClientChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L241) | unit/verify | mutant, verified |
 
 ### [`RFC9190-5.7-4`](#rfc9190-5.7-4)
 
@@ -796,8 +796,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLS13CompletesAResumptionWithAnUnrevokedChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L293) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13TicketIsNotRedeemableUnderAnotherPeeringsKey`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L101) | unit/verify | revert, verified |
+| negative | [`TestEAPTLS13CompletesAResumptionWithAnUnrevokedChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L293) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13TicketIsNotRedeemableUnderAnotherPeeringsKey`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L101) | unit/verify | mutant, verified |
 
 ### [`RFC9190-5.7-5`](#rfc9190-5.7-5)
 
@@ -807,9 +807,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLS13RefusesATicketPastTheSection57Lifetime`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L131) | unit/verify | revert, verified |
-| negative | [`TestEAPTLSPeerDropsAStoredTicketAtTheSection57Ceiling`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L319) | unit/verify | revert, verified |
-| positive | [`TestEAPTLSPeerDropsAStoredTicketAtTheSection57Ceiling`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L314) | unit/verify | revert, verified |
+| negative | [`TestEAPTLS13RefusesATicketPastTheSection57Lifetime`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L131) | unit/verify | mutant, verified |
+| negative | [`TestEAPTLSPeerDropsAStoredTicketAtTheSection57Ceiling`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L319) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLSPeerDropsAStoredTicketAtTheSection57Ceiling`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L314) | unit/verify | mutant, verified |
 
 ### [`RFC9190-5.7-6`](#rfc9190-5.7-6)
 
@@ -819,9 +819,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLS13CompletesAResumptionWithAnUnrevokedChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L284) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13RefusesAResumptionWhoseCachedCertificateExpired`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L155) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13ResumptionRefusesARevokedAuthenticatorChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L189) | unit/verify | revert, verified |
+| negative | [`TestEAPTLS13CompletesAResumptionWithAnUnrevokedChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L284) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13RefusesAResumptionWhoseCachedCertificateExpired`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L155) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13ResumptionRefusesARevokedAuthenticatorChain`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L189) | unit/verify | mutant, verified |
 
 ### [`RFC9190-5.8-1`](#rfc9190-5.8-1)
 
@@ -855,18 +855,18 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9190MitigationDropsBytesPipelinedBehindTheStart`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L954) | unit/verify | revert, verified |
+| negative | [`TestRFC9190MitigationDropsBytesPipelinedBehindTheStart`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L954) | unit/verify | mutant, verified |
 | negative | [`TestRFC9190MitigationOffersNoFiniteFieldDHGroup`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L832) | unit/verify | revert, verified |
 | negative | [`TestRFC9190MitigationOffersNoPostHandshakeAuthentication`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L596) | unit/verify | revert, verified |
-| negative | [`TestRFC9190MitigationOffersNoRC4Suite`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L716) | unit/verify | revert, verified |
-| negative | [`TestRFC9190MitigationOffersNoStaticRSAKeyExchange`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L659) | unit/verify | revert, verified |
+| negative | [`TestRFC9190MitigationOffersNoRC4Suite`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L716) | unit/verify | mutant, verified |
+| negative | [`TestRFC9190MitigationOffersNoStaticRSAKeyExchange`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L659) | unit/verify | mutant, verified |
 | negative | [`TestRFC9190MitigationRefusesACompressingClientHello`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L769) | unit/verify | revert, verified |
-| negative | [`TestRFC9190MitigationRefusesAMethodDowngrade`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L900) | unit/verify | revert, verified |
-| negative | [`TestRFC9190MitigationRefusesTLS11`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L476) | unit/verify | revert, verified |
-| positive | [`TestRFC9190MitigationCarriesNoServerName`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L862) | unit/verify | revert, verified |
-| positive | [`TestRFC9190MitigationNegotiatesAnAEADSuite`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L681) | unit/verify | revert, verified |
+| negative | [`TestRFC9190MitigationRefusesAMethodDowngrade`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L900) | unit/verify | mutant, verified |
+| negative | [`TestRFC9190MitigationRefusesTLS11`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L476) | unit/verify | mutant, verified |
+| positive | [`TestRFC9190MitigationCarriesNoServerName`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L862) | unit/verify | mutant, verified |
+| positive | [`TestRFC9190MitigationNegotiatesAnAEADSuite`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L681) | unit/verify | mutant, verified |
 | positive | [`TestRFC9190MitigationNegotiatesEphemeralKeyExchange`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L617) | unit/verify | revert, verified |
-| positive | [`TestRFC9190MitigationNegotiatesTLS12OrAbove`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L433) | unit/verify | revert, verified |
+| positive | [`TestRFC9190MitigationNegotiatesTLS12OrAbove`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L433) | unit/verify | mutant, verified |
 | positive | [`TestRFC9190MitigationOffersExtendedMasterSecret`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L553) | unit/verify | revert, verified |
 | positive | [`TestRFC9190MitigationOffersOnlyNullCompression`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L745) | unit/verify | revert, verified |
 | positive | [`TestRFC9190MitigationOffersSecureRenegotiationInfo`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L575) | unit/verify | revert, verified |
@@ -880,11 +880,11 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPTLSPeerKeepsTheAnonymousFallbackWhenNoCertificateNAIIsUsable`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cert_nai_test.go#L286) | unit/verify | revert, verified |
-| negative | [`TestEAPTLSPeerPrefersTheConfiguredRealmOverTheCertificate`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cert_nai_test.go#L352) | unit/verify | revert, verified |
-| positive | [`TestEAPTLSPeerConfigCarriesTheCertificateTheNAIIsDerivedFrom`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc9190_nai_wiring_test.go#L63) | unit/verify | revert, verified |
-| positive | [`TestEAPTLS13PeerDerivesItsRealmFromTheCertificateNAI`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cert_nai_test.go#L169) | unit/verify | revert, verified |
-| positive | [`TestEAPTLSPeerDerivesTheRealmFromEveryNAIBearingCertificateField`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cert_nai_test.go#L216) | unit/verify | revert, verified |
+| negative | [`TestEAPTLSPeerKeepsTheAnonymousFallbackWhenNoCertificateNAIIsUsable`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cert_nai_test.go#L286) | unit/verify | mutant, verified |
+| negative | [`TestEAPTLSPeerPrefersTheConfiguredRealmOverTheCertificate`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cert_nai_test.go#L352) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLSPeerConfigCarriesTheCertificateTheNAIIsDerivedFrom`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc9190_nai_wiring_test.go#L63) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLS13PeerDerivesItsRealmFromTheCertificateNAI`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cert_nai_test.go#L169) | unit/verify | mutant, verified |
+| positive | [`TestEAPTLSPeerDerivesTheRealmFromEveryNAIBearingCertificateField`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cert_nai_test.go#L216) | unit/verify | mutant, verified |
 
 ### [`RFC9190-2.1.8-5`](#rfc9190-2.1.8-5)
 
@@ -894,7 +894,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestEAPTLS13PeerSendsTheFixedUsernameWhenTheIdentityHasNoRealm`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_nai_test.go#L100) | unit/verify | revert, verified |
+| positive | [`TestEAPTLS13PeerSendsTheFixedUsernameWhenTheIdentityHasNoRealm`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_nai_test.go#L100) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

@@ -2,7 +2,7 @@
 
 Vendor map last reviewed 21 December 2026. Check the family and session scope before a reset.
 
-554 live Ze commands. 153 have vendor CLI today. 187 have been reviewed for migration intent. Vendor commands are curated migration hints, not exhaustive vendor CLI catalogs.
+565 live Ze commands. 153 have vendor CLI today. 187 have been reviewed for migration intent. Vendor commands are curated migration hints, not exhaustive vendor CLI catalogs.
 
 ## Commands with vendor CLI
 
@@ -173,7 +173,7 @@ Each row covers one task.
 | Show how full the connection tracking table is | `show system conntrack` | Read-only | `show services stateful-firewall flows count` | - | - | - | [details](show-system-conntrack/) |
 | Current date and time of the system | `show system date` | Read-only | `show system uptime` | `show clock` | `show system time` | `show date` | [details](show-system-date/) |
 | Show the DNS servers the router uses | `show system dns` | Read-only | - | `show hosts` | `show router dns` | - | [details](show-system-dns/) |
-| Show the kernel log | `show system kernel-log` | Read-only | - | - | - | `show log kernel` | [details](show-system-kernel-log/) |
+| Show the kernel log | `show system kernel log` | Read-only | - | - | - | `show log kernel` | [details](show-system-kernel-log/) |
 | NTP synchronization state of the system clock | `show system ntp` | Read-only | `show ntp status` | `show ntp status` | `show system ntp` | `show ntp system` | [details](show-system-ntp/) |
 | NTP servers and the clock offset to each | `show system ntp peers` | Read-only | `show ntp associations` | `show ntp associations` | `show system ntp servers` | `show ntp` | [details](show-system-ntp-peers/) |
 | List the open TCP and UDP sockets | `show system sockets` | Read-only | `show system connections` | `show tcp brief`<br>`show udp brief` | `show system connections` | `show system connections` | [details](show-system-sockets/) |
@@ -255,6 +255,9 @@ Only direct matches appear here. For filtered views, see the tasks above.
 | `clear peeringdb cache all` | Daemon | - | - | - | - | [details](clear-peeringdb-cache-all/) |
 | `clear peeringdb cache asn <as-number>` | Daemon | - | - | - | - | [details](clear-peeringdb-cache-asn/) |
 | `clear policy address-group <name>` | Daemon | - | - | - | - | [details](clear-policy-address-group/) |
+| `clear pppoe session address <assigned-address>` | Daemon | - | - | - | - | [details](clear-pppoe-session-address/) |
+| `clear pppoe session id <session-id>` | Daemon | - | - | - | - | [details](clear-pppoe-session-id/) |
+| `clear pppoe session user <username>` | Daemon | - | - | - | - | [details](clear-pppoe-session-user/) |
 | `clear vpn ipsec sa all` | Daemon | `clear services ipsec-vpn ipsec security-associations`<br>`clear services ipsec-vpn ike security-associations` | `clear crypto ipsec sa all` | - | `reset vpn ipsec site-to-site all` | [details](clear-vpn-ipsec-sa-all/) |
 | `clear vpn ipsec sa peer <name>` | Daemon | `clear services ipsec-vpn ipsec security-associations remote-gateway <address>`<br>`clear services ipsec-vpn ike security-associations <peer-address>` | - | `clear ipsec tunnel <tunnel>` | `reset vpn ipsec site-to-site peer <peer>` | [details](clear-vpn-ipsec-sa-peer/) |
 | `clear vrrp statistics all` | Daemon | `clear vrrp all` | `clear vrrp statistics` | `clear router vrrp statistics` | - | [details](clear-vrrp-statistics-all/) |
@@ -324,6 +327,7 @@ Only direct matches appear here. For filtered views, see the tasks above.
 | `monitor bgp` | Read-only | - | - | - | - | [details](monitor-bgp/) |
 | `monitor container log` | Read-only | - | - | - | - | [details](monitor-container-log/) |
 | `monitor event` | Read-only | - | - | - | - | [details](monitor-event/) |
+| `monitor fleet command device <name> run <line>` | Read-only | - | - | - | - | [details](monitor-fleet-command-device-run/) |
 | `monitor interface rate` | Read-only | `monitor interface traffic` | `monitor interface` | - | `monitor bandwidth` | [details](monitor-interface-rate/) |
 | `monitor ping <destination>` | read-only, offline | `ping <host>` | - | - | `ping <host>` | [details](monitor-ping/) |
 | `monitor system netlink` | Read-only | - | - | - | - | [details](monitor-system-netlink/) |
@@ -431,9 +435,15 @@ Only direct matches appear here. For filtered views, see the tasks above.
 | `request data config rollback <name> <revision>` | Daemon | - | - | - | - | [details](request-data-config-rollback/) |
 | `request data repair <path>` | Daemon | - | - | - | - | [details](request-data-repair/) |
 | `request data restore <path>` | Daemon | - | - | - | - | [details](request-data-restore/) |
+| `request fleet command device <name> help` | Daemon | - | - | - | - | [details](request-fleet-command-device-help/) |
+| `request fleet command device <name> operate <line>` | Daemon | - | - | - | - | [details](request-fleet-command-device-operate/) |
+| `request fleet command device <name> run <line>` | Daemon | - | - | - | - | [details](request-fleet-command-device-run/) |
+| `request fleet command label <label> run <line>` | Daemon | - | - | - | - | [details](request-fleet-command-label-run/) |
 | `request fleet disable` | daemon, offline | - | - | - | - | [details](request-fleet-disable/) |
 | `request fleet divergence name <name> revert <version> <hub-version>` | daemon, offline | - | - | - | - | [details](request-fleet-divergence-name-revert/) |
 | `request fleet enable` | daemon, offline | - | - | - | - | [details](request-fleet-enable/) |
+| `request fleet task id <id> cancel` | Daemon | - | - | - | - | [details](request-fleet-task-id-cancel/) |
+| `request fleet task id <id> retry` | Daemon | - | - | - | - | [details](request-fleet-task-id-retry/) |
 | `request halt` | Daemon | - | - | - | - | [details](request-halt/) |
 | `request l2tp outgoing-call remote <remote> called <called>` | Daemon | - | - | - | - | [details](request-l2tp-outgoing-call-remote-called/) |
 | `request log level <logger> <disabled\|debug\|info\|warn\|err>` | Daemon | - | - | - | - | [details](request-log-level/) |
@@ -642,6 +652,7 @@ Only direct matches appear here. For filtered views, see the tasks above.
 | `show fleet sample latest` | Read-only | - | - | - | - | [details](show-fleet-sample-latest/) |
 | `show fleet sample series` | Read-only | - | - | - | - | [details](show-fleet-sample-series/) |
 | `show fleet sample storage` | Read-only | - | - | - | - | [details](show-fleet-sample-storage/) |
+| `show fleet task` | Read-only | - | - | - | - | [details](show-fleet-task/) |
 | `show flow export` | Read-only | `show services accounting flow` | `show flow exporter <exporter> location <node>` | `show cflowd collector` | - | [details](show-flow-export/) |
 | `show flow recent` | Read-only | `show services accounting flow-detail` | `show flow monitor <monitor> cache location <node>` | - | `show flow-accounting` | [details](show-flow-recent/) |
 | `show geodns` | Read-only | - | - | - | - | [details](show-geodns/) |
@@ -769,7 +780,7 @@ Only direct matches appear here. For filtered views, see the tasks above.
 | `show system file-descriptors` | Read-only | - | - | - | - | [details](show-system-file-descriptors/) |
 | `show system goroutines` | Read-only | - | - | - | - | [details](show-system-goroutines/) |
 | `show system kernel` | Read-only | - | - | - | - | [details](show-system-kernel/) |
-| `show system kernel-log` | Read-only | - | - | - | `show log kernel` | [details](show-system-kernel-log/) |
+| `show system kernel log` | Read-only | - | - | - | `show log kernel` | [details](show-system-kernel-log/) |
 | `show system memory` | Read-only | - | - | - | - | [details](show-system-memory/) |
 | `show system ntp` | Read-only | `show ntp status` | `show ntp status` | `show system ntp` | `show ntp system` | [details](show-system-ntp/) |
 | `show system ntp peers` | Read-only | `show ntp associations` | `show ntp associations` | `show system ntp servers` | `show ntp` | [details](show-system-ntp-peers/) |

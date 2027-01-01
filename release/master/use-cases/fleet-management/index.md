@@ -147,7 +147,7 @@ ze doctor
 ## Lab evidence
 
 - **Managed fleet functional suite (`test/managed/`):** `./le test functional managed`
-- Key scenarios include `client-first-boot.ci`, `client-cached-boot-hub-down.ci`, `fleet-config-change-live.ci`, `fleet-freeze-refuses-commit.ci`, `fleet-divergence-adopt.ci`, `fleet-divergence-revert.ci`, `fleet-status.ci`, and `data-restore-client-live.ci`.
+- Key scenarios include `client-first-boot.ci`, `client-cached-boot-hub-down.ci`, `fleet-config-change-live.ci`, `fleet-freeze-refuses-commit.ci`, `fleet-divergence-adopt.ci`, `fleet-divergence-revert.ci`, `fleet-divergence-scope.ci`, `fleet-status.ci`, and `data-restore-client-live.ci`.
 
 ## Current limits
 

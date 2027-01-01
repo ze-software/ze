@@ -221,15 +221,15 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7770ASRICapabilitiesClaimTEOnlyWhenTERuns`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_scope_test.go#L135) | unit/verify | revert, verified |
-| negative | [`TestRFC7770AreaRICapabilitiesFollowTheArea`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_scope_test.go#L55) | unit/verify | revert, verified |
-| negative | [`TestRFC7770LinkRICapabilitiesFollowTheInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_scope_test.go#L113) | unit/verify | revert, verified |
-| negative | [`TestRICapabilityBitsFromState`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_test.go#L57) | unit/verify | revert, verified |
-| positive | [`TestRFC7770ASRICapabilitiesClaimTEOnlyWhenTERuns`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_scope_test.go#L147) | unit/verify | revert, verified |
-| positive | [`TestRFC7770AreaRICapabilitiesFollowTheArea`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_scope_test.go#L49) | unit/verify | revert, verified |
-| positive | [`TestRFC7770LinkRICapabilitiesFollowTheInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_scope_test.go#L108) | unit/verify | revert, verified |
-| positive | [`TestRICapabilityBitsFromState`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_test.go#L63) | unit/verify | revert, verified |
-| positive | [`TestRICapabilityTEBitFromConfig`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_test.go#L79) | unit/verify | revert, verified |
+| negative | [`TestRFC7770ASRICapabilitiesClaimTEOnlyWhenTERuns`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_scope_test.go#L135) | unit/verify | mutant, verified |
+| negative | [`TestRFC7770AreaRICapabilitiesFollowTheArea`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_scope_test.go#L55) | unit/verify | mutant, verified |
+| negative | [`TestRFC7770LinkRICapabilitiesFollowTheInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_scope_test.go#L113) | unit/verify | mutant, verified |
+| negative | [`TestRICapabilityBitsFromState`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_test.go#L57) | unit/verify | mutant, verified |
+| positive | [`TestRFC7770ASRICapabilitiesClaimTEOnlyWhenTERuns`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_scope_test.go#L147) | unit/verify | mutant, verified |
+| positive | [`TestRFC7770AreaRICapabilitiesFollowTheArea`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_scope_test.go#L49) | unit/verify | mutant, verified |
+| positive | [`TestRFC7770LinkRICapabilitiesFollowTheInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_scope_test.go#L108) | unit/verify | mutant, verified |
+| positive | [`TestRICapabilityBitsFromState`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_test.go#L63) | unit/verify | mutant, verified |
+| positive | [`TestRICapabilityTEBitFromConfig`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_test.go#L79) | unit/verify | mutant, verified |
 
 ### [`RFC7770-2.6-1`](#rfc7770-2.6-1)
 
@@ -315,7 +315,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7770V3InstanceZeroCarriesCapabilities`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_v3_instance0_test.go#L44) | unit/verify | revert, verified |
+| positive | [`TestRFC7770V3InstanceZeroCarriesCapabilities`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7770_ri_v3_instance0_test.go#L44) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

@@ -23,7 +23,7 @@ what Ze owes
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Audit verdicts | 4 | of 4 mandatory requirements reviewed | 1 weak, wrong or unimplemented, 1 no longer current. Each is named below under its own requirement id |
+| Audit verdicts | 4 | of 4 mandatory requirements reviewed | 1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -181,9 +181,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Draf
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestDraftBFDDisabledConfigChangeReleasesPendingSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_bgp_bfd_strict_mode_pending_test.go#L58) | unit/verify | revert, verified |
-| negative | [`TestSessionBFDStrictConfigChangedWithBFDDisabled`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_bfd_strict_test.go#L495) | unit/verify | revert, verified |
-| positive | [`TestSessionBFDStrictConfigChangedUsesConfigSubcode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_bfd_strict_test.go#L413) | unit/verify | revert, verified |
+| negative | [`TestDraftBFDDisabledConfigChangeReleasesPendingSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_bgp_bfd_strict_mode_pending_test.go#L58) | unit/verify | mutant, verified |
+| negative | [`TestSessionBFDStrictConfigChangedWithBFDDisabled`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_bfd_strict_test.go#L495) | unit/verify | mutant, verified |
+| positive | [`TestSessionBFDStrictConfigChangedUsesConfigSubcode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_bfd_strict_test.go#L413) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-IDR-BGP-BFD-STRICT-MODE-6-1`](#draft-ietf-idr-bgp-bfd-strict-mode-6-1)
 
@@ -193,23 +193,23 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestBFDSettingsStrictDisabledAdvertisesNothing`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/config_bfd_strict_test.go#L109) | unit/verify | revert, verified |
-| negative | [`TestBFDStrictCapabilityInSentOpen`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_b_open_caps_test.go#L116) | unit/verify | revert, verified |
-| positive | [`TestBFDSettingsStrictParse`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/config_bfd_strict_test.go#L58) | unit/verify | revert, verified |
-| positive | [`TestBFDStrictCapabilityInSentOpen`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_b_open_caps_test.go#L115) | unit/verify | revert, verified |
+| negative | [`TestBFDSettingsStrictDisabledAdvertisesNothing`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/config_bfd_strict_test.go#L109) | unit/verify | mutant, verified |
+| negative | [`TestBFDStrictCapabilityInSentOpen`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_b_open_caps_test.go#L116) | unit/verify | mutant, verified |
+| positive | [`TestBFDSettingsStrictParse`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/config_bfd_strict_test.go#L58) | unit/verify | mutant, verified |
+| positive | [`TestBFDStrictCapabilityInSentOpen`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_b_open_caps_test.go#L115) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-IDR-BGP-BFD-STRICT-MODE-10-1`](#draft-ietf-idr-bgp-bfd-strict-mode-10-1)
 
 To avoid deadlock when utilizing both BFD hold-down and BFD strict-mode, when strict-mode is enabled for a peer, the BGP FSM MUST be enabled. (§10)
 
-Audit verdict: weak (the tests pass over code that does not enforce the requirement), stale-unit: internal/component/bgp/reactor/peer_run.go::Peer.runOnce moved. Independent re-judgment 2026-12-23 at 1d37539d19 against draft Section 10: "To avoid deadlock when utilizing both BFD hold-down and BFD strict-mode, when strict-mode is enabled for a peer, the BGP FSM MUST be enabled." The code complies, by reading: Peer.runOnce opens the BFD client of a strict peer and then starts the FSM whatever BFD reports. The tagged tests do not guard that. All three (four tags) build a bare Session and call Session.Start themselves, and in production the decision to start is made one layer up, in Peer.runOnce (Start, startAutomatic or startDamped). A wait for BFD Up or for the hold-down in Peer.runOnce before that start is the deadlock the sentence forbids, and it leaves all three green. startAutomatic and startDamped, the starts after a flap, run in none of them. What they prove: TestDraftBFDNonzeroHoldDownInitialFSM, with strict mode and a 400 ms hold-down, BFD Down or newly Up, asserts Idle to Active on Session.Start, OpenSent on Accept, the exact OPEN bytes and the OPEN exchange with the clock unmoved. A gate inside Session.Start or on the connection reds it. The expectations d5f1ed760d changed are right: Section 8.5.1 has BfdUp send "a KEEPALIVE message" and set a KeepaliveTimer, and Section 10 permits Established "from the OpenConfirm state after the locally configured BFD hold-down interval is observed." The 399 ms and 400 ms bounds stand. Two more findings. The negative tag on TestSessionBFDStrictSendsKeepaliveOnBFDUp claims the FSM "RUNS to completion" and that "no state ze can reach under strict mode is one it cannot leave"; its body asserts one move, OpenSent to OpenConfirm, with no hold-down. All four discrimination records replace a whole function body with a panic (advanceAfterOpen or handleBFDEvent), and none breaks the start of the FSM or the hold-down gate, so none answers for the clause. The verdict was enforced; the scope of the judgment changed, not the compliance of the code. Fix: a tagged test that starts a Peer with strict mode, a non-zero hold-down and BFD Down, and requires its published Session out of Idle with Ze's OPEN on the wire, on the first cycle and on a cycle after Established, with a recorded break that gates the start in Peer.runOnce; and a negative claim cut down to its body. TestPeerBFDStrictDelayOpenRelease and TestIncomingCandidateSendsPeriodicKeepalives already start a strict Peer, untagged (the second with a hold-down).
+Audit verdict: weak (the tests pass over code that does not enforce the requirement), fresh. Independent re-judgment against draft-ietf-idr-bgp-bfd-strict-mode-19 Section 10 (standards/rfc/drafts/draft-ietf-idr-bgp-bfd-strict-mode.txt: 'To avoid deadlock when utilizing both BFD hold-down and BFD strict-mode, when strict-mode is enabled for a peer, the BGP FSM MUST be enabled.') against HEAD 67ccdced69 after commit bd2ee6c66c updated Peer.runOnce. By reading Peer.runOnce, the production code still complies: it calls startBFDClient and then invokes start (Session.Start, startAutomatic, or startDamped) unconditionally regardless of BFD state or hold-down. However, the tagged tests in HEAD remain unchanged and do not guard Peer.runOnce: TestDraftBFDNonzeroHoldDownInitialFSM, TestSessionBFDStrictWithholdsKeepalive, and TestSessionBFDStrictSendsKeepaliveOnBFDUp all construct a bare Session and call Session.Start or handleOpen directly, so gating start in Peer.runOnce on BFD Up or BFD hold-down would leave every tagged test green while deadlocking production peers, and startAutomatic/startDamped after a flap are unexercised. In addition, the negative tag claim on TestSessionBFDStrictSendsKeepaliveOnBFDUp still overstates its body (it tests only OpenSent to OpenConfirm with no hold-down), and the four discrimination records mutate Session.Start, bfdStrictHolds, advanceAfterOpen, and handleBFDEvent rather than Peer.runOnce. Verdict remains weak.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestDraftBFDNonzeroHoldDownInitialFSM`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_bgp_bfd_strict_mode_initial_fsm_test.go#L36) | unit/verify | revert, verified |
-| negative | [`TestSessionBFDStrictSendsKeepaliveOnBFDUp`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_bfd_strict_test.go#L221) | unit/verify | revert, verified |
-| positive | [`TestDraftBFDNonzeroHoldDownInitialFSM`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_bgp_bfd_strict_mode_initial_fsm_test.go#L35) | unit/verify | revert, verified |
-| positive | [`TestSessionBFDStrictWithholdsKeepalive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_bfd_strict_test.go#L185) | unit/verify | revert, verified |
+| negative | [`TestDraftBFDNonzeroHoldDownInitialFSM`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_bgp_bfd_strict_mode_initial_fsm_test.go#L36) | unit/verify | mutant, verified |
+| negative | [`TestSessionBFDStrictSendsKeepaliveOnBFDUp`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_bfd_strict_test.go#L221) | unit/verify | mutant, verified |
+| positive | [`TestDraftBFDNonzeroHoldDownInitialFSM`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_bgp_bfd_strict_mode_initial_fsm_test.go#L35) | unit/verify | mutant, verified |
+| positive | [`TestSessionBFDStrictWithholdsKeepalive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_bfd_strict_test.go#L185) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-IDR-BGP-BFD-STRICT-MODE-10-2`](#draft-ietf-idr-bgp-bfd-strict-mode-10-2)
 
@@ -219,10 +219,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Draf
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestDraftBFDHoldDownDoesNotGateConnectionOrOPEN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_bgp_bfd_strict_mode_pending_test.go#L17) | unit/verify | revert, verified |
-| negative | [`TestSessionBFDStrictEstablishesWhenPeerDoesNotAdvertise`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_bfd_strict_test.go#L289) | unit/verify | revert, verified |
-| positive | [`TestDraftBFDHoldDownDoesNotGateConnectionOrOPEN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_bgp_bfd_strict_mode_pending_test.go#L16) | unit/verify | revert, verified |
-| positive | [`TestSessionBFDStrictWithholdsKeepalive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_bfd_strict_test.go#L190) | unit/verify | revert, verified |
+| negative | [`TestDraftBFDHoldDownDoesNotGateConnectionOrOPEN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_bgp_bfd_strict_mode_pending_test.go#L17) | unit/verify | mutant, verified |
+| negative | [`TestSessionBFDStrictEstablishesWhenPeerDoesNotAdvertise`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_bfd_strict_test.go#L289) | unit/verify | mutant, verified |
+| positive | [`TestDraftBFDHoldDownDoesNotGateConnectionOrOPEN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_idr_bgp_bfd_strict_mode_pending_test.go#L16) | unit/verify | mutant, verified |
+| positive | [`TestSessionBFDStrictWithholdsKeepalive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_bfd_strict_test.go#L190) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

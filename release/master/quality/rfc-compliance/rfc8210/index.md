@@ -293,11 +293,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestWriteSerialQuery`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_pdu_test.go#L32) | unit/verify | not verified |
-| negative | [`TestRTRReservedOctetsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L492) | unit/verify | revert, verified |
+| negative | [`TestRTRReservedOctetsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L492) | unit/verify | mutant, verified |
 | positive | [`TestReservedPrefixFieldsPreserveValidation`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_pdu_reserved_test.go#L77) | unit/verify | not verified |
 | positive | [`TestWriteResetQueryZeroesReservedOverGarbage`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_pdu_reserved_test.go#L52) | unit/verify | not verified |
 | positive | [`TestWriteResetQuery`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_pdu_test.go#L16) | unit/verify | not verified |
-| positive | [`TestRTRReservedOctetsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L471) | unit/verify | revert, verified |
+| positive | [`TestRTRReservedOctetsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L471) | unit/verify | mutant, verified |
 
 ### [`RFC8210-5.1-1`](#rfc8210-5.1-1)
 
@@ -308,8 +308,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestReservedPrefixFieldsPreserveValidation`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_pdu_reserved_test.go#L78) | unit/verify | not verified |
-| negative | [`TestParsePrefixPDUFlagsHighBitsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_pdu_test.go#L331) | unit/verify | revert, verified |
-| positive | [`TestParsePrefixPDUFlagsHighBitsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_pdu_test.go#L322) | unit/verify | revert, verified |
+| negative | [`TestParsePrefixPDUFlagsHighBitsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_pdu_test.go#L331) | unit/verify | mutant, verified |
+| positive | [`TestParsePrefixPDUFlagsHighBitsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_pdu_test.go#L322) | unit/verify | mutant, verified |
 
 ### [`RFC8210-5.1-2`](#rfc8210-5.1-2)
 
@@ -319,8 +319,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestParseIPv4PrefixMaxLenLessThanPrefixLen`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_pdu_test.go#L121) | unit/verify | revert, verified |
-| positive | [`TestParseIPv4Prefix`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_pdu_test.go#L50) | unit/verify | revert, verified |
+| negative | [`TestParseIPv4PrefixMaxLenLessThanPrefixLen`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_pdu_test.go#L121) | unit/verify | mutant, verified |
+| positive | [`TestParseIPv4Prefix`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_pdu_test.go#L50) | unit/verify | mutant, verified |
 
 ### [`RFC8210-5.1-3`](#rfc8210-5.1-3)
 
@@ -330,8 +330,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRTRTLSSerialResponseSessionIDMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_identity_lifecycle_test.go#L34) | unit/verify | revert, verified |
-| positive | [`TestRTRTLSSerialResponseSessionIDMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_identity_lifecycle_test.go#L33) | unit/verify | revert, verified |
+| negative | [`TestRTRTLSSerialResponseSessionIDMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_identity_lifecycle_test.go#L34) | unit/verify | mutant, verified |
+| positive | [`TestRTRTLSSerialResponseSessionIDMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_identity_lifecycle_test.go#L33) | unit/verify | mutant, verified |
 
 ### [`RFC8210-5.1-4`](#rfc8210-5.1-4)
 
@@ -341,8 +341,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRTRTLSSerialResponseSessionIDMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_identity_lifecycle_test.go#L36) | unit/verify | revert, verified |
-| positive | [`TestRTRTLSSerialResponseSessionIDMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_identity_lifecycle_test.go#L35) | unit/verify | revert, verified |
+| negative | [`TestRTRTLSSerialResponseSessionIDMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_identity_lifecycle_test.go#L36) | unit/verify | mutant, verified |
+| positive | [`TestRTRTLSSerialResponseSessionIDMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_identity_lifecycle_test.go#L35) | unit/verify | mutant, verified |
 
 ### [`RFC8210-5.1-5`](#rfc8210-5.1-5)
 
@@ -352,8 +352,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8210DifferentVersionSameSessionIDIsSeparateSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_identity_lifecycle_test.go#L164) | unit/verify | revert, verified |
-| positive | [`TestRFC8210DifferentVersionSameSessionIDIsSeparateSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_identity_lifecycle_test.go#L163) | unit/verify | revert, verified |
+| negative | [`TestRFC8210DifferentVersionSameSessionIDIsSeparateSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_identity_lifecycle_test.go#L164) | unit/verify | mutant, verified |
+| positive | [`TestRFC8210DifferentVersionSameSessionIDIsSeparateSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_identity_lifecycle_test.go#L163) | unit/verify | mutant, verified |
 
 ### [`RFC8210-5.3-1`](#rfc8210-5.3-1)
 
@@ -403,8 +403,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8210RouterKeyDuplicateComparesSPKIAndSKI`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_router_key_error_report_test.go#L41) | unit/verify | revert, verified |
-| positive | [`TestRFC8210RouterKeyDuplicateComparesSPKIAndSKI`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_router_key_error_report_test.go#L40) | unit/verify | revert, verified |
+| negative | [`TestRFC8210RouterKeyDuplicateComparesSPKIAndSKI`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_router_key_error_report_test.go#L41) | unit/verify | mutant, verified |
+| positive | [`TestRFC8210RouterKeyDuplicateComparesSPKIAndSKI`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_router_key_error_report_test.go#L40) | unit/verify | mutant, verified |
 
 ### [`RFC8210-5.8-1`](#rfc8210-5.8-1)
 
@@ -422,8 +422,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestASPAProviderListErrorOnWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L151) | unit/verify | revert, verified |
-| positive | [`TestRTRErrorReportIsNotAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L189) | unit/verify | revert, verified |
+| negative | [`TestASPAProviderListErrorOnWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L151) | unit/verify | mutant, verified |
+| positive | [`TestRTRErrorReportIsNotAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L189) | unit/verify | mutant, verified |
 
 ### [`RFC8210-5.11-2`](#rfc8210-5.11-2)
 
@@ -433,8 +433,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8210GenericErrorReportHasEmptyErroneousPDU`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_router_key_error_report_test.go#L211) | unit/verify | revert, verified |
-| positive | [`TestRFC8210GenericErrorReportHasEmptyErroneousPDU`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_router_key_error_report_test.go#L210) | unit/verify | revert, verified |
+| negative | [`TestRFC8210GenericErrorReportHasEmptyErroneousPDU`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_router_key_error_report_test.go#L211) | unit/verify | mutant, verified |
+| positive | [`TestRFC8210GenericErrorReportHasEmptyErroneousPDU`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_router_key_error_report_test.go#L210) | unit/verify | mutant, verified |
 
 ### [`RFC8210-5.11-3`](#rfc8210-5.11-3)
 
@@ -452,7 +452,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestASPAProviderListErrorOnWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L152) | unit/verify | revert, verified |
+| positive | [`TestASPAProviderListErrorOnWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L152) | unit/verify | mutant, verified |
 
 ### [`RFC8210-6-1`](#rfc8210-6-1)
 
@@ -470,9 +470,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRTRDataExpiryAndRenewal`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_expire_test.go#L14) | unit/verify | revert, verified |
+| negative | [`TestRTRDataExpiryAndRenewal`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_expire_test.go#L14) | unit/verify | mutant, verified |
 | negative | [`TestRTRSerialDeltaCannotRenewAnElapsedLease`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_expire_test.go#L93) | unit/verify | not verified |
-| positive | [`TestRTRDataExpiryAndRenewal`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_expire_test.go#L13) | unit/verify | revert, verified |
+| positive | [`TestRTRDataExpiryAndRenewal`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_expire_test.go#L13) | unit/verify | mutant, verified |
 
 ### [`RFC8210-7-1`](#rfc8210-7-1)
 
@@ -482,7 +482,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestFirstPDUOnConnectionIsAQuery`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L509) | unit/verify | revert, verified |
+| positive | [`TestFirstPDUOnConnectionIsAQuery`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L509) | unit/verify | mutant, verified |
 
 ### [`RFC8210-7-2`](#rfc8210-7-2)
 
@@ -500,7 +500,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8210V1CacheResponseIsNotTerminated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_version_test.go#L23) | unit/verify | revert, verified |
+| negative | [`TestRFC8210V1CacheResponseIsNotTerminated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_version_test.go#L23) | unit/verify | mutant, verified |
 | positive | [`TestRTRUnknownNegotiationVersion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L229) | unit/verify | not verified |
 
 ### [`RFC8210-5.2-1`](#rfc8210-5.2-1)
@@ -511,10 +511,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRTRStartupSerialNotifyOfAnyVersionIsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L292) | unit/verify | revert, verified |
-| negative | [`TestSerialNotifyIgnoredDuringStartup`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L447) | unit/verify | revert, verified |
-| positive | [`TestRTRStartupSerialNotifyOfAnyVersionIsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L263) | unit/verify | revert, verified |
-| positive | [`TestSerialNotifyIgnoredDuringStartup`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L423) | unit/verify | revert, verified |
+| negative | [`TestRTRStartupSerialNotifyOfAnyVersionIsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L292) | unit/verify | mutant, verified |
+| negative | [`TestSerialNotifyIgnoredDuringStartup`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L447) | unit/verify | mutant, verified |
+| positive | [`TestRTRStartupSerialNotifyOfAnyVersionIsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L263) | unit/verify | mutant, verified |
+| positive | [`TestSerialNotifyIgnoredDuringStartup`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L423) | unit/verify | mutant, verified |
 
 ### [`RFC8210-7-4`](#rfc8210-7-4)
 
@@ -524,8 +524,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRTRTLSSupportedVersionCannotChangeWithinResponse`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_identity_lifecycle_test.go#L121) | unit/verify | revert, verified |
-| positive | [`TestRTRTLSSupportedVersionCannotChangeWithinResponse`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_identity_lifecycle_test.go#L120) | unit/verify | revert, verified |
+| negative | [`TestRTRTLSSupportedVersionCannotChangeWithinResponse`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_identity_lifecycle_test.go#L121) | unit/verify | mutant, verified |
+| positive | [`TestRTRTLSSupportedVersionCannotChangeWithinResponse`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_identity_lifecycle_test.go#L120) | unit/verify | mutant, verified |
 
 ### [`RFC8210-4-1`](#rfc8210-4-1)
 
@@ -535,10 +535,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestCacheGroupCacheResetFromPreferredReloadsIt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L443) | unit/verify | revert, verified |
-| negative | [`TestCacheGroupLoadsFromTheMostPreferredCacheThatAnswers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L33) | unit/verify | revert, verified |
-| positive | [`TestCacheGroupCacheResetFromPreferredReloadsIt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L442) | unit/verify | revert, verified |
-| positive | [`TestCacheGroupLoadsFromTheMostPreferredCacheThatAnswers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L32) | unit/verify | revert, verified |
+| negative | [`TestCacheGroupCacheResetFromPreferredReloadsIt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L443) | unit/verify | mutant, verified |
+| negative | [`TestCacheGroupLoadsFromTheMostPreferredCacheThatAnswers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L33) | unit/verify | mutant, verified |
+| positive | [`TestCacheGroupCacheResetFromPreferredReloadsIt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L442) | unit/verify | mutant, verified |
+| positive | [`TestCacheGroupLoadsFromTheMostPreferredCacheThatAnswers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L32) | unit/verify | mutant, verified |
 
 ### [`RFC8210-8.1-1`](#rfc8210-8.1-1)
 
@@ -548,7 +548,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRunPollsOnRefreshAfterSuccessRetryAfterFailure`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_poll_test.go#L25) | unit/verify | revert, verified |
+| positive | [`TestRunPollsOnRefreshAfterSuccessRetryAfterFailure`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_poll_test.go#L25) | unit/verify | mutant, verified |
 
 ### [`RFC8210-8.3-1`](#rfc8210-8.3-1)
 
@@ -558,12 +558,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestCacheGroupCacheResetFromPreferredReloadsIt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L441) | unit/verify | revert, verified |
-| negative | [`TestRTRCacheResetReloadsTheWholeSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L338) | unit/verify | revert, verified |
-| negative | [`TestCacheResetTriggersResetQuery`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L319) | unit/verify | revert, verified |
-| positive | [`TestCacheGroupCacheResetFromPreferredReloadsIt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L440) | unit/verify | revert, verified |
-| positive | [`TestRTRCacheResetReloadsTheWholeSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L326) | unit/verify | revert, verified |
-| positive | [`TestCacheResetTriggersResetQuery`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L305) | unit/verify | revert, verified |
+| negative | [`TestCacheGroupCacheResetFromPreferredReloadsIt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L441) | unit/verify | mutant, verified |
+| negative | [`TestRTRCacheResetReloadsTheWholeSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L338) | unit/verify | mutant, verified |
+| negative | [`TestCacheResetTriggersResetQuery`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L319) | unit/verify | mutant, verified |
+| positive | [`TestCacheGroupCacheResetFromPreferredReloadsIt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L440) | unit/verify | mutant, verified |
+| positive | [`TestRTRCacheResetReloadsTheWholeSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L326) | unit/verify | mutant, verified |
+| positive | [`TestCacheResetTriggersResetQuery`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L305) | unit/verify | mutant, verified |
 
 ### [`RFC8210-12-1`](#rfc8210-12-1)
 
@@ -595,7 +595,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | positive | [`TestParseRPKIConfigDefaults`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rpki_config_test.go#L88) | unit/verify | mutant, verified |
-| positive | [`TestRTRUnprotectedTCPFromConfig`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_transport_test.go#L25) | unit/verify | revert, verified |
+| positive | [`TestRTRUnprotectedTCPFromConfig`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_transport_test.go#L25) | unit/verify | mutant, verified |
 
 ### [`RFC8210-9-2`](#rfc8210-9-2)
 
@@ -613,8 +613,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRTRTLSNoPlaintextFallback`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L182) | unit/verify | revert, verified |
-| positive | [`TestRTRTLSAuthenticatedCache`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L34) | unit/verify | revert, verified |
+| negative | [`TestRTRTLSNoPlaintextFallback`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L182) | unit/verify | mutant, verified |
+| positive | [`TestRTRTLSAuthenticatedCache`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L34) | unit/verify | mutant, verified |
 
 ### [`RFC8210-9.1-1`](#rfc8210-9.1-1)
 
@@ -640,8 +640,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRTRTLSRejectsUnusableClientIdentity`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L136) | unit/verify | revert, verified |
-| positive | [`TestRTRTLSAuthenticatedCache`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L35) | unit/verify | revert, verified |
+| negative | [`TestRTRTLSRejectsUnusableClientIdentity`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L136) | unit/verify | mutant, verified |
+| positive | [`TestRTRTLSAuthenticatedCache`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L35) | unit/verify | mutant, verified |
 
 ### [`RFC8210-9.2-2`](#rfc8210-9.2-2)
 
@@ -651,8 +651,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRTRTLSRejectsUnusableClientIdentity`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L137) | unit/verify | revert, verified |
-| positive | [`TestRTRTLSAuthenticatedCache`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L36) | unit/verify | revert, verified |
+| negative | [`TestRTRTLSRejectsUnusableClientIdentity`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L137) | unit/verify | mutant, verified |
+| positive | [`TestRTRTLSAuthenticatedCache`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L36) | unit/verify | mutant, verified |
 
 ### [`RFC8210-9.2-3`](#rfc8210-9.2-3)
 
@@ -670,8 +670,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRTRTLSRejectsUnauthenticatedCaches`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L94) | unit/verify | revert, verified |
-| positive | [`TestRTRTLSAuthenticatedCache`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L37) | unit/verify | revert, verified |
+| negative | [`TestRTRTLSRejectsUnauthenticatedCaches`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L94) | unit/verify | mutant, verified |
+| positive | [`TestRTRTLSAuthenticatedCache`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L37) | unit/verify | mutant, verified |
 
 ### [`RFC8210-9.2-5`](#rfc8210-9.2-5)
 
@@ -681,8 +681,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRTRTLSRejectsUnauthenticatedCaches`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L95) | unit/verify | revert, verified |
-| positive | [`TestRTRTLSAuthenticatedCache`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L38) | unit/verify | revert, verified |
+| negative | [`TestRTRTLSRejectsUnauthenticatedCaches`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L95) | unit/verify | mutant, verified |
+| positive | [`TestRTRTLSAuthenticatedCache`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L38) | unit/verify | mutant, verified |
 
 ### [`RFC8210-9.2-6`](#rfc8210-9.2-6)
 
@@ -717,9 +717,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestValidationDoesNotDistinguishCacheSource`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_roa_cache_test.go#L157) | unit/verify | not verified |
-| negative | [`TestRTRValidationIgnoresWhichCacheSupplied`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L558) | unit/verify | revert, verified |
+| negative | [`TestRTRValidationIgnoresWhichCacheSupplied`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L558) | unit/verify | mutant, verified |
 | positive | [`TestValidationDoesNotDistinguishCacheSource`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_roa_cache_test.go#L152) | unit/verify | not verified |
-| positive | [`TestRTRValidationIgnoresWhichCacheSupplied`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L555) | unit/verify | revert, verified |
+| positive | [`TestRTRValidationIgnoresWhichCacheSupplied`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L555) | unit/verify | mutant, verified |
 
 ### [`RFC8210-4-2`](#rfc8210-4-2)
 
@@ -745,8 +745,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestCacheGroupFullRoundWaitsForRetryInterval`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L565) | unit/verify | revert, verified |
-| positive | [`TestCacheGroupFullRoundWaitsForRetryInterval`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L564) | unit/verify | revert, verified |
+| negative | [`TestCacheGroupFullRoundWaitsForRetryInterval`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L565) | unit/verify | mutant, verified |
+| positive | [`TestCacheGroupFullRoundWaitsForRetryInterval`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L564) | unit/verify | mutant, verified |
 
 ### [`RFC8210-8.3-2`](#rfc8210-8.3-2)
 
@@ -756,8 +756,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRTRCacheResetReturnsToPreferredCache`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L220) | unit/verify | revert, verified |
-| positive | [`TestRTRCacheResetReturnsToPreferredCache`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L219) | unit/verify | revert, verified |
+| negative | [`TestRTRCacheResetReturnsToPreferredCache`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L220) | unit/verify | mutant, verified |
+| positive | [`TestRTRCacheResetReturnsToPreferredCache`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L219) | unit/verify | mutant, verified |
 
 ### [`RFC8210-6-6`](#rfc8210-6-6)
 
@@ -767,14 +767,14 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRTRRetriesAtTheDefaultRetryIntervalBeforeAnySuccess`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L690) | unit/verify | revert, verified |
-| positive | [`TestRTRRetriesAtTheDefaultRetryIntervalBeforeAnySuccess`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L683) | unit/verify | revert, verified |
+| negative | [`TestRTRRetriesAtTheDefaultRetryIntervalBeforeAnySuccess`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L690) | unit/verify | mutant, verified |
+| positive | [`TestRTRRetriesAtTheDefaultRetryIntervalBeforeAnySuccess`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L683) | unit/verify | mutant, verified |
 
 ### [`RFC8210-9.2-12`](#rfc8210-9.2-12)
 
 when authenticating the router's certificate, the cache MUST check the IP address of the TLS connection against these iPAddress identities and SHOULD reject the connection if none of the iPAddress identities match the connection. (§9.2)
 
-Audit verdict: unimplemented (no code path enforces the requirement), fresh. Re-judged after be76d27791 updated RTRSession.connectAndSync to parse s.sourceAddress unconditionally without an empty-as-auto fallback. RFC 8210 §9.2 cache-side SHOULD reject connecting routers whose client certificate iPAddress SANs do not match the connection IP still has no Ze producer: connectAndSync, startTLS, and buildRTRTLSConfig implement only the router TLS client role and accept no incoming RTR connections. Verdict remains unimplemented matching the row's {gap} annotation.
+Audit verdict: unimplemented (no code path enforces the requirement), fresh. Re-judged after 07d44c63e4 updated RTRSession.connectAndSync to bind VRF dialing, check VRF context cancellation, and allow a dialFn hook. RFC 8210 Section 9.2 cache-side SHOULD reject connecting routers whose client certificate iPAddress SANs do not match the connection IP still has no Ze producer: connectAndSync, startTLS, and buildRTRTLSConfig implement only the outbound router TLS client role and accept no incoming RTR connections. Verdict remains unimplemented matching the row's {gap} annotation.
 
 No test carries RFC8210-9.2-12, so there is no linked test.
 
@@ -782,7 +782,7 @@ No test carries RFC8210-9.2-12, so there is no linked test.
 
 host authentication MAY be supported. Implementations MAY support password authentication. (§9.1)
 
-Audit verdict: unimplemented (no code path enforces the requirement), fresh. Re-judged after be76d27791 updated RTRSession.connectAndSync to parse s.sourceAddress unconditionally without an empty-as-auto fallback. RFC 8210 §9.1 SSH host/password authentication MAY still has no Ze implementation: connectAndSync dials TCP and optionally starts TLS via startTLS with no SSH transport. Verdict remains unimplemented matching the row's {gap} annotation.
+Audit verdict: unimplemented (no code path enforces the requirement), fresh. Re-judged after 07d44c63e4 updated RTRSession.connectAndSync to bind VRF dialing, check VRF context cancellation, and allow a dialFn hook. RFC 8210 Section 9.1 SSH host and password authentication MAY still has no Ze implementation: connectAndSync dials TCP and optionally starts TLS via startTLS with no SSH transport in rpki. Verdict remains unimplemented matching the row's {gap} annotation.
 
 No test carries RFC8210-9.1-5, so there is no linked test.
 
@@ -794,7 +794,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRTRUnknownVersionErrorReportIsNotAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L204) | unit/verify | revert, verified |
+| negative | [`TestRTRUnknownVersionErrorReportIsNotAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L204) | unit/verify | mutant, verified |
 | negative | [`TestRTRUnknownNegotiationVersion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L228) | unit/verify | not verified |
 | positive | [`TestRTRUnknownNegotiationVersion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L227) | unit/verify | not verified |
 
@@ -806,8 +806,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRTRTLSRejectsUnauthenticatedCaches`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L97) | unit/verify | revert, verified |
-| positive | [`TestRTRTLSDNSAddressIsTheReference`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L221) | unit/verify | revert, verified |
+| negative | [`TestRTRTLSRejectsUnauthenticatedCaches`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L97) | unit/verify | mutant, verified |
+| positive | [`TestRTRTLSDNSAddressIsTheReference`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L221) | unit/verify | mutant, verified |
 
 ### [`RFC8210-10-2`](#rfc8210-10-2)
 
@@ -817,10 +817,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestCacheSwitchWindowKeepsPreviousSetUntilEndOfData`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L633) | unit/verify | revert, verified |
-| negative | [`TestRTRCacheSwitchKeepsSerialBasesSeparate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L127) | unit/verify | revert, verified |
-| positive | [`TestCacheSwitchWindowKeepsPreviousSetUntilEndOfData`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L632) | unit/verify | revert, verified |
-| positive | [`TestRTRCacheSwitchKeepsSerialBasesSeparate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L126) | unit/verify | revert, verified |
+| negative | [`TestCacheSwitchWindowKeepsPreviousSetUntilEndOfData`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L633) | unit/verify | mutant, verified |
+| negative | [`TestRTRCacheSwitchKeepsSerialBasesSeparate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L127) | unit/verify | mutant, verified |
+| positive | [`TestCacheSwitchWindowKeepsPreviousSetUntilEndOfData`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L632) | unit/verify | mutant, verified |
+| positive | [`TestRTRCacheSwitchKeepsSerialBasesSeparate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L126) | unit/verify | mutant, verified |
 
 ### [`RFC8210-9.3-2`](#rfc8210-9.3-2)
 
@@ -862,8 +862,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRTRTLSRejectsUnauthenticatedCaches`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L96) | unit/verify | revert, verified |
-| positive | [`TestRTRTLSAuthenticatedCache`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L39) | unit/verify | revert, verified |
+| negative | [`TestRTRTLSRejectsUnauthenticatedCaches`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L96) | unit/verify | mutant, verified |
+| positive | [`TestRTRTLSAuthenticatedCache`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L39) | unit/verify | mutant, verified |
 
 ### [`RFC8210-8.1-2`](#rfc8210-8.1-2)
 
@@ -873,7 +873,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestFirstPDUOnConnectionIsAQuery`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L512) | unit/verify | revert, verified |
+| positive | [`TestFirstPDUOnConnectionIsAQuery`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L512) | unit/verify | mutant, verified |
 
 ### [`RFC8210-8.4-1`](#rfc8210-8.4-1)
 
@@ -883,8 +883,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestNoDataAvailableKeepsResetQueryMode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L337) | unit/verify | revert, verified |
-| positive | [`TestNoDataAvailableKeepsResetQueryMode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L336) | unit/verify | revert, verified |
+| negative | [`TestNoDataAvailableKeepsResetQueryMode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L337) | unit/verify | mutant, verified |
+| positive | [`TestNoDataAvailableKeepsResetQueryMode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L336) | unit/verify | mutant, verified |
 
 ### [`RFC8210-2-1`](#rfc8210-2-1)
 
@@ -903,9 +903,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRTRTLSRejectsUnauthenticatedCaches`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L93) | unit/verify | not verified |
-| negative | [`TestRTRUnprotectedTCPFromConfig`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_transport_test.go#L61) | unit/verify | revert, verified |
+| negative | [`TestRTRUnprotectedTCPFromConfig`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_transport_test.go#L61) | unit/verify | mutant, verified |
 | positive | [`TestRTRTLSAuthenticatedCache`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L33) | unit/verify | not verified |
-| positive | [`TestRTRUnprotectedTCPFromConfig`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_transport_test.go#L26) | unit/verify | revert, verified |
+| positive | [`TestRTRUnprotectedTCPFromConfig`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_transport_test.go#L26) | unit/verify | mutant, verified |
 
 ### [`RFC8210-8.1-3`](#rfc8210-8.1-3)
 
@@ -915,10 +915,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8210ResetQueryFallback`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_resync_test.go#L82) | unit/verify | revert, verified |
-| negative | [`TestRTRResetQueryWithoutFastResyncData`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L448) | unit/verify | revert, verified |
-| positive | [`TestRFC8210ResetQueryFallback`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_resync_test.go#L68) | unit/verify | revert, verified |
-| positive | [`TestRTRResetQueryWithoutFastResyncData`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L386) | unit/verify | revert, verified |
+| negative | [`TestRFC8210ResetQueryFallback`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_resync_test.go#L82) | unit/verify | mutant, verified |
+| negative | [`TestRTRResetQueryWithoutFastResyncData`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L448) | unit/verify | mutant, verified |
+| positive | [`TestRFC8210ResetQueryFallback`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_resync_test.go#L68) | unit/verify | mutant, verified |
+| positive | [`TestRTRResetQueryWithoutFastResyncData`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L386) | unit/verify | mutant, verified |
 
 ### [`RFC8210-9.2-11`](#rfc8210-9.2-11)
 
@@ -928,8 +928,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRTRTLSRejectsUnauthenticatedCaches`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L92) | unit/verify | revert, verified |
-| positive | [`TestRTRTLSAuthenticatedCache`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L32) | unit/verify | revert, verified |
+| negative | [`TestRTRTLSRejectsUnauthenticatedCaches`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L92) | unit/verify | mutant, verified |
+| positive | [`TestRTRTLSAuthenticatedCache`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_tls_test.go#L32) | unit/verify | mutant, verified |
 
 ### [`RFC8210-10-3`](#rfc8210-10-3)
 
@@ -939,8 +939,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestCacheSwitchWindowKeepsPreviousSetUntilEndOfData`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L635) | unit/verify | revert, verified |
-| positive | [`TestCacheSwitchWindowKeepsPreviousSetUntilEndOfData`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L634) | unit/verify | revert, verified |
+| negative | [`TestCacheSwitchWindowKeepsPreviousSetUntilEndOfData`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L635) | unit/verify | mutant, verified |
+| positive | [`TestCacheSwitchWindowKeepsPreviousSetUntilEndOfData`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L634) | unit/verify | mutant, verified |
 
 ### [`RFC8210-10-4`](#rfc8210-10-4)
 
@@ -950,8 +950,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestCacheSwitchWindowKeepsPreviousSetUntilEndOfData`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L637) | unit/verify | revert, verified |
-| positive | [`TestCacheSwitchWindowKeepsPreviousSetUntilEndOfData`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L636) | unit/verify | revert, verified |
+| negative | [`TestCacheSwitchWindowKeepsPreviousSetUntilEndOfData`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L637) | unit/verify | mutant, verified |
+| positive | [`TestCacheSwitchWindowKeepsPreviousSetUntilEndOfData`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L636) | unit/verify | mutant, verified |
 
 ### [`RFC8210-8.4-2`](#rfc8210-8.4-2)
 
@@ -961,8 +961,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestNoDataAvailableMovesToNextCacheInPreferenceOrder`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L721) | unit/verify | revert, verified |
-| positive | [`TestNoDataAvailableMovesToNextCacheInPreferenceOrder`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L720) | unit/verify | revert, verified |
+| negative | [`TestNoDataAvailableMovesToNextCacheInPreferenceOrder`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L721) | unit/verify | mutant, verified |
+| positive | [`TestNoDataAvailableMovesToNextCacheInPreferenceOrder`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8210_rtr_preference_test.go#L720) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

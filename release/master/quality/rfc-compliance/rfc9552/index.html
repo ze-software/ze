@@ -138,7 +138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Partial test coverage</span><strong>1</strong><b>of 59 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>4</strong><b>of 59 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>43</strong><b>of 59 mandatory requirements reviewed</b><p>2 weak, wrong or unimplemented, 1 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>43</strong><b>of 59 mandatory requirements reviewed</b><p>2 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -1359,22 +1359,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_ordering_test.go#L116" title="internal/component/bgp/plugins/ls_export/export_rfc9552_ordering_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeLinkTLVsReorderedSource</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_ordering_test.go#L73" title="internal/core/bgp/nlri/bgpls/rfc9552_ordering_test.go" target="_blank" rel="noopener"><code>TestNoDescriptorEmitsADescendingTLVSequence</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_ordering_test.go#L94" title="internal/component/bgp/plugins/ls_export/export_rfc9552_ordering_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeLinkTLVsCanonicalOrder</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_ordering_test.go#L39" title="internal/core/bgp/nlri/bgpls/rfc9552_ordering_test.go" target="_blank" rel="noopener"><code>TestLinkDescriptorOrdersMixedFamilyAddressesAscending</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1389,12 +1389,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_ordering_test.go#L118" title="internal/component/bgp/plugins/ls_export/export_rfc9552_ordering_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeLinkTLVsReorderedSource</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_ordering_test.go#L96" title="internal/component/bgp/plugins/ls_export/export_rfc9552_ordering_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeLinkTLVsCanonicalOrder</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1409,17 +1409,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_propagate_test.go#L191" title="internal/component/bgp/reactor/rfc9552_propagate_test.go" target="_blank" rel="noopener"><code>TestRFC9552UnknownTypesSurviveARewrittenUpdate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc7752_test.go#L67" title="internal/component/bgp/plugins/nlri/ls/rfc7752_test.go" target="_blank" rel="noopener"><code>TestRFC7752UnknownTLVPreservedAndPropagated</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_propagate_test.go#L171" title="internal/component/bgp/reactor/rfc9552_propagate_test.go" target="_blank" rel="noopener"><code>TestRFC9552UnknownTypesPropagateOnAForwardedUpdate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1434,12 +1434,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L101" title="internal/component/bgp/plugins/nlri/ls/rfc9552_test.go" target="_blank" rel="noopener"><code>TestRFC9552AttributeSyntaxStillRejected</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L299" title="internal/component/bgp/reactor/rfc9552_nlri_test.go" target="_blank" rel="noopener"><code>TestRFC9552LinkStateNLRIUnknownTLVOverrunIsDiscarded</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L55" title="internal/component/bgp/plugins/nlri/ls/rfc9552_test.go" target="_blank" rel="noopener"><code>TestRFC9552UnorderedUnexpectedAttributeTLVs</code></a></td>
@@ -1449,7 +1449,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L55" title="internal/component/bgp/reactor/rfc9552_nlri_test.go" target="_blank" rel="noopener"><code>TestRFC9552LinkStateNLRIWithUnknownTLVsIsPropagated</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1469,7 +1469,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L339" title="internal/component/bgp/reactor/rfc9552_nlri_test.go" target="_blank" rel="noopener"><code>TestRFC9552LinkStateSameTypeTLVsInOrderArePropagated</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L166" title="internal/component/bgp/reactor/rfc9552_nlri_test.go" target="_blank" rel="noopener"><code>TestRFC9552LinkStateNLRIOutOfOrderTLVsAreDiscarded</code></a></td>
@@ -1479,7 +1479,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L315" title="internal/component/bgp/reactor/rfc9552_nlri_test.go" target="_blank" rel="noopener"><code>TestRFC9552LinkStateSameTypeTLVsOutOfOrderAreDiscarded</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1494,7 +1494,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L100" title="internal/component/bgp/plugins/nlri/ls/rfc9552_test.go" target="_blank" rel="noopener"><code>TestRFC9552AttributeSyntaxStillRejected</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L54" title="internal/component/bgp/plugins/nlri/ls/rfc9552_test.go" target="_blank" rel="noopener"><code>TestRFC9552UnorderedUnexpectedAttributeTLVs</code></a></td>
@@ -1559,12 +1559,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L38" title="internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeProtocolIDFollowsSource</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L25" title="internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeProtocolIDFollowsSource</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1587,29 +1587,29 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L71" title="internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeDescriptorChangeWithdrawsFirst</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L60" title="internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeDescriptorChangeWithdrawsFirst</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L156" title="internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeDescriptorTLVAddRemoveWithdrawsFirst</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_withdraw_test.go#L31" title="internal/component/bgp/reactor/rfc9552_withdraw_test.go" target="_blank" rel="noopener"><code>TestRFC9552LinkStateWithdrawalLeavesInMPUnreach</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc9552-5.2-7"><code>RFC9552-5.2-7</code></a></h3>
 <p>For two BGP Speakers to exchange Link-State NLRI, they MUST use BGP Capabilities Advertisement to ensure that they are both capable of properly processing such NLRI. (§5.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/core/bgp/capability/negotiated.go::Negotiate moved. Independent re-judgment against RFC 9552 Section 5.2 (&#39;For two BGP Speakers to exchange Link-State NLRI, they MUST use BGP Capabilities Advertisement to ensure that they are both capable of properly processing such NLRI.&#39;). Read standards/rfc/full/rfc9552.txt Section 5.2, standards/rfc/short/rfc9552.md, all 6 tagged tests, and changed producers. buildBatchAnnounceUpdate (reactor_api_batch.go) only changed its batch parameter to *bgptypes.NLRIBatch and dereferences *batch into buildBatchAnnounceOutcome; buildOpenFromSnapshot (session_negotiate.go) delegates to buildOpenMessage, leaving Code 1 Multiprotocol (AFI 16388 / SAFI 71) encoding, intersection, and AnnounceNLRIBatch family gating intact. All 6 tagged tests are unchanged and enforce literal Code 1 advertisement, Code 250 rejection, capability intersection, and conditional Link-State UPDATE emission vs ErrNoPeersAcceptedFamily.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudgment against RFC 9552 Section 5.2 (&#39;For two BGP Speakers to exchange Link-State NLRI, they MUST use BGP Capabilities Advertisement to ensure that they are both capable of properly processing such NLRI.&#39;). Read standards/rfc/full/rfc9552.txt Section 5.2, standards/rfc/short/rfc9552.md, all 6 tagged tests, and Negotiate in committed HEAD (19522b471a). Negotiate added localCodes, IsIgnored skip (Multiprotocol is never ignored), and ExtendedNextHop multi-instance intersection without altering Multiprotocol (AFI 16388 / SAFI 71) negotiation. All 6 tagged tests remain unchanged and enforce literal Code 1 advertisement in OPEN, code-250 rejection, independent SAFI 71 vs SAFI 72 negotiation, and conditional MP_REACH_NLRI emission vs ErrNoPeersAcceptedFamily.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1622,12 +1622,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_capability_test.go#L78" title="internal/component/bgp/reactor/rfc9552_capability_test.go" target="_blank" rel="noopener"><code>TestRFC9552LinkStateNeverSentToIncapablePeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc7752_bgpls_test.go#L63" title="internal/core/bgp/capability/rfc7752_bgpls_test.go" target="_blank" rel="noopener"><code>TestRFC7752BGPLSCapabilityNotNegotiatedWhenPeerSilent</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/multiprotocol_application_code_test.go#L30" title="internal/component/bgp/reactor/multiprotocol_application_code_test.go" target="_blank" rel="noopener"><code>TestMultiprotocolApplicationsAdvertiseLiteralCodeOne</code></a></td>
@@ -1637,7 +1637,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_capability_test.go#L55" title="internal/component/bgp/reactor/rfc9552_capability_test.go" target="_blank" rel="noopener"><code>TestRFC9552LinkStateSentToCapablePeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc7752_bgpls_test.go#L29" title="internal/core/bgp/capability/rfc7752_bgpls_test.go" target="_blank" rel="noopener"><code>TestRFC7752BGPLSCapabilityAdvertisedAndNegotiated</code></a></td>
@@ -1692,7 +1692,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_node_descriptor_unique_test.go#L75" title="internal/core/bgp/nlri/bgpls/rfc9552_node_descriptor_unique_test.go" target="_blank" rel="noopener"><code>TestSRv6SIDNLRIKeepsItsSIDOutOfTheNodeDescriptor</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L128" title="internal/component/bgp/reactor/rfc9552_nlri_test.go" target="_blank" rel="noopener"><code>TestRFC9552LinkStateNodeDescriptorDuplicateSubTLVIsDiscarded</code></a></td>
@@ -1702,7 +1702,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_node_descriptor_unique_test.go#L37" title="internal/core/bgp/nlri/bgpls/rfc9552_node_descriptor_unique_test.go" target="_blank" rel="noopener"><code>TestNodeDescriptorNeverRepeatsASubTLVType</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1732,17 +1732,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L196" title="internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeDualStackLinkKeepsEveryAddress</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L101" title="internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeLinkDescriptorComplements</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L242" title="internal/component/bgp/plugins/ls_export/rfc9552_export_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeLinkIdentitySelection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1757,12 +1757,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L243" title="internal/component/bgp/plugins/ls_export/rfc9552_export_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeLinkIdentitySelection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L97" title="internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeLinkDescriptorComplements</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1777,12 +1777,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L244" title="internal/component/bgp/plugins/ls_export/rfc9552_export_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeLinkIdentitySelection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L98" title="internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeLinkDescriptorComplements</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1797,12 +1797,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L135" title="internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeUnnumberedLinkCarriesLinkIdentifiers</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L245" title="internal/component/bgp/plugins/ls_export/rfc9552_export_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeLinkIdentitySelection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1817,17 +1817,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L122" title="internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeLinkNonDefaultTopology</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L223" title="internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeLinkNonDefaultTopologyNotCollapsed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L120" title="internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeLinkNonDefaultTopology</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1842,12 +1842,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L246" title="internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeOSPFRouteType</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9552_bgpls_export_route_type_test.go#L17" title="internal/plugins/ospf/rfc9552_bgpls_export_route_type_test.go" target="_blank" rel="noopener"><code>TestRFC9552ExtendedPrefixResolvesRouteType</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1862,17 +1862,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_router_id_test.go#L114" title="internal/plugins/isis/rfc9552_router_id_test.go" target="_blank" rel="noopener"><code>TestRFC9552ISISNodeCarriesBothRouterIDs</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_router_id_test.go#L49" title="internal/plugins/isis/rfc9552_router_id_test.go" target="_blank" rel="noopener"><code>TestRFC9552ISISNodeRouterID</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9552_router_id_test.go#L38" title="internal/plugins/ospf/rfc9552_router_id_test.go" target="_blank" rel="noopener"><code>TestRFC9552OSPFRouterIDsReachExporter</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1887,37 +1887,37 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_router_id_test.go#L157" title="internal/plugins/isis/rfc9552_router_id_test.go" target="_blank" rel="noopener"><code>TestRFC9552ISISLinkCarriesAllRouterIDs</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_router_id_test.go#L77" title="internal/plugins/isis/rfc9552_router_id_test.go" target="_blank" rel="noopener"><code>TestRFC9552ISISLinkRouterIDs</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9552_router_id_test.go#L94" title="internal/plugins/ospf/rfc9552_router_id_test.go" target="_blank" rel="noopener"><code>TestRFC9552OSPFRouterIDAbsenceReachExporter</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_router_id_test.go#L143" title="internal/plugins/isis/rfc9552_router_id_test.go" target="_blank" rel="noopener"><code>TestRFC9552ISISLinkCarriesAllRouterIDs</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_router_id_test.go#L72" title="internal/plugins/isis/rfc9552_router_id_test.go" target="_blank" rel="noopener"><code>TestRFC9552ISISLinkRouterIDs</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9552_router_id_test.go#L164" title="internal/plugins/ospf/rfc9552_router_id_test.go" target="_blank" rel="noopener"><code>TestRFC9552OSPFInterASRouterIDsReachExporter</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9552_router_id_test.go#L39" title="internal/plugins/ospf/rfc9552_router_id_test.go" target="_blank" rel="noopener"><code>TestRFC9552OSPFRouterIDsReachExporter</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1932,12 +1932,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L223" title="internal/component/bgp/plugins/ls_export/rfc9552_export_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeIGPMPLSMaskRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L200" title="internal/component/bgp/plugins/ls_export/rfc9552_export_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeDefinedFlags</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1952,12 +1952,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_bgpls_export_metric_test.go#L132" title="internal/plugins/isis/rfc9552_bgpls_export_metric_test.go" target="_blank" rel="noopener"><code>TestRFC9552ISISTEDefaultMetricRebuildNeverCarriesStaleArena</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_bgpls_export_metric_test.go#L113" title="internal/plugins/isis/rfc9552_bgpls_export_metric_test.go" target="_blank" rel="noopener"><code>TestRFC9552ISISTEDefaultMetricSourceNeverInHighOrder</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc7752_test.go#L206" title="internal/component/bgp/plugins/nlri/ls/rfc7752_test.go" target="_blank" rel="noopener"><code>TestRFC7752TEDefaultMetricZeroPadded</code></a></td>
@@ -1967,7 +1967,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_bgpls_export_metric_test.go#L98" title="internal/plugins/isis/rfc9552_bgpls_export_metric_test.go" target="_blank" rel="noopener"><code>TestRFC9552ISISTEDefaultMetricZeroPaddedHighOrder</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1983,17 +1983,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_next_hop_test.go#L57" title="internal/component/bgp/plugins/nlri/ls/rfc9552_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC9552BGPLSNextHopFramingRejectsInvalidLengths</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_next_hop_test.go#L28" title="internal/component/bgp/plugins/nlri/ls/rfc9552_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC9552BGPLSNextHopFramingPositive</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc7752_bgpls_test.go#L25" title="internal/core/bgp/attribute/rfc7752_bgpls_test.go" target="_blank" rel="noopener"><code>TestRFC7752BGPLSNextHopFollowsRFC4760</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2012,7 +2012,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L328" title="internal/component/bgp/plugins/ls_export/rfc9552_export_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeReachabilityWithdrawalAndRestoration</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_bgpls_export_test.go#L443" title="internal/plugins/isis/rfc9552_bgpls_export_test.go" target="_blank" rel="noopener"><code>TestISISBGPLSNativeSPFReachability</code></a></td>
@@ -2032,7 +2032,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L327" title="internal/component/bgp/plugins/ls_export/rfc9552_export_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeReachabilityWithdrawalAndRestoration</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_bgpls_export_test.go#L442" title="internal/plugins/isis/rfc9552_bgpls_export_test.go" target="_blank" rel="noopener"><code>TestISISBGPLSNativeSPFReachability</code></a></td>
@@ -2067,7 +2067,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L300" title="internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativePrivateUseWithoutEnterpriseRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2082,12 +2082,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L86" title="internal/component/bgp/plugins/ls_export/rfc9552_export_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeTopologySeparation</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L260" title="internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeMaskedPrefixUnchanged</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2107,7 +2107,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_bgpls_export_metric_test.go#L79" title="internal/plugins/isis/rfc9552_bgpls_export_metric_test.go" target="_blank" rel="noopener"><code>TestRFC9552ISISSmallMetricFlagBitsNeverReachIGPMetric</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L130" title="internal/component/bgp/plugins/nlri/ls/rfc9552_test.go" target="_blank" rel="noopener"><code>TestRFC9552ISISSmallMetricTwoMSBsZero</code></a></td>
@@ -2117,7 +2117,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_bgpls_export_metric_test.go#L63" title="internal/plugins/isis/rfc9552_bgpls_export_metric_test.go" target="_blank" rel="noopener"><code>TestRFC9552ISISSmallMetricOriginatedWithTopBitsZero</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2132,22 +2132,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L114" title="internal/component/bgp/reactor/rfc9552_semantic_test.go" target="_blank" rel="noopener"><code>TestRFC9552LinkStateNLRIFramingTwinsAreDiscarded</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_test.go#L101" title="internal/core/bgp/nlri/bgpls/rfc9552_test.go" target="_blank" rel="noopener"><code>TestRFC9552NLRIFramingErrorsRejected</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L94" title="internal/component/bgp/reactor/rfc9552_semantic_test.go" target="_blank" rel="noopener"><code>TestRFC9552LinkStateNLRISemanticErrorsAreNotMalformed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_test.go#L67" title="internal/core/bgp/nlri/bgpls/rfc9552_test.go" target="_blank" rel="noopener"><code>TestRFC9552NLRIContentsNeverMakeItMalformed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2162,12 +2162,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L102" title="internal/component/bgp/plugins/nlri/ls/rfc9552_test.go" target="_blank" rel="noopener"><code>TestRFC9552AttributeSyntaxStillRejected</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L213" title="internal/component/bgp/reactor/rfc9552_semantic_test.go" target="_blank" rel="noopener"><code>TestRFC9552BGPLSAttributeFramingTwinsAreDiscarded</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L56" title="internal/component/bgp/plugins/nlri/ls/rfc9552_test.go" target="_blank" rel="noopener"><code>TestRFC9552UnorderedUnexpectedAttributeTLVs</code></a></td>
@@ -2177,7 +2177,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L186" title="internal/component/bgp/reactor/rfc9552_semantic_test.go" target="_blank" rel="noopener"><code>TestRFC9552BGPLSAttributeSemanticErrorsAreNotMalformed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2192,22 +2192,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L103" title="internal/component/bgp/plugins/nlri/ls/rfc9552_test.go" target="_blank" rel="noopener"><code>TestRFC9552AttributeSyntaxStillRejected</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L214" title="internal/component/bgp/reactor/rfc9552_semantic_test.go" target="_blank" rel="noopener"><code>TestRFC9552BGPLSAttributeFramingTwinsAreDiscarded</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L115" title="internal/component/bgp/reactor/rfc9552_semantic_test.go" target="_blank" rel="noopener"><code>TestRFC9552LinkStateNLRIFramingTwinsAreDiscarded</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_test.go#L102" title="internal/core/bgp/nlri/bgpls/rfc9552_test.go" target="_blank" rel="noopener"><code>TestRFC9552NLRIFramingErrorsRejected</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L57" title="internal/component/bgp/plugins/nlri/ls/rfc9552_test.go" target="_blank" rel="noopener"><code>TestRFC9552UnorderedUnexpectedAttributeTLVs</code></a></td>
@@ -2217,17 +2217,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L187" title="internal/component/bgp/reactor/rfc9552_semantic_test.go" target="_blank" rel="noopener"><code>TestRFC9552BGPLSAttributeSemanticErrorsAreNotMalformed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L95" title="internal/component/bgp/reactor/rfc9552_semantic_test.go" target="_blank" rel="noopener"><code>TestRFC9552LinkStateNLRISemanticErrorsAreNotMalformed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_test.go#L68" title="internal/core/bgp/nlri/bgpls/rfc9552_test.go" target="_blank" rel="noopener"><code>TestRFC9552NLRIContentsNeverMakeItMalformed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2341,12 +2341,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L112" title="internal/component/bgp/plugins/ls_export/rfc9552_export_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeOSPFTopologyBoundary</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L111" title="internal/component/bgp/plugins/ls_export/rfc9552_export_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeOSPFTopologyBoundary</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2370,7 +2370,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_types_descriptor_key_test.go#L186" title="internal/core/bgp/nlri/bgpls/rfc9552_types_descriptor_key_test.go" target="_blank" rel="noopener"><code>TestSameNodeHasOneKeyWhateverTheStorageOrder</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2405,7 +2405,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L273" title="internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeISISTopologyReservedBits</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L227" title="internal/component/bgp/plugins/nlri/ls/rfc9552_test.go" target="_blank" rel="noopener"><code>TestRFC9552ISISMTIDReservedBitsIgnoredOnReceipt</code></a></td>
@@ -2450,12 +2450,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L249" title="internal/component/bgp/reactor/rfc9552_nlri_test.go" target="_blank" rel="noopener"><code>TestRFC9552LinkStateRecognizedTLVSubTLVOverrunIsDiscarded</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L228" title="internal/component/bgp/reactor/rfc9552_nlri_test.go" target="_blank" rel="noopener"><code>TestRFC9552LinkStateUnreachLengthOverrunResetsSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2475,7 +2475,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc7752_test.go#L105" title="internal/component/bgp/plugins/nlri/ls/rfc7752_test.go" target="_blank" rel="noopener"><code>TestRFC7752MalformedTLVNotPreserved</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_test.go#L120" title="internal/component/bgp/reactor/rfc9552_test.go" target="_blank" rel="noopener"><code>TestRFC9552BGPLSAttributeTLVOverrunDiscarded</code></a></td>
@@ -2500,12 +2500,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L286" title="internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeInstanceIDOverflowRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L277" title="internal/component/bgp/plugins/ls_export/rfc9552_export_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeInstanceIDFullWidth</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2524,12 +2524,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L146" title="internal/component/bgp/plugins/ls_export/rfc9552_export_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeTopologyReplacement</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L83" title="internal/component/bgp/plugins/ls_export/rfc9552_export_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeTopologySeparation</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2544,12 +2544,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L147" title="internal/component/bgp/plugins/ls_export/rfc9552_export_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeTopologyReplacement</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L84" title="internal/component/bgp/plugins/ls_export/rfc9552_export_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeTopologySeparation</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2564,22 +2564,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L210" title="internal/component/bgp/plugins/ls_export/rfc9552_export_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeReservedFlagsCleared</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go#L128" title="internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go" target="_blank" rel="noopener"><code>TestRFC9552UndefinedNodeBitsDoNotSetDefinedFlags</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L197" title="internal/component/bgp/plugins/ls_export/rfc9552_export_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeDefinedFlags</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go#L63" title="internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go" target="_blank" rel="noopener"><code>TestRFC9552NodeFlagBitsUndefinedBitsIgnored</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2594,12 +2594,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L52" title="internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeOpaqueNodeProvenance</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L51" title="internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeOpaqueNodeProvenance</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2614,22 +2614,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L212" title="internal/component/bgp/plugins/ls_export/rfc9552_export_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeReservedFlagsCleared</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go#L166" title="internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go" target="_blank" rel="noopener"><code>TestRFC9552MPLSProtocolMaskReservedIgnored</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L199" title="internal/component/bgp/plugins/ls_export/rfc9552_export_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeDefinedFlags</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go#L156" title="internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go" target="_blank" rel="noopener"><code>TestRFC9552MPLSProtocolMaskDecode</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2644,12 +2644,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L60" title="internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeOpaqueOSPFv2LinkProvenance</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L59" title="internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeOpaqueOSPFv2LinkProvenance</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2664,12 +2664,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L68" title="internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeOpaqueOSPFv3LinkProvenance</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L67" title="internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeOpaqueOSPFv3LinkProvenance</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2684,22 +2684,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L211" title="internal/component/bgp/plugins/ls_export/rfc9552_export_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeReservedFlagsCleared</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go#L142" title="internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go" target="_blank" rel="noopener"><code>TestRFC9552UndefinedIGPBitsDoNotSetDefinedFlags</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L198" title="internal/component/bgp/plugins/ls_export/rfc9552_export_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeDefinedFlags</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go#L100" title="internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go" target="_blank" rel="noopener"><code>TestRFC9552IGPFlagsUndefinedBitsIgnored</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2714,12 +2714,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L76" title="internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeOpaqueOSPFv2PrefixProvenance</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L75" title="internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeOpaqueOSPFv2PrefixProvenance</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2734,12 +2734,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L84" title="internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeOpaqueOSPFv3PrefixProvenance</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L83" title="internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go" target="_blank" rel="noopener"><code>TestRFC9552NativeOpaqueOSPFv3PrefixProvenance</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3429,7 +3429,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

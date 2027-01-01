@@ -138,7 +138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>68</strong><b>of 108 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>14</strong><b>of 108 mandatory requirements reviewed</b><p>3 weak, wrong or unimplemented, 1 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>14</strong><b>of 108 mandatory requirements reviewed</b><p>4 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -1536,7 +1536,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div></td>
 </tr>
-<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4035-3.1.6-1">RFC4035-3.1.6-1</code></td><td colspan="3"><span class="rfc-subject">A security-aware name server SHOULD clear the CD bit when composing an authoritative response (§3.1.6) Context: Ze does not follow this recommendation. Its authoritative servers copy the CD bit of the query into every response (internal/core/dnsserver/handler.go::shapeAuthoritative), because Section 3 says a security-aware name server MUST copy it, and that rule makes no exception for an authoritative response.</span></td></tr>
+<tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4035-3.1.6-1">RFC4035-3.1.6-1</code></td><td colspan="3"><span class="rfc-subject">A security-aware name server SHOULD clear the CD bit when composing an authoritative response. (§3.1.6)</span></td></tr>
 <tr><td></td>
 <td>SHOULD</td>
 <td>3.1.6</td>
@@ -2357,19 +2357,19 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc4035_do_clear_test.go#L37" title="internal/plugins/geodns/rfc4035_do_clear_test.go" target="_blank" rel="noopener"><code>TestRFC4035DOClearQueryGetsNoDNSSECProcessing</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc4035_server_test.go#L164" title="internal/plugins/geodns/rfc4035_server_test.go" target="_blank" rel="noopener"><code>TestRFC4035_NoDNSSECAdditionalProcessing</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc4035-3-8"><code>RFC4035-3-8</code></a></h3>
 <p>The CD bit is controlled by resolvers; a security-aware name server MUST copy the CD bit from a query into the corresponding response. (§3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/core/dnsserver/rfc4035_cd_opcode_test.go::TestRFC4035_AnswerFuncCannotChangeCD, internal/core/dnsserver/rfc4035_cd_opcode_test.go::TestRFC4035_AnswerFuncCannotChangeCD#2, internal/core/dnsserver/rfc4035_cd_opcode_test.go::TestRFC4035_CDCopiedOnNotImplementedNotify, internal/core/dnsserver/rfc4035_cd_opcode_test.go::TestRFC4035_CDCopiedOnNotImplementedNotify#2 moved. Re-judged 2026-10-28 after b505e144ab changed the unit: the only edit drops the removed trailing nil onPanic argument from Authoritative(nil, answerOne); every query and assertion is unchanged (RFC-approved in that commit). Judgement unchanged: TestRFC4035_CDCopiedADIgnored drives the real dnsserver.Authoritative harness: a CD=1 query must draw CD=1 and a CD=0 query CD=0, so both an always-clear and an always-set implementation go red</p>
+<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), fresh. Stale-unit caused by commit 2e8c1dcd7b adding internal/core/dnsserver/rfc4035_cd_opcode_test.go (4 new RFC4035-3-8 tags) without re-stamping. On dnsserver.Authoritative, the three tagged tests (TestRFC4035_CDCopiedADIgnored, TestRFC4035_CDCopiedOnNotImplementedNotify, TestRFC4035_AnswerFuncCannotChangeCD) assert RFC 4035 S3 CD copying across QUERY, NOTIFY-&gt;NOTIMP, and AnswerFunc tampering on packed/unpacked wire bytes, isolating CD from AD. However, RFC4035-3-8 covers all security-aware name server roles Ze fills (extraction/rfc4035.json also folds S3.2.2:1 recursive name server CD copying into RFC4035-3-8), and zero tagged tests exercise dnsserver.Recursive (recursive.go::shapeRecursive or rejectRecursive for FORMERR/BADVERS/NOTIMP); TestRecursiveShape in recursive_test.go is untagged and covers OpcodeQuery only. Breaking shapeRecursive to clear CD leaves every RFC4035-3-8-tagged test green.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2630,12 +2630,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_security_aware_test.go#L45" title="internal/component/resolve/dns/rfc4035_security_aware_test.go" target="_blank" rel="noopener"><code>TestRFC4035SecurityAwareQueryInEveryValidatingMode</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_test.go#L60" title="internal/component/resolve/dns/rfc4035_test.go" target="_blank" rel="noopener"><code>TestRFC4035_QueryCarriesEDNS0DOAndClearAD</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2665,12 +2665,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_security_aware_test.go#L52" title="internal/component/resolve/dns/rfc4035_security_aware_test.go" target="_blank" rel="noopener"><code>TestRFC4035SecurityAwareQueryInEveryValidatingMode</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_test.go#L70" title="internal/component/resolve/dns/rfc4035_test.go" target="_blank" rel="noopener"><code>TestRFC4035_QueryCarriesEDNS0DOAndClearAD</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2728,22 +2728,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_security_aware_test.go#L103" title="internal/component/resolve/dns/rfc4035_security_aware_test.go" target="_blank" rel="noopener"><code>TestRFC4035ResponseCDAndADBitsChangeNothing</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_test.go#L159" title="internal/component/resolve/dns/rfc4035_test.go" target="_blank" rel="noopener"><code>TestRFC4035_ResponseADBitDisregarded</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_security_aware_test.go#L90" title="internal/component/resolve/dns/rfc4035_security_aware_test.go" target="_blank" rel="noopener"><code>TestRFC4035ResponseCDAndADBitsChangeNothing</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/resolve/dns/rfc4035_test.go#L148" title="internal/component/resolve/dns/rfc4035_test.go" target="_blank" rel="noopener"><code>TestRFC4035_ResponseADBitDisregarded</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3563,7 +3563,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:45 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:45 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

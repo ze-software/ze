@@ -129,7 +129,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>what Ze has</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>19</strong><b>of 102 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
-<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>18</strong><b>of 102 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>17</strong><b>of 102 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 102 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 102 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>62</strong><b>62 of 115 tests linked to requirements, 53 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
@@ -144,7 +144,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-neutral"><span>Out of scope</span><strong>0</strong><b>of 102 mandatory requirements</b><p>an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page</p></article>
 <article class="rfc-card rfc-neutral"><span>Not applicable</span><strong>0</strong><b>of 102 mandatory requirements</b><p>a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
-<article class="rfc-card rfc-neutral"><span>Met below Ze</span><strong>46</strong><b>of 102 mandatory requirements</b><p>a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze&#39;s own code. Until there is such a test, the requirement is an OS testing gap.</p></article>
+<article class="rfc-card rfc-neutral"><span>Met below Ze</span><strong>47</strong><b>of 102 mandatory requirements</b><p>a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze&#39;s own code. Until there is such a test, the requirement is an OS testing gap.</p></article>
 <article class="rfc-card rfc-neutral"><span>Optional feature declined</span><strong>0</strong><b>of 102 mandatory requirements</b><p>a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
 <article class="rfc-card rfc-neutral"><span>Linux cannot do this</span><strong>0</strong><b>of 102 mandatory requirements</b><p>Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze&#39;s code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit</p></article>
 </div>
@@ -280,7 +280,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> X.509 certificates and CRLs</p>
 <p><strong>Test verification:</strong> 83 of 102 MUST proven</p>
-<p><strong>Evidence:</strong> unit 37, os 46</p>
+<p><strong>Evidence:</strong> unit 36, os 47</p>
 <p><strong>Unmet:</strong> RFC5280-4.1.2.4-1, RFC5280-4.1.2.5-3, RFC5280-4.2-1, RFC5280-4.2-2, RFC5280-4.2-4, RFC5280-4.2.1.10-1, RFC5280-4.2.1.10-3, RFC5280-4.2.1.4-1, RFC5280-4.2.1.4-2, RFC5280-4.2.1.4-3, RFC5280-4.2.1.4-4, RFC5280-4.2.1.6-11, RFC5280-4.2.1.6-8, RFC5280-4.2.1.6-9, RFC5280-5-1, RFC5280-6.1-1, RFC5280-6.3-1, RFC5280-7.1-2, RFC5280-7.2-1</p>
 
 </section>
@@ -326,9 +326,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc5280:must">Ze verified 37, OS verified 46, Not built 19</div>
+<div data-ze-rfc-bar="rfc5280:must">Ze verified 36, OS verified 47, Not built 19</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc5280:overview">Ze MUST verified 37, OS verified 46, Not assessed 108, Not built 19</div>
+<div data-ze-rfc-bar="rfc5280:overview">Ze MUST verified 36, OS verified 47, Not assessed 108, Not built 19</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -349,10 +349,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc5280:must.kept">102</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc5280:must.ze-proven">37</span></td>
+<td><span data-ze-rfc="rfc5280:must.ze-proven">36</span></td>
 </tr>
 <tr><td>OS verified</td>
-<td><span data-ze-rfc="rfc5280:must.os-verified">46</span></td>
+<td><span data-ze-rfc="rfc5280:must.os-verified">47</span></td>
 </tr>
 <tr><td>Tests awaiting verification</td>
 <td><span data-ze-rfc="rfc5280:must.proof-pending">0</span></td>
@@ -480,7 +480,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5280-4.1.2.2-3">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L255" title="internal/component/pki/rfc5280_ca_profile_test.go" target="_blank" rel="noopener"><code>TestIssueLeafDrawsAUniqueSerial</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{single-polarity}:</strong> randomSerial adds one to a non-negative draw, so no input yields a negative serial to contrast</p></td>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Go&#39;s crypto/x509 and crypto/rand libraries, go:crypto/x509; internal/component/pki/ca.go::randomSerial draws a non-negative integer via rand.Int and adds one, and internal/component/pki/ca.go::Root.IssueLeafFor passes the certificate template to crypto/x509 CreateCertificate, which rejects negative serial numbers and encodes non-negative ASN.1 integers itself; internal/component/pki/rfc5280_ca_profile_test.go::TestIssueLeafDrawsAUniqueSerial verifies positive serials in all issued leaf certificates. Recorded finding, approved by the owner on 2026-12-30</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc5280-4.1.2.2-4">RFC5280-4.1.2.2-4</code></td><td colspan="3"><span class="rfc-subject">Certificate users MUST be able to handle serialNumber values up to 20 octets. (§4.1.2.2)</span></td></tr>
 <tr><td></td>
@@ -2470,7 +2470,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L251" title="internal/component/pki/rfc5280_ca_profile_test.go" target="_blank" rel="noopener"><code>TestIssueLeafDrawsAUniqueSerial</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2485,7 +2485,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L253" title="internal/component/pki/rfc5280_ca_profile_test.go" target="_blank" rel="noopener"><code>TestIssueLeafDrawsAUniqueSerial</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2723,7 +2723,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L76" title="internal/component/pki/rfc5280_ca_profile_test.go" target="_blank" rel="noopener"><code>TestRFC5280RootIsAMarkedCertificationAuthority</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2738,7 +2738,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L88" title="internal/component/pki/rfc5280_ca_profile_test.go" target="_blank" rel="noopener"><code>TestRFC5280RootIsAMarkedCertificationAuthority</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2753,7 +2753,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/selfcert/rfc5280_alt_name_only_test.go#L33" title="internal/core/selfcert/rfc5280_alt_name_only_test.go" target="_blank" rel="noopener"><code>TestRFC5280AltNameOnlyCertificateMarksTheExtensionCritical</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2788,7 +2788,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L227" title="internal/component/pki/rfc5280_ca_profile_test.go" target="_blank" rel="noopener"><code>TestRFC5280LeafIdentitiesSitInTheSubjectAltName</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2890,7 +2890,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/selfcert/rfc5280_alt_name_only_test.go#L37" title="internal/core/selfcert/rfc5280_alt_name_only_test.go" target="_blank" rel="noopener"><code>TestRFC5280AltNameOnlyCertificateMarksTheExtensionCritical</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3000,7 +3000,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L97" title="internal/component/pki/rfc5280_ca_profile_test.go" target="_blank" rel="noopener"><code>TestRFC5280RootIsAMarkedCertificationAuthority</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3015,7 +3015,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L106" title="internal/component/pki/rfc5280_ca_profile_test.go" target="_blank" rel="noopener"><code>TestRFC5280RootIsAMarkedCertificationAuthority</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3070,7 +3070,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L115" title="internal/component/pki/rfc5280_ca_profile_test.go" target="_blank" rel="noopener"><code>TestRFC5280RootIsAMarkedCertificationAuthority</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3101,7 +3101,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L183" title="internal/component/pki/rfc5280_ca_profile_test.go" target="_blank" rel="noopener"><code>TestRFC5280LeafIdentitiesSitInTheSubjectAltName</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3116,7 +3116,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L192" title="internal/component/pki/rfc5280_ca_profile_test.go" target="_blank" rel="noopener"><code>TestRFC5280LeafIdentitiesSitInTheSubjectAltName</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3131,7 +3131,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/selfcert/rfc5280_alt_name_only_test.go#L35" title="internal/core/selfcert/rfc5280_alt_name_only_test.go" target="_blank" rel="noopener"><code>TestRFC5280AltNameOnlyCertificateMarksTheExtensionCritical</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3191,12 +3191,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L208" title="internal/component/pki/rfc5280_ca_profile_test.go" target="_blank" rel="noopener"><code>TestRFC5280LeafIdentitiesSitInTheSubjectAltName</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L203" title="internal/component/pki/rfc5280_ca_profile_test.go" target="_blank" rel="noopener"><code>TestRFC5280LeafIdentitiesSitInTheSubjectAltName</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3219,12 +3219,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L221" title="internal/component/pki/rfc5280_ca_profile_test.go" target="_blank" rel="noopener"><code>TestRFC5280LeafIdentitiesSitInTheSubjectAltName</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L216" title="internal/component/pki/rfc5280_ca_profile_test.go" target="_blank" rel="noopener"><code>TestRFC5280LeafIdentitiesSitInTheSubjectAltName</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3243,12 +3243,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L151" title="internal/component/pki/rfc5280_ca_profile_test.go" target="_blank" rel="noopener"><code>TestRFC5280LeafIsAMarkedEndEntity</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L143" title="internal/component/pki/rfc5280_ca_profile_test.go" target="_blank" rel="noopener"><code>TestRFC5280LeafIsAMarkedEndEntity</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3283,7 +3283,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L124" title="internal/component/pki/rfc5280_ca_profile_test.go" target="_blank" rel="noopener"><code>TestRFC5280RootIsAMarkedCertificationAuthority</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3298,7 +3298,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L130" title="internal/component/pki/rfc5280_ca_profile_test.go" target="_blank" rel="noopener"><code>TestRFC5280RootIsAMarkedCertificationAuthority</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3313,12 +3313,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L165" title="internal/component/pki/rfc5280_ca_profile_test.go" target="_blank" rel="noopener"><code>TestRFC5280LeafIsAMarkedEndEntity</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L157" title="internal/component/pki/rfc5280_ca_profile_test.go" target="_blank" rel="noopener"><code>TestRFC5280LeafIsAMarkedEndEntity</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3466,12 +3466,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_ike_purpose_test.go#L194" title="internal/component/ike/engine/rfc5280_ike_purpose_test.go" target="_blank" rel="noopener"><code>TestRFC5280Section42112IKEPurpose</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_ike_purpose_test.go#L141" title="internal/component/ike/engine/rfc5280_ike_purpose_test.go" target="_blank" rel="noopener"><code>TestRFC5280Section42112IKEPurpose</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3486,12 +3486,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_ike_purpose_test.go#L167" title="internal/component/ike/engine/rfc5280_ike_purpose_test.go" target="_blank" rel="noopener"><code>TestRFC5280Section42112IKEPurpose</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_ike_purpose_test.go#L144" title="internal/component/ike/engine/rfc5280_ike_purpose_test.go" target="_blank" rel="noopener"><code>TestRFC5280Section42112IKEPurpose</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3506,7 +3506,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_hash_url_accept_test.go#L69" title="internal/component/ike/engine/rfc7296_hash_url_accept_test.go" target="_blank" rel="noopener"><code>TestRFC7296ReceivedHashAndURLFormatsAreAcceptedWhenConfigured</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3525,12 +3525,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_path_test.go#L55" title="internal/core/eap/rfc5280_crl_path_test.go" target="_blank" rel="noopener"><code>TestRFC5280CRLMustChainToTheCertificatesOwnAnchor</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_path_test.go#L49" title="internal/core/eap/rfc5280_crl_path_test.go" target="_blank" rel="noopener"><code>TestRFC5280CRLMustChainToTheCertificatesOwnAnchor</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3560,12 +3560,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_critical_test.go#L124" title="internal/core/eap/rfc5280_crl_critical_test.go" target="_blank" rel="noopener"><code>TestRFC5280Section52UnprocessedCriticalCRL</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_critical_test.go#L118" title="internal/core/eap/rfc5280_crl_critical_test.go" target="_blank" rel="noopener"><code>TestRFC5280Section52UnprocessedCriticalCRL</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3595,12 +3595,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_critical_test.go#L140" title="internal/core/eap/rfc5280_crl_critical_test.go" target="_blank" rel="noopener"><code>TestRFC5280Section52UnprocessedCriticalCRL</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_critical_test.go#L135" title="internal/core/eap/rfc5280_crl_critical_test.go" target="_blank" rel="noopener"><code>TestRFC5280Section52UnprocessedCriticalCRL</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3615,12 +3615,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_critical_test.go#L158" title="internal/core/eap/rfc5280_crl_critical_test.go" target="_blank" rel="noopener"><code>TestRFC5280Section52UnprocessedCriticalCRL</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_critical_test.go#L153" title="internal/core/eap/rfc5280_crl_critical_test.go" target="_blank" rel="noopener"><code>TestRFC5280Section52UnprocessedCriticalCRL</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3659,12 +3659,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_ike_revocation_test.go#L125" title="internal/component/ike/engine/rfc5280_ike_revocation_test.go" target="_blank" rel="noopener"><code>TestRFC5280Section613RevokedIKEPeerRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_ike_revocation_test.go#L110" title="internal/component/ike/engine/rfc5280_ike_revocation_test.go" target="_blank" rel="noopener"><code>TestRFC5280Section613RevokedIKEPeerRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3703,12 +3703,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_path_test.go#L74" title="internal/core/eap/rfc5280_crl_path_test.go" target="_blank" rel="noopener"><code>TestRFC5280CRLMustChainToTheCertificatesOwnAnchor</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_path_test.go#L61" title="internal/core/eap/rfc5280_crl_path_test.go" target="_blank" rel="noopener"><code>TestRFC5280CRLMustChainToTheCertificatesOwnAnchor</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3746,12 +3746,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_relying_party_test.go#L48" title="internal/component/ike/engine/rfc5280_relying_party_test.go" target="_blank" rel="noopener"><code>TestRFC5280DNSNamesCompareCaseInsensitiveAndExact</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_relying_party_test.go#L38" title="internal/component/ike/engine/rfc5280_relying_party_test.go" target="_blank" rel="noopener"><code>TestRFC5280DNSNamesCompareCaseInsensitiveAndExact</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3801,7 +3801,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_relying_party_test.go#L98" title="internal/component/ike/engine/rfc5280_relying_party_test.go" target="_blank" rel="noopener"><code>TestRFC5280OCSPFetchDoesNotRecurseIntoTheResponderCertificate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -5547,7 +5547,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

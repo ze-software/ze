@@ -12,8 +12,8 @@ Figures as of the last build, read from [data/rfc/profiles/bgp-core.json](../../
 
 ## Figures
 
-- **MUST bar**: Ze verified 345, Tests awaiting verification 21, Not built 11
-- **Overview bar**: Ze MUST verified 345, SHOULD verified 19, Not owed 4, Tests awaiting verification 27, Not assessed 123, Not built 18
+- **MUST bar**: Ze verified 346, Tests awaiting verification 21, Not built 10
+- **Overview bar**: Ze MUST verified 346, SHOULD verified 19, Not owed 4, Tests awaiting verification 27, Not assessed 123, Not built 17
 
 | Figure | Rows |
 |---|---|
@@ -22,13 +22,13 @@ Figures as of the last build, read from [data/rfc/profiles/bgp-core.json](../../
 | Mandatory requirements complete | not complete |
 | MUST rows | 380 |
 | MUST rows kept (the MUST bar) | 377 |
-| Ze verified | 345 |
+| Ze verified | 346 |
 | OS verified | 0 |
 | Tests awaiting verification | 21 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
-| Not built | 11 |
+| Not built | 10 |
 | MUST rows not owed | 3 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
@@ -104,7 +104,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
 | [RFC 5549](../../rfc5549/) | Advertising IPv4 Network Layer Reachability Information with an IPv6 Next Hop | Ze verified 8 | Ze MUST verified 8, SHOULD verified 1, Not assessed 2 |
-| [RFC 7313](../../rfc7313/) | Enhanced Route Refresh Capability for BGP-4 | Ze verified 7, Not built 4 | Ze MUST verified 7, Not assessed 8, Not built 4 |
+| [RFC 7313](../../rfc7313/) | Enhanced Route Refresh Capability for BGP-4 | Ze verified 8, Not built 3 | Ze MUST verified 8, Not assessed 8, Not built 3 |
 | [RFC 7607](../../rfc7607/) | Codification of AS 0 Processing | Ze verified 5 | Ze MUST verified 5 |
 | [RFC 8654](../../rfc8654/) | Extended Message Support for BGP | Ze verified 11 | Ze MUST verified 11, SHOULD verified 1, Not owed 1, Not assessed 1, Not built 2 |
 | [RFC 9774](../../rfc9774/) | Deprecation of AS_SET and AS_CONFED_SET in BGP | Ze verified 3 | Ze MUST verified 3, SHOULD verified 2, Tests awaiting verification 1 |

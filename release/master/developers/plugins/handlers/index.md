@@ -573,6 +573,28 @@ atomically. Data it has not resolved yet takes the filter's `on-error`; once
 resolved, the plugin asks Ze to re-judge the routes, which at HEAD is
 `request peer <peer> refresh <family>` (RFC 2918).
 
+**Forked, `eval` runs beside the other callbacks too.** One worker of the SDK
+calls `eval`, one route at a time, in the order Ze asked. It does not wait for
+`OnEvent`, `OnStarted` or any other callback. So:
+
+- State that `eval` shares with another callback needs a lock or a snapshot on
+  both transports.
+- A question can be answered before the handler of an earlier event has
+  returned. Ze waits for some events: a configuration, the check of an OPEN, a
+  received OPEN, and the start and end of a session. Your handler has finished
+  such an event before any question that Ze sends after that wait.
+- A handler can wait for Ze to send a route that `eval` judges. `eval` MUST NOT
+  wait for a handler that waits for Ze.
+- Sixteen questions can wait behind the one that `eval` is judging. The SDK
+  drops the next one and logs a warning in the plugin's log. The connection
+  stays open, and the filter's `on-error` decides those routes after 5 seconds.
+- An answer that waits those 5 seconds for the connection, behind other messages of
+  the plugin, is dropped in the same way, with a warning.
+- `Run` returns only after `eval` has returned. A panic in `eval` ends the
+  plugin.
+<!-- source: pkg/plugin/sdk/sdk_filter_worker.go -- filterWorker, startFilterWorker -->
+<!-- test: pkg/plugin/sdk/sdk_filter_worker_test.go -- TestFilterAnsweredWhileEventHandlerIsHeld, TestFilterWorkerKeepsQuestionOrder, TestFilterWorkerFullQueueKeepsConnection, TestFilterWorkerStopsBeforeRunReturns -->
+
 The SDK reuses one borrowed route wrapper within a batch, only after each
 evaluator call returns. Decoded input bytes and collected verdicts remain in
 separate storage; concurrent batch invocations do not share the wrapper.
@@ -731,6 +753,26 @@ p.OnBye(func(reason string) error {
     // running, and the engine keeps its dependencies for a retry.
     return cleanUp(reason)
 })
+```
+
+### OnStopping
+
+Called once when the event loop of `Run` has ended, whatever ended it, and before
+`Run` joins the event handler that still runs. End the context of that handler's
+engine calls here, so that the stop of the plugin does not wait for them. The
+function must not wait for a handler, and the engine can already refuse calls.
+Clean up what the handlers use after `Run` returned.
+
+It covers the event handler alone. A callback that runs on a worker of its own, such
+as `OnEventSettlement` or `OnSourcePolicy`, is joined before this function runs. The
+SDK cancels the context it gave that callback, so use that context for its engine
+calls, not one of your own.
+<!-- source: pkg/plugin/sdk/sdk_async_callback.go -- asyncCallbackWorkers.stop -->
+<!-- source: pkg/plugin/sdk/sdk_stopping.go -- OnStopping -->
+
+```go
+ctx, cancel := context.WithCancel(context.Background())
+p.OnStopping(cancel) // the handlers call the engine with ctx
 ```
 
 ### OnStarted

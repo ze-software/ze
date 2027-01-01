@@ -74,6 +74,7 @@
 <li><a href="#peer-source-basis-for-the-policy-scenarios">Peer-source basis for the policy scenarios</a></li>
 <li><a href="#l2tp-proxy-mru-transmit-cap">l2tp-proxy-mru-transmit-cap</a></li>
 <li><a href="#l2tp-radius-acct-wire-fixture">l2tp-radius-acct-wire-fixture</a></li>
+<li><a href="#l2tp-many-lines-bngblaster">l2tp-many-lines-bngblaster</a></li>
 </ol></li>
 <li><a href="#relationship-to-other-evidence">Relationship to Other Evidence</a></li>
 <li><a href="#design-pattern">Design Pattern</a></li>
@@ -694,6 +695,16 @@ It preserves the original functional carrier's 240-second bound.</p>
 when running <code>./le --name session test deployment docker-l2tp-ppp</code>.
 It reuses the proxy-cap scenario's staged helper and the suite's Ze image,
 readiness, kernel prerequisite and cleanup.</p>
+<h3 id="l2tp-many-lines-bngblaster">l2tp-many-lines-bngblaster</h3>
+<p>BNG Blaster is the LAC and carries many simulated homes in one L2TP tunnel to
+Ze. The steps, the variables (<code>ZE_LAB_LINES</code>, <code>ZE_LAB_CYCLES</code> and
+<code>ZE_LAB_LINE_RATE</code>) and the limits are those of
+<a href="https://github.com/ze-software/ze/blob/main/docs/labs/pppoe-interop.md#pppoe-many-lines-bngblaster" target="_blank" rel="noopener">pppoe-many-lines-bngblaster</a>.</p>
+<pre><code>ZE_LAB_LINES=1000 ZE_LAB_CYCLES=3 \
+  ZE_L2TP_INTEROP_SCENARIO=l2tp-many-lines-bngblaster ./le test deployment docker-l2tp-ppp
+</code></pre>
+<p>BNG Blaster answers for 172.29.0.21, an address that its container does not
+own, so the container's kernel does not answer Ze in its place.</p>
 <h2 id="relationship-to-other-evidence">Relationship to Other Evidence</h2>
 <table>
 <thead>
@@ -783,7 +794,7 @@ specific to this protocol.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

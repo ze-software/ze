@@ -204,8 +204,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7634ChaChaProposalCarriesNoInteg`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L216) | unit/verify | revert, verified |
-| positive | [`TestRFC7634ChaChaProposalCarriesNoInteg`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L187) | unit/verify | revert, verified |
+| negative | [`TestRFC7634ChaChaProposalCarriesNoInteg`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L216) | unit/verify | mutant, verified |
+| positive | [`TestRFC7634ChaChaProposalCarriesNoInteg`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L187) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

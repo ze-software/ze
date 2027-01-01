@@ -183,10 +183,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Send
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2759PeerSendsTheResponseValueLayout`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_clause_test.go#L114) | unit/verify | revert, verified |
-| negative | [`TestMSCHAPv2ResponseFieldValidation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_eap_mschapv2_test.go#L63) | unit/verify | revert, verified |
-| positive | [`TestRFC2759PeerSendsTheResponseValueLayout`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_clause_test.go#L92) | unit/verify | revert, verified |
-| positive | [`TestMSCHAPv2ResponseFieldValidation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_eap_mschapv2_test.go#L43) | unit/verify | revert, verified |
+| negative | [`TestRFC2759PeerSendsTheResponseValueLayout`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_clause_test.go#L114) | unit/verify | mutant, verified |
+| negative | [`TestMSCHAPv2ResponseFieldValidation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_eap_mschapv2_test.go#L63) | unit/verify | mutant, verified |
+| positive | [`TestRFC2759PeerSendsTheResponseValueLayout`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_clause_test.go#L92) | unit/verify | mutant, verified |
+| positive | [`TestMSCHAPv2ResponseFieldValidation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_eap_mschapv2_test.go#L43) | unit/verify | mutant, verified |
 
 ### [`RFC2759-x-2`](#rfc2759-x-2)
 
@@ -196,10 +196,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Send
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2759PeerSendsTheResponseValueLayout`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_clause_test.go#L122) | unit/verify | revert, verified |
-| negative | [`TestMSCHAPv2ResponseFieldValidation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_eap_mschapv2_test.go#L76) | unit/verify | revert, verified |
-| positive | [`TestRFC2759PeerSendsTheResponseValueLayout`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_clause_test.go#L99) | unit/verify | revert, verified |
-| positive | [`TestMSCHAPv2ResponseFieldValidation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_eap_mschapv2_test.go#L45) | unit/verify | revert, verified |
+| negative | [`TestRFC2759PeerSendsTheResponseValueLayout`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_clause_test.go#L122) | unit/verify | mutant, verified |
+| negative | [`TestMSCHAPv2ResponseFieldValidation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_eap_mschapv2_test.go#L76) | unit/verify | mutant, verified |
+| positive | [`TestRFC2759PeerSendsTheResponseValueLayout`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_clause_test.go#L99) | unit/verify | mutant, verified |
+| positive | [`TestMSCHAPv2ResponseFieldValidation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_eap_mschapv2_test.go#L45) | unit/verify | mutant, verified |
 
 ### [`RFC2759-x-3`](#rfc2759-x-3)
 
@@ -209,10 +209,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. The 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2759PeerSendsTheResponseValueLayout`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_clause_test.go#L106) | unit/verify | revert, verified |
-| negative | [`TestMSCHAPv2ResponseFieldValidation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_eap_mschapv2_test.go#L89) | unit/verify | revert, verified |
-| positive | [`TestRFC2759PeerSendsTheResponseValueLayout`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_clause_test.go#L72) | unit/verify | revert, verified |
-| positive | [`TestMSCHAPv2ResponseFieldValidation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_eap_mschapv2_test.go#L47) | unit/verify | revert, verified |
+| negative | [`TestRFC2759PeerSendsTheResponseValueLayout`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_clause_test.go#L106) | unit/verify | mutant, verified |
+| negative | [`TestMSCHAPv2ResponseFieldValidation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_eap_mschapv2_test.go#L89) | unit/verify | mutant, verified |
+| positive | [`TestRFC2759PeerSendsTheResponseValueLayout`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_clause_test.go#L72) | unit/verify | mutant, verified |
+| positive | [`TestMSCHAPv2ResponseFieldValidation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_eap_mschapv2_test.go#L47) | unit/verify | mutant, verified |
 
 ### [`RFC2759-x-4`](#rfc2759-x-4)
 
@@ -222,10 +222,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Real
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2759NTResponseUsesTheBareUserName`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_clause_test.go#L150) | unit/verify | revert, verified |
-| negative | [`TestChallengeHashExcludesDomainPrefix`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_mschapv2_test.go#L175) | unit/verify | revert, verified |
-| positive | [`TestRFC2759NTResponseUsesTheBareUserName`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_clause_test.go#L132) | unit/verify | revert, verified |
-| positive | [`TestChallengeHashExcludesDomainPrefix`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_mschapv2_test.go#L164) | unit/verify | revert, verified |
+| negative | [`TestRFC2759NTResponseUsesTheBareUserName`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_clause_test.go#L150) | unit/verify | mutant, verified |
+| negative | [`TestChallengeHashExcludesDomainPrefix`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_mschapv2_test.go#L175) | unit/verify | mutant, verified |
+| positive | [`TestRFC2759NTResponseUsesTheBareUserName`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_clause_test.go#L132) | unit/verify | mutant, verified |
+| positive | [`TestChallengeHashExcludesDomainPrefix`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_mschapv2_test.go#L164) | unit/verify | mutant, verified |
 
 ### [`RFC2759-x-5`](#rfc2759-x-5)
 
@@ -267,8 +267,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Row 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC2759AuthenticatorChallengeComesFromCryptoRand`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_clause_test.go#L219) | unit/verify | revert, verified |
-| positive | [`TestMSCHAPv2AuthChallengeRandom16`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_eap_mschapv2_test.go#L140) | unit/verify | revert, verified |
+| positive | [`TestRFC2759AuthenticatorChallengeComesFromCryptoRand`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_clause_test.go#L219) | unit/verify | mutant, verified |
+| positive | [`TestMSCHAPv2AuthChallengeRandom16`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_eap_mschapv2_test.go#L140) | unit/verify | mutant, verified |
 
 ### [`RFC2759-x-9`](#rfc2759-x-9)
 
@@ -278,9 +278,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Row 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestMSCHAPv2PeerChallengeRandom16`](https://github.com/ze-software/ze/blob/main/internal/core/eap/peer_test.go#L330) | unit/verify | revert, verified |
-| positive | [`TestRFC2759PeerChallengeEntersTheNTResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_clause_test.go#L191) | unit/verify | revert, verified |
-| positive | [`TestRFC2759PeerChallengeComesFromCryptoRand`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_peer_challenge_test.go#L37) | unit/verify | revert, verified |
+| positive | [`TestMSCHAPv2PeerChallengeRandom16`](https://github.com/ze-software/ze/blob/main/internal/core/eap/peer_test.go#L330) | unit/verify | mutant, verified |
+| positive | [`TestRFC2759PeerChallengeEntersTheNTResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_clause_test.go#L191) | unit/verify | mutant, verified |
+| positive | [`TestRFC2759PeerChallengeComesFromCryptoRand`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc2759_peer_challenge_test.go#L37) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

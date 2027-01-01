@@ -92,6 +92,7 @@
     "configuration-model-rir-delegation-sources": { "label": "Registry data", "href": "release/master/guides/configuration-model/#rir-delegation-sources", "desc": "Choose the delegation sources used for lookups." },
     "configuration-model-stop-drain-bgp-drain-on-shutdown": { "label": "BGP shutdown", "href": "release/master/guides/configuration-model/#stop-drain-bgp-drain-on-shutdown", "desc": "Choose how BGP sessions drain." },
     "configuration-model-tls-certificates-from-the-pki-store": { "label": "Choose a TLS certificate", "href": "release/master/guides/configuration-model/#tls-certificates-from-the-pki-store", "desc": "Refer to a certificate in the PKI store." },
+    "container-shell": { "label": "Open a container shell", "href": "release/master/guides/container-shell/", "desc": "Run a command or a session inside a running container." },
     "dataplane-features": { "label": "Compare data planes", "href": "release/master/guides/dataplane-features/", "desc": "See what the kernel and VPP backends support." },
     "ddos-mitigation": { "label": "Mitigate an attack", "href": "release/master/guides/ddos-mitigation/", "desc": "Choose a response to a traffic spike." },
     "debugging-tools-5-granular-debug-runtime": { "label": "Narrow a trace", "href": "release/master/guides/debugging-tools/#5-granular-debug-runtime", "desc": "Select a module and the events to record." },
@@ -100,6 +101,7 @@
     "environment-variables": { "label": "Environment settings", "href": "release/master/guides/environment-variables/", "desc": "Find the variable and its default." },
     "firewall": { "label": "Apply firewall rules", "href": "release/master/guides/firewall/", "desc": "Match traffic and choose the action." },
     "firewall-control-plane-protection-copp": { "label": "Protect the control plane", "href": "release/master/guides/firewall/#control-plane-protection-copp", "desc": "Rate-limit new connections to BGP ports." },
+    "fleet-interface": { "label": "Watch a fleet in the browser", "href": "release/master/guides/fleet-interface/", "desc": "See when a hub serves web pages for its devices." },
     "flow-export": { "label": "Export flows", "href": "release/master/guides/flow-export/", "desc": "Choose a collector and an export format." },
     "flowspec-protected-router": { "label": "Apply FlowSpec", "href": "release/master/guides/flowspec-protected-router/", "desc": "Translate a received rule into a firewall action." },
     "flowspec-route-reflector": { "label": "Reflect FlowSpec rules", "href": "release/master/guides/flowspec-route-reflector/", "desc": "Distribute rules to iBGP routers." },
@@ -357,7 +359,7 @@
       "bullets": [
         "Handle PPPoE discovery and PPP authentication",
         "Use the shared PPP driver with L2TP",
-        "Use the Linux kernel for first-release support. VPP remains experimental"
+        "Forward on the Linux kernel, or on VPP (experimental)"
       ]
     },
     {
@@ -437,7 +439,7 @@
       "bullets": [
         "Program routes through GoVPP",
         "Observe per-interface Prometheus metrics",
-        "VPP works but first-release support covers Linux kernel forwarding only"
+        "Use it in the first release, beside the Linux kernel data plane"
       ]
     },
     {
@@ -652,7 +654,7 @@
       "summary": "Distribute each router’s configuration from a central hub.",
       "aliases": ["hub", "managed nodes", "managed config"],
       "href": "release/master/guides/fleet-config/",
-      "related": ["configuration-model-tls-certificates-from-the-pki-store", "config-reload", "system-readiness-runtime-show-health"],
+      "related": ["configuration-model-tls-certificates-from-the-pki-store", "config-reload", "system-readiness-runtime-show-health", "fleet-interface"],
       "external": false,
       "chips": [
         { "text": "Managed config", "mode": false },
@@ -1870,20 +1872,97 @@
         "Look up a source by longest prefix match",
         "Inspect the selected path with show rib rpf"
       ]
+    },
+    {
+      "id": "containers",
+      "category": "services",
+      "features": ["containers"],
+      "title": "Containers on the Router",
+      "summary": "Run standard OCI container images under Ze, without Docker.",
+      "aliases": ["OCI", "container image", "container network", "container shell"],
+      "href": "release/master/guides/containers/",
+      "related": ["container-shell", "firewall", "system-readiness-offline-ze-doctor"],
+      "external": false,
+      "chips": [
+        { "text": "OCI", "mode": false },
+        { "text": "cgroup v2", "mode": false }
+      ],
+      "bullets": [
+        "Limit memory, CPU, processes and storage",
+        "Attach networks and volumes, and publish ports",
+        "Read logs, check health and open a shell"
+      ]
+    },
+    {
+      "id": "network-instances",
+      "category": "services",
+      "features": ["network-instance"],
+      "title": "Network Instances (VRF)",
+      "summary": "Keep several networks apart on one router, even when they use the same addresses.",
+      "aliases": ["VRF", "routing instance", "L3VPN", "route leaking"],
+      "href": "release/master/guides/network-instances/",
+      "related": ["static-routes", "policy-routing", "firewall", "configuration-model-named-listeners"],
+      "external": false,
+      "chips": [
+        { "text": "VRF", "mode": false },
+        { "text": "RFC 4364", "mode": false }
+      ],
+      "bullets": [
+        "Run BGP, OSPF, IS-IS, BFD and static routes in an instance",
+        "Share routes between instances, or with other sites over MPLS L3VPN",
+        "Match an instance in a firewall rule"
+      ]
+    },
+    {
+      "id": "address-groups",
+      "category": "secure",
+      "features": ["policy-address-group"],
+      "title": "Address Groups",
+      "summary": "Write a list of addresses once and use it by name.",
+      "aliases": ["address-group", "blocklist", "country list", "dynamic group"],
+      "href": "release/master/guides/configuration-model/#address-groups",
+      "related": ["firewall", "source-access-lists", "configuration-model-rir-delegation-sources"],
+      "external": false,
+      "chips": [
+        { "text": "policy", "mode": false },
+        { "text": "@name", "mode": false }
+      ],
+      "bullets": [
+        "List prefixes and hosts by hand",
+        "Fill a group from a URL, DNS names or a country",
+        "Let a firewall rule add the addresses it sees"
+      ]
+    },
+    {
+      "id": "config-rescue",
+      "category": "operate",
+      "features": ["config-rescue"],
+      "title": "Configuration Rescue",
+      "summary": "Start from the last good configuration when Ze refuses the current one.",
+      "aliases": ["recovery", "startup failure", "last good configuration"],
+      "href": "release/master/guides/operations/#daemon-wont-start",
+      "related": ["config-editor-rollback", "config-reload", "lifecycle"],
+      "external": false,
+      "chips": [
+        { "text": "ze start", "mode": false },
+        { "text": "recovery", "mode": false }
+      ],
+      "bullets": [
+        "Keep the refused text unchanged",
+        "Report the refused setting and how to correct it",
+        "Refuse new commits until the configuration is corrected"
+      ]
     }
   ],
   "uncataloged": {
     "chaos-mcp": "Developer tooling for the chaos harness. The MCP guide links to the chaos workflow.",
     "chaos-mrt-recording": "Records test traffic inside the chaos harness. Router MRT recording has its own guide.",
-    "config-rescue": "Automatic startup recovery to the last accepted configuration when startup refuses the current configuration text. Operators recover through the configuration, reload and rollback guides.",
     "config-schema-stamp": "Internal detection of schema changes. Operators use the configuration editor and reload workflow.",
-    "containers": "Future scope. Container management is separate from running Ze inside Docker.",
     "custom-value-validators-at-startup-and-reload": "Validation implementation shared by startup and reload. It has no separate user controls.",
     "egress-attribute-conformance": "BGP wire conformance for exported attributes. The protocol evidence covers this behaviour.",
     "ikev2-cryptographic-primitives": "Internal IKEv2 library. Operators select proposals in the IPsec guide.",
     "ikev2-wire-format": "Internal IKEv2 message encoding and decoding. The IPsec guide covers tunnel configuration.",
     "ipsec-interop-testing": "The IPsec interoperability test harness supplies engineering evidence.",
-    "network-instance": "Partial scope. A named instance runs on Linux with connected networks and policy routing, but routing protocols and services run only in the default one. The network instances guide covers it.",
     "published-rfc-conformance-ledger": "The RFC reference presents the generated protocol conformance records.",
     "rfc-9774-as-set-deprecation": "BGP protocol behaviour covered by standards evidence and the peering guide.",
     "third-party-credits": "Project attribution and licence information belong in the credits.",
@@ -1892,8 +1971,6 @@
   "uncataloged-guides": {
     "release/master/guides/benchmarking/": "Developer tooling. The guide measures BGP implementations with `le perf`.",
     "release/master/guides/chaos-testing/": "Developer tooling. The guide injects faults into a test daemon.",
-    "release/master/guides/container-shell/": "Future scope. Containers that Ze runs itself have no feature card yet.",
-    "release/master/guides/containers/": "Future scope. Containers that Ze runs itself have no feature card yet.",
     "release/master/guides/mcp/chaos/": "Developer tooling. The guide controls the chaos harness, not a router."
   }
 }

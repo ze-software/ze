@@ -91,7 +91,7 @@ Explanations of architecture, comparisons, performance, labs, and deployment exa
 - [Route selection how Ze picks the best path, step by step](https://ze-software.net/release/master/architecture/route-selection/)
 - [Compare Ze against BIRD, FRR, GoBGP, and others](https://ze-software.net/release/master/compare/)
 - [Performance measured BGP benchmarks and methodology](https://ze-software.net/release/master/performance/)
-- [VPP deployment reference startup.conf, NIC and LCP. VPP is experimental and unsupported in the first release.](https://ze-software.net/release/master/architecture/vpp-deployment/)
+- [VPP deployment reference startup.conf, NIC and LCP](https://ze-software.net/release/master/architecture/vpp-deployment/)
 - [Labs and usage examples tests with other routers and deployment examples](https://ze-software.net/release/master/labs/)
 - [Chaos testing deterministic faults, properties, replay, and shrink](https://ze-software.net/release/master/guides/chaos-testing/)
 - [IXP route server member policy, validation, and replay checks](https://ze-software.net/release/master/use-cases/route-server/)

@@ -842,7 +842,7 @@
         "type": "string"
       }
     ],
-    "description": "Triggers a full Adj-RIB-Out replay to the selected peers. Useful\nafter a policy change to push updated attributes without tearing down the session. The\nselector is mandatory: clear bgp rib out alone is refused, and * is the explicit form for\nevery peer. A family typed after its keyword, as family ipv4/unicast, limits the replay to\nthat family.",
+    "description": "Triggers a full Adj-RIB-Out replay to the selected peers. Useful\nafter a policy change to push updated attributes without tearing down the session. The\nselector is mandatory: clear bgp rib out alone is refused, and * is the explicit form for\nevery peer. A family typed after its keyword, as family ipv4/unicast, limits the replay to\nthat family. A route that export policy withdrew earlier is offered again, and is sent if\npolicy now permits it. The answer lists a family under postponed, with the reason and what\nends the wait, when its End-of-RIB is not sent yet on the session (RFC 7313 Section 4), when\nZe has not recorded all the routes that it sent before, when a route election has not\ndecided one of its routes, or while clear bgp rib out-excluding-owner sends it. For a peer\nwhose routes bgp-rib selects, the command only queues the refresh and lists nothing, and\nthe refresh waits in the same way. When the refresh of a family fails, the other peers and\nfamilies are served, and the command then answers an error that names the peer, the family\nand the reason.",
     "grammar": [
       {
         "kind": "keyword",
@@ -1197,7 +1197,7 @@
       {
         "fix": "ze clear bgp rib out <peer> family <afi/safi>",
         "message": "The owner-excluded route replay failed for <count> destination(s) (<family>): selected refresh family was not registered for this captured Session",
-        "why": "The requested family was not negotiated in the destination's OPEN, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again."
+        "why": "The requested family was registered after the destination's session came up, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again."
       },
       {
         "fix": "ze clear bgp rib out <peer> family <afi/safi>",
@@ -1227,17 +1227,22 @@
       {
         "fix": "ze clear bgp rib out <peer> family <afi/safi>",
         "message": "The owner-excluded route replay failed for <count> destination(s) (<family>): auxiliary BoRR, bound replay, or EoRR request failed",
-        "why": "A BoRR, bound replay, or EoRR request failed or expired, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again."
+        "why": "When the BoRR was refused, nothing of the family was sent and the peer keeps the routes it has. When a bound replay or EoRR request failed or expired, or the BoRR got no answer, no EoRR follows and the peer may hold stale routes until sent again."
       },
       {
         "fix": "ze clear bgp rib out <peer> family <afi/safi>",
         "message": "The owner-excluded route replay failed for <count> destination(s) (<family>): overtaken row did not settle before the command deadline",
-        "why": "A captured sent row stayed overtaken when the 30 s budget ended, leaving the bracket open with no EoRR so the peer may hold stale routes until sent again."
+        "why": "One or more captured sent rows stayed overtaken when the 30 s budget ended (the first is named, the others are counted), leaving the bracket open with no EoRR so the peer may hold stale routes until sent again."
+      },
+      {
+        "fix": "ze clear bgp rib out <peer>",
+        "message": "The owner-excluded route replay failed for 1 destination (all families)",
+        "why": "Two or more families of one live destination failed and got no EoRR. The line of each family says what the destination was sent."
       },
       {
         "fix": "ze clear bgp rib out-excluding-owner owner <owner> [family <afi/safi>]",
         "message": "The owner-excluded route replay failed for <count> destinations (<family>)",
-        "why": "Two or more live destinations failed with brackets left open without EoRR; repeat the owner-excluded replay as typed."
+        "why": "Two or more live destinations failed and got no EoRR. The line of each destination says what it was sent; repeat the owner-excluded replay as typed."
       }
     ],
     "grammar": [
@@ -8987,7 +8992,903 @@
     "wire-method": "ze-addressgroup:clear"
   },
   {
+    "args": [
+      {
+        "description": "Assigned IPv4 or delegated IPv6 address.",
+        "mandatory": true,
+        "name": "assigned-address",
+        "short-help": "Assigned subscriber IP address.",
+        "type": "string"
+      },
+      {
+        "description": "RFC 2866 Acct-Terminate-Cause value (defaults to Admin Reset).",
+        "name": "cause",
+        "short-help": "RADIUS Acct-Terminate-Cause value.",
+        "type": "uint"
+      },
+      {
+        "description": "Operator reason logged with the teardown.",
+        "name": "reason",
+        "short-help": "Teardown reason.",
+        "type": "string"
+      }
+    ],
+    "description": "Disconnects the single live PPPoE session holding the assigned IP address:\nclear pppoe session address <ip> [cause <code>] [reason <text>].",
+    "grammar": [
+      {
+        "kind": "keyword",
+        "text": "clear"
+      },
+      {
+        "kind": "keyword",
+        "text": "pppoe"
+      },
+      {
+        "kind": "keyword",
+        "text": "session"
+      },
+      {
+        "kind": "keyword",
+        "text": "address"
+      },
+      {
+        "kind": "value",
+        "text": "assigned-address"
+      },
+      {
+        "kind": "option",
+        "text": "cause"
+      },
+      {
+        "kind": "option",
+        "text": "reason"
+      }
+    ],
+    "mode": "daemon",
+    "path": "clear pppoe session address",
+    "pipe-operations": [
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "global",
+        "description": "JSON output",
+        "name": "json",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "One JSON object per line",
+        "name": "ndjson",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render as table",
+        "name": "table",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Space-aligned columns",
+        "name": "text",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "YAML output",
+        "name": "yaml",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Dispatcher JSON, unformatted",
+        "name": "raw",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Flip rows and columns across the screen",
+        "name": "transpose",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render each item as a stacked vertical block",
+        "name": "vertical",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Keep horizontal columns without width-based flipping",
+        "name": "wide",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Disable paging",
+        "name": "no-more",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "when-streaming",
+        "class": "stream",
+        "description": "Append each update instead of replacing it, where the command keeps answering",
+        "name": "log",
+        "source": "generic"
+      },
+      {
+        "argument": "path",
+        "available": "always",
+        "class": "global",
+        "description": "Write the answer to a file",
+        "local-only": true,
+        "name": "save",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Show health and status fields",
+        "name": "status",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Show compact overview and totals",
+        "name": "summary",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Extract a nested object, list, or scalar value and re-root it",
+        "name": "get",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Expand nested structures up to depth N",
+        "name": "depth",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Expand all nested structures without a depth limit",
+        "name": "recursive",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Keep rows matching a field comparison",
+        "name": "where",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Keep the rows holding this text",
+        "name": "match",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Drop the rows holding this text",
+        "name": "exclude",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Sort rows by a field (ascending or desc)",
+        "name": "sort",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Count the rows",
+        "name": "count",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Take first N rows",
+        "name": "first",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Take last N rows",
+        "name": "last",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Answer with these fields, in this order",
+        "name": "select",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Drop these fields while keeping the rest",
+        "name": "hide",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "optional",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Bring the remaining columns back, in the command's order or a named one",
+        "name": "fill",
+        "overridable": true,
+        "source": "generic"
+      }
+    ],
+    "short-help": "Disconnect a PPPoE session by assigned IP address.",
+    "usage": "clear pppoe session address <assigned-address> [cause <cause>] [reason <reason>]",
+    "wire-method": "ze-l2tp:pppoe-clear-session-address"
+  },
+  {
+    "args": [
+      {
+        "description": "PPPoE session ID (1..65534 active sessions; RFC 2516 reserves 0).",
+        "mandatory": true,
+        "name": "session-id",
+        "short-help": "PPPoE session ID (1..65535).",
+        "type": "string"
+      },
+      {
+        "description": "Optional access interface name when multiple interfaces use the same SID.",
+        "name": "interface",
+        "short-help": "Access interface name.",
+        "type": "string"
+      },
+      {
+        "description": "RFC 2866 Acct-Terminate-Cause value (defaults to Admin Reset).",
+        "name": "cause",
+        "short-help": "RADIUS Acct-Terminate-Cause value.",
+        "type": "uint"
+      },
+      {
+        "description": "Operator reason logged with the teardown.",
+        "name": "reason",
+        "short-help": "Teardown reason.",
+        "type": "string"
+      }
+    ],
+    "description": "Disconnects the active PPPoE session matching the decimal session ID:\nclear pppoe session id <sid> [interface <name>] [cause <code>] [reason <text>].\nWhen multiple access interfaces share the same session ID, specify interface <name>.",
+    "grammar": [
+      {
+        "kind": "keyword",
+        "text": "clear"
+      },
+      {
+        "kind": "keyword",
+        "text": "pppoe"
+      },
+      {
+        "kind": "keyword",
+        "text": "session"
+      },
+      {
+        "kind": "keyword",
+        "text": "id"
+      },
+      {
+        "kind": "value",
+        "text": "session-id"
+      },
+      {
+        "kind": "option",
+        "text": "interface"
+      },
+      {
+        "kind": "option",
+        "text": "cause"
+      },
+      {
+        "kind": "option",
+        "text": "reason"
+      }
+    ],
+    "mode": "daemon",
+    "path": "clear pppoe session id",
+    "pipe-operations": [
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "global",
+        "description": "JSON output",
+        "name": "json",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "One JSON object per line",
+        "name": "ndjson",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render as table",
+        "name": "table",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Space-aligned columns",
+        "name": "text",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "YAML output",
+        "name": "yaml",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Dispatcher JSON, unformatted",
+        "name": "raw",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Flip rows and columns across the screen",
+        "name": "transpose",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render each item as a stacked vertical block",
+        "name": "vertical",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Keep horizontal columns without width-based flipping",
+        "name": "wide",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Disable paging",
+        "name": "no-more",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "when-streaming",
+        "class": "stream",
+        "description": "Append each update instead of replacing it, where the command keeps answering",
+        "name": "log",
+        "source": "generic"
+      },
+      {
+        "argument": "path",
+        "available": "always",
+        "class": "global",
+        "description": "Write the answer to a file",
+        "local-only": true,
+        "name": "save",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Show health and status fields",
+        "name": "status",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Show compact overview and totals",
+        "name": "summary",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Extract a nested object, list, or scalar value and re-root it",
+        "name": "get",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Expand nested structures up to depth N",
+        "name": "depth",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Expand all nested structures without a depth limit",
+        "name": "recursive",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Keep rows matching a field comparison",
+        "name": "where",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Keep the rows holding this text",
+        "name": "match",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Drop the rows holding this text",
+        "name": "exclude",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Sort rows by a field (ascending or desc)",
+        "name": "sort",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Count the rows",
+        "name": "count",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Take first N rows",
+        "name": "first",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Take last N rows",
+        "name": "last",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Answer with these fields, in this order",
+        "name": "select",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Drop these fields while keeping the rest",
+        "name": "hide",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "optional",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Bring the remaining columns back, in the command's order or a named one",
+        "name": "fill",
+        "overridable": true,
+        "source": "generic"
+      }
+    ],
+    "short-help": "Disconnect a PPPoE session by session ID.",
+    "usage": "clear pppoe session id <session-id> [interface <interface>] [cause <cause>] [reason <reason>]",
+    "wire-method": "ze-l2tp:pppoe-clear-session-id"
+  },
+  {
+    "args": [
+      {
+        "description": "Subscriber user name, matched byte for byte.",
+        "mandatory": true,
+        "name": "username",
+        "short-help": "Subscriber user name.",
+        "type": "string"
+      },
+      {
+        "description": "RFC 2866 Acct-Terminate-Cause value (defaults to Admin Reset).",
+        "name": "cause",
+        "short-help": "RADIUS Acct-Terminate-Cause value.",
+        "type": "uint"
+      },
+      {
+        "description": "Operator reason logged with the teardown.",
+        "name": "reason",
+        "short-help": "Teardown reason.",
+        "type": "string"
+      }
+    ],
+    "description": "Disconnects the single live PPPoE session matching username byte for byte:\nclear pppoe session user <username> [cause <code>] [reason <text>].",
+    "grammar": [
+      {
+        "kind": "keyword",
+        "text": "clear"
+      },
+      {
+        "kind": "keyword",
+        "text": "pppoe"
+      },
+      {
+        "kind": "keyword",
+        "text": "session"
+      },
+      {
+        "kind": "keyword",
+        "text": "user"
+      },
+      {
+        "kind": "value",
+        "text": "username"
+      },
+      {
+        "kind": "option",
+        "text": "cause"
+      },
+      {
+        "kind": "option",
+        "text": "reason"
+      }
+    ],
+    "mode": "daemon",
+    "path": "clear pppoe session user",
+    "pipe-operations": [
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "global",
+        "description": "JSON output",
+        "name": "json",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "One JSON object per line",
+        "name": "ndjson",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render as table",
+        "name": "table",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Space-aligned columns",
+        "name": "text",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "YAML output",
+        "name": "yaml",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Dispatcher JSON, unformatted",
+        "name": "raw",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Flip rows and columns across the screen",
+        "name": "transpose",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render each item as a stacked vertical block",
+        "name": "vertical",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Keep horizontal columns without width-based flipping",
+        "name": "wide",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Disable paging",
+        "name": "no-more",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "when-streaming",
+        "class": "stream",
+        "description": "Append each update instead of replacing it, where the command keeps answering",
+        "name": "log",
+        "source": "generic"
+      },
+      {
+        "argument": "path",
+        "available": "always",
+        "class": "global",
+        "description": "Write the answer to a file",
+        "local-only": true,
+        "name": "save",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Show health and status fields",
+        "name": "status",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Show compact overview and totals",
+        "name": "summary",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Extract a nested object, list, or scalar value and re-root it",
+        "name": "get",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Expand nested structures up to depth N",
+        "name": "depth",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Expand all nested structures without a depth limit",
+        "name": "recursive",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Keep rows matching a field comparison",
+        "name": "where",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Keep the rows holding this text",
+        "name": "match",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Drop the rows holding this text",
+        "name": "exclude",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Sort rows by a field (ascending or desc)",
+        "name": "sort",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Count the rows",
+        "name": "count",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Take first N rows",
+        "name": "first",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Take last N rows",
+        "name": "last",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Answer with these fields, in this order",
+        "name": "select",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Drop these fields while keeping the rest",
+        "name": "hide",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "optional",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Bring the remaining columns back, in the command's order or a named one",
+        "name": "fill",
+        "overridable": true,
+        "source": "generic"
+      }
+    ],
+    "short-help": "Disconnect a PPPoE session by user name.",
+    "usage": "clear pppoe session user <username> [cause <cause>] [reason <reason>]",
+    "wire-method": "ze-l2tp:pppoe-clear-session-user"
+  },
+  {
     "description": "Every IKE SA and its Child SAs are terminated, and the answer\ncounts them. Each tunnel whose config is still active WILL renegotiate.",
+    "failures": [
+      {
+        "fix": "show vpn ipsec | status",
+        "message": "ipsec engine not running",
+        "why": "the IKEv2 engine is not running, so IPsec security associations cannot be read or cleared; this is not an empty SA table. Configure vpn ipsec and commit to start it, or run show doctor if vpn ipsec is already configured"
+      }
+    ],
     "grammar": [
       {
         "kind": "keyword",
@@ -9261,6 +10162,13 @@
       }
     ],
     "description": "Only the named peer's SAs are terminated. A name that matches\nno configured peer is refused.",
+    "failures": [
+      {
+        "fix": "show vpn ipsec | status",
+        "message": "ipsec engine not running",
+        "why": "the IKEv2 engine is not running, so IPsec security associations cannot be read or cleared; this is not an empty SA table. Configure vpn ipsec and commit to start it, or run show doctor if vpn ipsec is already configured"
+      }
+    ],
     "grammar": [
       {
         "kind": "keyword",
@@ -18716,6 +19624,161 @@
     "task-support": "required",
     "usage": "monitor event",
     "wire-method": "ze-meta:event-monitor"
+  },
+  {
+    "answer-shape": "blob",
+    "args": [
+      {
+        "description": "A device cannot be named run, operate or help here; rename the device on the hub and on the device before a command can reach it.",
+        "mandatory": true,
+        "name": "name",
+        "short-help": "Managed device name",
+        "type": "string"
+      },
+      {
+        "description": "The command line to run on the managed device, passed as one argument. Quote multi-word lines or pipes so they are sent to the device.",
+        "mandatory": true,
+        "name": "line",
+        "short-help": "Command line to run on the device.",
+        "type": "string"
+      }
+    ],
+    "description": "Stream one read-only monitor command from the named managed device until stopped.",
+    "grammar": [
+      {
+        "kind": "keyword",
+        "text": "monitor"
+      },
+      {
+        "kind": "keyword",
+        "text": "fleet"
+      },
+      {
+        "kind": "keyword",
+        "text": "command"
+      },
+      {
+        "kind": "keyword",
+        "text": "device"
+      },
+      {
+        "kind": "value",
+        "text": "name"
+      },
+      {
+        "kind": "keyword",
+        "text": "run"
+      },
+      {
+        "kind": "value",
+        "text": "line"
+      }
+    ],
+    "mode": "read-only",
+    "path": "monitor fleet command device run",
+    "pipe-operations": [
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "global",
+        "description": "JSON output",
+        "name": "json",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "One JSON object per line",
+        "name": "ndjson",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render as table",
+        "name": "table",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Space-aligned columns",
+        "name": "text",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "YAML output",
+        "name": "yaml",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Dispatcher JSON, unformatted",
+        "name": "raw",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Flip rows and columns across the screen",
+        "name": "transpose",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render each item as a stacked vertical block",
+        "name": "vertical",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Keep horizontal columns without width-based flipping",
+        "name": "wide",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Disable paging",
+        "name": "no-more",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "when-streaming",
+        "class": "stream",
+        "description": "Append each update instead of replacing it, where the command keeps answering",
+        "name": "log",
+        "source": "generic"
+      },
+      {
+        "argument": "path",
+        "available": "always",
+        "class": "global",
+        "description": "Write the answer to a file",
+        "local-only": true,
+        "name": "save",
+        "source": "generic"
+      }
+    ],
+    "short-help": "Stream a monitor command on a managed device.",
+    "task-support": "required",
+    "usage": "monitor fleet command device <name> run <line>",
+    "wire-method": "ze-managed:monitor-fleet-command-device-run"
   },
   {
     "answer-shape": "tab",
@@ -28994,9 +30057,15 @@
         "name": "family",
         "short-help": "Address family, such as ipv4/flow",
         "type": "string"
+      },
+      {
+        "description": "Typed after the family. Given, only the routes at that stale level or above it are purged: level 2 leaves the routes that are still in their ordinary restart time. Absent, every stale route.",
+        "name": "level",
+        "short-help": "Lowest stale level to purge",
+        "type": "uint"
       }
     ],
-    "description": "Removes the routes of a peer still marked stale, as graceful restart does\nwhen the restart time runs out. The peer comes first, then an optional family.",
+    "description": "Removes the routes of a peer still marked stale, as graceful restart does\nwhen the restart time runs out. The peer comes first, then an optional family, then\nan optional stale level.",
     "grammar": [
       {
         "kind": "keyword",
@@ -29021,6 +30090,10 @@
       {
         "kind": "option",
         "text": "family"
+      },
+      {
+        "kind": "option",
+        "text": "level"
       }
     ],
     "mode": "daemon",
@@ -29261,7 +30334,7 @@
     ],
     "short-help": "Purge a peer's stale routes.",
     "task-support": "forbidden",
-    "usage": "request bgp rib purge-stale <peer> [family <family>]",
+    "usage": "request bgp rib purge-stale <peer> [family <family>] [level <level>]",
     "wire-method": "ze-bgp:rib-purge-stale"
   },
   {
@@ -38166,6 +39239,18 @@
       }
     ],
     "description": "Discard only this account's resumed session intent, preserving every other account and origin.",
+    "failures": [
+      {
+        "fix": "ze request config artifact key delete artifact <artifact> key file/active/<name>.change.<user>",
+        "message": "discarding all your changes takes away the entry <entry>, in which <user> changed settings, so nothing was discarded",
+        "why": "The change is not saved, or the change file of that user cannot be read. This command cannot ask you. The refusal lists the changes that would be lost, and one command for each file that holds them. Run its commands in their order, and then the same discard again. Nobody is told what they remove."
+      },
+      {
+        "fix": "ze request config artifact key delete artifact <artifact> key file/active/<name>.draft",
+        "message": "discarding all your changes takes away the entry <entry>, in which <user> changed settings, so nothing was discarded",
+        "why": "The change is in the saved draft, which holds the saved settings of every user. This command cannot ask you. The refusal lists the changes that would be lost, and one command for each file that holds them. Run its commands in their order, and then the same discard again. Nobody is told what they remove."
+      }
+    ],
     "grammar": [
       {
         "kind": "keyword",
@@ -43451,6 +44536,1157 @@
     "wire-method": "ze-config:data-restore"
   },
   {
+    "args": [
+      {
+        "description": "A device cannot be named run, operate or help here; rename the device on the hub and on the device before a command can reach it.",
+        "mandatory": true,
+        "name": "name",
+        "short-help": "Managed device name",
+        "type": "string"
+      },
+      {
+        "description": "The optional command prefix or path on the managed device to describe, passed as one argument. Omit to list top-level commands.",
+        "name": "line",
+        "short-help": "Optional command line on the device.",
+        "type": "string"
+      }
+    ],
+    "description": "Return the managed device's own help for an optional command prefix or command path. Answers its caller at once and opens no task.",
+    "grammar": [
+      {
+        "kind": "keyword",
+        "text": "request"
+      },
+      {
+        "kind": "keyword",
+        "text": "fleet"
+      },
+      {
+        "kind": "keyword",
+        "text": "command"
+      },
+      {
+        "kind": "keyword",
+        "text": "device"
+      },
+      {
+        "kind": "value",
+        "text": "name"
+      },
+      {
+        "kind": "keyword",
+        "text": "help"
+      },
+      {
+        "kind": "option",
+        "text": "line"
+      }
+    ],
+    "mode": "daemon",
+    "path": "request fleet command device help",
+    "pipe-operations": [
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "global",
+        "description": "JSON output",
+        "name": "json",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "One JSON object per line",
+        "name": "ndjson",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render as table",
+        "name": "table",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Space-aligned columns",
+        "name": "text",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "YAML output",
+        "name": "yaml",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Dispatcher JSON, unformatted",
+        "name": "raw",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Flip rows and columns across the screen",
+        "name": "transpose",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render each item as a stacked vertical block",
+        "name": "vertical",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Keep horizontal columns without width-based flipping",
+        "name": "wide",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Disable paging",
+        "name": "no-more",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "when-streaming",
+        "class": "stream",
+        "description": "Append each update instead of replacing it, where the command keeps answering",
+        "name": "log",
+        "source": "generic"
+      },
+      {
+        "argument": "path",
+        "available": "always",
+        "class": "global",
+        "description": "Write the answer to a file",
+        "local-only": true,
+        "name": "save",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Show health and status fields",
+        "name": "status",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Show compact overview and totals",
+        "name": "summary",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Extract a nested object, list, or scalar value and re-root it",
+        "name": "get",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Expand nested structures up to depth N",
+        "name": "depth",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Expand all nested structures without a depth limit",
+        "name": "recursive",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Keep rows matching a field comparison",
+        "name": "where",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Keep the rows holding this text",
+        "name": "match",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Drop the rows holding this text",
+        "name": "exclude",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Sort rows by a field (ascending or desc)",
+        "name": "sort",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Count the rows",
+        "name": "count",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Take first N rows",
+        "name": "first",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Take last N rows",
+        "name": "last",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Answer with these fields, in this order",
+        "name": "select",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Drop these fields while keeping the rest",
+        "name": "hide",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "optional",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Bring the remaining columns back, in the command's order or a named one",
+        "name": "fill",
+        "overridable": true,
+        "source": "generic"
+      }
+    ],
+    "short-help": "Show command help from a managed device.",
+    "usage": "request fleet command device <name> help [line <line>]",
+    "wire-method": "ze-managed:fleet-command-device-help"
+  },
+  {
+    "args": [
+      {
+        "description": "A device cannot be named run, operate or help here; rename the device on the hub and on the device before a command can reach it.",
+        "mandatory": true,
+        "name": "name",
+        "short-help": "Managed device name",
+        "type": "string"
+      },
+      {
+        "description": "The command line to run on the managed device, passed as one argument. Quote multi-word lines or pipes so they are sent to the device.",
+        "mandatory": true,
+        "name": "line",
+        "short-help": "Command line to run on the device.",
+        "type": "string"
+      }
+    ],
+    "description": "Run one state-changing command on the named managed device under the profile that device grants. Answers its caller at once and opens no task.",
+    "grammar": [
+      {
+        "kind": "keyword",
+        "text": "request"
+      },
+      {
+        "kind": "keyword",
+        "text": "fleet"
+      },
+      {
+        "kind": "keyword",
+        "text": "command"
+      },
+      {
+        "kind": "keyword",
+        "text": "device"
+      },
+      {
+        "kind": "value",
+        "text": "name"
+      },
+      {
+        "kind": "keyword",
+        "text": "operate"
+      },
+      {
+        "kind": "value",
+        "text": "line"
+      }
+    ],
+    "mode": "daemon",
+    "path": "request fleet command device operate",
+    "pipe-operations": [
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "global",
+        "description": "JSON output",
+        "name": "json",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "One JSON object per line",
+        "name": "ndjson",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render as table",
+        "name": "table",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Space-aligned columns",
+        "name": "text",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "YAML output",
+        "name": "yaml",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Dispatcher JSON, unformatted",
+        "name": "raw",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Flip rows and columns across the screen",
+        "name": "transpose",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render each item as a stacked vertical block",
+        "name": "vertical",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Keep horizontal columns without width-based flipping",
+        "name": "wide",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Disable paging",
+        "name": "no-more",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "when-streaming",
+        "class": "stream",
+        "description": "Append each update instead of replacing it, where the command keeps answering",
+        "name": "log",
+        "source": "generic"
+      },
+      {
+        "argument": "path",
+        "available": "always",
+        "class": "global",
+        "description": "Write the answer to a file",
+        "local-only": true,
+        "name": "save",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Show health and status fields",
+        "name": "status",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Show compact overview and totals",
+        "name": "summary",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Extract a nested object, list, or scalar value and re-root it",
+        "name": "get",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Expand nested structures up to depth N",
+        "name": "depth",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Expand all nested structures without a depth limit",
+        "name": "recursive",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Keep rows matching a field comparison",
+        "name": "where",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Keep the rows holding this text",
+        "name": "match",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Drop the rows holding this text",
+        "name": "exclude",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Sort rows by a field (ascending or desc)",
+        "name": "sort",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Count the rows",
+        "name": "count",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Take first N rows",
+        "name": "first",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Take last N rows",
+        "name": "last",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Answer with these fields, in this order",
+        "name": "select",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Drop these fields while keeping the rest",
+        "name": "hide",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "optional",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Bring the remaining columns back, in the command's order or a named one",
+        "name": "fill",
+        "overridable": true,
+        "source": "generic"
+      }
+    ],
+    "short-help": "Run an operational command on a managed device.",
+    "usage": "request fleet command device <name> operate <line>",
+    "wire-method": "ze-managed:fleet-command-device-operate"
+  },
+  {
+    "args": [
+      {
+        "description": "A device cannot be named run, operate or help here; rename the device on the hub and on the device before a command can reach it.",
+        "mandatory": true,
+        "name": "name",
+        "short-help": "Managed device name",
+        "type": "string"
+      },
+      {
+        "description": "The command line to run on the managed device, passed as one argument. Quote multi-word lines or pipes so they are sent to the device.",
+        "mandatory": true,
+        "name": "line",
+        "short-help": "Command line to run on the device.",
+        "type": "string"
+      }
+    ],
+    "description": "Run one read-only command on the named managed device and return its typed data. Answers its caller at once and opens no task.",
+    "grammar": [
+      {
+        "kind": "keyword",
+        "text": "request"
+      },
+      {
+        "kind": "keyword",
+        "text": "fleet"
+      },
+      {
+        "kind": "keyword",
+        "text": "command"
+      },
+      {
+        "kind": "keyword",
+        "text": "device"
+      },
+      {
+        "kind": "value",
+        "text": "name"
+      },
+      {
+        "kind": "keyword",
+        "text": "run"
+      },
+      {
+        "kind": "value",
+        "text": "line"
+      }
+    ],
+    "mode": "daemon",
+    "path": "request fleet command device run",
+    "pipe-operations": [
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "global",
+        "description": "JSON output",
+        "name": "json",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "One JSON object per line",
+        "name": "ndjson",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render as table",
+        "name": "table",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Space-aligned columns",
+        "name": "text",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "YAML output",
+        "name": "yaml",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Dispatcher JSON, unformatted",
+        "name": "raw",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Flip rows and columns across the screen",
+        "name": "transpose",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render each item as a stacked vertical block",
+        "name": "vertical",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Keep horizontal columns without width-based flipping",
+        "name": "wide",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Disable paging",
+        "name": "no-more",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "when-streaming",
+        "class": "stream",
+        "description": "Append each update instead of replacing it, where the command keeps answering",
+        "name": "log",
+        "source": "generic"
+      },
+      {
+        "argument": "path",
+        "available": "always",
+        "class": "global",
+        "description": "Write the answer to a file",
+        "local-only": true,
+        "name": "save",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Show health and status fields",
+        "name": "status",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Show compact overview and totals",
+        "name": "summary",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Extract a nested object, list, or scalar value and re-root it",
+        "name": "get",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Expand nested structures up to depth N",
+        "name": "depth",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Expand all nested structures without a depth limit",
+        "name": "recursive",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Keep rows matching a field comparison",
+        "name": "where",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Keep the rows holding this text",
+        "name": "match",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Drop the rows holding this text",
+        "name": "exclude",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Sort rows by a field (ascending or desc)",
+        "name": "sort",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Count the rows",
+        "name": "count",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Take first N rows",
+        "name": "first",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Take last N rows",
+        "name": "last",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Answer with these fields, in this order",
+        "name": "select",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Drop these fields while keeping the rest",
+        "name": "hide",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "optional",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Bring the remaining columns back, in the command's order or a named one",
+        "name": "fill",
+        "overridable": true,
+        "source": "generic"
+      }
+    ],
+    "short-help": "Run a read-only command on a managed device.",
+    "usage": "request fleet command device <name> run <line>",
+    "wire-method": "ze-managed:fleet-command-device-run"
+  },
+  {
+    "args": [
+      {
+        "description": "A label selector (key=value) matching declared managed devices on this hub.",
+        "mandatory": true,
+        "name": "label",
+        "short-help": "Device label selector (key=value).",
+        "type": "string"
+      },
+      {
+        "description": "The command line to run on the managed device, passed as one argument. Quote multi-word lines or pipes so they are sent to the device.",
+        "mandatory": true,
+        "name": "line",
+        "short-help": "Command line to run on the device.",
+        "type": "string"
+      }
+    ],
+    "description": "Run one read-only command on each authorized managed device carrying the named label and return one result per device.",
+    "grammar": [
+      {
+        "kind": "keyword",
+        "text": "request"
+      },
+      {
+        "kind": "keyword",
+        "text": "fleet"
+      },
+      {
+        "kind": "keyword",
+        "text": "command"
+      },
+      {
+        "kind": "keyword",
+        "text": "label"
+      },
+      {
+        "kind": "value",
+        "text": "label"
+      },
+      {
+        "kind": "keyword",
+        "text": "run"
+      },
+      {
+        "kind": "value",
+        "text": "line"
+      }
+    ],
+    "mode": "daemon",
+    "path": "request fleet command label run",
+    "pipe-operations": [
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "global",
+        "description": "JSON output",
+        "name": "json",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "One JSON object per line",
+        "name": "ndjson",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render as table",
+        "name": "table",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Space-aligned columns",
+        "name": "text",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "YAML output",
+        "name": "yaml",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Dispatcher JSON, unformatted",
+        "name": "raw",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Flip rows and columns across the screen",
+        "name": "transpose",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render each item as a stacked vertical block",
+        "name": "vertical",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Keep horizontal columns without width-based flipping",
+        "name": "wide",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Disable paging",
+        "name": "no-more",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "when-streaming",
+        "class": "stream",
+        "description": "Append each update instead of replacing it, where the command keeps answering",
+        "name": "log",
+        "source": "generic"
+      },
+      {
+        "argument": "path",
+        "available": "always",
+        "class": "global",
+        "description": "Write the answer to a file",
+        "local-only": true,
+        "name": "save",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Show health and status fields",
+        "name": "status",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Show compact overview and totals",
+        "name": "summary",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Extract a nested object, list, or scalar value and re-root it",
+        "name": "get",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Expand nested structures up to depth N",
+        "name": "depth",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Expand all nested structures without a depth limit",
+        "name": "recursive",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Keep rows matching a field comparison",
+        "name": "where",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Keep the rows holding this text",
+        "name": "match",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Drop the rows holding this text",
+        "name": "exclude",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Sort rows by a field (ascending or desc)",
+        "name": "sort",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Count the rows",
+        "name": "count",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Take first N rows",
+        "name": "first",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Take last N rows",
+        "name": "last",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Answer with these fields, in this order",
+        "name": "select",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Drop these fields while keeping the rest",
+        "name": "hide",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "optional",
+        "available": "with-rows",
+        "class": "data",
+        "description": "Bring the remaining columns back, in the command's order or a named one",
+        "name": "fill",
+        "overridable": true,
+        "source": "generic"
+      }
+    ],
+    "short-help": "Run a read-only command on a labeled group of devices.",
+    "usage": "request fleet command label <label> run <line>",
+    "wire-method": "ze-managed:fleet-command-label-run"
+  },
+  {
     "description": "Stores the managed flag as false, then ends the hub connection of a\ndaemon that started managed, and answers once that connection has\nended. A configuration the device was applying is applied first.\nThe device keeps the configuration it runs, and its hub can no\nlonger change it. The command needs no hub and no connection, and\ntakes no argument. With no daemon running, ze request fleet disable\nstores the flag, and the next ze start follows it.",
     "grammar": [
       {
@@ -44260,6 +46496,401 @@
     "short-help": "Rejoin the fleet: follow the hub again.",
     "usage": "request fleet enable",
     "wire-method": "ze-managed:fleet-enable"
+  },
+  {
+    "answer-shape": "doc",
+    "args": [
+      {
+        "description": "Fleet task identifier (task-<n> or task-x<32 hex>).",
+        "mandatory": true,
+        "name": "id",
+        "short-help": "Fleet task identifier.",
+        "type": "string"
+      }
+    ],
+    "column-orders": [
+      [
+        "id",
+        "state",
+        "canceled",
+        "devices"
+      ]
+    ],
+    "description": "Stops outstanding active work for a cancellable fleet task across authorized devices while keeping completed targets' results.",
+    "grammar": [
+      {
+        "kind": "keyword",
+        "text": "request"
+      },
+      {
+        "kind": "keyword",
+        "text": "fleet"
+      },
+      {
+        "kind": "keyword",
+        "text": "task"
+      },
+      {
+        "kind": "keyword",
+        "text": "id"
+      },
+      {
+        "kind": "value",
+        "text": "id"
+      },
+      {
+        "kind": "keyword",
+        "text": "cancel"
+      }
+    ],
+    "mode": "daemon",
+    "path": "request fleet task id cancel",
+    "pipe-operations": [
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "global",
+        "description": "JSON output",
+        "name": "json",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "One JSON object per line",
+        "name": "ndjson",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render as table",
+        "name": "table",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Space-aligned columns",
+        "name": "text",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "YAML output",
+        "name": "yaml",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Dispatcher JSON, unformatted",
+        "name": "raw",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Flip rows and columns across the screen",
+        "name": "transpose",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render each item as a stacked vertical block",
+        "name": "vertical",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Keep horizontal columns without width-based flipping",
+        "name": "wide",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Disable paging",
+        "name": "no-more",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "when-streaming",
+        "class": "stream",
+        "description": "Append each update instead of replacing it, where the command keeps answering",
+        "name": "log",
+        "source": "generic"
+      },
+      {
+        "argument": "path",
+        "available": "always",
+        "class": "global",
+        "description": "Write the answer to a file",
+        "local-only": true,
+        "name": "save",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Show health and status fields",
+        "name": "status",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Show compact overview and totals",
+        "name": "summary",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Extract a nested object, list, or scalar value and re-root it",
+        "name": "get",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Expand nested structures up to depth N",
+        "name": "depth",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Expand all nested structures without a depth limit",
+        "name": "recursive",
+        "overridable": true,
+        "source": "generic"
+      }
+    ],
+    "short-help": "Cancel outstanding work for a fleet task.",
+    "usage": "request fleet task id <id> cancel",
+    "wire-method": "ze-managed:fleet-task-cancel"
+  },
+  {
+    "answer-shape": "doc",
+    "args": [
+      {
+        "description": "Fleet task identifier (task-<n> or task-x<32 hex>).",
+        "mandatory": true,
+        "name": "id",
+        "short-help": "Fleet task identifier.",
+        "type": "string"
+      }
+    ],
+    "column-orders": [
+      [
+        "id",
+        "retry-of",
+        "state",
+        "retried",
+        "devices",
+        "left-out",
+        "covered-by"
+      ]
+    ],
+    "description": "Starts a linked retry task over the original failed or unknown targets after checking per-device rights and preconditions.",
+    "grammar": [
+      {
+        "kind": "keyword",
+        "text": "request"
+      },
+      {
+        "kind": "keyword",
+        "text": "fleet"
+      },
+      {
+        "kind": "keyword",
+        "text": "task"
+      },
+      {
+        "kind": "keyword",
+        "text": "id"
+      },
+      {
+        "kind": "value",
+        "text": "id"
+      },
+      {
+        "kind": "keyword",
+        "text": "retry"
+      }
+    ],
+    "mode": "daemon",
+    "path": "request fleet task id retry",
+    "pipe-operations": [
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "global",
+        "description": "JSON output",
+        "name": "json",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "One JSON object per line",
+        "name": "ndjson",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render as table",
+        "name": "table",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Space-aligned columns",
+        "name": "text",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "YAML output",
+        "name": "yaml",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Dispatcher JSON, unformatted",
+        "name": "raw",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Flip rows and columns across the screen",
+        "name": "transpose",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render each item as a stacked vertical block",
+        "name": "vertical",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Keep horizontal columns without width-based flipping",
+        "name": "wide",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Disable paging",
+        "name": "no-more",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "when-streaming",
+        "class": "stream",
+        "description": "Append each update instead of replacing it, where the command keeps answering",
+        "name": "log",
+        "source": "generic"
+      },
+      {
+        "argument": "path",
+        "available": "always",
+        "class": "global",
+        "description": "Write the answer to a file",
+        "local-only": true,
+        "name": "save",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Show health and status fields",
+        "name": "status",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Show compact overview and totals",
+        "name": "summary",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Extract a nested object, list, or scalar value and re-root it",
+        "name": "get",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Expand nested structures up to depth N",
+        "name": "depth",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Expand all nested structures without a depth limit",
+        "name": "recursive",
+        "overridable": true,
+        "source": "generic"
+      }
+    ],
+    "short-help": "Retry failed targets of a fleet task.",
+    "usage": "request fleet task id <id> retry",
+    "wire-method": "ze-managed:fleet-task-retry"
   },
   {
     "description": "Ze writes every goroutine stack through the daemon logger at warning\nlevel, with a 1 MB buffer, and then stops the way 'request shutdown' does,\nstop drain included. Use it where a daemon is stuck and the stacks are the\nevidence.",
@@ -66571,10 +69202,11 @@
         "peers-held",
         "peers-converged",
         "max-delay-seconds",
+        "max-delay-default",
         "establish-wait-seconds"
       ]
     ],
-    "description": "The command takes no argument, because the hold belongs to the speaker and not to a\npeer. configured says an operator set bgp update-delay max-delay. holding says this speaker is withholding its\nfirst advertisement right now, and released says the hold has ended. reason names the condition that ended it:\nconverged, establish-wait or max-delay. expected-peers, peers-held and peers-converged say what the hold is\nstill waiting for, so you can name the neighbor that has not finished. Read this command when a speaker has come\nup and advertised nothing: it separates a hold that is working from a daemon that is wedged.",
+    "description": "The command takes no argument, because the hold belongs to a network instance and\nnot to a peer. This is the hold of the default instance, and show network instance NAME bgp update-delay answers the\none of NAME. configured says an operator set bgp update-delay max-delay. max-delay-default says the hold runs with the\ndefault bound of 120 seconds, because BGP restarted, a peer has graceful restart and no max-delay is set. holding says\nthis instance is withholding its first advertisement right now, and released says the hold has ended. reason names the condition that ended it:\nconverged, establish-wait, max-delay, or selection-not-reported when no plugin said in time that the routes are\nselected. While every expected peer has converged and holding is still true, Ze waits for that selection. establish-wait-seconds is 0 when establish-wait cannot end the hold, as after a\nrestart with graceful restart. expected-peers, peers-held and peers-converged say what the hold is\nstill waiting for, so you can name the neighbor that has not finished. Read this command when a speaker has come\nup and advertised nothing: it separates a hold that is working from a daemon that is wedged.",
     "grammar": [
       {
         "kind": "keyword",
@@ -68464,7 +71096,7 @@
     "answer-shape": "tab",
     "args": [
       {
-        "description": "The text typed so far: every word after complete, or after the keyword\npartial, joined by one space. No word in it is read as a keyword. Write args\nfirst to complete an argument of the command named after it.",
+        "description": "The text typed so far: every word after complete, or after the keyword\npartial, joined by one space. No word in it is read as a keyword. Write args\nfirst to complete an argument or a path value of the command named after it; the\ncommand name can hold path values written in the invocation grammar or stop at a\nkeyword that awaits a path value.",
         "mandatory": true,
         "name": "partial",
         "short-help": "Partial command text",
@@ -87131,7 +89763,10 @@
         "revert-offered",
         "chain-hash",
         "chain-state",
-        "last-resync"
+        "last-resync",
+        "relay-grant",
+        "relay-profile",
+        "relay-held"
       ]
     ],
     "description": "Reports whether this device is managed and frozen, the hub its\nconfiguration declares, the hash of the last configuration the hub\ngave it (the baseline), the hash of the configuration it runs, and\nwhether the two differ. It reads the store and changes nothing, so\nze show fleet answers with no daemon too, and the answer says\nwhether a running daemon gave it. Use | status for the full status\ndocument or | summary for a compact overview.",
@@ -87297,7 +89932,8 @@
       "devices",
       "divergence",
       "health",
-      "sample"
+      "sample",
+      "task"
     ],
     "usage": "show fleet",
     "wire-method": "ze-managed:show-fleet"
@@ -87904,6 +90540,11 @@
     "answer-shape": "tab",
     "column-orders": [
       [
+        "has-more",
+        "cursor",
+        "entries"
+      ],
+      [
         "seq",
         "event-time",
         "receipt-time",
@@ -87919,7 +90560,7 @@
         "metadata"
       ]
     ],
-    "description": "Show centralized hub-side fleet audit entries newest first across authorized managed devices. Narrow entries with | limit device/type/since/until.",
+    "description": "Show centralized hub-side fleet audit entries newest first across authorized managed devices. Narrow entries with | limit actor/device/outcome/since/task/type/until, page with | first <N> and | limit cursor <cursor>, and count every match with | count.",
     "grammar": [
       {
         "kind": "keyword",
@@ -87936,6 +90577,508 @@
     ],
     "mode": "read-only",
     "path": "show fleet audit",
+    "pipe-operations": [
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "global",
+        "description": "JSON output",
+        "name": "json",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "One JSON object per line",
+        "name": "ndjson",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render as table",
+        "name": "table",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Space-aligned columns",
+        "name": "text",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "YAML output",
+        "name": "yaml",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Dispatcher JSON, unformatted",
+        "name": "raw",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Flip rows and columns across the screen",
+        "name": "transpose",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render each item as a stacked vertical block",
+        "name": "vertical",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Keep horizontal columns without width-based flipping",
+        "name": "wide",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Disable paging",
+        "name": "no-more",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "when-streaming",
+        "class": "stream",
+        "description": "Append each update instead of replacing it, where the command keeps answering",
+        "name": "log",
+        "source": "generic"
+      },
+      {
+        "argument": "path",
+        "available": "always",
+        "class": "global",
+        "description": "Write the answer to a file",
+        "local-only": true,
+        "name": "save",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Show health and status fields",
+        "name": "status",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Show compact overview and totals",
+        "name": "summary",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Extract a nested object, list, or scalar value and re-root it",
+        "name": "get",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Expand nested structures up to depth N",
+        "name": "depth",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Expand all nested structures without a depth limit",
+        "name": "recursive",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Keep rows matching a field comparison",
+        "name": "where",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Keep the rows holding this text",
+        "name": "match",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Drop the rows holding this text",
+        "name": "exclude",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Sort rows by a field (ascending or desc)",
+        "name": "sort",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Count every matching fleet audit entry, not one page of them",
+        "name": "count",
+        "source": "override"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Limit fleet audit entries returned per page (1 to 1000)",
+        "name": "first",
+        "source": "override"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Take last N rows",
+        "name": "last",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "always",
+        "class": "data",
+        "description": "Answer with these fields, in this order",
+        "name": "select",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "always",
+        "class": "data",
+        "description": "Drop these fields while keeping the rest",
+        "name": "hide",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "data",
+        "description": "Bring the remaining columns back, in the command's order or a named one",
+        "name": "fill",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "description": "Narrow fleet audit entries by actor, cursor, device, outcome, since, type, or until",
+        "keys": [
+          "actor",
+          "cursor",
+          "device",
+          "outcome",
+          "since",
+          "task",
+          "type",
+          "until"
+        ],
+        "name": "limit",
+        "source": "command"
+      }
+    ],
+    "short-help": "Show centralized fleet audit log entries.",
+    "usage": "show fleet audit",
+    "wire-method": "ze-managed:show-fleet-audit"
+  },
+  {
+    "address-fields": [
+      "source-address"
+    ],
+    "answer-shape": "doc",
+    "column-orders": [
+      [
+        "name",
+        "connected",
+        "config-state",
+        "labels",
+        "hub-version",
+        "device-version",
+        "running-version",
+        "last-fetch",
+        "last-fetch-result",
+        "connected-since",
+        "last-seen",
+        "source-address",
+        "ever-connected",
+        "diverged",
+        "removed",
+        "unreadable",
+        "relay-grant",
+        "relay-profile",
+        "first-connected",
+        "last-ack",
+        "ack-version",
+        "ack-result",
+        "ack-error",
+        "last-fetch-error",
+        "persisted",
+        "removed-at"
+      ]
+    ],
+    "description": "Show one managed device's connection and configuration history on this hub. Narrow to a device with | limit name <name>.",
+    "grammar": [
+      {
+        "kind": "keyword",
+        "text": "show"
+      },
+      {
+        "kind": "keyword",
+        "text": "fleet"
+      },
+      {
+        "kind": "keyword",
+        "text": "device"
+      }
+    ],
+    "mode": "read-only",
+    "path": "show fleet device",
+    "pipe-operations": [
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "global",
+        "description": "JSON output",
+        "name": "json",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "One JSON object per line",
+        "name": "ndjson",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render as table",
+        "name": "table",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Space-aligned columns",
+        "name": "text",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "YAML output",
+        "name": "yaml",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Dispatcher JSON, unformatted",
+        "name": "raw",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Flip rows and columns across the screen",
+        "name": "transpose",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render each item as a stacked vertical block",
+        "name": "vertical",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Keep horizontal columns without width-based flipping",
+        "name": "wide",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Disable paging",
+        "name": "no-more",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "when-streaming",
+        "class": "stream",
+        "description": "Append each update instead of replacing it, where the command keeps answering",
+        "name": "log",
+        "source": "generic"
+      },
+      {
+        "argument": "path",
+        "available": "always",
+        "class": "global",
+        "description": "Write the answer to a file",
+        "local-only": true,
+        "name": "save",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Show health and status fields",
+        "name": "status",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Show compact overview and totals",
+        "name": "summary",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Extract a nested object, list, or scalar value and re-root it",
+        "name": "get",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Expand nested structures up to depth N",
+        "name": "depth",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Expand all nested structures without a depth limit",
+        "name": "recursive",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "description": "Select one managed device by name",
+        "keys": [
+          "name"
+        ],
+        "name": "limit",
+        "source": "command"
+      }
+    ],
+    "short-help": "Show one managed device by name (use | limit name <name>).",
+    "subcommands": [
+      "health",
+      "inventory"
+    ],
+    "usage": "show fleet device",
+    "wire-method": "ze-managed:fleet-device"
+  },
+  {
+    "answer-shape": "tab",
+    "column-orders": [
+      [
+        "name",
+        "connected",
+        "reported",
+        "status",
+        "received-at",
+        "checked-at",
+        "components",
+        "removed"
+      ]
+    ],
+    "description": "List the latest component health that each managed device reported, one row for each device you may read, with its overall status and per-component results, and status not-reported when the hub received none. A device the hub only remembers is marked removed. Narrow to one device with | limit name <name>.",
+    "grammar": [
+      {
+        "kind": "keyword",
+        "text": "show"
+      },
+      {
+        "kind": "keyword",
+        "text": "fleet"
+      },
+      {
+        "kind": "keyword",
+        "text": "device"
+      },
+      {
+        "kind": "keyword",
+        "text": "health"
+      }
+    ],
+    "mode": "read-only",
+    "path": "show fleet device health",
     "pipe-operations": [
       {
         "argument": "optional",
@@ -88172,216 +91315,6 @@
       {
         "argument": "text",
         "available": "always",
-        "description": "Narrow fleet audit entries by device, since, type, or until",
-        "keys": [
-          "device",
-          "since",
-          "type",
-          "until"
-        ],
-        "name": "limit",
-        "source": "command"
-      }
-    ],
-    "short-help": "Show centralized fleet audit log entries.",
-    "usage": "show fleet audit",
-    "wire-method": "ze-managed:show-fleet-audit"
-  },
-  {
-    "address-fields": [
-      "source-address"
-    ],
-    "answer-shape": "doc",
-    "column-orders": [
-      [
-        "name",
-        "connected",
-        "config-state",
-        "labels",
-        "hub-version",
-        "device-version",
-        "last-fetch",
-        "last-fetch-result",
-        "connected-since",
-        "last-seen",
-        "source-address",
-        "ever-connected",
-        "diverged",
-        "removed",
-        "first-connected",
-        "last-ack",
-        "ack-version",
-        "ack-result",
-        "ack-error",
-        "last-fetch-error",
-        "persisted",
-        "unreadable",
-        "removed-at"
-      ]
-    ],
-    "description": "Show one managed device's connection and configuration history on this hub. Narrow to a device with | limit name <name>.",
-    "grammar": [
-      {
-        "kind": "keyword",
-        "text": "show"
-      },
-      {
-        "kind": "keyword",
-        "text": "fleet"
-      },
-      {
-        "kind": "keyword",
-        "text": "device"
-      }
-    ],
-    "mode": "read-only",
-    "path": "show fleet device",
-    "pipe-operations": [
-      {
-        "argument": "optional",
-        "available": "always",
-        "class": "global",
-        "description": "JSON output",
-        "name": "json",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "One JSON object per line",
-        "name": "ndjson",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "Render as table",
-        "name": "table",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "Space-aligned columns",
-        "name": "text",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "YAML output",
-        "name": "yaml",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "Dispatcher JSON, unformatted",
-        "name": "raw",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "Flip rows and columns across the screen",
-        "name": "transpose",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "Render each item as a stacked vertical block",
-        "name": "vertical",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "Keep horizontal columns without width-based flipping",
-        "name": "wide",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "Disable paging",
-        "name": "no-more",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "when-streaming",
-        "class": "stream",
-        "description": "Append each update instead of replacing it, where the command keeps answering",
-        "name": "log",
-        "source": "generic"
-      },
-      {
-        "argument": "path",
-        "available": "always",
-        "class": "global",
-        "description": "Write the answer to a file",
-        "local-only": true,
-        "name": "save",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "data",
-        "description": "Show health and status fields",
-        "name": "status",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "data",
-        "description": "Show compact overview and totals",
-        "name": "summary",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "text",
-        "available": "always",
-        "class": "data",
-        "description": "Extract a nested object, list, or scalar value and re-root it",
-        "name": "get",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "count",
-        "available": "always",
-        "class": "data",
-        "description": "Expand nested structures up to depth N",
-        "name": "depth",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "data",
-        "description": "Expand all nested structures without a depth limit",
-        "name": "recursive",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "text",
-        "available": "always",
         "description": "Select one managed device by name",
         "keys": [
           "name"
@@ -88390,208 +91323,12 @@
         "source": "command"
       }
     ],
-    "short-help": "Show one managed device by name (use | limit name <name>).",
-    "subcommands": [
-      "health",
-      "inventory"
-    ],
-    "usage": "show fleet device",
-    "wire-method": "ze-managed:fleet-device"
-  },
-  {
-    "answer-shape": "doc",
-    "column-orders": [
-      [
-        "name",
-        "connected",
-        "reported",
-        "status",
-        "received-at",
-        "checked-at",
-        "components"
-      ]
-    ],
-    "description": "Show one managed device's latest reported component health status and per-component results, or report that none has been received. Narrow to a device with | limit name <name>.",
-    "grammar": [
-      {
-        "kind": "keyword",
-        "text": "show"
-      },
-      {
-        "kind": "keyword",
-        "text": "fleet"
-      },
-      {
-        "kind": "keyword",
-        "text": "device"
-      },
-      {
-        "kind": "keyword",
-        "text": "health"
-      }
-    ],
-    "mode": "read-only",
-    "path": "show fleet device health",
-    "pipe-operations": [
-      {
-        "argument": "optional",
-        "available": "always",
-        "class": "global",
-        "description": "JSON output",
-        "name": "json",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "One JSON object per line",
-        "name": "ndjson",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "Render as table",
-        "name": "table",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "Space-aligned columns",
-        "name": "text",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "YAML output",
-        "name": "yaml",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "Dispatcher JSON, unformatted",
-        "name": "raw",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "Flip rows and columns across the screen",
-        "name": "transpose",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "Render each item as a stacked vertical block",
-        "name": "vertical",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "Keep horizontal columns without width-based flipping",
-        "name": "wide",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "global",
-        "description": "Disable paging",
-        "name": "no-more",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "when-streaming",
-        "class": "stream",
-        "description": "Append each update instead of replacing it, where the command keeps answering",
-        "name": "log",
-        "source": "generic"
-      },
-      {
-        "argument": "path",
-        "available": "always",
-        "class": "global",
-        "description": "Write the answer to a file",
-        "local-only": true,
-        "name": "save",
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "data",
-        "description": "Show health and status fields",
-        "name": "status",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "data",
-        "description": "Show compact overview and totals",
-        "name": "summary",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "text",
-        "available": "always",
-        "class": "data",
-        "description": "Extract a nested object, list, or scalar value and re-root it",
-        "name": "get",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "count",
-        "available": "always",
-        "class": "data",
-        "description": "Expand nested structures up to depth N",
-        "name": "depth",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "none",
-        "available": "always",
-        "class": "data",
-        "description": "Expand all nested structures without a depth limit",
-        "name": "recursive",
-        "overridable": true,
-        "source": "generic"
-      },
-      {
-        "argument": "text",
-        "available": "always",
-        "description": "Select one managed device by name",
-        "keys": [
-          "name"
-        ],
-        "name": "limit",
-        "source": "command"
-      }
-    ],
-    "short-help": "Show one managed device's reported component health (use | limit name <name>).",
+    "short-help": "List the component health each managed device reported to this hub.",
     "usage": "show fleet device health",
     "wire-method": "ze-managed:fleet-device-health"
   },
   {
-    "answer-shape": "doc",
+    "answer-shape": "tab",
     "column-orders": [
       [
         "name",
@@ -88607,10 +91344,11 @@
         "nic",
         "memory",
         "storage",
-        "dmi"
+        "dmi",
+        "removed"
       ]
     ],
-    "description": "Show one managed device's latest reported hardware and software inventory, or report that none has been received. Narrow to a device with | limit name <name>.",
+    "description": "List the latest hardware and software inventory that each managed device reported, one row for each device you may read, with status not-reported when the hub received none. A device the hub only remembers is marked removed. Narrow to one device with | limit name <name>.",
     "grammar": [
       {
         "kind": "keyword",
@@ -88777,6 +91515,96 @@
       {
         "argument": "text",
         "available": "always",
+        "class": "data",
+        "description": "Keep rows matching a field comparison",
+        "name": "where",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Keep the rows holding this text",
+        "name": "match",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Drop the rows holding this text",
+        "name": "exclude",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Sort rows by a field (ascending or desc)",
+        "name": "sort",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Count the rows",
+        "name": "count",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Take first N rows",
+        "name": "first",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Take last N rows",
+        "name": "last",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "always",
+        "class": "data",
+        "description": "Answer with these fields, in this order",
+        "name": "select",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "always",
+        "class": "data",
+        "description": "Drop these fields while keeping the rest",
+        "name": "hide",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "data",
+        "description": "Bring the remaining columns back, in the command's order or a named one",
+        "name": "fill",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
         "description": "Select one managed device by name",
         "keys": [
           "name"
@@ -88785,7 +91613,7 @@
         "source": "command"
       }
     ],
-    "short-help": "Show one managed device's reported inventory (use | limit name <name>).",
+    "short-help": "List the inventory each managed device reported to this hub.",
     "usage": "show fleet device inventory",
     "wire-method": "ze-managed:fleet-device-inventory"
   },
@@ -88802,6 +91630,7 @@
         "labels",
         "hub-version",
         "device-version",
+        "running-version",
         "last-fetch",
         "last-fetch-result",
         "connected-since",
@@ -88809,7 +91638,10 @@
         "source-address",
         "ever-connected",
         "diverged",
-        "removed"
+        "removed",
+        "unreadable",
+        "relay-grant",
+        "relay-profile"
       ]
     ],
     "description": "List the devices this hub declares or remembers.",
@@ -90051,10 +92883,12 @@
         "gap",
         "contributors",
         "missing",
+        "whole-period",
+        "part-period",
         "labels"
       ]
     ],
-    "description": "Show dual-resolution metric history series across authorized managed devices over a half-open UTC time range, preserving offline gaps, bucket coverage, weighted averages, and exact aligned peaks. Narrow or fold observations with | limit device/label/figure/from/until, | reduce, and | points.",
+    "description": "Show dual-resolution metric history series across authorized managed devices over a half-open UTC time range, preserving offline gaps, bucket coverage, weighted set sums, whole-period/part-period counts, and exact aligned peaks. Narrow or fold observations with | limit declared/device/figure/from/label/label-absent/until/version, | reduce, and | points <N>. On | reduce, periods are widened to whole UTC sampling slots (using the longest interval in range across the 1-day seam) and points is a ceiling; sums and ratios forgive one missed slot of K active slots and weight fewer by k/K, max is omitted whenever any active minute lacks a contributor, and whole-period counts devices present in at least S-1 of S slots including empty ones. What stays inexact: partial or missing devices can lower totals, one forgiven slot can raise a total, and jitter near slot edges can leave two missed slots. Known limits L-1..L-6: L-1 a device whose config fetch fails after interval shrink keeps sending at its old rate and reads low with partial marks until updated; L-2 turning sampling off after hourly samples can cut the first/last period inside an hourly slot; L-3 single-slot periods cannot forgive a missed slot; L-4 long-offline, silent, or newly added declared devices keep the partial mark active; L-5 a range spanning a lowered hourly interval uses hourly slots and can mask outages under three hours; L-6 samples from before upgrading lack saved earlier intervals and can read low with partial marks until they expire.",
     "grammar": [
       {
         "kind": "keyword",
@@ -90311,13 +93145,16 @@
       {
         "argument": "text",
         "available": "always",
-        "description": "Narrow series observations by device, figure, from, label, or until",
+        "description": "Narrow series observations by declared, device, figure, from, label, label-absent, until, or version",
         "keys": [
+          "declared",
           "device",
           "figure",
           "from",
           "label",
-          "until"
+          "label-absent",
+          "until",
+          "version"
         ],
         "name": "limit",
         "source": "command"
@@ -90325,14 +93162,14 @@
       {
         "argument": "count",
         "available": "always",
-        "description": "Limit each series to at most N points (1 to 2112)",
+        "description": "Ceiling on output points (1 to 2112): set periods widen to whole UTC sampling slots using the longest interval in range across the 1-day seam, and single-device native slots group by equal time windows across the seam",
         "name": "points",
         "source": "command"
       },
       {
         "argument": "none",
         "available": "always",
-        "description": "Fold matching devices per figure and UTC slot",
+        "description": "Fold matching devices per figure across whole UTC sampling slots: sums and ratios weight contributors by k/K when missing more than one of K active slots, max is omitted if any active minute lacks a contributor, whole-period/part-period count contributors against all S period slots (including empty ones), and partial or missing devices mean totals can read low",
         "name": "reduce",
         "source": "command"
       }
@@ -90542,6 +93379,367 @@
     "short-help": "Show hub metric history storage usage and retention.",
     "usage": "show fleet sample storage",
     "wire-method": "ze-managed:show-fleet-sample-storage"
+  },
+  {
+    "answer-shape": "tab",
+    "column-orders": [
+      [
+        "total",
+        "running",
+        "counts",
+        "truncated",
+        "degraded",
+        "degraded-reason",
+        "tasks"
+      ],
+      [
+        "id",
+        "kind",
+        "kind-label",
+        "state",
+        "actor",
+        "node",
+        "summary",
+        "reason",
+        "tool-id",
+        "command",
+        "command-note",
+        "label-masked",
+        "label-truncated",
+        "can-cancel",
+        "can-retry",
+        "devices",
+        "retry-of",
+        "partial",
+        "queued",
+        "counts",
+        "started-at",
+        "updated-at",
+        "ended-at",
+        "not-saved"
+      ],
+      [
+        "id",
+        "kind",
+        "kind-label",
+        "state",
+        "actor",
+        "node",
+        "summary",
+        "reason",
+        "tool-id",
+        "command",
+        "command-note",
+        "label-masked",
+        "label-truncated",
+        "can-cancel",
+        "can-retry",
+        "devices",
+        "retry-of",
+        "partial",
+        "queued",
+        "counts",
+        "started-at",
+        "updated-at",
+        "ended-at",
+        "not-saved",
+        "truncated",
+        "degraded",
+        "degraded-reason",
+        "results-total",
+        "has-more",
+        "cursor",
+        "results"
+      ],
+      [
+        "device",
+        "state",
+        "reason",
+        "answer",
+        "answer-note",
+        "answer-truncated",
+        "answer-dropped",
+        "wanted-version",
+        "ack-version",
+        "writer",
+        "replaced-by-task",
+        "duration-ms",
+        "started-at",
+        "updated-at",
+        "ended-at",
+        "not-saved",
+        "audit-ids"
+      ]
+    ],
+    "description": "Show hub fleet tasks newest first across authorized managed devices, with per-state counts and progress, or select one task to inspect per-device targets, bounded answers, writers, and audit links. Narrow tasks with | limit actor/device/id/kind/state and page a task's targets with | limit cursor <token>.",
+    "grammar": [
+      {
+        "kind": "keyword",
+        "text": "show"
+      },
+      {
+        "kind": "keyword",
+        "text": "fleet"
+      },
+      {
+        "kind": "keyword",
+        "text": "task"
+      }
+    ],
+    "mode": "read-only",
+    "path": "show fleet task",
+    "pipe-operations": [
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "global",
+        "description": "JSON output",
+        "name": "json",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "One JSON object per line",
+        "name": "ndjson",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render as table",
+        "name": "table",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Space-aligned columns",
+        "name": "text",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "YAML output",
+        "name": "yaml",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Dispatcher JSON, unformatted",
+        "name": "raw",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Flip rows and columns across the screen",
+        "name": "transpose",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render each item as a stacked vertical block",
+        "name": "vertical",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Keep horizontal columns without width-based flipping",
+        "name": "wide",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Disable paging",
+        "name": "no-more",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "when-streaming",
+        "class": "stream",
+        "description": "Append each update instead of replacing it, where the command keeps answering",
+        "name": "log",
+        "source": "generic"
+      },
+      {
+        "argument": "path",
+        "available": "always",
+        "class": "global",
+        "description": "Write the answer to a file",
+        "local-only": true,
+        "name": "save",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Show health and status fields",
+        "name": "status",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Show compact overview and totals",
+        "name": "summary",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Extract a nested object, list, or scalar value and re-root it",
+        "name": "get",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Expand nested structures up to depth N",
+        "name": "depth",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Expand all nested structures without a depth limit",
+        "name": "recursive",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Keep rows matching a field comparison",
+        "name": "where",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Keep the rows holding this text",
+        "name": "match",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Drop the rows holding this text",
+        "name": "exclude",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Sort rows by a field (ascending or desc)",
+        "name": "sort",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Count the rows",
+        "name": "count",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Take first N rows",
+        "name": "first",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Take last N rows",
+        "name": "last",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "always",
+        "class": "data",
+        "description": "Answer with these fields, in this order",
+        "name": "select",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "fields",
+        "available": "always",
+        "class": "data",
+        "description": "Drop these fields while keeping the rest",
+        "name": "hide",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "data",
+        "description": "Bring the remaining columns back, in the command's order or a named one",
+        "name": "fill",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "description": "Narrow fleet tasks by actor, cursor, device, id, kind, or state",
+        "keys": [
+          "actor",
+          "cursor",
+          "device",
+          "id",
+          "kind",
+          "state"
+        ],
+        "name": "limit",
+        "source": "command"
+      }
+    ],
+    "short-help": "Show centralized fleet tasks and per-device target results.",
+    "usage": "show fleet task",
+    "wire-method": "ze-managed:show-fleet-task"
   },
   {
     "address-fields": [
@@ -102278,7 +105476,7 @@
         "interfaces"
       ]
     ],
-    "description": "Each row gives the name of an instance, its kernel routing table, its\nstate and its interfaces. The default instance is always present, in\nthe kernel main table, and it lists every configured interface that no\nother instance has. The loopback is not listed. Narrow the answer with\n'| limit name <name>' or '| limit table <id>'.",
+    "description": "Each row gives the name of an instance, its routing table, its\nstate and its interfaces. The default instance is always present, in\nthe main table, and it lists every configured interface that no\nother instance has. The loopback is not listed. Narrow the answer with\n'| limit name <name>' or '| limit table <id>'.",
     "examples": [
       {
         "command": "show network instance",
@@ -102554,7 +105752,7 @@
         "source": "command"
       }
     ],
-    "short-help": "Show the network instances with their kernel tables and interfaces.",
+    "short-help": "Show the network instances with their routing tables and interfaces.",
     "usage": "show network instance",
     "wire-method": "ze-networkinstance:show-instance"
   },
@@ -122943,6 +126141,9 @@
       }
     ],
     "short-help": "Show running Linux kernel metadata, mitigations, and provenance.",
+    "subcommands": [
+      "log"
+    ],
     "usage": "show system kernel",
     "wire-method": "ze-host:show-system-kernel"
   },
@@ -122973,11 +126174,15 @@
       },
       {
         "kind": "keyword",
-        "text": "kernel-log"
+        "text": "kernel"
+      },
+      {
+        "kind": "keyword",
+        "text": "log"
       }
     ],
     "mode": "read-only",
-    "path": "show system kernel-log",
+    "path": "show system kernel log",
     "pipe-operations": [
       {
         "argument": "optional",
@@ -123222,7 +126427,7 @@
       }
     ],
     "short-help": "Show kernel log messages (dmesg-style).",
-    "usage": "show system kernel-log",
+    "usage": "show system kernel log",
     "wire-method": "ze-host:show-system-kernel-log"
   },
   {
@@ -127925,7 +131130,9 @@
         "selected",
         "daemon-running",
         "owner",
-        "path"
+        "path",
+        "vpp-bundle",
+        "vpp-on-disk"
       ]
     ],
     "description": "Returns one row per installed Ze release with whether it is the latest, whether this command would run it, whether a daemon runs it, its owner, and its path. On a package install or appliance it returns one row.",
@@ -128214,6 +131421,13 @@
       ]
     ],
     "description": "Lists every active IKE and Child Security Association with peer, negotiated\nalgorithms, byte counts, rekey timers, SPIs, NAT detection, traffic selectors,\nand uptime. Narrow to one peer with '| limit peer <name>', or inspect engine\nhealth and compact totals with '| status' or '| summary'.",
+    "failures": [
+      {
+        "fix": "show vpn ipsec | status",
+        "message": "ipsec engine not running",
+        "why": "the IKEv2 engine is not running, so IPsec security associations cannot be read or cleared; this is not an empty SA table. Configure vpn ipsec and commit to start it, or run show doctor if vpn ipsec is already configured"
+      }
+    ],
     "grammar": [
       {
         "kind": "keyword",
@@ -129107,6 +132321,7 @@
         "integrity",
         "integrity-keybits",
         "replay-window",
+        "esn",
         "bytes",
         "packets",
         "bytes-hard",
@@ -129418,7 +132633,7 @@
     "column-orders": [
       [
         "enabled",
-        "external",
+        "start-method",
         "connected",
         "api-socket",
         "telemetry"
@@ -131653,7 +134868,7 @@
         "type": "string"
       }
     ],
-    "description": "Ze completes a command NAME from the partial text. Write 'args' before the\ncommand name to complete an ARGUMENT of that command instead, in the form\n'system command complete args <cmd> [<completed>...] [<partial>]'. With no partial\nit lists every candidate. A builtin answers from the daemon's own state, a plugin\ncommand from the plugin that registered it.",
+    "description": "Ze completes a command NAME from the partial text. Write 'args' before the\ncommand name to complete an ARGUMENT or a path value of that command instead, in\nthe form 'system command complete args <cmd> [<completed>...] [<partial>]'. The\ncommand name can hold values typed inside the command path, written as the\ninvocation grammar writes them, or stop at a keyword that awaits a path value.\nWith no partial it lists every candidate. A builtin answers from the daemon's own\nstate, a plugin command from the plugin that registered it.",
     "grammar": [
       {
         "kind": "keyword",

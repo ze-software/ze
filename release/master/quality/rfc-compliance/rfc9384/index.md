@@ -162,10 +162,10 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestBgpSummaryLastErrorSeparatesToldFromCouldNotTell`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/peer/rfc9384_last_error_unsent_test.go#L35) | unit/verify | revert, verified |
-| negative | [`TestNotificationDeliveredIsNotRecordedAsUnsent`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9384_peer_last_error_test.go#L96) | unit/verify | revert, verified |
-| positive | [`TestBgpSummaryLastErrorSeparatesToldFromCouldNotTell`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/peer/rfc9384_last_error_unsent_test.go#L31) | unit/verify | revert, verified |
-| positive | [`TestNotificationRefusedBySocketStillRecordsTheReason`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9384_peer_last_error_test.go#L59) | unit/verify | revert, verified |
+| negative | [`TestBgpSummaryLastErrorSeparatesToldFromCouldNotTell`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/peer/rfc9384_last_error_unsent_test.go#L35) | unit/verify | mutant, verified |
+| negative | [`TestNotificationDeliveredIsNotRecordedAsUnsent`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9384_peer_last_error_test.go#L96) | unit/verify | mutant, verified |
+| positive | [`TestBgpSummaryLastErrorSeparatesToldFromCouldNotTell`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/peer/rfc9384_last_error_unsent_test.go#L31) | unit/verify | mutant, verified |
+| positive | [`TestNotificationRefusedBySocketStillRecordsTheReason`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9384_peer_last_error_test.go#L59) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

@@ -431,10 +431,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7440-3-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L153" title="internal/core/fetch/rfc7440_client_test.go" target="_blank" rel="noopener"><code>TestRFC7440ClientRequestFieldsAreNULTerminatedASCII</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L264" title="internal/plugins/tftpserver/rfc2347_2348_transfer_test.go" target="_blank" rel="noopener"><code>TestRFC7440FieldsAreNULTerminatedASCIIStrings</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L105" title="internal/plugins/tftpserver/handler_test.go" target="_blank" rel="noopener"><code>TestTFTPParseRRQ</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L106" title="internal/plugins/tftpserver/handler_test.go" target="_blank" rel="noopener"><code>TestTFTPParseRRQ</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L156" title="internal/core/fetch/rfc7440_client_test.go" target="_blank" rel="noopener"><code>TestRFC7440ClientRequestFieldsAreNULTerminatedASCII</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L268" title="internal/plugins/tftpserver/rfc2347_2348_transfer_test.go" target="_blank" rel="noopener"><code>TestRFC7440FieldsAreNULTerminatedASCIIStrings</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L133" title="internal/plugins/tftpserver/handler_test.go" target="_blank" rel="noopener"><code>TestTFTPParseRRQInvalid</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L134" title="internal/plugins/tftpserver/handler_test.go" target="_blank" rel="noopener"><code>TestTFTPParseRRQInvalid</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7440-3-2">RFC7440-3-2</code></td><td colspan="3"><span class="rfc-subject">The valid values range MUST be between 1 and 65535 blocks, inclusive. (§3)</span></td></tr>
@@ -584,32 +584,32 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L156" title="internal/core/fetch/rfc7440_client_test.go" target="_blank" rel="noopener"><code>TestRFC7440ClientRequestFieldsAreNULTerminatedASCII</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L133" title="internal/plugins/tftpserver/handler_test.go" target="_blank" rel="noopener"><code>TestTFTPParseRRQInvalid</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L134" title="internal/plugins/tftpserver/handler_test.go" target="_blank" rel="noopener"><code>TestTFTPParseRRQInvalid</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L268" title="internal/plugins/tftpserver/rfc2347_2348_transfer_test.go" target="_blank" rel="noopener"><code>TestRFC7440FieldsAreNULTerminatedASCIIStrings</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L153" title="internal/core/fetch/rfc7440_client_test.go" target="_blank" rel="noopener"><code>TestRFC7440ClientRequestFieldsAreNULTerminatedASCII</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L105" title="internal/plugins/tftpserver/handler_test.go" target="_blank" rel="noopener"><code>TestTFTPParseRRQ</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L106" title="internal/plugins/tftpserver/handler_test.go" target="_blank" rel="noopener"><code>TestTFTPParseRRQ</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L264" title="internal/plugins/tftpserver/rfc2347_2348_transfer_test.go" target="_blank" rel="noopener"><code>TestRFC7440FieldsAreNULTerminatedASCIIStrings</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -624,12 +624,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L29" title="internal/core/fetch/rfc7440_client_test.go" target="_blank" rel="noopener"><code>TestRFC7440ClientWindowsize</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L20" title="internal/core/fetch/rfc7440_client_test.go" target="_blank" rel="noopener"><code>TestRFC7440ClientWindowsize</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -644,12 +644,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L63" title="internal/plugins/tftpserver/rfc7440_window_send_test.go" target="_blank" rel="noopener"><code>TestRFC7440ServerAcknowledgesWindowsize</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L60" title="internal/plugins/tftpserver/rfc7440_window_send_test.go" target="_blank" rel="noopener"><code>TestRFC7440ServerAcknowledgesWindowsize</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -664,12 +664,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L27" title="internal/core/fetch/rfc7440_client_test.go" target="_blank" rel="noopener"><code>TestRFC7440ClientWindowsize</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L18" title="internal/core/fetch/rfc7440_client_test.go" target="_blank" rel="noopener"><code>TestRFC7440ClientWindowsize</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -684,12 +684,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L108" title="internal/plugins/tftpserver/rfc7440_window_send_test.go" target="_blank" rel="noopener"><code>TestRFC7440ServerSendsWindow</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L105" title="internal/plugins/tftpserver/rfc7440_window_send_test.go" target="_blank" rel="noopener"><code>TestRFC7440ServerSendsWindow</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -704,12 +704,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L25" title="internal/core/fetch/rfc7440_client_test.go" target="_blank" rel="noopener"><code>TestRFC7440ClientWindowsize</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L22" title="internal/core/fetch/rfc7440_client_test.go" target="_blank" rel="noopener"><code>TestRFC7440ClientWindowsize</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -724,22 +724,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L84" title="internal/core/fetch/rfc7440_client_test.go" target="_blank" rel="noopener"><code>TestRFC7440ClientWindowOneIsLockstep</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L140" title="internal/plugins/tftpserver/rfc7440_window_send_test.go" target="_blank" rel="noopener"><code>TestRFC7440ServerWindowOneIsLockstep</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L80" title="internal/core/fetch/rfc7440_client_test.go" target="_blank" rel="noopener"><code>TestRFC7440ClientWindowOneIsLockstep</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L137" title="internal/plugins/tftpserver/rfc7440_window_send_test.go" target="_blank" rel="noopener"><code>TestRFC7440ServerWindowOneIsLockstep</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -754,12 +754,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L175" title="internal/plugins/tftpserver/rfc7440_window_send_test.go" target="_blank" rel="noopener"><code>TestRFC7440ServerTimeoutRestartsWindow</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L171" title="internal/plugins/tftpserver/rfc7440_window_send_test.go" target="_blank" rel="noopener"><code>TestRFC7440ServerTimeoutRestartsWindow</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -774,12 +774,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L216" title="internal/plugins/tftpserver/rfc7440_window_send_test.go" target="_blank" rel="noopener"><code>TestRFC7440ServerInWindowACKRestartsWindow</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L213" title="internal/plugins/tftpserver/rfc7440_window_send_test.go" target="_blank" rel="noopener"><code>TestRFC7440ServerInWindowACKRestartsWindow</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -794,12 +794,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L120" title="internal/core/fetch/rfc7440_client_test.go" target="_blank" rel="noopener"><code>TestRFC7440ClientSequenceError</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L117" title="internal/core/fetch/rfc7440_client_test.go" target="_blank" rel="noopener"><code>TestRFC7440ClientSequenceError</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -953,7 +953,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

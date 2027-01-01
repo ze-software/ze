@@ -148,7 +148,7 @@ The check runs after RFC 7606 error handling and before the prefix limits (`pref
 
 Selection is by arrival order: the first paths admitted keep their slots, and a better path that arrives later is dropped until a withdrawal frees a slot. Ze does not hold a dropped path for later; the peer must announce it again.
 
-Each refused path increments `ze_bgp_paths_limit_refused_total{peer,family}`. The first refusal for a route logs one warning naming the peer, family, limit, route and path ID; further refusals for that route are counted but not logged until the peer withdraws a refused path. Ze tracks at most one refused path ID per route beyond the limit, so a peer cannot decide how much memory this costs.
+Each refused path increments `ze_bgp_paths_limit_refused_total{peer,family,network_instance}`. The first refusal for a route logs one warning naming the peer, family, limit, route and path ID; further refusals for that route are counted but not logged until the peer withdraws a refused path. Ze tracks at most one refused path ID per route beyond the limit, so a peer cannot decide how much memory this costs.
 
 A limit configured on a family whose ADD-PATH direction does not include receive is neither advertised nor enforced.
 <!-- source: internal/component/bgp/reactor/session_paths_limit_recv.go -- receiveCeiling, settleReceiveCeiling, reportPathsLimitRefusals -->
@@ -179,14 +179,17 @@ Arrival order fills the slots first, but it does not decide what the peer keeps.
 | A better path that was suppressed | An announcement under its own path ID, sent after the withdrawal that freed its slot |
 | A held path the RIB still ranks among the best | Nothing: it keeps its slot and its path ID |
 | A path Ze originates itself | Nothing: the RIB does not rank it, so it keeps its slot and the election fills only the remaining slots |
-| A path graceful restart retains for a source whose session ended | Nothing: it keeps its slot. When the source is back and the RIB ranks the retained path among the best, it still counts as one slot, so the next best path fills the rest and the peer receives its full limit |
+| A path that `bgp-rib` retains (graceful restart) for a source whose session ended | The same as for a path of a source that is up: it keeps its slot while the RIB ranks it among the best, and is withdrawn otherwise. A path in its long-lived stale period ranks after every fresh one |
+| A path of a source whose session has just ended | Nothing until every plugin has handled that end. Then the prefix is ranked again |
+| The same path, when a plugin failed while it handled that end | A withdrawal at the next election for the prefix, and the next best path takes the slot |
+| A path of an ended session that `bgp-rib` does not retain | Nothing: the RIB does not rank it, so it keeps its slot until its source's departure withdraws it |
 | A better path Ze cannot send to this peer, because the export policy denies it or it does not fit the peer's maximum message size | Nothing: it takes no slot, and a held path keeps its slot unless another path the peer can receive takes it |
 
 Withdrawals always go before the announcements that replace them, so the peer never holds more paths than its limit, not even for one UPDATE.
 
-For the election, `bgp-rib` must see the UPDATEs Ze receives from every source peer. The registered bus defaults provide this delivery. If you restrict the bus, keep `bgp:update` with direction `received` from each source. Without a RIB that can rank the paths, the first paths to arrive keep their slots, each contested prefix increments `ze_bgp_paths_limit_election_failed_total{peer,family}`, and the session logs one warning per family naming the fix.
+For the election, `bgp-rib` must see the UPDATEs Ze receives from every source peer. The registered bus defaults provide this delivery. If you restrict the bus, keep `bgp:update` with direction `received` from each source. Without a RIB that can rank the paths, the first paths to arrive keep their slots, each contested prefix increments `ze_bgp_paths_limit_election_failed_total{peer,family,network_instance}`, and the session logs one warning per family naming the fix.
 <!-- source: internal/component/bgp/plugins/rib/register.go -- ribBusReceives -->
-<!-- source: internal/component/bgp/reactor/session_paths_limit_elect.go -- owePathsLimitElections, planPathsLimitElection, queuePathsLimitElection, pathsLimitElectionFailed -->
+<!-- source: internal/component/bgp/reactor/session_paths_limit_elect.go -- owePathsLimitElections, judgeEndedPath, planPathsLimitElection, queuePathsLimitElection, pathsLimitElectionFailed -->
 <!-- source: internal/component/bgp/reactor/recovery_owed.go -- decide -->
 
 A family Ze holds no NLRI decoder for cannot be counted path by path, so Ze never advertises a receive limit for it. A `limit { receive N; }` that would reach such a family, on the family entry or through the add-path container, is refused when the config loads, with an error naming the family and the fix: remove the receive limit for that family, set its add-path direction to `send`, or load the plugin that decodes it. A send limit the peer advertises for such a family is negotiated but not enforced, and the session logs one warning naming the family when it reaches Established.

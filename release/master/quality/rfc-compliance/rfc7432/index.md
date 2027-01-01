@@ -433,10 +433,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestConfiguredEVPNRefusesInvalidPerESRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc7432_bgp_routes_evpn_test.go#L54) | unit/verify | revert, verified |
-| negative | [`TestOriginEthernetADPerESRefusesLabelStack`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_origination_test.go#L69) | unit/verify | revert, verified |
-| positive | [`TestConfiguredEVPNPerESRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc7432_bgp_routes_evpn_test.go#L35) | unit/verify | revert, verified |
-| positive | [`TestOriginEthernetADPerESUsesTypeOneRD`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_origination_test.go#L14) | unit/verify | revert, verified |
+| negative | [`TestConfiguredEVPNRefusesInvalidPerESRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc7432_bgp_routes_evpn_test.go#L54) | unit/verify | mutant, verified |
+| negative | [`TestOriginEthernetADPerESRefusesLabelStack`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_origination_test.go#L69) | unit/verify | mutant, verified |
+| positive | [`TestConfiguredEVPNPerESRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc7432_bgp_routes_evpn_test.go#L35) | unit/verify | mutant, verified |
+| positive | [`TestOriginEthernetADPerESUsesTypeOneRD`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_origination_test.go#L14) | unit/verify | mutant, verified |
 
 ### [`RFC7432-8.2.1-3`](#rfc7432-8.2.1-3)
 
@@ -454,11 +454,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7432ESILabelRedundancyRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_esi_label_redundancy_test.go#L61) | unit/verify | revert, verified |
-| negative | [`TestConfiguredEVPNRefusesPerESRedundancyMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_redundancy_mode_test.go#L84) | unit/verify | revert, verified |
-| negative | [`TestOriginPerESRedundancyModeRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_redundancy_mode_test.go#L53) | unit/verify | revert, verified |
-| positive | [`TestRFC7432ESILabelRedundancyAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_esi_label_redundancy_test.go#L34) | unit/verify | revert, verified |
-| positive | [`TestOriginPerESRedundancyModeAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_redundancy_mode_test.go#L28) | unit/verify | revert, verified |
+| negative | [`TestRFC7432ESILabelRedundancyRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_esi_label_redundancy_test.go#L61) | unit/verify | mutant, verified |
+| negative | [`TestConfiguredEVPNRefusesPerESRedundancyMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_redundancy_mode_test.go#L84) | unit/verify | mutant, verified |
+| negative | [`TestOriginPerESRedundancyModeRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_redundancy_mode_test.go#L53) | unit/verify | mutant, verified |
+| positive | [`TestRFC7432ESILabelRedundancyAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_esi_label_redundancy_test.go#L34) | unit/verify | mutant, verified |
+| positive | [`TestOriginPerESRedundancyModeAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_redundancy_mode_test.go#L28) | unit/verify | mutant, verified |
 
 ### [`RFC7432-8.2.1-5`](#rfc7432-8.2.1-5)
 
@@ -492,11 +492,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7432ESILabelRedundancyRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_esi_label_redundancy_test.go#L68) | unit/verify | revert, verified |
-| negative | [`TestConfiguredEVPNRefusesPerESRedundancyMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_redundancy_mode_test.go#L86) | unit/verify | revert, verified |
-| negative | [`TestOriginPerESRedundancyModeRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_redundancy_mode_test.go#L56) | unit/verify | revert, verified |
-| positive | [`TestRFC7432ESILabelRedundancyAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_esi_label_redundancy_test.go#L38) | unit/verify | revert, verified |
-| positive | [`TestOriginPerESRedundancyModeAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_redundancy_mode_test.go#L30) | unit/verify | revert, verified |
+| negative | [`TestRFC7432ESILabelRedundancyRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_esi_label_redundancy_test.go#L68) | unit/verify | mutant, verified |
+| negative | [`TestConfiguredEVPNRefusesPerESRedundancyMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_redundancy_mode_test.go#L86) | unit/verify | mutant, verified |
+| negative | [`TestOriginPerESRedundancyModeRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_redundancy_mode_test.go#L56) | unit/verify | mutant, verified |
+| positive | [`TestRFC7432ESILabelRedundancyAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_esi_label_redundancy_test.go#L38) | unit/verify | mutant, verified |
+| positive | [`TestOriginPerESRedundancyModeAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_redundancy_mode_test.go#L30) | unit/verify | mutant, verified |
 
 ### [`RFC7432-8.2.1-8`](#rfc7432-8.2.1-8)
 
@@ -514,8 +514,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. upda
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7432EthernetSegmentOriginationRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_update_build_evpn_test.go#L67) | unit/verify | revert, verified |
-| positive | [`TestRFC7432EthernetSegmentOriginationAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_update_build_evpn_test.go#L54) | unit/verify | revert, verified |
+| negative | [`TestRFC7432EthernetSegmentOriginationRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_update_build_evpn_test.go#L67) | unit/verify | mutant, verified |
+| positive | [`TestRFC7432EthernetSegmentOriginationAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_update_build_evpn_test.go#L54) | unit/verify | mutant, verified |
 
 ### [`RFC7432-8.1.1-2`](#rfc7432-8.1.1-2)
 
@@ -525,10 +525,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. ES-I
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7432EthernetSegmentRouteNeedsESImportNotESILabel`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_es_import_test.go#L23) | unit/verify | revert, verified |
-| negative | [`TestRFC7432EthernetSegmentOriginationRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_update_build_evpn_test.go#L73) | unit/verify | revert, verified |
-| positive | [`TestRFC7432EthernetSegmentRouteNeedsESImportNotESILabel`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_es_import_test.go#L21) | unit/verify | revert, verified |
-| positive | [`TestRFC7432EthernetSegmentOriginationAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_update_build_evpn_test.go#L55) | unit/verify | revert, verified |
+| negative | [`TestRFC7432EthernetSegmentRouteNeedsESImportNotESILabel`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_es_import_test.go#L23) | unit/verify | mutant, verified |
+| negative | [`TestRFC7432EthernetSegmentOriginationRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_update_build_evpn_test.go#L73) | unit/verify | mutant, verified |
+| positive | [`TestRFC7432EthernetSegmentRouteNeedsESImportNotESILabel`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_es_import_test.go#L21) | unit/verify | mutant, verified |
+| positive | [`TestRFC7432EthernetSegmentOriginationAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_update_build_evpn_test.go#L55) | unit/verify | mutant, verified |
 
 ### [`RFC7432-7.6-1`](#rfc7432-7.6-1)
 
@@ -613,9 +613,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEVPNIPAddressLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L377) | unit/verify | revert, verified |
-| positive | [`TestRFC7432MACIPSenderUsesBitLengths`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_ip_length_send_test.go#L13) | unit/verify | revert, verified |
-| positive | [`TestEVPNIPAddressLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L355) | unit/verify | revert, verified |
+| negative | [`TestEVPNIPAddressLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L377) | unit/verify | mutant, verified |
+| positive | [`TestRFC7432MACIPSenderUsesBitLengths`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_ip_length_send_test.go#L13) | unit/verify | mutant, verified |
+| positive | [`TestEVPNIPAddressLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L355) | unit/verify | mutant, verified |
 
 ### [`RFC7432-10-2`](#rfc7432-10-2)
 
@@ -1105,9 +1105,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestConfiguredEVPNPerESRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc7432_bgp_routes_evpn_test.go#L34) | unit/verify | revert, verified |
-| positive | [`TestOriginEthernetADPerESUsesTypeOneRD`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_origination_test.go#L13) | unit/verify | revert, verified |
-| positive | [`TestEVPNIngressPreservesPerESZeroLabel`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7432_session_validation_evpn_test.go#L12) | unit/verify | revert, verified |
+| positive | [`TestConfiguredEVPNPerESRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc7432_bgp_routes_evpn_test.go#L34) | unit/verify | mutant, verified |
+| positive | [`TestOriginEthernetADPerESUsesTypeOneRD`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_origination_test.go#L13) | unit/verify | mutant, verified |
+| positive | [`TestEVPNIngressPreservesPerESZeroLabel`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7432_session_validation_evpn_test.go#L12) | unit/verify | mutant, verified |
 
 ### [`RFC7432-8.2.1-10`](#rfc7432-8.2.1-10)
 
@@ -1117,10 +1117,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestConfiguredEVPNRefusesInvalidPerESRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc7432_bgp_routes_evpn_test.go#L55) | unit/verify | revert, verified |
-| negative | [`TestOriginEthernetADPerESRefusesASTypeRD`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_origination_test.go#L34) | unit/verify | revert, verified |
-| positive | [`TestConfiguredEVPNPerESRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc7432_bgp_routes_evpn_test.go#L36) | unit/verify | revert, verified |
-| positive | [`TestOriginEthernetADPerESUsesTypeOneRD`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_origination_test.go#L15) | unit/verify | revert, verified |
+| negative | [`TestConfiguredEVPNRefusesInvalidPerESRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc7432_bgp_routes_evpn_test.go#L55) | unit/verify | mutant, verified |
+| negative | [`TestOriginEthernetADPerESRefusesASTypeRD`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_origination_test.go#L34) | unit/verify | mutant, verified |
+| positive | [`TestConfiguredEVPNPerESRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc7432_bgp_routes_evpn_test.go#L36) | unit/verify | mutant, verified |
+| positive | [`TestOriginEthernetADPerESUsesTypeOneRD`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_origination_test.go#L15) | unit/verify | mutant, verified |
 
 ### [`RFC7432-8.2.1.1-1`](#rfc7432-8.2.1.1-1)
 
@@ -1146,8 +1146,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. upda
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7432PerESRouteDistributesESILabel`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_update_build_evpn_test.go#L91) | unit/verify | revert, verified |
-| positive | [`TestRFC7432PerESRouteDistributesESILabel`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_update_build_evpn_test.go#L85) | unit/verify | revert, verified |
+| negative | [`TestRFC7432PerESRouteDistributesESILabel`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_update_build_evpn_test.go#L91) | unit/verify | mutant, verified |
+| positive | [`TestRFC7432PerESRouteDistributesESILabel`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7432_update_build_evpn_test.go#L85) | unit/verify | mutant, verified |
 
 ### [`RFC7432-8.3.1.1-6`](#rfc7432-8.3.1.1-6)
 
@@ -1189,8 +1189,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7432Type2IPAddressOctetsShort`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_type2_ip_test.go#L92) | unit/verify | revert, verified |
-| positive | [`TestRFC7432Type2IPAddressOctets`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_type2_ip_test.go#L28) | unit/verify | revert, verified |
+| negative | [`TestRFC7432Type2IPAddressOctetsShort`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_type2_ip_test.go#L92) | unit/verify | mutant, verified |
+| positive | [`TestRFC7432Type2IPAddressOctets`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_type2_ip_test.go#L28) | unit/verify | mutant, verified |
 
 ### [`RFC7432-10.1-5`](#rfc7432-10.1-5)
 
@@ -1208,10 +1208,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. orig
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestConfiguredEVPNIMETRefusesMissingRouteTarget`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc7432_bgp_routes_evpn_test.go#L83) | unit/verify | revert, verified |
-| negative | [`TestOriginInclusiveMulticastRefusesMissingRouteTarget`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_origination_test.go#L59) | unit/verify | revert, verified |
-| positive | [`TestConfiguredEVPNIMETOriginatorIsNotNextHop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc7432_bgp_routes_evpn_test.go#L66) | unit/verify | revert, verified |
-| positive | [`TestOriginInclusiveMulticastIncludesRouteTarget`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_origination_test.go#L47) | unit/verify | revert, verified |
+| negative | [`TestConfiguredEVPNIMETRefusesMissingRouteTarget`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc7432_bgp_routes_evpn_test.go#L83) | unit/verify | mutant, verified |
+| negative | [`TestOriginInclusiveMulticastRefusesMissingRouteTarget`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_origination_test.go#L59) | unit/verify | mutant, verified |
+| positive | [`TestConfiguredEVPNIMETOriginatorIsNotNextHop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc7432_bgp_routes_evpn_test.go#L66) | unit/verify | mutant, verified |
+| positive | [`TestOriginInclusiveMulticastIncludesRouteTarget`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc7432_origination_test.go#L47) | unit/verify | mutant, verified |
 
 ### [`RFC7432-11.2-5`](#rfc7432-11.2-5)
 

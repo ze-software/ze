@@ -206,52 +206,52 @@ A test reads not verified when no record shows it failing after a deliberate fau
 
 The AIGP TLV is encoded as follows: - Type: 1 - Length: 11 - Value: Accumulated IGP Metric. The value field of the AIGP TLV is always 8 octets long (§3)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/core/bgp/attribute/rfc7311_aigp_test.go::TestParseAIGP, internal/core/bgp/attribute/rfc7311_aigp_test.go::TestParseAIGPMalformedMetricWrongLength moved. Judge 2026-09-30. TestRFC7311AIGPTLVLengthIsEleven: + WriteTo emits 01 000b and 8 value octets and ParseAIGP reads the metric back; - Type-1 TLVs of Length 12 and 10 are refused by ParseAIGP, the registered parser. Forbidden: accepting a Type-1 TLV whose Length is not 11. Records observed red (AIGPMetricOffset).
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 7311 Section 3 after doc-comment cleanup in internal/core/bgp/attribute/rfc7311_aigp_test.go. TestRFC7311AIGPTLVLengthIsEleven verifies NewAIGPMetric and WriteTo emit exact Type 1, Length 11, and 8-octet big-endian uint64 bytes, ParseAIGP decodes the same value, and Type-1 TLVs with exact-buffer Length 10 or 12 are rejected. TestParseAIGP and TestParseAIGPMalformedMetricWrongLength confirm Length 11 acceptance and Length 8 rejection. Buffers isolate length != 11 in AIGPMetricOffset without tripping framing overrun, and mutant discrimination records cover both WriteTo and AIGPMetricOffset.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestParseAIGPMalformedMetricWrongLength`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc7311_aigp_test.go#L99) | unit/verify | not verified |
-| negative | [`TestRFC7311AIGPTLVLengthIsEleven`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc7311_tlv_test.go#L21) | unit/verify | revert, verified |
+| negative | [`TestRFC7311AIGPTLVLengthIsEleven`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc7311_tlv_test.go#L21) | unit/verify | mutant, verified |
 | positive | [`TestParseAIGP`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc7311_aigp_test.go#L20) | unit/verify | not verified |
-| positive | [`TestRFC7311AIGPTLVLengthIsEleven`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc7311_tlv_test.go#L20) | unit/verify | revert, verified |
+| positive | [`TestRFC7311AIGPTLVLengthIsEleven`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc7311_tlv_test.go#L20) | unit/verify | mutant, verified |
 
 ### [`RFC7311-3-2`](#rfc7311-3-2)
 
 The value field of the AIGP attribute is defined here to be a set of elements encoded as "Type/Length/Value" (i.e., a set of TLVs). (§3)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/core/bgp/attribute/rfc7311_aigp_test.go::TestParseAIGPMalformedTruncatedValue, internal/core/bgp/attribute/rfc7311_aigp_test.go::TestParseAIGPMultipleTLVs moved. Judge 2026-09-30. TestRFC7311AIGPValueIsWholeTLVSet: + a value of two whole TLVs parses into exactly those two; - one, two or three trailing octets that do not form a TLV are refused. Forbidden: accepting a value that is not a whole set of TLVs.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 7311 Section 3 after doc-comment cleanup in internal/core/bgp/attribute/rfc7311_aigp_test.go. TestRFC7311AIGPValueIsWholeTLVSet and TestParseAIGPMultipleTLVs prove multi-TLV sets (Type 1 plus unknown Type 9 or Type 2) parse into exact TLV sequences via ParseAIGP and AIGPMetricOffset. Negative cases isolate trailing 1-octet and 2-octet fragments, a 3-octet unknown-type header with Length 2 below the minimum 3, and a truncated Type-1 TLV overrun (TestParseAIGPMalformedTruncatedValue). Mutant discrimination records cover multi-TLV iteration and error propagation in ParseAIGP.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestParseAIGPMalformedTruncatedValue`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc7311_aigp_test.go#L87) | unit/verify | not verified |
-| negative | [`TestRFC7311AIGPValueIsWholeTLVSet`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc7311_tlv_test.go#L58) | unit/verify | revert, verified |
+| negative | [`TestRFC7311AIGPValueIsWholeTLVSet`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc7311_tlv_test.go#L58) | unit/verify | mutant, verified |
 | positive | [`TestParseAIGPMultipleTLVs`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc7311_aigp_test.go#L52) | unit/verify | not verified |
-| positive | [`TestRFC7311AIGPValueIsWholeTLVSet`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc7311_tlv_test.go#L57) | unit/verify | revert, verified |
+| positive | [`TestRFC7311AIGPValueIsWholeTLVSet`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc7311_tlv_test.go#L57) | unit/verify | mutant, verified |
 
 ### [`RFC7311-3-3`](#rfc7311-3-3)
 
 Any other AIGP TLVs in the AIGP attribute MUST be passed along unchanged if the AIGP attribute is passed along. (§3)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/core/bgp/attribute/rfc7311_aigp_test.go::TestAIGPWriteToMultipleTLVs, internal/core/bgp/attribute/rfc7311_aigp_test.go::TestParseAIGPMultipleTLVs moved. RFC 7311 Section 3 says: Any other AIGP TLVs in the AIGP attribute MUST be passed along unchanged if the AIGP attribute is passed along. The forwarding test still constructs a first metric of 100, a second Type-1 metric of 7 and an unknown Type-9 TLV, then applies a policy replacement that attempts to drop both later TLVs. Transparent and next-hop-self cases require the transmitted AIGP value to retain its full length and every octet after the first TLV, while the first metric is exactly 100 or 130. The fixture change pairs its deliberately built local OPEN with the same immutable settings snapshot as production; it preserves negotiated identity, current encoding contexts and the actual forward-to-socket assertions. applyFactsAIGP restores the received attribute after policy and changes only the first metric when next-hop-self requires accumulation. The codec units separately require exact unknown data and second-Type-1/unknown TLV parse-write round trips. ParseAIGP retains every TLV and WriteTo emits each unchanged value. A dropped or modified later TLV, unconditional attribute suppression, or incorrect first-metric edit fails these exact assertions.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 7311 Section 3 after removal of redundant tags in internal/core/bgp/attribute/rfc7311_aigp_test.go and preparedOpenForTest migration in TestRFC7311OtherAIGPTLVsPassedAlongUnchanged. The forwarding test sends a first Type-1 metric of 100, a second Type-1 metric of 7, and an unknown Type-9 TLV through applyFactsAIGP, buildModifiedPayload, and fwdBatchHandler to the socket under both transparent forwarding (first metric 100) and next-hop-self accumulation (first metric 130), while an export policy attempts to replace AIGP with a single-TLV value; exact wire length and byte equality of every trailing TLV octet are required. TestRFC7311OtherAIGPTLVsSurviveTheCodec verifies Metric reads the first TLV and ParseAIGP/WriteTo preserve all TLVs verbatim. Mutant discrimination records cover applyFactsAIGP truncation, policy-restore suppression, and ParseAIGP iteration.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7311OtherAIGPTLVsPassedAlongUnchanged`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_aigp_other_tlvs_test.go#L59) | unit/verify | revert, verified |
-| positive | [`TestRFC7311OtherAIGPTLVsPassedAlongUnchanged`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_aigp_other_tlvs_test.go#L58) | unit/verify | revert, verified |
-| positive | [`TestRFC7311OtherAIGPTLVsSurviveTheCodec`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc7311_tlv_test.go#L85) | unit/verify | revert, verified |
+| negative | [`TestRFC7311OtherAIGPTLVsPassedAlongUnchanged`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_aigp_other_tlvs_test.go#L59) | unit/verify | mutant, verified |
+| positive | [`TestRFC7311OtherAIGPTLVsPassedAlongUnchanged`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_aigp_other_tlvs_test.go#L58) | unit/verify | mutant, verified |
+| positive | [`TestRFC7311OtherAIGPTLVsSurviveTheCodec`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc7311_tlv_test.go#L85) | unit/verify | mutant, verified |
 
 ### [`RFC7311-3.2-4`](#rfc7311-3.2-4)
 
 If a BGP path attribute is received that has the AIGP attribute codepoint but also has the transitive bit set, the attribute MUST be considered to be a malformed AIGP attribute and MUST be discarded as specified in this section. (§3.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/message/rfc7311_aigp_test.go::TestRFC7606AIGPNonTransitiveIsKept, internal/component/bgp/message/rfc7311_aigp_test.go::TestRFC7606AIGPTransitiveIsDiscarded, internal/component/bgp/reactor/rfc7311_aigp_receive_test.go::TestRFC7311AIGPNonTransitiveKeptOnReceive, internal/component/bgp/reactor/rfc7311_aigp_receive_test.go::TestRFC7311AIGPTransitiveDiscardedOnReceive moved. Forbidden: keeping or passing along an AIGP whose transitive bit is set. TestRFC7606AIGPTransitiveIsDiscarded asserts Action==AttributeDiscard on code 26 with DiscardReasonMalformedValue and require.False(found) for AIGP after ApplyAttrDiscard, with ORIGIN, AS_PATH, NEXT_HOP intact; TestRFC7311AIGPTransitiveDiscardedOnReceive asserts the same through enforceRFC7606 with no error (discard, not reset). Positives with flags 0x80 assert RFC7606ActionNone and the AIGP bytes unchanged, so a codepoint-only check goes red.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Forbidden: keeping or passing along an AIGP whose transitive bit is set. TestRFC7606AIGPTransitiveIsDiscarded asserts Action==AttributeDiscard on code 26 with DiscardReasonMalformedValue and require.False(found) for AIGP after ApplyAttrDiscard, with ORIGIN, AS_PATH, NEXT_HOP intact; TestRFC7311AIGPTransitiveDiscardedOnReceive asserts the same through enforceRFC7606 with no error (discard, not reset). Positives with flags 0x80 assert RFC7606ActionNone and the AIGP bytes unchanged, so a codepoint-only check goes red.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7606AIGPTransitiveIsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7311_aigp_test.go#L68) | unit/verify | revert, verified |
-| negative | [`TestRFC7311AIGPTransitiveDiscardedOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_aigp_receive_test.go#L126) | unit/verify | revert, verified |
-| positive | [`TestRFC7606AIGPNonTransitiveIsKept`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7311_aigp_test.go#L104) | unit/verify | revert, verified |
-| positive | [`TestRFC7311AIGPNonTransitiveKeptOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_aigp_receive_test.go#L169) | unit/verify | revert, verified |
+| negative | [`TestRFC7606AIGPTransitiveIsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7311_aigp_test.go#L68) | unit/verify | mutant, verified |
+| negative | [`TestRFC7311AIGPTransitiveDiscardedOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_aigp_receive_test.go#L126) | unit/verify | mutant, verified |
+| positive | [`TestRFC7606AIGPNonTransitiveIsKept`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7311_aigp_test.go#L104) | unit/verify | mutant, verified |
+| positive | [`TestRFC7311AIGPNonTransitiveKeptOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_aigp_receive_test.go#L169) | unit/verify | mutant, verified |
 
 ### [`RFC7311-3.2-1`](#rfc7311-3.2-1)
 
@@ -261,19 +261,19 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAIGPConfiguredOriginationRejectsOutsideDomain`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L242) | unit/verify | revert, verified |
-| positive | [`TestAIGPConfiguredOriginationRejectsOutsideDomain`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L241) | unit/verify | revert, verified |
+| negative | [`TestAIGPConfiguredOriginationRejectsOutsideDomain`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L242) | unit/verify | mutant, verified |
+| positive | [`TestAIGPConfiguredOriginationRejectsOutsideDomain`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L241) | unit/verify | mutant, verified |
 
 ### [`RFC7311-3.2-5`](#rfc7311-3.2-5)
 
 When receiving a BGP Update message containing a malformed AIGP attribute, the attribute MUST be treated exactly as if it were an unrecognized non-transitive attribute. That is, it "MUST be quietly ignored and not passed along to other BGP peers" (§3.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPReceiveValidatesEveryTLV, internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPReceiveValidatesEveryTLV#2 moved. Forbidden: acting on, or passing along, a malformed AIGP, or escalating beyond ignoring it. TestAIGPReceiveValidatesEveryTLV (IBGP, AIGP enabled) appends a truncated trailing TLV and asserts require.Equal(!malformed, present) on the payload leaving enforceRFC7606 (the bytes passed along), require.NoError (quietly, no session reset) and the NLRI kept (route not withdrawn). The well-formed half (unknown TLV plus duplicate metric) keeps the metric, so a blanket AIGP strip goes red.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Forbidden: acting on, or passing along, a malformed AIGP, or escalating beyond ignoring it. TestAIGPReceiveValidatesEveryTLV (IBGP, AIGP enabled) appends a truncated trailing TLV and asserts require.Equal(!malformed, present) on the payload leaving enforceRFC7606 (the bytes passed along), require.NoError (quietly, no session reset) and the NLRI kept (route not withdrawn). The well-formed half (unknown TLV plus duplicate metric) keeps the metric, so a blanket AIGP strip goes red.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAIGPReceiveValidatesEveryTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L83) | unit/verify | revert, verified |
-| positive | [`TestAIGPReceiveValidatesEveryTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L82) | unit/verify | revert, verified |
+| negative | [`TestAIGPReceiveValidatesEveryTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L83) | unit/verify | mutant, verified |
+| positive | [`TestAIGPReceiveValidatesEveryTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L82) | unit/verify | mutant, verified |
 
 ### [`RFC7311-3.2-2`](#rfc7311-3.2-2)
 
@@ -283,21 +283,21 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7311MetricBelowMaximumIsKept`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7311_aigp_test.go#L184) | unit/verify | revert, verified |
+| negative | [`TestRFC7311MetricBelowMaximumIsKept`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7311_aigp_test.go#L184) | unit/verify | mutant, verified |
 | negative | [`TestRFC7311AIGPMaximumMetricDiscardedOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_aigp_receive_test.go#L57) | unit/verify | not verified |
-| positive | [`TestRFC7311MaximumFirstMetricIsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7311_aigp_test.go#L152) | unit/verify | revert, verified |
+| positive | [`TestRFC7311MaximumFirstMetricIsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7311_aigp_test.go#L152) | unit/verify | mutant, verified |
 | positive | [`TestRFC7311AIGPMaximumMetricDiscardedOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_aigp_receive_test.go#L54) | unit/verify | not verified |
 
 ### [`RFC7311-3.2-6`](#rfc7311-3.2-6)
 
 Note that an AIGP attribute MUST NOT be considered to be malformed because it contains more than one TLV of a given type or because it contains TLVs of unknown types. (§3.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/core/bgp/attribute/rfc7311_aigp_tlv_test.go::TestRFC7311DuplicateAndUnknownTLVsAreWellFormed, internal/core/bgp/attribute/rfc7311_aigp_tlv_test.go::TestRFC7311MalformedVerdictIsForLengthOnly moved. Forbidden: judging an AIGP malformed for a repeated TLV type or an unknown TLV type. TestRFC7311DuplicateAndUnknownTLVsAreWellFormed parses two Type-1 TLVs and a Type-200 TLV with require.NoError, so rejecting either shape goes red; ParseAIGP and the receive validator validateAIGPAttr share AIGPMetricOffset. TestRFC7311MalformedVerdictIsForLengthOnly shows the malformed verdict exists (ErrMalformedValue on a Type-1 TLV of Length 8) and is lifted when only the length is repaired.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Forbidden: judging an AIGP malformed for a repeated TLV type or an unknown TLV type. TestRFC7311DuplicateAndUnknownTLVsAreWellFormed parses two Type-1 TLVs and a Type-200 TLV with require.NoError, so rejecting either shape goes red; ParseAIGP and the receive validator validateAIGPAttr share AIGPMetricOffset. TestRFC7311MalformedVerdictIsForLengthOnly shows the malformed verdict exists (ErrMalformedValue on a Type-1 TLV of Length 8) and is lifted when only the length is repaired.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7311MalformedVerdictIsForLengthOnly`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc7311_aigp_tlv_test.go#L80) | unit/verify | revert, verified |
-| positive | [`TestRFC7311DuplicateAndUnknownTLVsAreWellFormed`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc7311_aigp_tlv_test.go#L50) | unit/verify | revert, verified |
+| negative | [`TestRFC7311MalformedVerdictIsForLengthOnly`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc7311_aigp_tlv_test.go#L80) | unit/verify | mutant, verified |
+| positive | [`TestRFC7311DuplicateAndUnknownTLVsAreWellFormed`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc7311_aigp_tlv_test.go#L50) | unit/verify | mutant, verified |
 
 ### [`RFC7311-3.3-1`](#rfc7311-3.3-1)
 
@@ -307,19 +307,19 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAIGPSessionReceiveBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L45) | unit/verify | revert, verified |
-| positive | [`TestAIGPSessionReceiveBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L44) | unit/verify | revert, verified |
+| negative | [`TestAIGPSessionReceiveBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L45) | unit/verify | mutant, verified |
+| positive | [`TestAIGPSessionReceiveBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L44) | unit/verify | mutant, verified |
 
 ### [`RFC7311-3.3-2`](#rfc7311-3.3-2)
 
 - For all other External BGP (EBGP) sessions, the default value of AIGP_SESSION MUST be "disabled". (§3.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPSessionReceiveBoundary, internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPSessionReceiveBoundary#2 moved. Forbidden: an EBGP (non-confederation) session defaulting AIGP_SESSION to enabled. TestAIGPSessionReceiveBoundary case external-default (peer AS 65002, local 65001, AIGPSession nil) asserts require.Equal(false, present) for AIGP after enforceRFC7606, which goes red on an enabled default; external-enabled shows the item is honoured when set; internal-default keeps AIGP, so the check is not a blanket strip.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Forbidden: an EBGP (non-confederation) session defaulting AIGP_SESSION to enabled. TestAIGPSessionReceiveBoundary case external-default (peer AS 65002, local 65001, AIGPSession nil) asserts require.Equal(false, present) for AIGP after enforceRFC7606, which goes red on an enabled default; external-enabled shows the item is honoured when set; internal-default keeps AIGP, so the check is not a blanket strip.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAIGPSessionReceiveBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L47) | unit/verify | revert, verified |
-| positive | [`TestAIGPSessionReceiveBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L46) | unit/verify | revert, verified |
+| negative | [`TestAIGPSessionReceiveBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L47) | unit/verify | mutant, verified |
+| positive | [`TestAIGPSessionReceiveBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L46) | unit/verify | mutant, verified |
 
 ### [`RFC7311-3.3-3`](#rfc7311-3.3-3)
 
@@ -329,8 +329,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAIGPFinalWriterBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L112) | unit/verify | revert, verified |
-| positive | [`TestAIGPFinalWriterBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L111) | unit/verify | revert, verified |
+| negative | [`TestAIGPFinalWriterBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L112) | unit/verify | mutant, verified |
+| positive | [`TestAIGPFinalWriterBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L111) | unit/verify | mutant, verified |
 
 ### [`RFC7311-3.3-4`](#rfc7311-3.3-4)
 
@@ -340,8 +340,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAIGPSessionReceiveBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L49) | unit/verify | revert, verified |
-| positive | [`TestAIGPSessionReceiveBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L48) | unit/verify | revert, verified |
+| negative | [`TestAIGPSessionReceiveBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L49) | unit/verify | mutant, verified |
+| positive | [`TestAIGPSessionReceiveBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L48) | unit/verify | mutant, verified |
 
 ### [`RFC7311-3.4.1-1`](#rfc7311-3.4.1-1)
 
@@ -351,8 +351,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAIGPOriginationControlsReachWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L135) | unit/verify | revert, verified |
-| positive | [`TestAIGPOriginationControlsReachWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L134) | unit/verify | revert, verified |
+| negative | [`TestAIGPOriginationControlsReachWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L135) | unit/verify | mutant, verified |
+| positive | [`TestAIGPOriginationControlsReachWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L134) | unit/verify | mutant, verified |
 
 ### [`RFC7311-3.4.1-2`](#rfc7311-3.4.1-2)
 
@@ -362,8 +362,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAIGPOriginationControlsReachWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L137) | unit/verify | revert, verified |
-| positive | [`TestAIGPOriginationControlsReachWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L136) | unit/verify | revert, verified |
+| negative | [`TestAIGPOriginationControlsReachWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L137) | unit/verify | mutant, verified |
+| positive | [`TestAIGPOriginationControlsReachWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L136) | unit/verify | mutant, verified |
 
 ### [`RFC7311-3.4.1-3`](#rfc7311-3.4.1-3)
 
@@ -373,8 +373,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAIGPOriginationControlsReachWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L139) | unit/verify | revert, verified |
-| positive | [`TestAIGPOriginationControlsReachWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L138) | unit/verify | revert, verified |
+| negative | [`TestAIGPOriginationControlsReachWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L139) | unit/verify | mutant, verified |
+| positive | [`TestAIGPOriginationControlsReachWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L138) | unit/verify | mutant, verified |
 
 ### [`RFC7311-3.4.3-1`](#rfc7311-3.4.3-1)
 
@@ -384,25 +384,25 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L165) | unit/verify | revert, verified |
-| positive | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L164) | unit/verify | revert, verified |
+| negative | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L165) | unit/verify | mutant, verified |
+| positive | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L164) | unit/verify | mutant, verified |
 
 ### [`RFC7311-3.4.3-2`](#rfc7311-3.4.3-2)
 
 In all the computations discussed in this section, the AIGP value MUST be capped at its maximum unsigned value 0xffffffffffffffff. (§3.4.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPForwardedMetricsReachFinalWire, internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPForwardedMetricsReachFinalWire#2 moved. Independent source rejudgment on 2026-11-11 after the withdrawal builder signature migration. Read the complete RFC 7311, its short summary and derived requirement map, the prior verdict and discrimination entries, and all four currently tagged units. RFC 7311 Section 3.4.3: "In all the computations discussed in this section, the AIGP value MUST be capped at its maximum unsigned value 0xffffffffffffffff." Q1: TestRFC7311DirectLinkCostNeverWrapsOrDisappears and TestAIGPForwardedMetricsReachFinalWire assert the actual final writer's finite and overflowing source additions, not merely a helper return. TestAIGPRecursiveDistanceUsesReceivedMetrics uses an actual RIB to assert exact recursive sums 330 and 530 and overflowing maximum. TestRFC7311RecursiveAIGPChangeReachesWire separately observes recursive-plus-terminal saturation and saturation only when the source's received 100 is added; each is followed by exact finite recovery to 507. Q2: wrapping addition, unconditional saturation, omitting the terminal cost or reusing the previous advertisement violates those exact values or the complete transition list. The producer-panic records show dependence on their named producers, not semantic mutation coverage. After this source audit, main renewed all sixteen changed-unit/polarity bindings across the six affected requirements in job-refusal-rfc7311-renew-20feecf3.log. The inspected log contains sixteen distinct recorded tuples; each follows a clean baseline PASS and the expected producer-disabled panic FAIL. Q3: valid TLVs, retained source bytes, unchanged-next-hop controls and finite recovery isolate arithmetic from parse refusal or dropped routes. The final writer requires actual frames, so absence is not success. Q4: the four units compose direct source addition, recursive received-BGP addition, terminal distance and final source addition. Add caps overflowing sums without wrapping; Resolve uses Add for every received BGP and terminal contribution, applyFactsAIGP uses Add for forwarding, and replayAIGP uses Add from the retained received metric. The two changed tests only unpack buildWithdrawalPayload's new error and assert success; their original inputs, nonzero guards, metrics, withdrawal bytes and writer assertions remain. This source auditor ran no tests, builds, proof records, check or stamp. The subsequently inspected main-thread renewals are separate execution evidence and add no live interoperability claim. The verdict is an independent judgment of the reviewed assertions and producers, with freshness and execution still owned by main.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 7311 Section 3.4.3 after addition of the zero-metric case in TestAIGPForwardedMetricsReachFinalWire and test fixture migrations. Four tagged units cover all Section 3.4.3 addition paths: direct-link policy cost (TestRFC7311DirectLinkCostNeverWrapsOrDisappears), interior cost (TestAIGPForwardedMetricsReachFinalWire), multi-hop recursive BGP and terminal distance in a real Loc-RIB (TestAIGPRecursiveDistanceUsesReceivedMetrics), and live Loc-RIB re-advertisement testing both inner recursive-plus-terminal saturation and outer source-addition saturation with finite recovery (TestRFC7311RecursiveAIGPChangeReachesWire). All producing additions in igpcost.Add, igpcost.resolve, applyFactsAIGP, and replayAIGP saturate at 0xffffffffffffffff without wrapping, and all eight unit/polarity bindings carry semantic mutant discrimination records.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7311DirectLinkCostNeverWrapsOrDisappears`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_direct_link_test.go#L22) | unit/verify | revert, verified |
-| negative | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L167) | unit/verify | revert, verified |
-| negative | [`TestRFC7311RecursiveAIGPChangeReachesWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_recursive_readvertise_test.go#L26) | unit/verify | revert, verified |
-| negative | [`TestAIGPRecursiveDistanceUsesReceivedMetrics`](https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc7311_metric_test.go#L13) | unit/verify | revert, verified |
-| positive | [`TestRFC7311DirectLinkCostNeverWrapsOrDisappears`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_direct_link_test.go#L21) | unit/verify | revert, verified |
-| positive | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L166) | unit/verify | revert, verified |
-| positive | [`TestRFC7311RecursiveAIGPChangeReachesWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_recursive_readvertise_test.go#L25) | unit/verify | revert, verified |
-| positive | [`TestAIGPRecursiveDistanceUsesReceivedMetrics`](https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc7311_metric_test.go#L12) | unit/verify | revert, verified |
+| negative | [`TestRFC7311DirectLinkCostNeverWrapsOrDisappears`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_direct_link_test.go#L22) | unit/verify | mutant, verified |
+| negative | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L167) | unit/verify | mutant, verified |
+| negative | [`TestRFC7311RecursiveAIGPChangeReachesWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_recursive_readvertise_test.go#L26) | unit/verify | mutant, verified |
+| negative | [`TestAIGPRecursiveDistanceUsesReceivedMetrics`](https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc7311_metric_test.go#L13) | unit/verify | mutant, verified |
+| positive | [`TestRFC7311DirectLinkCostNeverWrapsOrDisappears`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_direct_link_test.go#L21) | unit/verify | mutant, verified |
+| positive | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L166) | unit/verify | mutant, verified |
+| positive | [`TestRFC7311RecursiveAIGPChangeReachesWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_recursive_readvertise_test.go#L25) | unit/verify | mutant, verified |
+| positive | [`TestAIGPRecursiveDistanceUsesReceivedMetrics`](https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc7311_metric_test.go#L12) | unit/verify | mutant, verified |
 
 ### [`RFC7311-3.4.3-3`](#rfc7311-3.4.3-3)
 
@@ -412,21 +412,21 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L169) | unit/verify | revert, verified |
-| positive | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L168) | unit/verify | revert, verified |
+| negative | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L169) | unit/verify | mutant, verified |
+| positive | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L168) | unit/verify | mutant, verified |
 
 ### [`RFC7311-3.4.3-4`](#rfc7311-3.4.3-4)
 
 If R1's route to R2 is either (a) an IGP-learned route or (b) a static route that does not require recursive next hop resolution, then R1 MUST increase the value of the AIGP TLV by adding to A the distance from R1 to R2. (§3.4.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPForwardedMetricsReachFinalWire, internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPForwardedMetricsReachFinalWire#2 moved. Independent source rejudgment on 2026-11-11 after the withdrawal builder signature migration. Read the complete RFC 7311, summary, derived row, prior verdict, current discrimination entries, all three tagged units and their producers. RFC 7311 Section 3.4.3: "If R1's route to R2 is either (a) an IGP-learned route or (b) a static route that does not require recursive next hop resolution, then R1 MUST increase the value of the AIGP TLV by adding to A the distance from R1 to R2." This follows the next-hop-self condition and permits an IGP-computed or policy distance. Q1: TestAIGPForwardedMetricsReachFinalWire asserts final metric 130 from received 100 plus resolved 30, with announcement NLRI, while transparent forwarding retains 100 despite a policy replacement. TestAIGPRecursiveDistanceUsesReceivedMetrics proves the real resolver counts terminal 30 once and excludes BGP MED values 9000 and 8000. TestAIGPRecursiveStaticDistance separately proves recursive static distance 30, unresolved refusal and nonrecursive configured static distance 25. Q2: omitting or duplicating terminal distance, using a recursive route's preference metric, adding MED, or accumulating on an unchanged next hop fails these exact assertions. Existing producer-panic records establish dependence on applyFactsAIGP only; they are not described here as semantic mutation proofs. After this source audit, main renewed all sixteen affected unit/polarity bindings in job-refusal-rfc7311-renew-20feecf3.log, including this changed unit's pair for this requirement. The inspected log shows a clean baseline PASS followed by the expected producer-disabled panic FAIL for each distinct recorded tuple. Q3: valid announcement/TLV construction, exact final-writer route assertions, deliberately different MED/preference values and the transparent control isolate the obligation. The socket carrier's mocked resolved distance is not credited as resolver evidence; the separately tagged actual-RIB tests supply that boundary. Q4: the combined tests cover resolved interior and static distances under the conditional next-hop-self obligation. nhResolver.IGPMetric delegates to Resolve, whose non-BGP, nonrecursive route terminates with its distance counted once; aigpIncrement carries that result and applyFactsAIGP adds it to the received metric after egress edits. General and RS forwarding call this producer. The changed tagged unit only unpacks the builder error and asserts success, retaining every prior case and wire assertion. No tests, builds, proof records, check or stamp ran in this source audit. Main's subsequently inspected renewals are separate execution evidence; no additional interoperability is claimed.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 7311 Section 3.4.3 after addition of the zero-metric case in TestAIGPForwardedMetricsReachFinalWire. TestAIGPForwardedMetricsReachFinalWire proves applyFactsAIGP adds resolved interior distance 30 to received metrics 100 and 0 on the final wire under next-hop-self (130 and 30) while transparent forwarding preserves 100 despite a policy replacement, with semantic mutant discrimination records on both polarities. TestAIGPRecursiveDistanceUsesReceivedMetrics and TestAIGPRecursiveStaticDistance exercise a real locrib.RIB through nhResolver.IGPMetric and igpcost.Resolve to prove terminal interior distance 30 is added once without BGP MED contamination, non-recursive static routes (MetricRecursive false) supply their configured distance 25, and recursive static routes resolve through their next hop rather than using preference metric or unresolved chains.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L171) | unit/verify | revert, verified |
+| negative | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L171) | unit/verify | mutant, verified |
 | negative | [`TestAIGPRecursiveDistanceUsesReceivedMetrics`](https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc7311_metric_test.go#L15) | unit/verify | not verified |
 | negative | [`TestAIGPRecursiveStaticDistance`](https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc7311_metric_test.go#L64) | unit/verify | not verified |
-| positive | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L170) | unit/verify | revert, verified |
+| positive | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L170) | unit/verify | mutant, verified |
 | positive | [`TestAIGPRecursiveDistanceUsesReceivedMetrics`](https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc7311_metric_test.go#L14) | unit/verify | not verified |
 | positive | [`TestAIGPRecursiveStaticDistance`](https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc7311_metric_test.go#L63) | unit/verify | not verified |
 
@@ -438,8 +438,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L173) | unit/verify | revert, verified |
-| positive | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L172) | unit/verify | revert, verified |
+| negative | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L173) | unit/verify | mutant, verified |
+| positive | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L172) | unit/verify | mutant, verified |
 
 ### [`RFC7311-3.4.3-6`](#rfc7311-3.4.3-6)
 
@@ -449,37 +449,37 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7311DirectLinkCostNeverWrapsOrDisappears`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_direct_link_test.go#L20) | unit/verify | revert, verified |
-| negative | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L175) | unit/verify | revert, verified |
-| negative | [`TestRFC7311SourceLinkCostReachesRecipient`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_source_cost_test.go#L31) | unit/verify | revert, verified |
-| negative | [`TestRFC7311UnknownCostWithdrawsUntilMetricRecovers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_source_cost_test.go#L142) | unit/verify | revert, verified |
-| positive | [`TestRFC7311DirectLinkCostNeverWrapsOrDisappears`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_direct_link_test.go#L19) | unit/verify | revert, verified |
-| positive | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L174) | unit/verify | revert, verified |
-| positive | [`TestRFC7311SourceLinkCostReachesRecipient`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_source_cost_test.go#L30) | unit/verify | revert, verified |
-| positive | [`TestRFC7311UnknownCostWithdrawsUntilMetricRecovers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_source_cost_test.go#L143) | unit/verify | revert, verified |
+| negative | [`TestRFC7311DirectLinkCostNeverWrapsOrDisappears`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_direct_link_test.go#L20) | unit/verify | mutant, verified |
+| negative | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L175) | unit/verify | mutant, verified |
+| negative | [`TestRFC7311SourceLinkCostReachesRecipient`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_source_cost_test.go#L31) | unit/verify | mutant, verified |
+| negative | [`TestRFC7311UnknownCostWithdrawsUntilMetricRecovers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_source_cost_test.go#L142) | unit/verify | mutant, verified |
+| positive | [`TestRFC7311DirectLinkCostNeverWrapsOrDisappears`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_direct_link_test.go#L19) | unit/verify | mutant, verified |
+| positive | [`TestAIGPForwardedMetricsReachFinalWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_processing_test.go#L174) | unit/verify | mutant, verified |
+| positive | [`TestRFC7311SourceLinkCostReachesRecipient`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_source_cost_test.go#L30) | unit/verify | mutant, verified |
+| positive | [`TestRFC7311UnknownCostWithdrawsUntilMetricRecovers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_source_cost_test.go#L143) | unit/verify | mutant, verified |
 
 ### [`RFC7311-3.4.3-7`](#rfc7311-3.4.3-7)
 
 Any change due to (a) in any of these values MUST trigger a new AIGP computation for that route. (§3.4.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/rfc7311_aigp_readvertise_test.go::TestAIGPReadvertisesFromReceivedGeneration, internal/component/bgp/reactor/rfc7311_aigp_readvertise_test.go::TestAIGPReadvertisesFromReceivedGeneration#2 moved. Independent re-judgment after BGP export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified RFC 7311 Section 3.4.3 ('Any change due to (a) in any of these values MUST trigger a new AIGP computation for that route.'), aigp_readvertise.go (runAIGPAdvertisements, readvertiseAIGP, replayAIGP), forward_aigp.go (applyFactsAIGP, aigpIncrement), and all seven tagged units. Migrating newAIGPReplayFixture and TestRFC7311ReceivedRecursiveAIGPChangeReachesWire from NextHopMode=NextHopSelf to setExportNextHopSelf preserves next-hop-self rewriting and all wire/RIB assertions. Q1: tagged tests verify automatic Loc-RIB-triggered re-selection on recursive AIGP change (TestAIGPDistanceChangeReselectsRetainedRoutes), reactor re-advertisement from original received generation after cache eviction (TestAIGPReadvertisesFromReceivedGeneration), 1-hop and 2-hop recursive BGP next-hop AIGP updates reaching destination wire with saturation/recovery and untouched control routes (TestRFC7311RecursiveAIGPChangeReachesWire, TestRFC7311ReceivedRecursiveAIGPChangeReachesWire), recursive zero-cost preservation and RFC 8950 extended-next-hop recovery (TestRFC7311RecursiveZeroCostRemainsAnnounced, TestRFC7311ExtendedNextHopCostRecovery), and recursive sysrib metric resolution (TestAIGPRecursiveDistanceUsesReceivedMetrics). Q2: suppressing automatic re-selection or re-advertisement, recomputing from prior advertised metric instead of original received AIGP, or dropping retained routes fails exact wire and RIB assertions. Q3: AIGP-only replacements with identical peer/next-hop/MED and untouched control routes isolate recursive AIGP recalculation. Q4: covers selection, wire re-advertisement, multi-hop recursion, saturation/recovery, recursive zero, and extended next hop.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-judgment after BGP export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified RFC 7311 Section 3.4.3 ('Any change due to (a) in any of these values MUST trigger a new AIGP computation for that route.'), aigp_readvertise.go (runAIGPAdvertisements, readvertiseAIGP, replayAIGP), forward_aigp.go (applyFactsAIGP, aigpIncrement), and all seven tagged units. Migrating newAIGPReplayFixture and TestRFC7311ReceivedRecursiveAIGPChangeReachesWire from NextHopMode=NextHopSelf to setExportNextHopSelf preserves next-hop-self rewriting and all wire/RIB assertions. Q1: tagged tests verify automatic Loc-RIB-triggered re-selection on recursive AIGP change (TestAIGPDistanceChangeReselectsRetainedRoutes), reactor re-advertisement from original received generation after cache eviction (TestAIGPReadvertisesFromReceivedGeneration), 1-hop and 2-hop recursive BGP next-hop AIGP updates reaching destination wire with saturation/recovery and untouched control routes (TestRFC7311RecursiveAIGPChangeReachesWire, TestRFC7311ReceivedRecursiveAIGPChangeReachesWire), recursive zero-cost preservation and RFC 8950 extended-next-hop recovery (TestRFC7311RecursiveZeroCostRemainsAnnounced, TestRFC7311ExtendedNextHopCostRecovery), and recursive sysrib metric resolution (TestAIGPRecursiveDistanceUsesReceivedMetrics). Q2: suppressing automatic re-selection or re-advertisement, recomputing from prior advertised metric instead of original received AIGP, or dropping retained routes fails exact wire and RIB assertions. Q3: AIGP-only replacements with identical peer/next-hop/MED and untouched control routes isolate recursive AIGP recalculation. Q4: covers selection, wire re-advertisement, multi-hop recursion, saturation/recovery, recursive zero, and extended next hop.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestAIGPDistanceChangeReselectsRetainedRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7311_selection_test.go#L103) | unit/verify | mutant, verified |
-| negative | [`TestAIGPReadvertisesFromReceivedGeneration`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_aigp_readvertise_test.go#L179) | unit/verify | revert, verified |
-| negative | [`TestRFC7311ExtendedNextHopCostRecovery`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_cost_boundaries_test.go#L103) | unit/verify | revert, verified |
-| negative | [`TestRFC7311RecursiveZeroCostRemainsAnnounced`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_cost_boundaries_test.go#L27) | unit/verify | revert, verified |
-| negative | [`TestRFC7311ReceivedRecursiveAIGPChangeReachesWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_recursive_readvertise_test.go#L88) | unit/verify | revert, verified |
-| negative | [`TestRFC7311RecursiveAIGPChangeReachesWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_recursive_readvertise_test.go#L24) | unit/verify | revert, verified |
-| negative | [`TestAIGPRecursiveDistanceUsesReceivedMetrics`](https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc7311_metric_test.go#L17) | unit/verify | revert, verified |
+| negative | [`TestAIGPReadvertisesFromReceivedGeneration`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_aigp_readvertise_test.go#L179) | unit/verify | mutant, verified |
+| negative | [`TestRFC7311ExtendedNextHopCostRecovery`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_cost_boundaries_test.go#L103) | unit/verify | mutant, verified |
+| negative | [`TestRFC7311RecursiveZeroCostRemainsAnnounced`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_cost_boundaries_test.go#L27) | unit/verify | mutant, verified |
+| negative | [`TestRFC7311ReceivedRecursiveAIGPChangeReachesWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_recursive_readvertise_test.go#L88) | unit/verify | mutant, verified |
+| negative | [`TestRFC7311RecursiveAIGPChangeReachesWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_recursive_readvertise_test.go#L24) | unit/verify | mutant, verified |
+| negative | [`TestAIGPRecursiveDistanceUsesReceivedMetrics`](https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc7311_metric_test.go#L17) | unit/verify | mutant, verified |
 | positive | [`TestAIGPDistanceChangeReselectsRetainedRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7311_selection_test.go#L102) | unit/verify | mutant, verified |
-| positive | [`TestAIGPReadvertisesFromReceivedGeneration`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_aigp_readvertise_test.go#L178) | unit/verify | revert, verified |
-| positive | [`TestRFC7311ExtendedNextHopCostRecovery`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_cost_boundaries_test.go#L102) | unit/verify | revert, verified |
-| positive | [`TestRFC7311RecursiveZeroCostRemainsAnnounced`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_cost_boundaries_test.go#L26) | unit/verify | revert, verified |
-| positive | [`TestRFC7311ReceivedRecursiveAIGPChangeReachesWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_recursive_readvertise_test.go#L87) | unit/verify | revert, verified |
-| positive | [`TestRFC7311RecursiveAIGPChangeReachesWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_recursive_readvertise_test.go#L23) | unit/verify | revert, verified |
-| positive | [`TestAIGPRecursiveDistanceUsesReceivedMetrics`](https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc7311_metric_test.go#L16) | unit/verify | revert, verified |
+| positive | [`TestAIGPReadvertisesFromReceivedGeneration`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_aigp_readvertise_test.go#L178) | unit/verify | mutant, verified |
+| positive | [`TestRFC7311ExtendedNextHopCostRecovery`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_cost_boundaries_test.go#L102) | unit/verify | mutant, verified |
+| positive | [`TestRFC7311RecursiveZeroCostRemainsAnnounced`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_cost_boundaries_test.go#L26) | unit/verify | mutant, verified |
+| positive | [`TestRFC7311ReceivedRecursiveAIGPChangeReachesWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_recursive_readvertise_test.go#L87) | unit/verify | mutant, verified |
+| positive | [`TestRFC7311RecursiveAIGPChangeReachesWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7311_recursive_readvertise_test.go#L23) | unit/verify | mutant, verified |
+| positive | [`TestAIGPRecursiveDistanceUsesReceivedMetrics`](https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc7311_metric_test.go#L16) | unit/verify | mutant, verified |
 
 ### [`RFC7311-4.1-1`](#rfc7311-4.1-1)
 

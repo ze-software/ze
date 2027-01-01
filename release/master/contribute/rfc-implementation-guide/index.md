@@ -994,7 +994,7 @@ Before marking implementation complete:
 [ ] RFC constraint comments with quoted requirements
 [ ] RFC requirement coverage tags on tests (see 9.7): ./le rfc check passes
 [ ] No backwards-compatibility shims (Ze rule)
-[ ] No version numbers in config (Ze rule)
+[ ] No syntax edition number inside the configuration file, such as `version 3;` (Ze rule)
 [ ] Architecture docs updated
 [ ] Complete the independent review and native closure steps in docs/contributing/spec-workflow.md
 [ ] Preserve the completed spec with the implementation in commit A; remove it only in commit B

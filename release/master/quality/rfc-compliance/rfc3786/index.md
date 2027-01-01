@@ -201,9 +201,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Row 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3786ExpiredFragmentZeroExcludesSet`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L262) | unit/verify | revert, verified |
-| negative | [`TestRFC1195StandardFragmentsRequireFragmentZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L394) | unit/verify | revert, verified |
-| positive | [`TestRFC1195StandardFragmentsRequireFragmentZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L393) | unit/verify | revert, verified |
+| negative | [`TestRFC3786ExpiredFragmentZeroExcludesSet`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L262) | unit/verify | mutant, verified |
+| negative | [`TestRFC1195StandardFragmentsRequireFragmentZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L394) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195StandardFragmentsRequireFragmentZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L393) | unit/verify | mutant, verified |
 
 ### [`RFC3786-5-2`](#rfc3786-5-2)
 

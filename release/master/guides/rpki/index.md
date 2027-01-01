@@ -158,6 +158,7 @@ root keeps its committed value; an explicitly removed root does not.
 | `rpki / cache-server / port` | 1..65535 | 323 TCP, 324 TLS | RTR transport port |
 | `rpki / cache-server / source-address` | IP address or `auto` | required | Local source IP for outbound RTR connections, or `auto` (`0.0.0.0` and `::` are refused) |
 | `rpki / cache-server / trusted-network` | boolean | false | Explicitly permit unprotected TCP on a trusted, controlled network |
+| `rpki / cache-server / network-instance` | string | `default` | Network instance whose VRF device sends RTR connections to this cache server |
 | `rpki / cache-server / tls / ca-certificate` | string | required with TLS | Named PKI CA for cache authentication |
 | `rpki / cache-server / tls / certificate` | string | required with TLS | Named PKI client certificate and private key |
 | `rpki / cache-server / tls / server-name` | string | cache DNS address | DNS reference identity; required for an IP cache address |
@@ -175,8 +176,13 @@ Multiple cache servers are supported for redundancy. Ze tries them in preference
 <!-- source: internal/component/bgp/plugins/rpki/rpki_config.go -- parseRPKIConfig, sortCachesByPreference -->
 <!-- source: internal/component/bgp/plugins/rpki/yang/ -- ze-rpki YANG schema -->
 
-RTR `cache-server` connections run in the default instance only and populate one
-shared VRP and ASPA cache inside the single `bgp-rpki` process. Named
+RTR `cache-server` connections populate one shared VRP and ASPA cache inside
+the single `bgp-rpki` process. Each `cache-server` defaults to `"default"`, or
+names a `network-instance` whose VRF device dials that cache without falling
+back to the default router if the device is absent. When a named VRF device is
+missing or recreated, `vrffollow` tears down active RTR sessions on that
+instance, raises `doctor-listener-instance-device` while waiting, and wakes and
+reconnects immediately once the VRF device returns. Named
 [network instances](../network-instances/index.md#bgp-in-a-network-instance) validate their
 own BGP peers against that shared cache without duplicating VRP memory, keeping
 per-instance validation trackers, retention verdicts, and per-peer or per-group
@@ -187,16 +193,18 @@ Per-instance validation counters (`ze_rpki_validation_outcomes_total`,
 cache gauges (`ze_rpki_vrps_cached`, `ze_rpki_sessions_active`) report the single
 cache. Each `cache-server` entry requires `source-address`: an IP address on the
 router, or `auto` to let the operating system choose (`0.0.0.0` and `::` are
-refused). Ze refuses a cache server whose `source-address` only an interface of a
-named network instance has, and one whose address names such an interface, as
-`fe80::1%eth1` does. At `ze start`, a cache server with no usable `source-address`
+refused). Ze refuses a cache server whose `source-address` or link-local zone
+(such as `fe80::1%eth1`) belongs to a different network instance than the one
+configured on that `cache-server` entry. At `ze start`, a cache server with no usable `source-address`
 stays in the configuration and is not contacted; origin validation stays on with
 the no-cache result when no cache is usable. `ze doctor` probes each cache from
-its written `source-address` and reports a missing or invalid source without
+its written `source-address` and `network-instance` and reports a missing or invalid source without
 sending a probe.
 <!-- source: internal/component/bgp/plugins/rpki/register.go -- init -->
 <!-- source: internal/component/bgp/plugins/rpki/register_cache_zone.go -- init -->
 <!-- source: internal/component/bgp/plugins/rpki/rpki_instance.go -- rpkiInstanceState, metricInstanceLabel -->
+<!-- source: internal/component/bgp/plugins/rpki/vrf_follow.go -- startVRFFollower -->
+<!-- source: internal/core/vrffollow/report.go -- ReportWaiting, CodeListenerInstanceDevice -->
 <!-- source: internal/component/bgp/plugins/rpki/rpki.go -- SetMetricsRegistry -->
 
 #### Per-peer and per-group actions
@@ -496,7 +504,7 @@ separate process (`process separate`), it handles the change and its UPDATEs
 one after another, so they wait for both. The two waits share one limit of 30
 seconds. If the change is refused, `bgp-rpki` puts the previous policy back
 without repeating the first wait.
-<!-- source: internal/component/bgp/plugins/rpki/rpki_reload.go -- changeConfig, restoreConfig, awaitStoreAnswer, awaitDeliveredStored, reportStoreBehind -->
+<!-- source: internal/component/bgp/plugins/rpki/rpki_reload.go -- changeConfig, restoreConfig, awaitStoreAnswer, awaitDeliveredStoredInInstance, reportStoreBehind -->
 
 This matters most when UPDATEs arrive before the first sync completes. Those
 routes validate NotFound against an empty VRP set, and the default
@@ -1018,10 +1026,12 @@ an already admitted `BatchValidate` request before acknowledging cleanup.
 Cleanup does not increment the configuration generation or invalidate useful
 siblings. The existing lifetime ledger and route trackers supply the check;
 no completed-source registry or tombstone is kept. The socket and direct SDK `batch-validate` requests use the same admission and
-join. Their engine operation forwards the complete batch to the registered
+join. Their engine operation forwards the batch to the registered
 receive-store command owner, including when that owner runs forked under a
-configured alias. It refuses a missing owner or failed whole-batch answer
-rather than applying decisions to a daemon-local store.
+configured alias, with one command for each network instance the batch names. It
+refuses a missing owner or a failed answer rather than applying decisions to a
+daemon-local store. When one instance fails, the others still get their verdicts,
+and the error names the instances whose verdicts are not confirmed.
 
 An empty validation batch still enters the receive store's normal mutation
 admission. It refuses a removed, stopped or terminally failed owner, and must

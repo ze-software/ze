@@ -10,39 +10,39 @@ Figures as of the last build, read from [data/rfc/profiles/ddos-flowspec.json](.
 
 ## Figures
 
-- **MUST bar**: Ze verified 264, Tests awaiting verification 20, Not built 45
-- **Overview bar**: Ze MUST verified 264, SHOULD verified 17, Not owed 11, Tests awaiting verification 23, Not assessed 112, Not built 48
+- **MUST bar**: Ze verified 278, Tests awaiting verification 20, Not built 45
+- **Overview bar**: Ze MUST verified 278, SHOULD verified 20, Not owed 12, Tests awaiting verification 24, Not assessed 113, Not built 50
 
 | Figure | Rows |
 |---|---|
-| RFCs | 13 |
+| RFCs | 15 |
 | Requirements not reviewed | 0 |
 | Mandatory requirements complete | not complete |
-| MUST rows | 339 |
-| MUST rows kept (the MUST bar) | 329 |
-| Ze verified | 264 |
+| MUST rows | 354 |
+| MUST rows kept (the MUST bar) | 343 |
+| Ze verified | 278 |
 | OS verified | 0 |
 | Tests awaiting verification | 20 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
 | Not built | 45 |
-| MUST rows not owed | 10 |
+| MUST rows not owed | 11 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
-| MUST not owed: not-applicable | 10 |
-| SHOULD / MAY rows | 136 |
-| SHOULD verified | 17 |
+| MUST not owed: not-applicable | 11 |
+| SHOULD / MAY rows | 143 |
+| SHOULD verified | 20 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
 | SHOULD not owed | 1 |
 | SHOULD not owed: feature-declined | 0 |
 | SHOULD not owed: linux-limit | 0 |
 | SHOULD not owed: not-applicable | 1 |
-| SHOULD tests awaiting verification | 3 |
+| SHOULD tests awaiting verification | 4 |
 | SHOULD exclusion unchecked | 0 |
-| SHOULD not assessed | 112 |
-| SHOULD not built | 3 |
+| SHOULD not assessed | 113 |
+| SHOULD not built | 5 |
 
 The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze's own code. Until there is such a test, the requirement is an OS testing gap. Tests awaiting verification counts requirements on Ze's own code that a tagged test covers, that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.
 
@@ -94,7 +94,9 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 | RFC | Title | MUST bar | Overview bar | Why it is here |
 |---|---|---|---|---|
 | [RFC 7999](../../rfc7999/) | BLACKHOLE Community | Ze verified 4 | Ze MUST verified 4, SHOULD verified 3, Not assessed 9 | ddos-flowspec: required by standards/rfc/short/rfc7999.md |
+| [RFC 8654](../../rfc8654/) | Extended Message Support for BGP | Ze verified 11 | Ze MUST verified 11, SHOULD verified 1, Not owed 1, Not assessed 1, Not built 2 | ddos-flowspec: required by standards/rfc/short/rfc8654.md |
 | [RFC 8955](../../rfc8955/) | Dissemination of Flow Specification Rules | Ze verified 28 | Ze MUST verified 28, SHOULD verified 6, Not owed 1, Not assessed 14 | ddos-flowspec: required by standards/rfc/short/rfc8955.md |
+| [RFC 9774](../../rfc9774/) | Deprecation of AS_SET and AS_CONFED_SET in BGP | Ze verified 3 | Ze MUST verified 3, SHOULD verified 2, Tests awaiting verification 1 | ddos-flowspec: required by standards/rfc/short/rfc9774.md |
 
 ### Level 9
 

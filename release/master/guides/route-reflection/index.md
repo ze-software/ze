@@ -188,8 +188,13 @@ When receive validation is enabled, pending and rejected paths are withheld on b
 The route reflector also reconciles retained unicast paths on validation
 changes. It coalesces notifications before requesting replay, so a receive-store
 callback never waits for an RPC into that same store. Replayed routes pass the
-reactor's ordinary reflection rules and egress policy.
-<!-- source: internal/component/bgp/plugins/rr/validation.go -- startValidation, replayValidation -->
+reactor's ordinary reflection rules and egress policy. A route that becomes invalid is
+withdrawn from each client that was sent it. Each client gets its changes
+independently, so a client that is slow, or still replays, delays no other. The
+reflector tries a change that failed again after a pause of 1 to 30 seconds, until the
+client has it or its session ends.
+<!-- source: internal/component/bgp/plugins/rr/validation.go -- validationChanged, relayValidationChange -->
+<!-- source: internal/component/bgp/plugins/rr/validation_lane.go -- runValidationLane -->
 
 For IPv4 and IPv6 unicast from a source that negotiated ADD-PATH, the route
 server and reflector track each path by prefix and Path Identifier, so a
@@ -220,8 +225,10 @@ order. ADD-PATH
 destinations keep surviving source paths and withdraw only the departed source's
 advertised identifiers, including zero. Native VPN identity is preserved.
 A departure is decided by the same `bgp-rib` election as an owner withdrawal.
-Departure recovery remains owned until the destination operation completes or
-the plugin shuts down; ordinary command timeouts do not discard it. If the RIB
+Ze keeps each withdrawal, or its replacement, as owed until the client gets it or its
+session ends. A client that still loads its first table gets it when that table is
+complete, and delays nobody. A client that reads slowly gets it when it can, and delays
+the withdrawals toward the clients after it by a few seconds. If the RIB
 cannot establish truthful sent ownership, the affected destination session is
 reset rather than left with routes that should have been withdrawn. Recovery
 does not reset a destination that has already reconnected. A destination whose
@@ -233,6 +240,7 @@ destination.
 <!-- source: internal/component/bgp/plugins/rr/rr.go -- sendDepartureBatch -->
 <!-- source: internal/component/bgp/plugins/rs/source_lifetime.go -- sendDepartureTo -->
 <!-- test: internal/component/bgp/plugins/rr/retired_target_settlement_test.go TestDepartureToRetiredTargetOwesNothing -->
+<!-- test: internal/component/bgp/reactor/departure_slow_client_test.go TestDepartureDoesNotWaitForTheFence, TestDepartureDoesNotWaitForASlowClient -->
 <!-- source: internal/component/bgp/plugins/rs/server_inventory.go -- appendOpaqueRecords, recordKey -->
 <!-- source: internal/component/bgp/plugins/rr/withdrawal.go -- walkVPNNLRIs -->
 <!-- source: internal/component/bgp/plugins/rr/rr.go -- handleStateDown -->
@@ -261,6 +269,18 @@ retain departs at once, as above.
 <!-- source: internal/component/bgp/plugins/rr/rr.go -- handleStateDown, sendPeerDown, nlriDelCmd -->
 <!-- source: internal/component/bgp/reactor/relay_recovery.go -- oweDeparture, departureOweFraming -->
 <!-- source: internal/component/bgp/reactor/rr_withdrawal_replacement_test.go -- TestRRDepartureRecoversThroughOwedSet, TestRRDepartureHonoursRetention, TestRRGRPurgeRecoversSurvivor -->
+
+When Long-Lived Graceful Restart (LLGR) follows the restart time, a client of the
+route server or the reflector that did not advertise LLGR loses the stale routes
+at the start of the long-lived period. An internal client keeps them, as a last
+resort, when it has `session { advertise-llgr-stale enable; }`. See
+[Stale routes toward a neighbor without LLGR](../graceful-restart/index.md#stale-routes-toward-a-neighbor-without-llgr).
+
+When the reflector itself restarts and forwards no traffic, its peers keep its routes
+only if you name the address families under `forwarding-state-always`. See
+[Always claim preserved forwarding](../graceful-restart/index.md#always-claim-preserved-forwarding).
+<!-- source: internal/component/bgp/plugins/gr/gr_egress.go -- LLGREgressFilter -->
+<!-- source: test/plugin/llgr-advertise-stale-reload-rr.ci -- a bgp-rr client with and without the setting -->
 
 The VPN daemon fixtures wait for the owning server or reflector to report both
 peers UP before releasing the source's first route. They then fence each marker
@@ -348,7 +368,7 @@ When a peer reconnects, the route server replays eligible stored routes from oth
 1. Full snapshot replay of non-FlowSpec routes from adj-rib-in
 2. Delta loop catches those routes received during replay
 3. Authorized FlowSpec paths replay from the mandatory selecting RIB
-4. End-of-RIB sent when replay completes
+4. The route server reports the replay as complete, and the End-of-RIB follows
 
 FlowSpec has one snapshot source: ordinary adj-rib-in store replay excludes
 those families. Both the route server and reflector replay current authorized rules
@@ -359,12 +379,18 @@ authorization, reflection and export policy.
 <!-- source: internal/component/bgp/plugins/rs/server_handlers.go -- replayForPeer -->
 
 The role process admits a peer-up replay before starting its lifecycle
-goroutine. Its replay join covers stored-route reads, relays, the FlowSpec
+goroutine. The lifecycle covers stored-route reads, relays, the FlowSpec
 phase and the final readiness report. A reconnect can replace the
-peer's current replay gate without removing the older active lifecycle from
-that join. Settlement captures only active lifecycles; completed replays leave
-no history. Stopping the role seals admission, cancels those lifecycles and
-joins them before closing the engine connection.
+peer's current replay gate, and the older lifecycle stays registered until it
+ends; completed replays leave no history. Stopping the role seals admission,
+cancels those lifecycles and joins them before closing the engine connection.
+
+Before stale routes are removed, the reflector waits for the routes it already
+handed to the engine, not for the replays that still run. A replay that goes on
+afterwards leaves the removed routes out. So a client whose replay is slow does not
+keep the stale routes at the other clients.
+<!-- source: internal/component/bgp/plugins/rr/source_cleanup.go -- settleEvents -->
+<!-- source: internal/component/bgp/plugins/rr/stored_admission.go -- enrollStoredRoutes -->
 <!-- source: internal/component/bgp/plugins/rs/replay_lifecycle.go -- replayLifetimes -->
 <!-- source: internal/component/bgp/plugins/rr/replay_lifecycle.go -- replayLifetimes -->
 
@@ -376,9 +402,10 @@ engine, the replay a relay of stored routes and the live forward a forward of
 cached UPDATEs, so the engine orders them for that peer alone. While a process that
 reports the peer's initial update (the route server, the route reflector) has not
 yet reported it done, the engine holds the peer's live forwards and validation
-changes in the peer's forward queue. The replayed routes pass. The report comes
-after the replay's End-of-RIB, and the held changes then go out in the order they
-arrived. A live withdrawal can then never arrive before a replayed announcement
+changes in the peer's forward queue. The replayed routes pass. After the report the
+held changes go out in the order they arrived, and the End-of-RIB goes behind them
+([what the marker follows](https://github.com/ze-software/ze/blob/main/docs/architecture/behavior/peer-lifecycle.md#what-the-end-of-rib-marker-orders-and-what-it-does-not)).
+A live withdrawal can then never arrive before a replayed announcement
 of the same prefix, and the first route the source announced arrives first.
 
 Other peers are not held. A live UPDATE goes to every other destination at
@@ -390,10 +417,11 @@ denial, then teardown of the peer, never a silent drop (see
 A peer-down withdrawal leaves the route server by selector, on the announce
 rail. For a peer whose replay is still running, the engine puts it in the same
 forward queue as the held live changes, so the replay passes it and it reaches
-the peer after the replay's End-of-RIB. A replay read before the receive store
+the peer after the replayed routes. A replay read before the receive store
 processed the peer-down can still carry the route, and the withdrawal that
 follows it removes it.
 <!-- source: internal/component/bgp/reactor/peer.go -- forwardOrderHold, initialUpdateOwed, withdrawBehindForwards -->
+<!-- source: internal/component/bgp/reactor/initial_sync_marker.go -- awaitFirstRoutes, queueInitialMarkers -->
 <!-- source: internal/component/bgp/plugins/rs/server_handlers.go -- handleStateUp, endReplay -->
 <!-- source: internal/component/bgp/plugins/rs/server_forward.go -- flushBatch -->
 <!-- source: internal/component/bgp/plugins/rs/server_validation.go -- replayFlowSpecs -->
@@ -407,16 +435,23 @@ or a replacement session cannot satisfy it. If a configured store still
 owes this progress, the replay keeps its readiness report pending.
 <!-- source: internal/component/bgp/plugins/rr/replay_sources.go -- captureReplaySources, waitReplaySources -->
 
-The reflector completes its readiness report when an optional receive-store
-page read fails, after successfully completing the independent mandatory
-FlowSpec replay and its required output. Earlier successful pages have already
-joined their output. A current-eligibility admission failure instead leaves
-replay owed on the original destination actor; a later finite settlement
-rereads current state without requiring a process restart. A required relay,
-End-of-RIB or readiness failure withholds completion and keeps its original
-output obligation named. The reactor rejects a late token from an old Session,
+The reflector completes its readiness report when no receive store runs, after
+the independent mandatory FlowSpec replay and its required output. When a read of
+a running store fails, the client gets its FlowSpec rules, but no End-of-RIB from the
+reflector and no readiness report, because it misses stored routes. Earlier successful
+pages have already joined their output. After a page that could not be read, only a new
+session of the client starts another replay. After a failed eligibility question the
+replay stays owed to that client. So does a replay that met a source whose import policy
+was being changed for as long as the replay could wait. The next received UPDATE, the end
+of the next settlement, or a timer of 1 to 30 seconds starts it again, in the background
+and without a process restart. It goes on after the last page that was sent. A failed End-of-RIB request or readiness
+report leaves the replay owed in the same way, and its repeat does both steps again.
+A route relay whose outcome is unknown withholds completion too. Until it is settled,
+the reflector starts no repeat and stale routes are not removed, and `ze show doctor`
+names it. The reactor rejects a late token from an old Session,
 so an old lifecycle cannot release a replacement Session's queued live work.
 <!-- source: internal/component/bgp/plugins/rr/rr.go -- replayForPeer, signalSessionReady -->
+<!-- source: internal/component/bgp/plugins/rr/replay_retry.go -- startOwedReplays -->
 <!-- source: internal/component/bgp/reactor/peer.go -- creditAPIReadyContext -->
 
 If no other plugin owns replay for a particular peer, `bgp-adj-rib-in` obtains
@@ -464,14 +499,20 @@ It sends nothing to a client in any phase:
 | Finalize | Drops the denied routes from its withdrawal map, so a later session down does not withdraw them again |
 
 Settling means each phase answers only once no departure recovery of the
-source is queued or running, no received UPDATE is still being reflected, and
-every revalidation relay `bgp-adj-rib-in` queued for `bgp-rr` when it changed
-the paths' eligibility has reached the engine. A phase whose work does not
+source is queued or running, no received UPDATE of the source is still being
+reflected, no page of stored routes that holds one of its routes is with the
+engine, and every revalidation relay `bgp-adj-rib-in` queued for `bgp-rr` when it changed
+the paths' eligibility has reached the engine. A departure is settled once it has reached
+the engine. The engine can then still owe the withdrawals to a client that loads its
+first table or reads slowly, and sends them later. A client that takes no relay for 10
+seconds is passed over, and gets its changes later. A phase whose work does not
 finish before the transaction's deadline fails, naming the peer, and the
 transaction rolls back. A prepare that expires keeps the work-specific cause
 in its error and pins no routes. `ze show doctor` reports the reflector's
-current unresolved work.
+current unresolved work. Routes of another neighbor that wait for a client whose
+first table still loads do not hold up the commit.
 <!-- source: internal/component/bgp/plugins/rr/source_policy.go -- prepareSourcePolicy, applySourcePolicy, abortSourcePolicy, finalizeSourcePolicy, settleSource -->
+<!-- test: internal/component/bgp/plugins/rr/replay_owed_test.go TestDepartureWaitsForTheOutputOfItsSource -->
 <!-- source: internal/component/bgp/plugins/rr/departure_wait.go -- awaitDepartures -->
 <!-- source: internal/component/bgp/plugins/rr/forward_gate.go -- forwardGate -->
 <!-- source: internal/component/bgp/plugins/rr/validation.go -- settleValidation -->
@@ -599,6 +640,10 @@ times out, or a refeed or refresh step fails, Ze raises
 `doctor-bgp-next-hop-readvertise` in `ze show doctor`. Some routes advertised to
 that peer can still carry the previous link-local next hop until the next clean
 re-advertisement pass succeeds or the session resets, which clears the warning.
+When the RIB process missed an event, the warning names it and asks for
+`ze request plugin restart <name>`: toward a route-server or route-reflector client
+Ze still sends the learned routes with the new next hop, and only a direct
+announcement can keep the previous one.
 <!-- source: internal/component/bgp/reactor/readvertise_diagnostic.go -- CodeDoctorBGPNextHopReadvertise, registerReadvertiseDiagnostic, raiseReadvertiseWarning, clearReadvertiseWarning -->
 
 

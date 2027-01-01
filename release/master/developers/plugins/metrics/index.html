@@ -391,6 +391,24 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <td>bgp-rib</td>
 </tr>
 <tr>
+<td><code>ze_rib_l3vpn_labels_active</code></td>
+<td>Gauge</td>
+<td></td>
+<td>bgp-rib: active per-<code>(VRF, AF)</code> L3VPN MPLS <code>OpPop</code> labels acknowledged in the data plane</td>
+</tr>
+<tr>
+<td><code>ze_rib_l3vpn_label_collisions_total</code></td>
+<td>Counter</td>
+<td></td>
+<td>bgp-rib: MPLS <code>EEXIST</code> label collisions skipped while allocating L3VPN VRF labels</td>
+</tr>
+<tr>
+<td><code>ze_rib_l3vpn_apply_errors_total</code></td>
+<td>Counter</td>
+<td></td>
+<td>bgp-rib: synchronous <code>ze-plugin:mpls-fib-apply</code> errors while installing, replaying, or removing L3VPN VRF labels</td>
+</tr>
+<tr>
 <td><code>ze_adjribin_routes_filtered</code></td>
 <td>GaugeVec</td>
 <td>peer, network_instance</td>
@@ -2209,7 +2227,7 @@ The publisher keeps no released label sets in its custody map.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

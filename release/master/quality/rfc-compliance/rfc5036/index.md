@@ -23,7 +23,7 @@ what Ze owes
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
 | Declared gap or no test | 59 | of 91 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Audit verdicts | 26 | of 91 mandatory requirements reviewed | 2 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
+| Audit verdicts | 26 | of 91 mandatory requirements reviewed | 3 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -182,9 +182,9 @@ Source: [data/rfc/rfc5036.json](../../../../../data/rfc/rfc5036.json).
 | `RFC5036-2.5.4-3` | Timeout NON EXISTENT Action: Transmit Shutdown msg and close transport connection (§2.5.4) | MUST | 2.5.4 | **positive:** `unit/verify` [`TestReadLoopKeepaliveExpirySendsFatalNotification`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_keepalive_expiry_test.go#L260). **positive:** `unit/verify` [`TestRunSessionKeepaliveExpiryNotifiesThenCloses`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_keepalive_expiry_test.go#L457). **negative:** `unit/verify` [`TestReadLoopKeepaliveTrafficRestartsTimer`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_keepalive_expiry_test.go#L286) |
 | `RFC5036-3.5.2-1` | A value of 0 means use the default, which is 15 seconds for Link Hellos and 45 seconds for Targeted Hellos. (§3.5.2) | MUST | 3.5.2 | **positive:** `unit/verify` [`TestRFC5036HelloHoldTimeZeroUsesDefault`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L596). **negative:** `unit/verify` [`TestRFC5036HelloHoldTimeNonZeroNotDefaulted`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L636) |
 | `RFC5036-2.5.1-4` | If LSR1 receives an Initialization message, it attempts to match the LDP Identifier carried by the message PDU with a Hello adjacency. (§2.5.3) | MUST | 2.5.3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** handleInit overwrites the expected peer LSR ID with whatever the PDU header carried (internal/plugins/ldp/session.go:508 `s.peerLSRID = peerLSRID`) instead of comparing it to the value learned from the Hello, and the Receiver LSR ID decoded from the Common Session Parameters TLV (internal/plugins/ldp/wire.go:338) is never compared to the local LSR ID |
-| `RFC5036-2.5.3-2` | If an LSR encounters a condition requiring it to notify its peer with advisory or error information, it sends the peer a Notification message containing a Status TLV that encodes the information and optionally additional TLVs that provide more information about the condition. If the condition is one that is a fatal error, the Status Code carried in the Notification will indicate that. (§3.5.1.1) | MUST | 3.5.1.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** partly met. An unacceptable Initialization is NAK'd by rejectInit, and processMessages sends fatal Shutdown for every unexpected complete message type in OPENSENT/OPENREC. KeepAlive Timer expiry now sends the fatal KeepAlive Timer Expired Notification (keepaliveTimerExpired, internal/plugins/ldp/session.go; the OPERATIONAL Timeout transition is gated as RFC5036-2.5.4-3). Decoding errors outside those state checks still return an error and close with no Notification in ReadLoop and processMessages |
+| `RFC5036-2.5.3-2` | If an LSR encounters a condition requiring it to notify its peer with advisory or error information, it sends the peer a Notification message containing a Status TLV that encodes the information and optionally additional TLVs that provide more information about the condition. If the condition is one that is a fatal error, the Status Code carried in the Notification will indicate that. (§3.5.1.1) | MUST | 3.5.1.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** partly met. An unacceptable Initialization is NAK'd by rejectInit, and processMessages sends fatal Shutdown for every unexpected complete message type in OPENSENT/OPENREC. KeepAlive Timer expiry now sends the fatal KeepAlive Timer Expired Notification (keepaliveTimerExpired, internal/plugins/ldp/session.go; the OPERATIONAL Timeout transition is gated as RFC5036-2.5.4-3). A Generic Label TLV that holds no 20-bit label sends the fatal Malformed TLV Value Notification (refuseMalformedTLV, internal/plugins/ldp/session.go). Every other decoding error outside those state checks still returns an error and closes with no Notification in ReadLoop and processMessages |
 | `RFC5036-2.7-1` | To retrieve the label, the LSR must be able to map the next hop address for the prefix to an LDP Identifier. Similarly, when the LSR learns a label for a prefix from an LDP peer, it must be able to determine whether that peer is currently a next hop for the prefix to determine whether it needs to start using the newly learned label when forwarding packets that match the prefix. To make that decision, the LSR must be able to map an LDP Identifier to the peer's addresses to check whether any are a next hop for the prefix. To enable LSRs to map between a peer LDP Identifier and the peer's addresses, LSRs advertise their addresses using LDP Address and Withdraw Address messages. (§2.7) | MUST | 2.7 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze decodes Address messages but never sends one; plan/post-release/features/spec-ldp-address-advertisement.md |
-| `RFC5036-3.5.1-1` | If the condition is one that is a fatal error, the Status Code carried in the Notification will indicate that. In this case, after sending the Notification message the LSR SHOULD terminate the LDP session by closing the session TCP connection and discard all state associated with the session, including all label-FEC bindings learned via the session. (§3.5.1.1) | SHOULD | 3.5.1.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** partly met. An unacceptable Initialization and an unexpected complete message type in OPENSENT/OPENREC receive fatal Notifications; processMessages then returns an error, ReadLoop ends and runSession closes. KeepAlive Timer expiry sends the fatal KeepAlive Timer Expired Notification and then closes. Decoding errors outside the initialization type checks still send no Notification, leaving the same remaining cause as RFC5036-2.5.3-2 |
+| `RFC5036-3.5.1-1` | If the condition is one that is a fatal error, the Status Code carried in the Notification will indicate that. In this case, after sending the Notification message the LSR SHOULD terminate the LDP session by closing the session TCP connection and discard all state associated with the session, including all label-FEC bindings learned via the session. (§3.5.1.1) | SHOULD | 3.5.1.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** partly met. An unacceptable Initialization and an unexpected complete message type in OPENSENT/OPENREC receive fatal Notifications; processMessages then returns an error, ReadLoop ends and runSession closes. KeepAlive Timer expiry sends the fatal KeepAlive Timer Expired Notification and then closes. A Generic Label TLV that holds no 20-bit label sends the fatal Malformed TLV Value Notification and then closes. Every other decoding error outside the initialization type checks still sends no Notification, leaving the same remaining cause as RFC5036-2.5.3-2 |
 | `RFC5036-2.9-1` | This section specifies a mechanism to protect against the introduction of spoofed TCP segments into LDP session connection streams. The use of this mechanism MUST be supported as a configurable option. (§2.9) | MUST | 2.9 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze reads no LDP password and sets no TCP_MD5SIG; plan/pre-release/spec-ldp-md5-authentication.md |
 | `RFC5036-2.6.1.1-1` | When using independent LSP control, each LSR may advertise label mappings to its neighbors at any time it desires. For example, when operating in independent Downstream on Demand mode, an LSR may answer requests for label mappings immediately, without waiting for a label mapping from the next hop. When operating in independent Downstream Unsolicited mode, an LSR may advertise a label mapping for a FEC to its neighbors whenever it is prepared to label-switch that FEC. (§2.6.1.1) | MAY | 2.6.1.1 | **positive:** no positive test. **negative:** no negative test |
 | `RFC5036-2.8-1` | Loop Detection is a configurable option that provides a mechanism for finding looping LSPs and for preventing Label Request messages from looping in the presence of non-merge capable LSRs. The mechanism makes use of Path Vector and Hop Count TLVs carried by Label Request and Label Mapping messages. (§2.8) | MAY | 2.8 | **positive:** no positive test. **negative:** no negative test |
@@ -267,9 +267,9 @@ Source: [data/rfc/rfc5036.json](../../../../../data/rfc/rfc5036.json).
 | [`RFC5036-2.5.1-3`](#rfc5036-2.5.1-3) Next LSR1 checks whether the session parameters proposed in the message are acceptable. If they are, LSR1 replies with an Initialization message of its own to propose the parameters it wishes to use and a KeepAlive message to signal acceptance of LSR2's parameters. (§2.5.3) | {gap}, no test | ze has no passive role. startSessionForAdj (internal/plugins/ldp/register.go) dials every session and nothing listens on TCP port 646, so ze never receives an Initialization before it has sent its own and never replies with one. The active role's reply, a KeepAlive to an acceptable Initialization, is RFC5036-2.5.3-5 |
 | [`RFC5036-2.5.3-7`](#rfc5036-2.5.3-7) If the parameters are not acceptable, LSR1 responds by sending a Session Rejected/Parameters Error Notification message and closing the TCP connection. (§2.5.3) | {gap}, no test | this is the passive role's step, and ze has no passive role: startSessionForAdj (internal/plugins/ldp/register.go) dials every session and nothing listens on TCP port 646, so no Initialization reaches ze on a connection the peer opened. The active role's refusal is RFC5036-2.5.3-6 |
 | [`RFC5036-2.5.1-4`](#rfc5036-2.5.1-4) If LSR1 receives an Initialization message, it attempts to match the LDP Identifier carried by the message PDU with a Hello adjacency. (§2.5.3) | {gap}, no test | handleInit overwrites the expected peer LSR ID with whatever the PDU header carried (internal/plugins/ldp/session.go:508 `s.peerLSRID = peerLSRID`) instead of comparing it to the value learned from the Hello, and the Receiver LSR ID decoded from the Common Session Parameters TLV (internal/plugins/ldp/wire.go:338) is never compared to the local LSR ID |
-| [`RFC5036-2.5.3-2`](#rfc5036-2.5.3-2) If an LSR encounters a condition requiring it to notify its peer with advisory or error information, it sends the peer a Notification message containing a Status TLV that encodes the information and optionally additional TLVs that provide more information about the condition. If the condition is one that is a fatal error, the Status Code carried in the Notification will indicate that. (§3.5.1.1) | {gap}, no test | partly met. An unacceptable Initialization is NAK'd by rejectInit, and processMessages sends fatal Shutdown for every unexpected complete message type in OPENSENT/OPENREC. KeepAlive Timer expiry now sends the fatal KeepAlive Timer Expired Notification (keepaliveTimerExpired, internal/plugins/ldp/session.go; the OPERATIONAL Timeout transition is gated as RFC5036-2.5.4-3). Decoding errors outside those state checks still return an error and close with no Notification in ReadLoop and processMessages |
+| [`RFC5036-2.5.3-2`](#rfc5036-2.5.3-2) If an LSR encounters a condition requiring it to notify its peer with advisory or error information, it sends the peer a Notification message containing a Status TLV that encodes the information and optionally additional TLVs that provide more information about the condition. If the condition is one that is a fatal error, the Status Code carried in the Notification will indicate that. (§3.5.1.1) | {gap}, no test | partly met. An unacceptable Initialization is NAK'd by rejectInit, and processMessages sends fatal Shutdown for every unexpected complete message type in OPENSENT/OPENREC. KeepAlive Timer expiry now sends the fatal KeepAlive Timer Expired Notification (keepaliveTimerExpired, internal/plugins/ldp/session.go; the OPERATIONAL Timeout transition is gated as RFC5036-2.5.4-3). A Generic Label TLV that holds no 20-bit label sends the fatal Malformed TLV Value Notification (refuseMalformedTLV, internal/plugins/ldp/session.go). Every other decoding error outside those state checks still returns an error and closes with no Notification in ReadLoop and processMessages |
 | [`RFC5036-2.7-1`](#rfc5036-2.7-1) To retrieve the label, the LSR must be able to map the next hop address for the prefix to an LDP Identifier. Similarly, when the LSR learns a label for a prefix from an LDP peer, it must be able to determine whether that peer is currently a next hop for the prefix to determine whether it needs to start using the newly learned label when forwarding packets that match the prefix. To make that decision, the LSR must be able to map an LDP Identifier to the peer's addresses to check whether any are a next hop for the prefix. To enable LSRs to map between a peer LDP Identifier and the peer's addresses, LSRs advertise their addresses using LDP Address and Withdraw Address messages. (§2.7) | {gap}, no test | ze decodes Address messages but never sends one; plan/post-release/features/spec-ldp-address-advertisement.md |
-| [`RFC5036-3.5.1-1`](#rfc5036-3.5.1-1) If the condition is one that is a fatal error, the Status Code carried in the Notification will indicate that. In this case, after sending the Notification message the LSR SHOULD terminate the LDP session by closing the session TCP connection and discard all state associated with the session, including all label-FEC bindings learned via the session. (§3.5.1.1) | {gap} | partly met. An unacceptable Initialization and an unexpected complete message type in OPENSENT/OPENREC receive fatal Notifications; processMessages then returns an error, ReadLoop ends and runSession closes. KeepAlive Timer expiry sends the fatal KeepAlive Timer Expired Notification and then closes. Decoding errors outside the initialization type checks still send no Notification, leaving the same remaining cause as RFC5036-2.5.3-2 |
+| [`RFC5036-3.5.1-1`](#rfc5036-3.5.1-1) If the condition is one that is a fatal error, the Status Code carried in the Notification will indicate that. In this case, after sending the Notification message the LSR SHOULD terminate the LDP session by closing the session TCP connection and discard all state associated with the session, including all label-FEC bindings learned via the session. (§3.5.1.1) | {gap} | partly met. An unacceptable Initialization and an unexpected complete message type in OPENSENT/OPENREC receive fatal Notifications; processMessages then returns an error, ReadLoop ends and runSession closes. KeepAlive Timer expiry sends the fatal KeepAlive Timer Expired Notification and then closes. A Generic Label TLV that holds no 20-bit label sends the fatal Malformed TLV Value Notification and then closes. Every other decoding error outside the initialization type checks still sends no Notification, leaving the same remaining cause as RFC5036-2.5.3-2 |
 | [`RFC5036-2.9-1`](#rfc5036-2.9-1) This section specifies a mechanism to protect against the introduction of spoofed TCP segments into LDP session connection streams. The use of this mechanism MUST be supported as a configurable option. (§2.9) | {gap}, no test | ze reads no LDP password and sets no TCP_MD5SIG; plan/pre-release/spec-ldp-md5-authentication.md |
 | [`RFC5036-2.8.1-1`](#rfc5036-2.8.1-1) - The Label Request message MUST include a Hop Count TLV. (§2.8.1) | {gap}, no test | loop detection is not configurable and its Path Vector procedures are unimplemented; plan/spec-ldp-loop-detection.md |
 | [`RFC5036-2.8.1-2`](#rfc5036-2.8.1-2) - If R is sending the Label Request because it is a FEC ingress, it MUST include a Hop Count TLV with hop count value 1. (§2.8.1) | {gap}, no test | loop detection is not configurable and its Path Vector procedures are unimplemented; plan/spec-ldp-loop-detection.md |
@@ -357,7 +357,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036InitProtocolVersionOtherRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L266) | unit/verify | revert, verified |
+| negative | [`TestRFC5036InitProtocolVersionOtherRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L266) | unit/verify | mutant, verified |
 | positive | [`TestRFC5036InitProtocolVersionOne`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L232) | unit/verify | not verified |
 
 ### [`RFC5036-2.5.1-1`](#rfc5036-2.5.1-1)
@@ -368,19 +368,19 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. The 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036SessionNotOperationalWithoutOwnInit`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L437) | unit/verify | revert, verified |
-| positive | [`TestRFC5036ActiveRoleInitiatesNegotiation`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_establishment_test.go#L98) | unit/verify | revert, verified |
+| negative | [`TestRFC5036SessionNotOperationalWithoutOwnInit`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L437) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036ActiveRoleInitiatesNegotiation`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_establishment_test.go#L98) | unit/verify | mutant, verified |
 
 ### [`RFC5036-2.5.3-1`](#rfc5036-2.5.3-1)
 
 An LSR MUST arrange that its peer receive an LDP message from it at least every KeepAlive Time period. Any LDP protocol message will do but, in circumstances where no other LDP protocol messages have been sent within the period, a KeepAlive message MUST be sent. (§3.5.4.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-06 after commit 812f6d8188 (spec-fib-kernel-label-ownership) updated runSession's label-mapping and label-withdraw callbacks in sess.ReadLoop to publish (mpls-fib, label-binding) via applyRemoteBinding/withdrawRemoteBinding instead of reconcileFEC. The KeepAlive sender goroutine (waits on accepted, re-reads currentKeepalive()/3 each cycle, re-arms on KeepaliveChanged, calls SendKeepalive on each tick), the accepting KeepAlive in the on-init callback, defer order, and handleInit are all unchanged. Both tagged units are unchanged and enforce standards/rfc/full/rfc5036.txt Section 3.5.4.1 ("An LSR MUST arrange that its peer receive an LDP message from it at least every KeepAlive Time period. Any LDP protocol message will do but, in circumstances where no other LDP protocol messages have been sent within the period, a KeepAlive message MUST be sent."): positive TestRFC5036KeepalivesSentPeriodically proves three consecutive KeepAlives within the 1s KeepAlive Time with an empty LIB; negative TestRFC5036KeepalivePacingFollowsNegotiatedTime proves pacing follows the negotiated 1s time rather than ze's 60s proposal.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Rejudged against committed HEAD after commit 46ad7fc8b1 added SendAddress advertisement inside runSession's onOperational callback in internal/plugins/ldp/register.go. The KeepAlive sender goroutine (waits on accepted, re-reads sess.currentKeepalive()/3 each cycle, re-arms on sess.KeepaliveChanged(), calls sess.SendKeepalive()), the accepting KeepAlive in onAccepted, the defer teardown order, and internal/plugins/ldp/session.go::handleInit are all unchanged. Against RFC 5036 Section 3.5.4.1 ('An LSR MUST arrange that its peer receive an LDP message from it at least every KeepAlive Time period. Any LDP protocol message will do but, in circumstances where no other LDP protocol messages have been sent within the period, a KeepAlive message MUST be sent.'), both tagged tests remain isolated over net.Pipe() with an empty LIB and no local addresses: positive TestRFC5036KeepalivesSentPeriodically proves three consecutive KeepAlives arrive within the 1s KeepAlive Time when no other message is due, and negative TestRFC5036KeepalivePacingFollowsNegotiatedTime proves pacing follows the peer-lowered 1s KeepAlive Time rather than ze's 60s proposal.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036KeepalivePacingFollowsNegotiatedTime`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L406) | unit/verify | revert, verified |
-| positive | [`TestRFC5036KeepalivesSentPeriodically`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L533) | unit/verify | revert, verified |
+| negative | [`TestRFC5036KeepalivePacingFollowsNegotiatedTime`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L406) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036KeepalivesSentPeriodically`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L533) | unit/verify | mutant, verified |
 
 ### [`RFC5036-2.6.1.2-1`](#rfc5036-2.6.1.2-1)
 
@@ -406,19 +406,19 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036KeepaliveNegotiationRefusesHigher`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L490) | unit/verify | revert, verified |
-| positive | [`TestRFC5036KeepaliveNegotiationAdoptsLower`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L470) | unit/verify | revert, verified |
+| negative | [`TestRFC5036KeepaliveNegotiationRefusesHigher`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L490) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036KeepaliveNegotiationAdoptsLower`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L470) | unit/verify | mutant, verified |
 
 ### [`RFC5036-3.5.3-1`](#rfc5036-3.5.3-1)
 
 Two octet unsigned non zero integer that indicates the number of seconds that the sending LSR proposes for the value of the KeepAlive Time. (§3.5.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-15 after 22be149a08 changed processMessages: the only change is in the received-Notification branch with the fatal bit set, which now logs at INFO instead of WARN and returns errPeerFatalNotification wrapped with the status and the referred message type. The Initialization case's KeepAlive Time zero check (initMsg.KeepaliveTime == 0 -> rejectInit(statusSessionRejectedBadKeepaliveTime, msgHdr.MessageID, errBadKeepaliveTime)), handleInit and both tagged units are byte-identical, so the judgement stands. RFC 5036 Section 3.5.3, KeepAlive Time: "Two octet unsigned non zero integer that indicates the number of seconds that the sending LSR proposes for the value of the KeepAlive Time." Negative: KeepAlive Time 0 yields Session Rejected/Bad KeepAlive Time referring to message id 7 of type Initialization, errBadKeepaliveTime (isolates this check), non-operational state, non-zero hold and keepalive. Positive: a 30s proposal plus the peer's KeepAlive reaches operational with negotiated and armed KeepAlive 30s and no Notification within 200ms.
+Audit verdict: weak (the tests pass over code that does not enforce the requirement), fresh. Independent audit 2026-12-31 (RFC 5036 Sections 3.5.3, 3.5.1.2.5, 2.5.3, 3.9): KeepAlive Time is a two-octet unsigned non-zero integer proposed by the sending LSR (1..65535) and enforced on receipt (0 triggers fatal Session Rejected/Bad KeepAlive Time 0x80000018 and close). Neither tagged test exercises Ze's sending LSR path (NewSession/SendInit/EncodeInit): breaking NewSession's non-zero clamp so Ze transmits KeepAlive Time 0 would leave TestRFC5036InitNonZeroKeepaliveTimeAccepted and TestRFC5036InitZeroKeepaliveTimeRejected green (TestSessionKeepaliveBoundaries in keepalive_test.go tests sender bounds 1s..65535s but is untagged for RFC5036-3.5.3-1). Negative TestRFC5036InitZeroKeepaliveTimeRejected isolates peer 0 -> 0x80000018 + errBadKeepaliveTime + non-operational in processMessages; positive TestRFC5036InitNonZeroKeepaliveTimeAccepted tests 30s (not boundary 1s) and treats any read error on remote.Read(probe[:]) as no Notification. Recent processMessages edits (8ce87cb00b, c1c3706702) left initMsg.KeepaliveTime == 0 and handleInit unchanged; code map omitted per ze-rfc-audit rules for non-partial/non-unimplemented verdicts.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036InitZeroKeepaliveTimeRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L365) | unit/verify | revert, verified |
-| positive | [`TestRFC5036InitNonZeroKeepaliveTimeAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L327) | unit/verify | revert, verified |
+| negative | [`TestRFC5036InitZeroKeepaliveTimeRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L365) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036InitNonZeroKeepaliveTimeAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L327) | unit/verify | mutant, verified |
 
 ### [`RFC5036-2.5.1-3`](#rfc5036-2.5.1-3)
 
@@ -436,8 +436,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Posi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036ActiveRoleNoKeepAliveWithoutAcceptableInit`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_establishment_test.go#L159) | unit/verify | revert, verified |
-| positive | [`TestRFC5036ActiveRoleAcceptableInitAnsweredWithKeepAlive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_establishment_test.go#L129) | unit/verify | revert, verified |
+| negative | [`TestRFC5036ActiveRoleNoKeepAliveWithoutAcceptableInit`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_establishment_test.go#L159) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036ActiveRoleAcceptableInitAnsweredWithKeepAlive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_establishment_test.go#L129) | unit/verify | mutant, verified |
 
 ### [`RFC5036-2.5.3-6`](#rfc5036-2.5.3-6)
 
@@ -447,8 +447,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Posi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036ActiveRoleAcceptableInitKeepsConnection`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_establishment_test.go#L242) | unit/verify | revert, verified |
-| positive | [`TestRFC5036ActiveRoleUnacceptableInitRejectedAndClosed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_establishment_test.go#L192) | unit/verify | revert, verified |
+| negative | [`TestRFC5036ActiveRoleAcceptableInitKeepsConnection`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_establishment_test.go#L242) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036ActiveRoleUnacceptableInitRejectedAndClosed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_establishment_test.go#L192) | unit/verify | mutant, verified |
 
 ### [`RFC5036-2.5.3-7`](#rfc5036-2.5.3-7)
 
@@ -466,8 +466,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC5
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036OpenReceivedWaitsForPeerKeepAlive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L39) | unit/verify | revert, verified |
-| positive | [`TestRFC5036OpenReceivedKeepAliveEstablishesSession`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L13) | unit/verify | revert, verified |
+| negative | [`TestRFC5036OpenReceivedWaitsForPeerKeepAlive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L39) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036OpenReceivedKeepAliveEstablishesSession`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L13) | unit/verify | mutant, verified |
 
 ### [`RFC5036-2.5.3-9`](#rfc5036-2.5.3-9)
 
@@ -477,9 +477,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. The 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036KeepAliveWithoutPeerInitializationNeverEstablishes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L56) | unit/verify | revert, verified |
-| negative | [`TestRFC5036OpenReceivedWaitsForPeerKeepAlive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L41) | unit/verify | revert, verified |
-| positive | [`TestRFC5036OpenReceivedKeepAliveEstablishesSession`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L15) | unit/verify | revert, verified |
+| negative | [`TestRFC5036KeepAliveWithoutPeerInitializationNeverEstablishes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L56) | unit/verify | mutant, verified |
+| negative | [`TestRFC5036OpenReceivedWaitsForPeerKeepAlive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L41) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036OpenReceivedKeepAliveEstablishesSession`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L15) | unit/verify | mutant, verified |
 
 ### [`RFC5036-2.5.4-1`](#rfc5036-2.5.4-1)
 
@@ -489,8 +489,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036OpenReceivedKeepAliveEstablishesSession`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L17) | unit/verify | revert, verified |
-| positive | [`TestRFC5036OpenReceivedOtherMessageRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L89) | unit/verify | revert, verified |
+| negative | [`TestRFC5036OpenReceivedKeepAliveEstablishesSession`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L17) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036OpenReceivedOtherMessageRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L89) | unit/verify | mutant, verified |
 
 ### [`RFC5036-2.5.4-2`](#rfc5036-2.5.4-2)
 
@@ -500,8 +500,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. OPEN
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036OpenReceivedKeepAliveEstablishesSession`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L19) | unit/verify | revert, verified |
-| positive | [`TestRFC5036OpenSentOtherMessageRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L101) | unit/verify | revert, verified |
+| negative | [`TestRFC5036OpenReceivedKeepAliveEstablishesSession`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L19) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036OpenSentOtherMessageRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_openrec_test.go#L101) | unit/verify | mutant, verified |
 
 ### [`RFC5036-2.5.4-3`](#rfc5036-2.5.4-3)
 
@@ -511,9 +511,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestReadLoopKeepaliveTrafficRestartsTimer`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_keepalive_expiry_test.go#L286) | unit/verify | revert, verified |
-| positive | [`TestReadLoopKeepaliveExpirySendsFatalNotification`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_keepalive_expiry_test.go#L260) | unit/verify | revert, verified |
-| positive | [`TestRunSessionKeepaliveExpiryNotifiesThenCloses`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_keepalive_expiry_test.go#L457) | unit/verify | revert, verified |
+| negative | [`TestReadLoopKeepaliveTrafficRestartsTimer`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_keepalive_expiry_test.go#L286) | unit/verify | mutant, verified |
+| positive | [`TestReadLoopKeepaliveExpirySendsFatalNotification`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_keepalive_expiry_test.go#L260) | unit/verify | mutant, verified |
+| positive | [`TestRunSessionKeepaliveExpiryNotifiesThenCloses`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_keepalive_expiry_test.go#L457) | unit/verify | mutant, verified |
 
 ### [`RFC5036-3.5.2-1`](#rfc5036-3.5.2-1)
 
@@ -566,8 +566,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036SetupRetryRefusedInsideDelay`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L346) | unit/verify | revert, verified |
-| positive | [`TestRFC5036SetupRetryBackoffGrows`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L322) | unit/verify | revert, verified |
+| negative | [`TestRFC5036SetupRetryRefusedInsideDelay`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L346) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036SetupRetryBackoffGrows`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L322) | unit/verify | mutant, verified |
 
 ### [`RFC5036-2.5.3-4`](#rfc5036-2.5.3-4)
 
@@ -577,8 +577,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036SetupRetryRefusedInsideDelay`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L348) | unit/verify | revert, verified |
-| positive | [`TestRFC5036SetupRetryBackoffGrows`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L324) | unit/verify | revert, verified |
+| negative | [`TestRFC5036SetupRetryRefusedInsideDelay`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L348) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036SetupRetryBackoffGrows`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L324) | unit/verify | mutant, verified |
 
 ### [`RFC5036-2.5.2-1`](#rfc5036-2.5.2-1)
 
@@ -588,8 +588,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036HelloTransportAddressNeverFollowsTheSocket`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L509) | unit/verify | revert, verified |
-| positive | [`TestRFC5036HellosCarryOneTransportAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L491) | unit/verify | revert, verified |
+| negative | [`TestRFC5036HelloTransportAddressNeverFollowsTheSocket`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L509) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036HellosCarryOneTransportAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L491) | unit/verify | mutant, verified |
 
 ### [`RFC5036-2.6.1.2-2`](#rfc5036-2.6.1.2-2)
 
@@ -599,8 +599,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036NonEgressFECNotMappedBeforeDownstreamLabel`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L500) | unit/verify | revert, verified |
-| positive | [`TestRFC5036EgressFECMappedWithoutWaiting`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L471) | unit/verify | revert, verified |
+| negative | [`TestRFC5036NonEgressFECNotMappedBeforeDownstreamLabel`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L500) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036EgressFECMappedWithoutWaiting`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L471) | unit/verify | mutant, verified |
 
 ### [`RFC5036-2.8.1-1`](#rfc5036-2.8.1-1)
 
@@ -770,8 +770,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036OwnLSRIDFormsNoAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L441) | unit/verify | revert, verified |
-| positive | [`TestRFC5036DistinctLSRIDFormsAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L373) | unit/verify | revert, verified |
+| negative | [`TestRFC5036OwnLSRIDFormsNoAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L441) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036DistinctLSRIDFormsAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L373) | unit/verify | mutant, verified |
 
 ### [`RFC5036-3.3-1`](#rfc5036-3.3-1)
 
@@ -781,9 +781,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestLDPInitUnknownTLVUClearNotifies`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_init_unknown_tlv_test.go#L26) | unit/verify | revert, verified |
-| negative | [`TestRFC5036UnknownTLVWithUBitClearIsRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L128) | unit/verify | revert, verified |
-| positive | [`TestRFC5036UnknownTLVWithUBitSetIsSkipped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L99) | unit/verify | revert, verified |
+| negative | [`TestLDPInitUnknownTLVUClearNotifies`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_init_unknown_tlv_test.go#L26) | unit/verify | mutant, verified |
+| negative | [`TestRFC5036UnknownTLVWithUBitClearIsRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L128) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036UnknownTLVWithUBitSetIsSkipped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L99) | unit/verify | mutant, verified |
 
 ### [`RFC5036-3.4.2.2-1`](#rfc5036-3.4.2.2-1)
 
@@ -825,8 +825,8 @@ Audit verdict: weak (the tests pass over code that does not enforce the requirem
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036HopCountAboveMaximumDrawsLoopDetected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L203) | unit/verify | revert, verified |
-| positive | [`TestRFC5036HopCountWithinMaximumIsApplied`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L174) | unit/verify | revert, verified |
+| negative | [`TestRFC5036HopCountAboveMaximumDrawsLoopDetected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L203) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036HopCountWithinMaximumIsApplied`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L174) | unit/verify | mutant, verified |
 
 ### [`RFC5036-3.4.4.1-2`](#rfc5036-3.4.4.1-2)
 
@@ -836,8 +836,8 @@ Audit verdict: weak (the tests pass over code that does not enforce the requirem
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036HopCountWithinMaximumIsApplied`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L177) | unit/verify | revert, verified |
-| positive | [`TestRFC5036HopCountAboveMaximumDrawsLoopDetected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L206) | unit/verify | revert, verified |
+| negative | [`TestRFC5036HopCountWithinMaximumIsApplied`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L177) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036HopCountAboveMaximumDrawsLoopDetected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L206) | unit/verify | mutant, verified |
 
 ### [`RFC5036-3.4.4.1-3`](#rfc5036-3.4.4.1-3)
 
@@ -903,7 +903,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5036RequiredParametersInSpecifiedOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L334) | unit/verify | revert, verified |
+| positive | [`TestRFC5036RequiredParametersInSpecifiedOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L334) | unit/verify | mutant, verified |
 
 ### [`RFC5036-3.5.3-2`](#rfc5036-3.5.3-2)
 
@@ -921,8 +921,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. On n
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036InitOnDemandProposalKeepsDownstreamUnsolicited`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L103) | unit/verify | revert, verified |
-| positive | [`TestRFC5036InitProposesDownstreamUnsolicited`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L83) | unit/verify | revert, verified |
+| negative | [`TestRFC5036InitOnDemandProposalKeepsDownstreamUnsolicited`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L103) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036InitProposesDownstreamUnsolicited`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L83) | unit/verify | mutant, verified |
 
 ### [`RFC5036-3.5.3-4`](#rfc5036-3.5.3-4)
 
@@ -932,7 +932,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Revi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036InitOnDemandProposalKeepsDownstreamUnsolicited`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L107) | unit/verify | revert, verified |
+| negative | [`TestRFC5036InitOnDemandProposalKeepsDownstreamUnsolicited`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L107) | unit/verify | mutant, verified |
 
 ### [`RFC5036-3.5.3-5`](#rfc5036-3.5.3-5)
 
@@ -942,8 +942,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036EncodeInitDropsPathVectorLimitWithoutLoopDetection`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L165) | unit/verify | revert, verified |
-| positive | [`TestRFC5036InitPathVectorLimitZeroWithoutLoopDetection`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L149) | unit/verify | revert, verified |
+| negative | [`TestRFC5036EncodeInitDropsPathVectorLimitWithoutLoopDetection`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L165) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036InitPathVectorLimitZeroWithoutLoopDetection`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L149) | unit/verify | mutant, verified |
 
 ### [`RFC5036-3.5.3-6`](#rfc5036-3.5.3-6)
 
@@ -953,8 +953,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036InitReservedBitsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L215) | unit/verify | revert, verified |
-| positive | [`TestRFC5036InitReservedBitsZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L201) | unit/verify | revert, verified |
+| negative | [`TestRFC5036InitReservedBitsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L215) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036InitReservedBitsZeroOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L201) | unit/verify | mutant, verified |
 
 ### [`RFC5036-3.5.3-7`](#rfc5036-3.5.3-7)
 
@@ -964,8 +964,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Firs
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036InitMaxPDULengthNeverRaisedAboveOwnProposal`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L309) | unit/verify | revert, verified |
-| positive | [`TestRFC5036InitMaxPDULengthTakesTheSmallerProposal`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L252) | unit/verify | revert, verified |
+| negative | [`TestRFC5036InitMaxPDULengthNeverRaisedAboveOwnProposal`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L309) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036InitMaxPDULengthTakesTheSmallerProposal`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L252) | unit/verify | mutant, verified |
 
 ### [`RFC5036-3.5.3-8`](#rfc5036-3.5.3-8)
 
@@ -975,7 +975,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Firs
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036InitMaxPDULengthTakesTheSmallerProposal`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L255) | unit/verify | revert, verified |
+| negative | [`TestRFC5036InitMaxPDULengthTakesTheSmallerProposal`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L255) | unit/verify | mutant, verified |
 
 ### [`RFC5036-3.5.3-9`](#rfc5036-3.5.3-9)
 
@@ -985,8 +985,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036InitWithoutHelloAdjacencyRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L270) | unit/verify | revert, verified |
-| positive | [`TestRFC5036InitFromHelloAdjacencyAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L249) | unit/verify | revert, verified |
+| negative | [`TestRFC5036InitWithoutHelloAdjacencyRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L270) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036InitFromHelloAdjacencyAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_procedures_test.go#L249) | unit/verify | mutant, verified |
 
 ### [`RFC5036-3.5.3-10`](#rfc5036-3.5.3-10)
 
@@ -1036,8 +1036,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5036KeepalivePacingFollowsNegotiatedTime`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L403) | unit/verify | revert, verified |
-| positive | [`TestRFC5036PeerHearsFromZeWithinKeepaliveTime`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L379) | unit/verify | revert, verified |
+| negative | [`TestRFC5036KeepalivePacingFollowsNegotiatedTime`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L403) | unit/verify | mutant, verified |
+| positive | [`TestRFC5036PeerHearsFromZeWithinKeepaliveTime`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_sessionparams_test.go#L379) | unit/verify | mutant, verified |
 
 ### [`RFC5036-3.5.7-1`](#rfc5036-3.5.7-1)
 

@@ -15,7 +15,7 @@ Vendor map last reviewed 21 December 2026.
 - Subcommands: none: this command takes no subcommand
 - Answer shape: tab
 - Address fields: src\, dst
-- Column order: spi\, direction\, src\, dst\, proto\, mode\, if\-id\, reqid\, encryption\, encryption\-keybits\, integrity\, integrity\-keybits\, replay\-window\, bytes\, packets\, bytes\-hard\, packets\-hard\, options\-known\, df\-bit\, dscp\-map\, icmp\-error\-check\, added\-at\, used\-at
+- Column order: spi\, direction\, src\, dst\, proto\, mode\, if\-id\, reqid\, encryption\, encryption\-keybits\, integrity\, integrity\-keybits\, replay\-window\, esn\, bytes\, packets\, bytes\-hard\, packets\-hard\, options\-known\, df\-bit\, dscp\-map\, icmp\-error\-check\, added\-at\, used\-at
 - Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill\, resolve\, origin
 - Pipes, on its rows: none
 - Pipes, while streaming: log

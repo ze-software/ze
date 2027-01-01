@@ -149,8 +149,8 @@ Source: [data/rfc/rfc2348.json](../../../../../data/rfc/rfc2348.json).
 | `RFC2348-x-1` | The specified value must be less than or equal to the value specified by the client. (§Blocksize Option Specification) | MUST | Blocksize | **positive:** `unit/verify` [`TestRFC2348BlksizeAckNotAboveRequest`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2348_blksize_test.go#L15). **negative:** `unit/verify` [`TestRFC2348BlksizeAckNotAboveRequest`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2348_blksize_test.go#L19) |
 | `RFC2348-x-2` | The client must then either use the size specified in the OACK, or send an ERROR packet, with error code 8, to terminate the transfer. (§Blocksize Option Specification) | MUST | Blocksize | **positive:** `unit/verify` [`TestRFC2348ClientBlocksize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2348_client_test.go#L19). **negative:** `unit/verify` [`TestRFC2348ClientBlocksize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2348_client_test.go#L22) |
 | `RFC2348-x-3` | Valid values range between "8" and "65464" octets, inclusive. (§Blocksize Option Specification) | MUST | Blocksize | **positive:** `unit/verify` [`TestRFC2348BlksizeBoundsAreInclusive`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L181). **positive:** `unit/verify` [`TestRFC2348BlksizeRangeEnforced`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2348_blksize_test.go#L57). **positive:** `unit/verify` [`TestRFC2348ClientBlocksize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2348_client_test.go#L25). **negative:** `unit/verify` [`TestRFC2348BlksizeBoundsAreInclusive`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L184). **negative:** `unit/verify` [`TestRFC2348BlksizeRangeEnforced`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2348_blksize_test.go#L60). **negative:** `unit/verify` [`TestRFC2348ClientBlocksize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2348_client_test.go#L27) |
-| `RFC2348-x-4` | The reception of a data packet with a data length less than the negotiated blocksize is the final packet. (§Blocksize Option Specification) | MUST | Blocksize | **positive:** `unit/verify` [`TestRFC2348ClientFinalBlockByNegotiatedSize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2348_client_test.go#L74). **positive:** `unit/verify` [`TestRFC2348ShortBlockIsTheFinalPacket`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L217). **positive:** `unit/verify` [`TestTFTPReadLargeFile`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L367). **negative:** `unit/verify` [`TestRFC2348ClientFinalBlockByNegotiatedSize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2348_client_test.go#L77). **negative:** `unit/verify` [`TestRFC2348ShortBlockIsTheFinalPacket`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L221). **negative:** `unit/verify` [`TestTFTPReadExact512`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L452) |
-| `RFC2348-x-5` | If the amount of data to be transfered is an integral multiple of the blocksize, an extra data packet containing no data is sent to end the transfer. (§Blocksize Option Specification) | MUST | Blocksize | **positive:** `unit/verify` [`TestRFC2348ZeroLengthBlockEndsAnExactMultiple`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L241). **positive:** `unit/verify` [`TestTFTPReadExact512`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L447). **negative:** `unit/verify` [`TestRFC2348ZeroLengthBlockEndsAnExactMultiple`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L244). **negative:** `unit/verify` [`TestTFTPReadLargeFile`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L372) |
+| `RFC2348-x-4` | The reception of a data packet with a data length less than the negotiated blocksize is the final packet. (§Blocksize Option Specification) | MUST | Blocksize | **positive:** `unit/verify` [`TestRFC2348ClientFinalBlockByNegotiatedSize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2348_client_test.go#L74). **positive:** `unit/verify` [`TestRFC2348ShortBlockIsTheFinalPacket`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L217). **positive:** `unit/verify` [`TestTFTPReadLargeFile`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L368). **negative:** `unit/verify` [`TestRFC2348ClientFinalBlockByNegotiatedSize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2348_client_test.go#L77). **negative:** `unit/verify` [`TestRFC2348ShortBlockIsTheFinalPacket`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L221). **negative:** `unit/verify` [`TestTFTPReadExact512`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L475) |
+| `RFC2348-x-5` | If the amount of data to be transfered is an integral multiple of the blocksize, an extra data packet containing no data is sent to end the transfer. (§Blocksize Option Specification) | MUST | Blocksize | **positive:** `unit/verify` [`TestRFC2348ZeroLengthBlockEndsAnExactMultiple`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L241). **positive:** `unit/verify` [`TestTFTPReadExact512`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L470). **negative:** `unit/verify` [`TestRFC2348ZeroLengthBlockEndsAnExactMultiple`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L244). **negative:** `unit/verify` [`TestTFTPReadLargeFile`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L373) |
 
 ## Gaps and untested MUSTs
 
@@ -168,8 +168,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2348BlksizeAckNotAboveRequest`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2348_blksize_test.go#L19) | unit/verify | revert, verified |
-| positive | [`TestRFC2348BlksizeAckNotAboveRequest`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2348_blksize_test.go#L15) | unit/verify | revert, verified |
+| negative | [`TestRFC2348BlksizeAckNotAboveRequest`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2348_blksize_test.go#L19) | unit/verify | mutant, verified |
+| positive | [`TestRFC2348BlksizeAckNotAboveRequest`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2348_blksize_test.go#L15) | unit/verify | mutant, verified |
 
 ### [`RFC2348-x-2`](#rfc2348-x-2)
 
@@ -179,8 +179,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2348ClientBlocksize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2348_client_test.go#L22) | unit/verify | revert, verified |
-| positive | [`TestRFC2348ClientBlocksize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2348_client_test.go#L19) | unit/verify | revert, verified |
+| negative | [`TestRFC2348ClientBlocksize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2348_client_test.go#L22) | unit/verify | mutant, verified |
+| positive | [`TestRFC2348ClientBlocksize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2348_client_test.go#L19) | unit/verify | mutant, verified |
 
 ### [`RFC2348-x-3`](#rfc2348-x-3)
 
@@ -190,40 +190,40 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2348ClientBlocksize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2348_client_test.go#L27) | unit/verify | revert, verified |
-| negative | [`TestRFC2348BlksizeBoundsAreInclusive`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L184) | unit/verify | revert, verified |
-| negative | [`TestRFC2348BlksizeRangeEnforced`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2348_blksize_test.go#L60) | unit/verify | revert, verified |
-| positive | [`TestRFC2348ClientBlocksize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2348_client_test.go#L25) | unit/verify | revert, verified |
-| positive | [`TestRFC2348BlksizeBoundsAreInclusive`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L181) | unit/verify | revert, verified |
-| positive | [`TestRFC2348BlksizeRangeEnforced`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2348_blksize_test.go#L57) | unit/verify | revert, verified |
+| negative | [`TestRFC2348ClientBlocksize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2348_client_test.go#L27) | unit/verify | mutant, verified |
+| negative | [`TestRFC2348BlksizeBoundsAreInclusive`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L184) | unit/verify | mutant, verified |
+| negative | [`TestRFC2348BlksizeRangeEnforced`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2348_blksize_test.go#L60) | unit/verify | mutant, verified |
+| positive | [`TestRFC2348ClientBlocksize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2348_client_test.go#L25) | unit/verify | mutant, verified |
+| positive | [`TestRFC2348BlksizeBoundsAreInclusive`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L181) | unit/verify | mutant, verified |
+| positive | [`TestRFC2348BlksizeRangeEnforced`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2348_blksize_test.go#L57) | unit/verify | mutant, verified |
 
 ### [`RFC2348-x-4`](#rfc2348-x-4)
 
 The reception of a data packet with a data length less than the negotiated blocksize is the final packet. (§Blocksize Option Specification)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-31: TestTFTPReadLargeFile and TestTFTPReadExact512 changed only in claim comments (producer now windowSender.sendWindow, which returns final when n < blksize); assertions identical. Server TestRFC2348ShortBlockIsTheFinalPacket at negotiated blksize; client TestRFC2348ClientFinalBlockByNegotiatedSize unchanged (1024 not final, 1023 final, red against 512 or 1468).
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Full polarity pair enforced across server and client at negotiated blksize 1024 as well as default 512. Server TestRFC2348ShortBlockIsTheFinalPacket negotiates blksize 1024 and asserts 600 bytes terminates in one block (with 1 s silence) while 2500 bytes continues past 1024-byte blocks 1 and 2 to terminate on 452-byte block 3; client TestRFC2348ClientFinalBlockByNegotiatedSize negotiates blksize 1024 (from 1468), continues past 1024-byte block 1, terminates on 1023-byte block 2, and drops a trailing block 3. TestTFTPReadLargeFile (strengthened in 658c1900f7 with exact [512, 512, 476] lengths and post-final silence) and TestTFTPReadExact512 (512 followed by 0) remain valid on default 512.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2348ClientFinalBlockByNegotiatedSize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2348_client_test.go#L77) | unit/verify | revert, verified |
-| negative | [`TestTFTPReadExact512`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L452) | unit/verify | revert, verified |
-| negative | [`TestRFC2348ShortBlockIsTheFinalPacket`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L221) | unit/verify | revert, verified |
-| positive | [`TestRFC2348ClientFinalBlockByNegotiatedSize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2348_client_test.go#L74) | unit/verify | revert, verified |
-| positive | [`TestTFTPReadLargeFile`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L367) | unit/verify | revert, verified |
-| positive | [`TestRFC2348ShortBlockIsTheFinalPacket`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L217) | unit/verify | revert, verified |
+| negative | [`TestRFC2348ClientFinalBlockByNegotiatedSize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2348_client_test.go#L77) | unit/verify | mutant, verified |
+| negative | [`TestTFTPReadExact512`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L475) | unit/verify | mutant, verified |
+| negative | [`TestRFC2348ShortBlockIsTheFinalPacket`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L221) | unit/verify | mutant, verified |
+| positive | [`TestRFC2348ClientFinalBlockByNegotiatedSize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2348_client_test.go#L74) | unit/verify | mutant, verified |
+| positive | [`TestTFTPReadLargeFile`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L368) | unit/verify | mutant, verified |
+| positive | [`TestRFC2348ShortBlockIsTheFinalPacket`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L217) | unit/verify | mutant, verified |
 
 ### [`RFC2348-x-5`](#rfc2348-x-5)
 
 If the amount of data to be transfered is an integral multiple of the blocksize, an extra data packet containing no data is sent to end the transfer. (§Blocksize Option Specification)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-31: TestTFTPReadLargeFile and TestTFTPReadExact512 changed only in claim comments; assertions identical: 1500 bytes end on the short block with no extra empty one, 512 bytes end with a zero-length block 2 (readBlock gives an empty block past EOF). Sender-only row. TestRFC2348ZeroLengthBlockEndsAnExactMultiple at 1024: 2048 is [1024,1024,0], 1500 [1024,476], 512 [512], each followed by silence.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Full polarity pair enforced. TestRFC2348ZeroLengthBlockEndsAnExactMultiple negotiates blksize 1024 and asserts 2048 bytes sends [1024, 1024, 0] + 1 s silence (positive), while 1500 sends [1024, 476] + silence and 512 sends [512] + silence (negative, isolating negotiated 1024 from default 512). TestTFTPReadExact512 asserts 512 bytes yields [512, 0] at default 512, and TestTFTPReadLargeFile (strengthened in 658c1900f7) now asserts exact [512, 512, 476] lengths and 300 ms silence after the short final block so an unwanted trailing 0-byte block would fail.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestTFTPReadLargeFile`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L372) | unit/verify | revert, verified |
-| negative | [`TestRFC2348ZeroLengthBlockEndsAnExactMultiple`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L244) | unit/verify | revert, verified |
-| positive | [`TestTFTPReadExact512`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L447) | unit/verify | revert, verified |
-| positive | [`TestRFC2348ZeroLengthBlockEndsAnExactMultiple`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L241) | unit/verify | revert, verified |
+| negative | [`TestTFTPReadLargeFile`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L373) | unit/verify | mutant, verified |
+| negative | [`TestRFC2348ZeroLengthBlockEndsAnExactMultiple`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L244) | unit/verify | mutant, verified |
+| positive | [`TestTFTPReadExact512`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L470) | unit/verify | mutant, verified |
+| positive | [`TestRFC2348ZeroLengthBlockEndsAnExactMultiple`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L241) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

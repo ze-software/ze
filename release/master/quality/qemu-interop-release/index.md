@@ -48,7 +48,7 @@ The [BGP benchmarks](https://ze-software.net/release/master/performance/) run ea
 | BGP interop | `./le test integration interop` | Ze exchanges real protocol messages with third-party BGP daemons. |
 | IPsec interop | `./le test integration interop-ipsec` | strongSwan and Ze agree on the deployed behavior. |
 | L2TP and PPPoE | `./le test deployment docker-l2tp-ppp`, `./le test deployment docker-pppoe-accel` | Access protocol behavior works against real peers. |
-| Deployment evidence | `./le test deployment l2tp` | Exercises the deployment scripts with the services they configure. VPP works but is not supported in the first release, so its deployment check, `./le test deployment vpp`, is evidence for the later release that supports VPP. |
+| Deployment evidence | `./le test deployment l2tp` | Exercises the deployment scripts with the services they configure. For the VPP data plane, `./le test deployment vpp` runs Ze against a real VPP. |
 
 A `.ci` transcript can isolate a Ze behavior and make its failure easy to reproduce. An interoperability test adds another implementation, which can expose a protocol mistake shared by Ze and its own test peer. Both kinds of test are useful.
 

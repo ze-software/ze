@@ -1,6 +1,6 @@
 # Dependencies
 
-Ze uses 70 direct Go dependencies. The list and versions come from `go.mod`, and each entry explains how Ze uses that dependency, with references to the code that imports it.
+Ze uses 71 direct Go dependencies. The list and versions come from `go.mod`, and each entry explains how Ze uses that dependency, with references to the code that imports it.
 
 ## Terminal, Web & SSH Interfaces (12)
 
@@ -95,7 +95,7 @@ Ze uses 70 direct Go dependencies. The list and versions come from `go.mod`, and
 | `golang.org/x/tools` | `v0.53.0` | `BSD-3-Clause` | The Go Authors | Build-time only: goimports, pinned via a tools.go tracking file, never compiled into Ze's binaries. |
 | `golang.org/x/vuln` | `v1.9.0` | `BSD-3-Clause` | The Go Authors | Build-time only: govulncheck, pinned through the tools.go tracking file, which reports known vulnerabilities in the modules Ze vendors. |
 
-## Testing & Build Tooling (17)
+## Testing & Build Tooling (18)
 
 | Module | Version | Licence | Copyright | Why we use it |
 | --- | --- | --- | --- | --- |
@@ -111,6 +111,7 @@ Ze uses 70 direct Go dependencies. The list and versions come from `go.mod`, and
 | `github.com/gokrazy/tools` | `v0.0.0-20261026191944-942a8faaca93` | `BSD-3-Clause` | the gokrazy authors | Drives gokrazy appliance image builds from Ze's appliance build tooling. |
 | `github.com/gokrazy/updater` | `v0.0.0-20260620140544-0a84d8ab3878` | `BSD-3-Clause` | the gokrazy authors | Referenced only in a regression test against Ze's own vendored update-push logic, written locally after a bug was found upstream. Not used in production. |
 | `github.com/sivchari/gomu` | `v0.3.0` | `MIT` | sivchari | Mutation-testing tool, run as a native Go command to advisory-score how well the test suite exercises the code. Not a build or CI gate. |
+| `github.com/ulikunitz/xz` | `v0.5.18` | `BSD-3-Clause` | Ulrich Kunitz | Unpacks the zig compiler that `./le setup install` downloads, which is published as a .tar.xz archive. It is part of the development tools, not of Ze. |
 | `gopkg.in/yaml.v3` | `v3.0.1` | `MIT AND Apache-2.0` | Kirill Simonov, Canonical Ltd | Parses GitHub Actions workflow YAML in verification tests so aliases, duplicate keys, and malformed trigger structures fail closed. |
 | `github.com/golangci/golangci-lint/v2` | `v2.15.0` | `GPL-3.0` | No copyright holder stated | The linter behind `./le go lint run`, pinned through the tools.go tracking file so every machine and every CI job lints with one version. |
 | `honnef.co/go/tools` | `v0.8.2` | `MIT` | Dominik Honnef | Staticcheck, run beside golangci-lint from the same tools.go pin, for the analyses golangci-lint does not carry. |

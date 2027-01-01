@@ -183,10 +183,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8092WriteKeepsDistinctLargeCommunities`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8092_large_community_egress_test.go#L124) | unit/verify | revert, verified |
+| negative | [`TestRFC8092WriteKeepsDistinctLargeCommunities`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8092_large_community_egress_test.go#L124) | unit/verify | mutant, verified |
 | negative | [`TestLargeCommunities`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/community_test.go#L224) | unit/verify | not verified |
-| positive | [`TestRFC8092PolicyAddOfPresentValueSentOnce`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8092_large_community_egress_test.go#L150) | unit/verify | revert, verified |
-| positive | [`TestRFC8092WriteRemovesRepeatedLargeCommunity`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8092_large_community_egress_test.go#L89) | unit/verify | revert, verified |
+| positive | [`TestRFC8092PolicyAddOfPresentValueSentOnce`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8092_large_community_egress_test.go#L150) | unit/verify | mutant, verified |
+| positive | [`TestRFC8092WriteRemovesRepeatedLargeCommunity`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8092_large_community_egress_test.go#L89) | unit/verify | mutant, verified |
 | positive | [`TestLargeCommunitiesWriteToNoDuplicates`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/community_test.go#L433) | unit/verify | not verified |
 | positive | [`rfc8092-large-community-no-repeat-egress.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rfc8092-large-community-no-repeat-egress.ci#L4) | functional/verify | revert, verified |
 
@@ -198,9 +198,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8092DistinctLargeCommunitiesKeptWhole`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8092_duplicate_not_malformed_test.go#L137) | unit/verify | revert, verified |
+| negative | [`TestRFC8092DistinctLargeCommunitiesKeptWhole`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8092_duplicate_not_malformed_test.go#L137) | unit/verify | mutant, verified |
 | negative | [`TestLargeCommunitiesParse`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/community_test.go#L248) | unit/verify | not verified |
-| positive | [`TestRFC8092RedundantLargeCommunityRemovedBeforePropagation`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8092_duplicate_not_malformed_test.go#L102) | unit/verify | revert, verified |
+| positive | [`TestRFC8092RedundantLargeCommunityRemovedBeforePropagation`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8092_duplicate_not_malformed_test.go#L102) | unit/verify | mutant, verified |
 | positive | [`TestLargeCommunitiesDeduplication`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/community_test.go#L406) | unit/verify | not verified |
 
 ### [`RFC8092-5-1`](#rfc8092-5-1)
@@ -221,7 +221,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC8092LargeCommunityAnyGlobalAdministratorIsWellFormed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8092_error_handling_test.go#L30) | unit/verify | revert, verified |
+| positive | [`TestRFC8092LargeCommunityAnyGlobalAdministratorIsWellFormed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8092_error_handling_test.go#L30) | unit/verify | mutant, verified |
 | positive | [`TestRFC8092LargeCommunityValidReservedASN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8092_test.go#L41) | unit/verify | not verified |
 
 ### [`RFC8092-6-2`](#rfc8092-6-2)
@@ -232,9 +232,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8092LargeCommunityNonZeroMultipleOf12IsNotMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8092_error_handling_test.go#L77) | unit/verify | revert, verified |
+| negative | [`TestRFC8092LargeCommunityNonZeroMultipleOf12IsNotMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8092_error_handling_test.go#L77) | unit/verify | mutant, verified |
 | negative | [`TestRFC8092LargeCommunityValidReservedASN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8092_test.go#L37) | unit/verify | not verified |
-| positive | [`TestRFC8092LargeCommunityLengthNotANonZeroMultipleOf12IsMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8092_error_handling_test.go#L62) | unit/verify | revert, verified |
+| positive | [`TestRFC8092LargeCommunityLengthNotANonZeroMultipleOf12IsMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8092_error_handling_test.go#L62) | unit/verify | mutant, verified |
 | positive | [`TestRFC8092LargeCommunityMalformedLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8092_test.go#L17) | unit/verify | not verified |
 
 ### [`RFC8092-6-3`](#rfc8092-6-3)
@@ -245,7 +245,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC8092DuplicateLargeCommunityIsNotMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8092_duplicate_not_malformed_test.go#L28) | unit/verify | revert, verified |
+| positive | [`TestRFC8092DuplicateLargeCommunityIsNotMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8092_duplicate_not_malformed_test.go#L28) | unit/verify | mutant, verified |
 | positive | [`TestLargeCommunitiesDeduplication`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/community_test.go#L409) | unit/verify | not verified |
 
 ### [`RFC8092-6-4`](#rfc8092-6-4)
@@ -257,9 +257,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8092LargeCommunityValidReservedASN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8092_test.go#L39) | unit/verify | not verified |
-| negative | [`TestRFC8092WellFormedLargeCommunityKeepsTheRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8092_treat_as_withdraw_test.go#L65) | unit/verify | revert, verified |
+| negative | [`TestRFC8092WellFormedLargeCommunityKeepsTheRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8092_treat_as_withdraw_test.go#L65) | unit/verify | mutant, verified |
 | positive | [`TestRFC8092LargeCommunityMalformedLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8092_test.go#L19) | unit/verify | not verified |
-| positive | [`TestRFC8092MalformedLargeCommunityWithdrawsTheRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8092_treat_as_withdraw_test.go#L34) | unit/verify | revert, verified |
+| positive | [`TestRFC8092MalformedLargeCommunityWithdrawsTheRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8092_treat_as_withdraw_test.go#L34) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

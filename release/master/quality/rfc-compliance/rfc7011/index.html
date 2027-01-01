@@ -517,8 +517,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>8</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7011-8-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_template_refresh_test.go#L43" title="internal/plugins/flowexport/rfc7011_template_refresh_test.go" target="_blank" rel="noopener"><code>TestRFC7011EachActiveTemplateRetransmittedEveryInterval</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L25" title="internal/plugins/flowexport/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011TemplateRetransmittedAtInterval</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L46" title="internal/plugins/flowexport/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011TemplateNotRetransmittedBeforeInterval</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L26" title="internal/plugins/flowexport/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011TemplateRetransmittedAtInterval</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L47" title="internal/plugins/flowexport/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011TemplateNotRetransmittedBeforeInterval</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7011-8-2">RFC7011-8-2</code></td><td colspan="3"><span class="rfc-subject">The Template retransmission interval MUST be configurable via, for example, the templateRefreshTimeout and optionsTemplateRefreshTimeout parameters as defined in [RFC6728]. (Section 8)</span></td></tr>
@@ -527,9 +527,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>8</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7011-8-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_template_refresh_test.go#L76" title="internal/plugins/flowexport/rfc7011_template_refresh_test.go" target="_blank" rel="noopener"><code>TestRFC7011ConfiguredRefreshDrivesRetransmit</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L67" title="internal/plugins/flowexport/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011TemplateRefreshConfigurable</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L68" title="internal/plugins/flowexport/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011TemplateRefreshConfigurable</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_template_refresh_test.go#L109" title="internal/plugins/flowexport/rfc7011_template_refresh_test.go" target="_blank" rel="noopener"><code>TestRFC7011ConfiguredRefreshOverridesDefault</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L87" title="internal/plugins/flowexport/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011TemplateRefreshRangeRejected</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L88" title="internal/plugins/flowexport/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011TemplateRefreshRangeRejected</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7011-8-3">RFC7011-8-3</code></td><td colspan="3"><span class="rfc-subject">Template Withdrawals (Section 8.1) MUST NOT be sent by Exporting Processes exporting via UDP (§8.4)</span></td></tr>
@@ -1104,7 +1104,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_test.go#L102" title="internal/plugins/flowexport/ipfix/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011VersionIsIPFIX</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1119,12 +1119,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_test.go#L149" title="internal/plugins/flowexport/ipfix/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011PaddingZeroedOverGarbage</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_test.go#L137" title="internal/plugins/flowexport/ipfix/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011PaddingIsZero</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1139,7 +1139,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_test.go#L161" title="internal/plugins/flowexport/ipfix/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011PaddingShorterThanRecord</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1154,12 +1154,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/integral_rfc7011_test.go#L84" title="internal/plugins/flowexport/ipfix/integral_rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011TemplateIDsUniqueInSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_test.go#L174" title="internal/plugins/flowexport/ipfix/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011TemplateIDAbove255</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1178,7 +1178,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_template_test.go#L9" title="internal/plugins/flowexport/ipfix/rfc7011_template_test.go" target="_blank" rel="noopener"><code>TestIPFIXTemplateSet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_test.go#L198" title="internal/plugins/flowexport/ipfix/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011NoEnterpriseNumberWhenEClear</code></a></td>
@@ -1208,26 +1208,26 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L46" title="internal/plugins/flowexport/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011TemplateNotRetransmittedBeforeInterval</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L47" title="internal/plugins/flowexport/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011TemplateNotRetransmittedBeforeInterval</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_template_refresh_test.go#L43" title="internal/plugins/flowexport/rfc7011_template_refresh_test.go" target="_blank" rel="noopener"><code>TestRFC7011EachActiveTemplateRetransmittedEveryInterval</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L25" title="internal/plugins/flowexport/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011TemplateRetransmittedAtInterval</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L26" title="internal/plugins/flowexport/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011TemplateRetransmittedAtInterval</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc7011-8-2"><code>RFC7011-8-2</code></a></h3>
 <p>The Template retransmission interval MUST be configurable via, for example, the templateRefreshTimeout and optionsTemplateRefreshTimeout parameters as defined in [RFC6728]. (Section 8)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. TestRFC7011ConfiguredRefreshDrivesRetransmit sets template-refresh 30 s and requires counter and flow resends at 30 s and not at 29 s; TestRFC7011ConfiguredRefreshOverridesDefault sets 900 s and requires no resend at 600 or 899 s, so an exporter hard-coding 600 s goes red (both recorded). The config parse into CollectorConfig.TemplateRefresh is the existing TestRFC7011TemplateRefreshConfigurable.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Section 8.4: &#34;The Template retransmission interval MUST be configurable&#34;. TestRFC7011TemplateRefreshConfigurable reads &#39;template-refresh 300&#39; into the collector configuration. TestRFC7011ConfiguredRefreshDrivesRetransmit (30 s, not at 29 s) and TestRFC7011ConfiguredRefreshOverridesDefault (900 s, not at 600 or 899 s) require the counter and the flow Templates to follow the configured interval, so a fixed 600 s in notifySnapshot (recorded) or in exportFlows (by reading) is red. TestRFC7011TemplateRefreshRangeRejected now gives 0 and 86401 as the one bad value and requires the refusal that names it, recorded red when validate accepts any value. The interval tests set the value on the built exporter; newExporter copies the whole CollectorConfig in one assignment, so there is no per-field copy that could lose this leaf alone.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1235,22 +1235,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_template_refresh_test.go#L109" title="internal/plugins/flowexport/rfc7011_template_refresh_test.go" target="_blank" rel="noopener"><code>TestRFC7011ConfiguredRefreshOverridesDefault</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L87" title="internal/plugins/flowexport/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011TemplateRefreshRangeRejected</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L88" title="internal/plugins/flowexport/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011TemplateRefreshRangeRejected</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_template_refresh_test.go#L76" title="internal/plugins/flowexport/rfc7011_template_refresh_test.go" target="_blank" rel="noopener"><code>TestRFC7011ConfiguredRefreshDrivesRetransmit</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L67" title="internal/plugins/flowexport/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011TemplateRefreshConfigurable</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L68" title="internal/plugins/flowexport/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011TemplateRefreshConfigurable</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1265,12 +1265,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_withdrawal_test.go#L201" title="internal/plugins/flowexport/rfc7011_withdrawal_test.go" target="_blank" rel="noopener"><code>TestRFC7011UDPExporterReloadSendsNoTemplateWithdrawal</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_withdrawal_test.go#L161" title="internal/plugins/flowexport/rfc7011_withdrawal_test.go" target="_blank" rel="noopener"><code>TestRFC7011UDPExporterSendsNoTemplateWithdrawal</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1293,7 +1293,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_test.go#L227" title="internal/plugins/flowexport/ipfix/rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011NoReducedSizeForAddressOrTimestamp</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1308,12 +1308,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L120" title="internal/plugins/flowexport/ipfix/rfc7011_export_test.go" target="_blank" rel="noopener"><code>TestRFC7011RecordTypesNotMixedInSet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L88" title="internal/plugins/flowexport/ipfix/rfc7011_export_test.go" target="_blank" rel="noopener"><code>TestRFC7011OneRecordTypePerSet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1344,27 +1344,27 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/integral_rfc7011_test.go#L55" title="internal/plugins/flowexport/ipfix/integral_rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011CounterRecordIntegralsNeverLittleEndian</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L187" title="internal/plugins/flowexport/ipfix/rfc7011_export_test.go" target="_blank" rel="noopener"><code>TestRFC7011IntegralNeverLittleEndian</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/integral_rfc7011_test.go#L32" title="internal/plugins/flowexport/ipfix/integral_rfc7011_test.go" target="_blank" rel="noopener"><code>TestRFC7011CounterRecordIntegralsNetworkByteOrder</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L163" title="internal/plugins/flowexport/ipfix/rfc7011_export_test.go" target="_blank" rel="noopener"><code>TestRFC7011IntegralNetworkByteOrder</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_flow_data_test.go#L10" title="internal/plugins/flowexport/ipfix/rfc7011_flow_data_test.go" target="_blank" rel="noopener"><code>TestIPFIXFlowData</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1379,12 +1379,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L231" title="internal/plugins/flowexport/ipfix/rfc7011_export_test.go" target="_blank" rel="noopener"><code>TestRFC7011IPv4NeverWidenedToSixteenOctets</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L202" title="internal/plugins/flowexport/ipfix/rfc7011_export_test.go" target="_blank" rel="noopener"><code>TestRFC7011AddressOctetsNetworkByteOrder</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1427,22 +1427,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L265" title="internal/plugins/flowexport/ipfix/rfc7011_export_test.go" target="_blank" rel="noopener"><code>TestRFC7011TemplateExportTimeNeverRegresses</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_template_time_test.go#L35" title="internal/plugins/flowexport/ipfix/rfc7011_template_time_test.go" target="_blank" rel="noopener"><code>TestRFC7011TemplateRefreshAfterClockRollbackKeepsOrder</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L246" title="internal/plugins/flowexport/ipfix/rfc7011_export_test.go" target="_blank" rel="noopener"><code>TestRFC7011TemplateExportTimeIsSendTime</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_template_time_test.go#L19" title="internal/plugins/flowexport/ipfix/rfc7011_template_time_test.go" target="_blank" rel="noopener"><code>TestRFC7011CounterTemplateExportTimeIsSendTime</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1457,12 +1457,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L308" title="internal/plugins/flowexport/ipfix/rfc7011_export_test.go" target="_blank" rel="noopener"><code>TestRFC7011StaleSnapshotClampedToTemplateTime</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L286" title="internal/plugins/flowexport/ipfix/rfc7011_export_test.go" target="_blank" rel="noopener"><code>TestRFC7011DataExportTimeNotBeforeTemplate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1477,12 +1477,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L500" title="internal/plugins/flowexport/ipfix/rfc7011_export_test.go" target="_blank" rel="noopener"><code>TestRFC7011DataSetNeverPrecedesTemplate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L483" title="internal/plugins/flowexport/ipfix/rfc7011_export_test.go" target="_blank" rel="noopener"><code>TestRFC7011TemplateSetPrecedesDataSet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1505,12 +1505,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_config_test.go#L74" title="internal/plugins/flowexport/rfc7011_config_test.go" target="_blank" rel="noopener"><code>TestRFC7011CollectorPortOutOfRangeRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_config_test.go#L20" title="internal/plugins/flowexport/rfc7011_config_test.go" target="_blank" rel="noopener"><code>TestRFC7011CollectorPortConfigurable</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1548,12 +1548,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_datagram_test.go#L56" title="internal/plugins/flowexport/rfc7011_datagram_test.go" target="_blank" rel="noopener"><code>TestRFC7011MaxDatagramSizeOutOfRangeRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_datagram_test.go#L23" title="internal/plugins/flowexport/rfc7011_datagram_test.go" target="_blank" rel="noopener"><code>TestRFC7011MaxDatagramSizeConfigured</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2422,7 +2422,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

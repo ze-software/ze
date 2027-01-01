@@ -422,8 +422,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4861SubscriberSolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc4861_solicitation_reader_linux_test.go#L55) | unit/verify | revert, verified |
-| positive | [`TestRFC4861SolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/ra/rfc4861_solicitation_reader_linux_test.go#L53) | unit/verify | revert, verified |
+| positive | [`TestRFC4861SubscriberSolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc4861_solicitation_reader_linux_test.go#L55) | unit/verify | mutant, verified |
+| positive | [`TestRFC4861SolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/ra/rfc4861_solicitation_reader_linux_test.go#L53) | unit/verify | mutant, verified |
 
 ### [`RFC4861-4.1-2`](#rfc4861-4.1-2)
 
@@ -443,8 +443,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4861SubscriberSolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc4861_solicitation_reader_linux_test.go#L56) | unit/verify | revert, verified |
-| positive | [`TestRFC4861SolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/ra/rfc4861_solicitation_reader_linux_test.go#L54) | unit/verify | revert, verified |
+| positive | [`TestRFC4861SubscriberSolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc4861_solicitation_reader_linux_test.go#L56) | unit/verify | mutant, verified |
+| positive | [`TestRFC4861SolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/ra/rfc4861_solicitation_reader_linux_test.go#L54) | unit/verify | mutant, verified |
 
 ### [`RFC4861-4.2-1`](#rfc4861-4.2-1)
 
@@ -464,8 +464,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4861RouterAdvertisementReservedFieldsAreZero`](https://github.com/ze-software/ze/blob/main/internal/core/ndp/rfc4861_router_advertisement_test.go#L40) | unit/verify | revert, verified |
-| positive | [`TestRFC4861RouterAdvertisementReservedFieldsAreZero`](https://github.com/ze-software/ze/blob/main/internal/core/ndp/rfc4861_router_advertisement_test.go#L30) | unit/verify | revert, verified |
+| negative | [`TestRFC4861RouterAdvertisementReservedFieldsAreZero`](https://github.com/ze-software/ze/blob/main/internal/core/ndp/rfc4861_router_advertisement_test.go#L40) | unit/verify | mutant, verified |
+| positive | [`TestRFC4861RouterAdvertisementReservedFieldsAreZero`](https://github.com/ze-software/ze/blob/main/internal/core/ndp/rfc4861_router_advertisement_test.go#L30) | unit/verify | mutant, verified |
 
 ### [`RFC4861-4.2-3`](#rfc4861-4.2-3)
 
@@ -535,7 +535,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4861UnsolicitedNAClearsTheSolicitedFlag`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/transport/rfc4861_unsolicited_na_test.go#L33) | unit/verify | revert, verified |
+| negative | [`TestRFC4861UnsolicitedNAClearsTheSolicitedFlag`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/transport/rfc4861_unsolicited_na_test.go#L33) | unit/verify | mutant, verified |
 
 ### [`RFC4861-4.4-2`](#rfc4861-4.4-2)
 
@@ -545,7 +545,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4861UnsolicitedNAReservedBitsAreZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/transport/rfc4861_unsolicited_na_test.go#L52) | unit/verify | revert, verified |
+| positive | [`TestRFC4861UnsolicitedNAReservedBitsAreZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/transport/rfc4861_unsolicited_na_test.go#L52) | unit/verify | mutant, verified |
 
 ### [`RFC4861-4.4-3`](#rfc4861-4.4-3)
 
@@ -683,8 +683,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4861RouterAdvertisementReservedFieldsAreZero`](https://github.com/ze-software/ze/blob/main/internal/core/ndp/rfc4861_router_advertisement_test.go#L41) | unit/verify | revert, verified |
-| positive | [`TestRFC4861RouterAdvertisementReservedFieldsAreZero`](https://github.com/ze-software/ze/blob/main/internal/core/ndp/rfc4861_router_advertisement_test.go#L33) | unit/verify | revert, verified |
+| negative | [`TestRFC4861RouterAdvertisementReservedFieldsAreZero`](https://github.com/ze-software/ze/blob/main/internal/core/ndp/rfc4861_router_advertisement_test.go#L41) | unit/verify | mutant, verified |
+| positive | [`TestRFC4861RouterAdvertisementReservedFieldsAreZero`](https://github.com/ze-software/ze/blob/main/internal/core/ndp/rfc4861_router_advertisement_test.go#L33) | unit/verify | mutant, verified |
 
 ### [`RFC4861-4.6.2-4`](#rfc4861-4.6.2-4)
 
@@ -694,8 +694,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4861PreferredLifetimeNotAboveValid`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L72) | unit/verify | revert, verified |
-| positive | [`TestRFC4861PreferredLifetimeNotAboveValid`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L76) | unit/verify | revert, verified |
+| negative | [`TestRFC4861PreferredLifetimeNotAboveValid`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L72) | unit/verify | mutant, verified |
+| positive | [`TestRFC4861PreferredLifetimeNotAboveValid`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L76) | unit/verify | mutant, verified |
 
 ### [`RFC4861-4.6.2-5`](#rfc4861-4.6.2-5)
 
@@ -705,7 +705,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4861RouterAdvertisementReservedFieldsAreZero`](https://github.com/ze-software/ze/blob/main/internal/core/ndp/rfc4861_router_advertisement_test.go#L36) | unit/verify | revert, verified |
+| positive | [`TestRFC4861RouterAdvertisementReservedFieldsAreZero`](https://github.com/ze-software/ze/blob/main/internal/core/ndp/rfc4861_router_advertisement_test.go#L36) | unit/verify | mutant, verified |
 
 ### [`RFC4861-4.6.2-6`](#rfc4861-4.6.2-6)
 
@@ -715,8 +715,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4861RouterAdvertisementReservedFieldsAreZero`](https://github.com/ze-software/ze/blob/main/internal/core/ndp/rfc4861_router_advertisement_test.go#L42) | unit/verify | revert, verified |
-| positive | [`TestRFC4861RouterAdvertisementReservedFieldsAreZero`](https://github.com/ze-software/ze/blob/main/internal/core/ndp/rfc4861_router_advertisement_test.go#L38) | unit/verify | revert, verified |
+| negative | [`TestRFC4861RouterAdvertisementReservedFieldsAreZero`](https://github.com/ze-software/ze/blob/main/internal/core/ndp/rfc4861_router_advertisement_test.go#L42) | unit/verify | mutant, verified |
+| positive | [`TestRFC4861RouterAdvertisementReservedFieldsAreZero`](https://github.com/ze-software/ze/blob/main/internal/core/ndp/rfc4861_router_advertisement_test.go#L38) | unit/verify | mutant, verified |
 
 ### [`RFC4861-4.6.2-7`](#rfc4861-4.6.2-7)
 
@@ -793,8 +793,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4861SubscriberSolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc4861_solicitation_reader_linux_test.go#L57) | unit/verify | revert, verified |
-| positive | [`TestRFC4861SolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/ra/rfc4861_solicitation_reader_linux_test.go#L55) | unit/verify | revert, verified |
+| positive | [`TestRFC4861SubscriberSolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc4861_solicitation_reader_linux_test.go#L57) | unit/verify | mutant, verified |
+| positive | [`TestRFC4861SolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/ra/rfc4861_solicitation_reader_linux_test.go#L55) | unit/verify | mutant, verified |
 
 ### [`RFC4861-6.1.1-4`](#rfc4861-6.1.1-4)
 
@@ -804,8 +804,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4861SubscriberSolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc4861_solicitation_reader_linux_test.go#L58) | unit/verify | revert, verified |
-| positive | [`TestRFC4861SolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/ra/rfc4861_solicitation_reader_linux_test.go#L56) | unit/verify | revert, verified |
+| positive | [`TestRFC4861SubscriberSolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc4861_solicitation_reader_linux_test.go#L58) | unit/verify | mutant, verified |
+| positive | [`TestRFC4861SolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/ra/rfc4861_solicitation_reader_linux_test.go#L56) | unit/verify | mutant, verified |
 
 ### [`RFC4861-6.1.2-1`](#rfc4861-6.1.2-1)
 
@@ -853,7 +853,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4861AdvSendAdvertisementsIsFalseByDefault`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L82) | unit/verify | revert, verified |
+| positive | [`TestRFC4861AdvSendAdvertisementsIsFalseByDefault`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L82) | unit/verify | mutant, verified |
 
 ### [`RFC4861-6.2.1-3`](#rfc4861-6.2.1-3)
 
@@ -863,8 +863,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4861MaxRtrAdvIntervalBounds`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L27) | unit/verify | revert, verified |
-| positive | [`TestRFC4861MaxRtrAdvIntervalBounds`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L30) | unit/verify | revert, verified |
+| negative | [`TestRFC4861MaxRtrAdvIntervalBounds`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L27) | unit/verify | mutant, verified |
+| positive | [`TestRFC4861MaxRtrAdvIntervalBounds`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L30) | unit/verify | mutant, verified |
 
 ### [`RFC4861-6.2.1-4`](#rfc4861-6.2.1-4)
 
@@ -874,8 +874,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4861MinRtrAdvIntervalBounds`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L38) | unit/verify | revert, verified |
-| positive | [`TestRFC4861MinRtrAdvIntervalBounds`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L41) | unit/verify | revert, verified |
+| negative | [`TestRFC4861MinRtrAdvIntervalBounds`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L38) | unit/verify | mutant, verified |
+| positive | [`TestRFC4861MinRtrAdvIntervalBounds`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L41) | unit/verify | mutant, verified |
 
 ### [`RFC4861-6.2.1-5`](#rfc4861-6.2.1-5)
 
@@ -885,8 +885,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4861AdvReachableTimeBound`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L49) | unit/verify | revert, verified |
-| positive | [`TestRFC4861AdvReachableTimeBound`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L51) | unit/verify | revert, verified |
+| negative | [`TestRFC4861AdvReachableTimeBound`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L49) | unit/verify | mutant, verified |
+| positive | [`TestRFC4861AdvReachableTimeBound`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L51) | unit/verify | mutant, verified |
 
 ### [`RFC4861-6.2.1-6`](#rfc4861-6.2.1-6)
 
@@ -896,8 +896,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4861AdvDefaultLifetimeBounds`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L57) | unit/verify | revert, verified |
-| positive | [`TestRFC4861AdvDefaultLifetimeBounds`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L60) | unit/verify | revert, verified |
+| negative | [`TestRFC4861AdvDefaultLifetimeBounds`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L57) | unit/verify | mutant, verified |
+| positive | [`TestRFC4861AdvDefaultLifetimeBounds`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L60) | unit/verify | mutant, verified |
 
 ### [`RFC4861-6.2.1-7`](#rfc4861-6.2.1-7)
 
@@ -907,8 +907,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4861PreferredLifetimeNotAboveValid`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L69) | unit/verify | revert, verified |
-| positive | [`TestRFC4861PreferredLifetimeNotAboveValid`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L75) | unit/verify | revert, verified |
+| negative | [`TestRFC4861PreferredLifetimeNotAboveValid`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L69) | unit/verify | mutant, verified |
+| positive | [`TestRFC4861PreferredLifetimeNotAboveValid`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L75) | unit/verify | mutant, verified |
 
 ### [`RFC4861-6.2.1-8`](#rfc4861-6.2.1-8)
 
@@ -926,8 +926,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4861OnlyAnAdvertisingInterfaceSends`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L97) | unit/verify | revert, verified |
-| positive | [`TestRFC4861OnlyAnAdvertisingInterfaceSends`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L100) | unit/verify | revert, verified |
+| negative | [`TestRFC4861OnlyAnAdvertisingInterfaceSends`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L97) | unit/verify | mutant, verified |
+| positive | [`TestRFC4861OnlyAnAdvertisingInterfaceSends`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L100) | unit/verify | mutant, verified |
 
 ### [`RFC4861-6.2.2-2`](#rfc4861-6.2.2-2)
 
@@ -979,7 +979,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4861SolicitedAnswerDelayIsRandomUpToMaxRADelayTime`](https://github.com/ze-software/ze/blob/main/internal/core/ndp/rfc4861_router_advertisement_test.go#L80) | unit/verify | revert, verified |
+| positive | [`TestRFC4861SolicitedAnswerDelayIsRandomUpToMaxRADelayTime`](https://github.com/ze-software/ze/blob/main/internal/core/ndp/rfc4861_router_advertisement_test.go#L80) | unit/verify | mutant, verified |
 
 ### [`RFC4861-6.2.6-3`](#rfc4861-6.2.6-3)
 
@@ -989,7 +989,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4861SolicitedAnswerIsRateLimited`](https://github.com/ze-software/ze/blob/main/internal/core/ndp/rfc4861_router_advertisement_test.go#L101) | unit/verify | revert, verified |
+| positive | [`TestRFC4861SolicitedAnswerIsRateLimited`](https://github.com/ze-software/ze/blob/main/internal/core/ndp/rfc4861_router_advertisement_test.go#L101) | unit/verify | mutant, verified |
 
 ### [`RFC4861-6.2.6-4`](#rfc4861-6.2.6-4)
 
@@ -999,7 +999,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4861UnsolicitedIntervalIsNeverBelowMinRtrAdvInterval`](https://github.com/ze-software/ze/blob/main/internal/core/ndp/rfc4861_router_advertisement_test.go#L113) | unit/verify | revert, verified |
+| negative | [`TestRFC4861UnsolicitedIntervalIsNeverBelowMinRtrAdvInterval`](https://github.com/ze-software/ze/blob/main/internal/core/ndp/rfc4861_router_advertisement_test.go#L113) | unit/verify | mutant, verified |
 
 ### [`RFC4861-6.2.6-5`](#rfc4861-6.2.6-5)
 
@@ -1447,7 +1447,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4861UnsolicitedNAClearsTheSolicitedFlag`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/transport/rfc4861_unsolicited_na_test.go#L36) | unit/verify | revert, verified |
+| positive | [`TestRFC4861UnsolicitedNAClearsTheSolicitedFlag`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/transport/rfc4861_unsolicited_na_test.go#L36) | unit/verify | mutant, verified |
 
 ### [`RFC4861-7.2.6-3`](#rfc4861-7.2.6-3)
 
@@ -1457,7 +1457,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4861UnsolicitedNASetsTheRouterFlag`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/transport/rfc4861_unsolicited_na_test.go#L44) | unit/verify | revert, verified |
+| positive | [`TestRFC4861UnsolicitedNASetsTheRouterFlag`](https://github.com/ze-software/ze/blob/main/internal/plugins/vrrp/transport/rfc4861_unsolicited_na_test.go#L44) | unit/verify | mutant, verified |
 
 ### [`RFC4861-7.2.8-1`](#rfc4861-7.2.8-1)
 
@@ -1671,8 +1671,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4861SubscriberSolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc4861_solicitation_reader_linux_test.go#L59) | unit/verify | revert, verified |
-| positive | [`TestRFC4861SolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/ra/rfc4861_solicitation_reader_linux_test.go#L57) | unit/verify | revert, verified |
+| positive | [`TestRFC4861SubscriberSolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc4861_solicitation_reader_linux_test.go#L59) | unit/verify | mutant, verified |
+| positive | [`TestRFC4861SolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/ra/rfc4861_solicitation_reader_linux_test.go#L57) | unit/verify | mutant, verified |
 
 ### [`RFC4861-9-2`](#rfc4861-9-2)
 
@@ -1692,8 +1692,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4861SubscriberSolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc4861_solicitation_reader_linux_test.go#L60) | unit/verify | revert, verified |
-| negative | [`TestRFC4861SolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/ra/rfc4861_solicitation_reader_linux_test.go#L58) | unit/verify | revert, verified |
+| negative | [`TestRFC4861SubscriberSolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc4861_solicitation_reader_linux_test.go#L60) | unit/verify | mutant, verified |
+| negative | [`TestRFC4861SolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/ra/rfc4861_solicitation_reader_linux_test.go#L58) | unit/verify | mutant, verified |
 
 ### [`RFC4861-9-4`](#rfc4861-9-4)
 
@@ -1703,8 +1703,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4861SubscriberSolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc4861_solicitation_reader_linux_test.go#L61) | unit/verify | revert, verified |
-| negative | [`TestRFC4861SolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/ra/rfc4861_solicitation_reader_linux_test.go#L59) | unit/verify | revert, verified |
+| negative | [`TestRFC4861SubscriberSolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc4861_solicitation_reader_linux_test.go#L61) | unit/verify | mutant, verified |
+| negative | [`TestRFC4861SolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/ra/rfc4861_solicitation_reader_linux_test.go#L59) | unit/verify | mutant, verified |
 
 ### [`RFC4861-9-5`](#rfc4861-9-5)
 
@@ -1714,8 +1714,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4861SubscriberSolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc4861_solicitation_reader_linux_test.go#L62) | unit/verify | revert, verified |
-| positive | [`TestRFC4861SolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/ra/rfc4861_solicitation_reader_linux_test.go#L60) | unit/verify | revert, verified |
+| positive | [`TestRFC4861SubscriberSolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc4861_solicitation_reader_linux_test.go#L62) | unit/verify | mutant, verified |
+| positive | [`TestRFC4861SolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/ra/rfc4861_solicitation_reader_linux_test.go#L60) | unit/verify | mutant, verified |
 
 ### [`RFC4861-9-6`](#rfc4861-9-6)
 
@@ -1743,8 +1743,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4861SubscriberSolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc4861_solicitation_reader_linux_test.go#L63) | unit/verify | revert, verified |
-| positive | [`TestRFC4861SolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/ra/rfc4861_solicitation_reader_linux_test.go#L61) | unit/verify | revert, verified |
+| positive | [`TestRFC4861SubscriberSolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc4861_solicitation_reader_linux_test.go#L63) | unit/verify | mutant, verified |
+| positive | [`TestRFC4861SolicitationReaderIgnoresReservedAndOptions`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/ra/rfc4861_solicitation_reader_linux_test.go#L61) | unit/verify | mutant, verified |
 
 ### [`RFC4861-11.2-1`](#rfc4861-11.2-1)
 

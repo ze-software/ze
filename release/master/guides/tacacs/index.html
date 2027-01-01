@@ -61,6 +61,7 @@ and skipped</a>.</p>
 <ol>
 <li><a href="#when-the-servers-are-silent">When the servers are silent</a></li>
 <li><a href="#replies-that-end-the-login">Replies that end the login</a></li>
+<li><a href="#zes-own-plugins">Ze&#39;s own plugins</a></li>
 </ol></li>
 <li><a href="#privilege-level-mapping">Privilege level mapping</a>
 <ol>
@@ -88,11 +89,11 @@ and skipped</a>.</p>
 </tr>
 <tr>
 <td>Accounting</td>
-<td><code>accounting true</code> enables START and STOP records for every entered command, including denied and unknown commands.</td>
+<td><code>accounting true</code> enables START and STOP records for every command an operator enters, including denied and unknown commands. Commands of <a href="#zes-own-plugins">Ze's own plugins</a> leave none.</td>
 </tr>
 <tr>
 <td>Authorization</td>
-<td><code>authorization true</code> enables per-command authorization. ERROR tries configured backups before local fallback. With <code>strict-fallback true</code>, Ze denies authorization when all servers are unavailable.</td>
+<td><code>authorization true</code> enables authorization of each command an operator gives. ERROR tries configured backups before local fallback. With <code>strict-fallback true</code>, Ze denies authorization when all servers are unavailable.</td>
 </tr>
 </tbody>
 </table>
@@ -146,6 +147,12 @@ and skipped</a>.</p>
 <td>ip-address | <code>auto</code></td>
 <td>required</td>
 <td>Local source IP for outbound TACACS+ TCP to this server, or <code>auto</code> to let the kernel choose. <code>0.0.0.0</code> and <code>::</code> are refused; use <code>auto</code> instead. At <code>ze start</code>, a server without a usable source stays in the config and is never contacted</td>
+</tr>
+<tr>
+<td><code>tacacs.server &lt;ip&gt;.network-instance</code></td>
+<td>string</td>
+<td><code>default</code></td>
+<td>Network instance whose VRF device connects to this server (<code>SO_BINDTODEVICE</code> without falling back to <code>default</code>). Determines which instance owns <code>source-address</code></td>
 </tr>
 <tr>
 <td><code>tacacs.timeout</code></td>
@@ -359,15 +366,34 @@ that exception.</p>
 <p>Usernames are width-mapped and NFC-normalized without case folding under the
 RFC 8265 UsernameCasePreserved profile. PAP passwords and other text fields use
 printable US-ASCII; invalid fields are refused without sending them.</p>
-<p>Internal plugin/RPC and shared-token API callers keep their trusted local
-identities, but use printable wire usernames of the form
-<code>~ze~r:&lt;base64url identity bytes&gt;</code> without padding. Human usernames beginning
+<p>A caller that Ze admits with a shared secret, such as a REST, gRPC or gNMI client with
+the shared token, has no username of its own. The server sees
+<code>~ze~r:AHplOnNoYXJlZC1hcGk</code> for each of them, so write the server policy for these
+callers under this name. It has the form <code>~ze~r:&lt;base64url identity bytes&gt;</code> without
+padding. Human usernames beginning
 <code>~ze~</code> after normalization use the separate form
 <code>~ze~u:&lt;base64url username bytes&gt;</code> in authentication, authorization and accounting.
-Configure server policy for these wire names; a human lookalike cannot acquire
-the internal caller's identity. The wire username limit is 255 bytes, so either
+A human lookalike cannot acquire the identity of a shared-secret caller.
+The wire username limit is 255 bytes, so either
 encoded form accepts at most 186 input bytes. Longer names are refused rather
 than hashed or truncated.</p>
+<h3 id="zes-own-plugins">Ze's own plugins</h3>
+<p>Ze never asks the TACACS+ server about a command that one of its plugins gives, and
+sends no accounting record for it. No person or AI entered that command. A plugin here
+is each endpoint of the <code>bus</code> block, also an external program that you run there. Your
+server needs no rule for them.</p>
+<p>What limits a plugin instead is its <code>send</code> filter in the <code>bus</code> block: it can give only
+the commands that its <code>cli:</code> messages allow
+(<a href="../plugins/#enforcement-at-the-bus">Enforcement at the Bus</a>). The route updates of a
+plugin are limited by the messages <code>bgp:update</code> and <code>bgp:refresh</code>, not by <code>cli:</code> messages.
+Ze judges this itself. It does so also when no TACACS+ server answers, and with
+<code>strict-fallback true</code>. For a command outside the filter, Ze logs
+<code>doctor-plugin-request-refused</code> with the plugin and the command.</p>
+<p>The plugin debug session (<code>ze bgp plugin cli</code>) is different, because a person gives its
+commands. Ze asks the server whether the user may run <code>plugin protocol</code>, and then about
+each command of the session, and sends the accounting records under the login name
+(<a href="../plugins/#who-may-open-it-and-what-it-may-do">Who may open it</a>).</p>
+<!-- test: internal/component/tacacs/internal_caller_test.go TestInternalCallerIsJudgedLocallyAlone, TestInternalCallerLeavesNoAccountingRecord -->
 <h2 id="privilege-level-mapping">Privilege level mapping</h2>
 <p>TACACS+ servers return numeric <code>priv-lvl</code> values from zero through fifteen in the
 shell-session AUTHOR response. Ze maps each value to local profiles: a
@@ -443,8 +469,8 @@ intent for that name, so it is not widened or narrowed by how the user logged in
 have. A command that does not exist reports <code>unknown command</code> and exits non-zero
 for everyone, so it passes whatever the mapping says and proves nothing.</p>
 <p>Setting <code>authorization true</code> moves the per-command decision to the TACACS+ server
-itself: Ze sends an AUTHOR REQUEST per command, and the profiles above apply only
-as the fallback when the server is unreachable, unless <code>strict-fallback true</code>
+itself: Ze sends an AUTHOR REQUEST for each command that an operator gives, and the
+profiles above apply only as the fallback when the server is unreachable, unless <code>strict-fallback true</code>
 makes that case deny.</p>
 <p>A command typed for one <a href="../network-instances/">network instance</a> is the exception. For
 <code>show network instance red rib</code> the server gets one request, about <code>show rib</code>, so your
@@ -483,8 +509,9 @@ TACACS+ sessions by door without local shadow accounts:</p>
 entries denies every checked door. The check runs locally after the TACACS+
 reply arrives and adds no fields to TACACS+ packets.</p>
 <h2 id="accounting">Accounting</h2>
-<p>When <code>accounting true</code> is set, each command entering dispatch or the API/SSH
-streaming path emits a paired record set:</p>
+<p>When <code>accounting true</code> is set, each command that an operator gives, on the API/SSH
+streaming path too, emits a paired record set. A command of
+<a href="#zes-own-plugins">Ze's own plugins</a> emits none.</p>
 <table>
 <thead>
 <tr>
@@ -607,9 +634,13 @@ local bcrypt user accepted the credentials.</p>
 <li><strong>Shared secrets</strong> are sensitive data. A committed configuration holds them as
 <code>$9$</code> values, which are obfuscated, not encrypted.
 <code>ze config dump --strip-private</code> replaces secrets with <code>/* SECRET-DATA */</code>.</li>
-<li><strong>VRF</strong>: SSH and TACACS+ work in the default <a href="../network-instances/">network instance</a>
-only. A TACACS+ server must be reachable from there. <code>source-address</code> sets the source
-IP address only.</li>
+<li><strong>VRF</strong>: Both SSH listeners and TACACS+ servers support <code>network-instance</code> (default
+<code>"default"</code>). A TACACS+ server entry with a named <code>network-instance</code> binds its
+TCP socket to that VRF's device via <code>SO_BINDTODEVICE</code> without falling back to
+<code>default</code>; when the VRF device is absent, that server counts as unreachable and
+fails over to the next configured server, including servers in other network
+instances. <code>source-address</code> is validated against that server's
+<code>network-instance</code>.</li>
 <li><strong>Single-connect mode</strong> (RFC 8907 section 4.3) is tested via <code>tacacs-singleconnect.ci</code>.</li>
 <li><strong>Operational tooling</strong>: <code>ze tacacs show &lt;config&gt;</code> probes every TACACS+ server the config names from that server's configured <code>source-address</code> and reports whether it answers, with no daemon running. Runtime <code>ze show aaa accounting</code> counts the accounting records Ze refused because the accountant had already stopped. A full queue drops nothing: the command waits for space.</li>
 <li><strong>Transport security</strong>: RFC 8907 section 10.5 requires privacy, integrity and
@@ -676,7 +707,7 @@ Local summary: <code>standards/rfc/short/rfc8907.md</code>.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 21:09 UTC</span>
                 </div>
             </div>
         </footer>

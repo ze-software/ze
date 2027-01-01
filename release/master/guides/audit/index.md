@@ -24,6 +24,12 @@ one successful `config-commit` entry after publication. The detail is the same
 path-qualified, secret-masked review shown before committing. A refused commit
 keeps the pending changes and records no successful commit entry.
 
+Commit and discard records also name two changes that the review leaves out, in a list
+whose order has no meaning: an entry that you moved, for example
+`~ insert bgp peer edge2 before edge1`, and one that you deleted and made again as it was.
+<!-- source: internal/component/cli/editor_pending_diff.go -- pendingAudit -->
+<!-- test: internal/component/cli/editor_audit_row_test.go TestAuditRowNamesMoveInPlainList -->
+
 An ordinary daemon command records an entry only when it succeeds. A refused or
 failed ordinary command records nothing. Commands that register
 `RequireExplicitAuthz` (such as `pki-private-key-export`) also record `denied`
@@ -32,7 +38,7 @@ when the handler refuses it. In every case, `detail` holds only the redacted
 command line (never the response body), with credential values, `content`
 payloads, and any private-key PEM blocks replaced by `<redacted>`.
 
-A discard record's `detail` lists only the changes that discard dropped. `discard <path>` keeps your changes outside that path, so they are not in its record, and they appear in the commit record that later applies them. One exception: the SSH editor's diff lines carry no path, so when two places hold the same pending line (two peers both changed to the same hold time, say) and `discard <path>` drops one of them, the SSH record can also name the line you kept. The web records are exact. A whole discard run with nothing pending still writes a record, with an empty `detail`, on every surface, so the trail shows every discard an operator ran. A rollback record's `detail` is the rollback itself (the command in the web terminal, `rollback <backup>` in the SSH editor), a download record's is the file name, and an upload record's is `uploaded configuration`.
+A discard record's `detail` lists only the changes that discard dropped. When a confirmed discard (`discard force`, or the checkbox in the web editor) also took changes of other users, the record then names each of them after `also discarded, of` and lists what they lost, with secrets masked. The record of `discard session <session-id>` names that session and lists what it lost. When your file of unsaved changes cannot be read, the record of `discard all` in the SSH editor lists what you had saved, and says that the unsaved changes are not listed. `discard <path>` keeps your changes outside that path, so they are not in its record, and they appear in the commit record that later applies them. A whole discard run with nothing pending still writes a record, with an empty `detail`, on every surface, so the trail shows every discard an operator ran. A rollback record's `detail` is the rollback itself (the command in the web terminal, `rollback <backup>` in the SSH editor), a download record's is the file name, and an upload record's is `uploaded configuration`.
 
 Before a whole web discard, Ze opens the user's saved changes to prepare its
 audit detail, including after idle eviction. If that open fails, discard stops
@@ -44,8 +50,10 @@ that user.
 <!-- source: internal/component/web/handler_config_commit.go -- Discard button and commit audit recording -->
 <!-- source: internal/component/web/handler_config_transfer.go -- config-download and config-upload audit recording -->
 <!-- source: internal/core/audit/dropped.go -- DroppedDiff -->
+<!-- source: internal/component/cli/editor_discard_question.go -- takenAudit, WithDiscardAudit -->
+<!-- source: internal/component/cli/editor_pending_diff.go -- unreviewedChanges -->
 <!-- source: internal/component/cli/model_commands_commit.go -- cmdDiscardSession, cmdRollback -->
-<!-- source: internal/component/web/cli_terminal.go -- terminalAuditContext, terminalAuditSucceeded, runWebDiscard -->
+<!-- source: internal/component/web/cli_terminal.go -- terminalAuditContext, terminalAuditSucceeded, executeTerminalDiscard -->
 <!-- source: internal/component/web/cli_commit_audit_paths_test.go -- TestBrowserCommandCommitAudit -->
 <!-- source: internal/component/web/cli.go -- HandleCLICommandWithAuthorizerAndAudit, dispatchCLICommand, discardAuditDetail -->
 <!-- source: internal/component/api/rest/server.go -- REST config and auth-fail audit recording -->
@@ -175,19 +183,28 @@ the log.
 | `fleet.disable` | A managed device records `request fleet disable` and delivers its receipt on reconnect |
 | `fleet.enable` | A managed device records `request fleet enable` and delivers its receipt on reconnect |
 | `fleet.receipt.gap` | A managed device reports that its offline receipt outbox overflowed before it reconnected |
+| `command.relay` | A hub relays a command attempt to a device, or refuses a known relay command attempt before dispatch |
+| `task.cancel` | An operator cancels a fleet task, one entry for each device it stopped |
+| `task.retry` | An operator retries a fleet task, one entry for each device of the new task |
 
 ### Querying Fleet Audit Entries
 
 Run `show fleet audit` on any hub command surface (CLI, SSH, REST, gRPC, MCP,
 or the web command line). The command returns entries newest first and supports
-four command-specific pipe filters:
+these command-specific pipe operations:
 
-| Pipe Filter | Meaning |
-|-------------|---------|
-| `device <name>` | Keep only entries for one exact managed device name |
-| `type <event-type>` | Keep only entries matching one dot-separated event type |
-| `since <RFC3339>` | Keep only entries with `event-time` at or after this RFC 3339 instant |
-| `until <RFC3339>` | Keep only entries with `event-time` at or before this RFC 3339 instant |
+| Pipe operation | Meaning |
+|----------------|---------|
+| `limit device <name>` | Keep only entries for one exact managed device name |
+| `limit type <event-type>` | Keep only entries matching one dot-separated event type |
+| `limit since <RFC3339>` | Keep only entries with `event-time` at or after this RFC 3339 instant |
+| `limit until <RFC3339>` | Keep only entries with `event-time` at or before this RFC 3339 instant |
+| `limit actor <name>` | Keep only entries of one exact actor: `service:managed-hub`, `device:<name>`, or the user name of an operator |
+| `limit outcome <outcome>` | Keep only entries with this outcome: `success`, `error`, `holding`, `rejected`, or `denied` |
+| `limit task <task-id>` | Keep only the entries of one [fleet task](../fleet-config/index.md#fleet-tasks), such as `task-12` |
+| `limit cursor <cursor>` | Continue an earlier answer below its last entry |
+| `first <n>` | Return at most this many entries, 1 to 1,000 |
+| `count` | Return how many entries match, in place of the entries |
 
 Examples:
 
@@ -197,21 +214,84 @@ ze show fleet audit '|' limit device edge-01
 ze show fleet audit '|' limit type config.fetch
 ze show fleet audit '|' limit since 2026-11-28T00:00:00Z '|' limit until 2026-11-28T12:00:00Z
 ze show fleet audit '|' limit device edge-01 '|' json compact
+ze show fleet audit '|' limit outcome rejected '|' count
 ```
+
+One answer holds at most 1,000 entries. `has-more` is true when older entries
+match, and the answer then carries a `cursor`:
+
+```json
+{"entries":[{"seq":49212,"type":"config.ack","...":"..."}],"has-more":true,"cursor":"48213"}
+```
+
+To read the next page, repeat the command with the same filters and that cursor:
+
+```
+ze show fleet audit '|' limit device edge-01 '|' limit cursor 48213
+```
+
+Entries recorded while you read, and a restart of the hub, do not change the
+pages that follow. The hub refuses a cursor newer than every
+entry you may see.
+
+Do not follow the cursor of a line that has `first` after `match` or `where`,
+such as `show fleet audit | match reject | first 10`. The cursor marks the end of
+the page the hub read, and the rows that `first` cut lie above it, so the next
+page skips them. Narrow with `limit` keys instead: the cursor then follows the
+entries you see.
+
+`count` counts every matching entry, not only one page. Type it after the
+filters. `where`, `match`, `sort` and `last` work on the entries of one page, so
+a `count` after one of them counts within that page.
+
+The log keeps a bounded number of entries (see "Retention Configuration"
+below). An entry the hub has pruned is in no page and in no count.
+<!-- source: internal/component/managed/cmd_audit.go -- registerAuditCommands, pageFleetAudit, countFleetAudit -->
+<!-- source: internal/component/managed/hub/audit.go -- CheckCursor, FleetAuditOutcomes, FleetAuditTaskCancel, FleetAuditTaskRetry -->
 
 ### Per-Device Authorization
 
 To read fleet audit rows, a user profile must allow both `show fleet audit` and
 `show fleet device | limit name <device>` for each device the user can inspect. Ze
 enforces per-device authorization before it applies pipe filters or counts. A
-restricted user never sees rows for unauthorized devices or hub-wide events.
-Filtering by a device the hub does not hold, when no row matches, is refused
-rather than answered with an empty list, and the refusal lists up to 16 of the
-devices the hub holds that the user may read. A denied device gets the same
+restricted user never sees rows for unauthorized devices or hub-wide events. An
+account whose grant covers every device (whatever devices the hub holds) can
+read hub-wide entries without a device name, such as refused `label` attempts
+and hourly refusal count summaries. Filtering by a device the hub does not hold,
+when no row matches, is refused rather than answered with an empty list, and the
+refusal lists up to 16 of the devices the hub holds that the user may read. A denied device gets the same
 refusal as an unknown one. `ze show fleet audit edge-01` is the short form of
 `ze show fleet audit '|' limit device edge-01`.
-<!-- source: internal/component/managed/cmd_audit.go -- handleFleetAudit -->
+
+An actor is judged the same way. When no row matches and no entry the user may
+see names the actor, the command is refused and lists up to 16 of the actors
+those entries name. An actor who appears only on denied devices gets the same
+refusal as an unknown one. An actor who did something, but nothing the other
+filters select, answers an empty list.
+<!-- source: internal/component/managed/cmd_audit.go -- handleFleetAudit, unheldAuditActorRefusal -->
 <!-- source: internal/component/managed/cmd_devices.go -- unheldDeviceRefusal, unknownDeviceRefusal -->
+
+### Command Relay Audit Entries
+
+Every `command.relay` attempt writes one `command.relay` entry on the hub,
+carrying the operation identifier, command path, class, outcome, and device name
+when known, without storing any words of the inner command. When a command
+surface has resolved a line to a relay command, any refusal before its handler
+is reported as `denied` with its `refusal-kind`. Three kinds of line write no
+entry: a line refused before a surface reads it (for example REST or gRPC fields
+that do not decode, a REST or gRPC parameter holding a space, a tab or a line
+break, the web length limit, a refused web editor entry, an SSH exec setting,
+or daemon startup), a line that names no command (such as a misspelling or an
+open quote), and a line an operator withdrew at the AI assistant's `[y/N]`
+prompt. A Tab completion refused by the hub writes no entry either.
+
+Attempts of one account that send nothing to a device are listed at most 24
+times per hour; the 24th entry carries a notice (`refusal-limit-until`), and
+further refused attempts in that hour are counted and summarized in one hub-wide
+entry when the hour ends or the hub stops (past 256 tracked accounts, further
+accounts share one aggregate count entry). When the hub's audit queue has 1,024
+entries waiting for disk, `ManagedAuditStore.Append` drops new entries rather than
+blocking commands and reports `doctor-managed-audit-dropped`.
 
 ### Retention Configuration
 

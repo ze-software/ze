@@ -129,7 +129,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>what Ze has</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>6</strong><b>of 19 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
-<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>3</strong><b>of 19 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>2</strong><b>of 19 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 19 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 19 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>22</strong><b>22 of 27 tests linked to requirements, 5 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
@@ -144,7 +144,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-neutral"><span>Out of scope</span><strong>0</strong><b>of 19 mandatory requirements</b><p>an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page</p></article>
 <article class="rfc-card rfc-neutral"><span>Not applicable</span><strong>0</strong><b>of 19 mandatory requirements</b><p>a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
-<article class="rfc-card rfc-neutral"><span>Met below Ze</span><strong>0</strong><b>of 19 mandatory requirements</b><p>a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze&#39;s own code. Until there is such a test, the requirement is an OS testing gap.</p></article>
+<article class="rfc-card rfc-neutral"><span>Met below Ze</span><strong>1</strong><b>of 19 mandatory requirements</b><p>a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze&#39;s own code. Until there is such a test, the requirement is an OS testing gap.</p></article>
 <article class="rfc-card rfc-neutral"><span>Optional feature declined</span><strong>0</strong><b>of 19 mandatory requirements</b><p>a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
 <article class="rfc-card rfc-neutral"><span>Linux cannot do this</span><strong>0</strong><b>of 19 mandatory requirements</b><p>Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze&#39;s code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit</p></article>
 </div>
@@ -280,7 +280,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> DNS over TLS (DoT)</p>
 <p><strong>Test verification:</strong> 9 of 19 MUST proven</p>
-<p><strong>Evidence:</strong> unit 9</p>
+<p><strong>Evidence:</strong> unit 8, os 1</p>
 <p><strong>Unmet:</strong> RFC7858-3.1-2, RFC7858-3.3-4, RFC7858-3.3-5, RFC7858-3.4-7, RFC7858-3.4-8, RFC7858-3.4-9, RFC7858-4.2-4, RFC7858-4.2-5, RFC7858-4.2-6, RFC7858-4.2-7</p>
 
 </section>
@@ -326,9 +326,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc7858:must">Ze verified 9, Not built 10</div>
+<div data-ze-rfc-bar="rfc7858:must">Ze verified 8, OS verified 1, Not built 10</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc7858:overview">Ze MUST verified 9, Not assessed 19, Not built 10</div>
+<div data-ze-rfc-bar="rfc7858:overview">Ze MUST verified 8, OS verified 1, Not assessed 19, Not built 10</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -349,10 +349,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc7858:must.kept">19</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc7858:must.ze-proven">9</span></td>
+<td><span data-ze-rfc="rfc7858:must.ze-proven">8</span></td>
 </tr>
 <tr><td>OS verified</td>
-<td><span data-ze-rfc="rfc7858:must.os-verified">0</span></td>
+<td><span data-ze-rfc="rfc7858:must.os-verified">1</span></td>
 </tr>
 <tr><td>Tests awaiting verification</td>
 <td><span data-ze-rfc="rfc7858:must.proof-pending">0</span></td>
@@ -535,7 +535,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L721" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTRobustToIdleConnectionClose</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc7858_idle_close_test.go#L29" title="internal/core/dnsserver/rfc7858_idle_close_test.go" target="_blank" rel="noopener"><code>TestRFC7858ServerIdleCloseLeavesTheServerServing</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{single-polarity}:</strong> server-side liveness property. Positive proof, one per party: after a DoT client abruptly closes an idle connection the server keeps serving and answers a fresh connection (internal/core/dnsserver/secure_test.go TestDoTRobustToIdleConnectionClose), and after the server itself closes an idle connection it answers a fresh one (internal/core/dnsserver/rfc7858_idle_close_test.go TestRFC7858ServerIdleCloseLeavesTheServerServing). Ze runs no DoT client. &#34;Remains robust&#34; has no failure polarity to assert as a negative.</p></td>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> miekg/dns DoT Server idle-close and accept loop, vendor/github.com/miekg/dns; internal/core/dnsserver/secure.go::Manager.bindDoT wraps the TCP listener with tls.NewListener and passes it to miekg/dns Server, where the library implements idle timeout closure and continued connection acceptance across client-closed and server-closed idle sessions (internal/core/dnsserver/secure_test.go::TestDoTRobustToIdleConnectionClose, internal/core/dnsserver/rfc7858_idle_close_test.go::TestRFC7858ServerIdleCloseLeavesTheServerServing). Ze runs no DoT client. Recorded finding, approved by the owner on 2026-12-30</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7858-3.4-7">RFC7858-3.4-7</code></td><td colspan="3"><span class="rfc-subject">As with current DNS over TCP, clients MUST handle abrupt closes and be prepared to reestablish connections and/or retry queries. (§3.4)</span></td></tr>
 <tr><td></td>
@@ -847,12 +847,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L382" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDefaultSecureConfig</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L55" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1026,7 +1026,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC7858-3.3-5, so there is no linked test.</p>
 <h3><a href="#rfc7858-3.4-5"><code>RFC7858-3.4-5</code></a></h3>
 <p>Clients and servers that keep idle connections open MUST be robust to termination of idle connection by either party. (§3.4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-09-30. Both parties now: client-side close (HEAD TestDoTRobustToIdleConnectionClose) and server-side close (TestRFC7858ServerIdleCloseLeavesTheServerServing: EOF within 16 s of the 8 s idle timeout, then a fresh connection answered). Ze runs no DoT client. Record: bindDoT revert observed red. {single-polarity} holds: robustness has no failure input to refuse.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-30 (independent auditor) because the row is moving to {lower-layer: vendor/github.com/miekg/dns}. RFC 7858 Section 3.4 requires clients and servers that keep idle connections open to be robust to termination of idle connections by either party. Ze acts as a DoT server only and runs no DoT client; internal/core/dnsserver/secure.go::Manager.bindDoT wraps a TCP listener with tls.NewListener and passes it to miekg/dns Server (vendor/github.com/miekg/dns/server.go serveTCP and serveTCPConn), where the library handles tcpIdleTimeout (8s default), read errors on client close, connection cleanup, and continued accepting. Both positive tests reach bindDoT through startDoT (reconcile -&gt; bindListeners -&gt; bindDoT) and directly observe the server&#39;s behavior over TLS 1.2+: internal/core/dnsserver/secure_test.go::TestDoTRobustToIdleConnectionClose runs ExchangeWithConn, calls conn.Close() while idle, and verifies Exchange on a fresh connection returns an answer; internal/core/dnsserver/rfc7858_idle_close_test.go::TestRFC7858ServerIdleCloseLeavesTheServerServing runs ExchangeWithConn, waits within dotIdleWaitMax (16s) for conn.Read to return io.EOF from the server&#39;s own idle close, and verifies Exchange on a new connection is answered. Under {lower-layer}, no negative test is owed, and the existing bindDoT revert discrimination records remain valid.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1082,22 +1082,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc7858_bcp195_test.go#L25" title="internal/core/dnsserver/rfc7858_bcp195_test.go" target="_blank" rel="noopener"><code>TestRFC7858DoTNegotiatesOnlyBCP195Suites</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L697" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTRejectsBelowTLS12</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc7858_bcp195_test.go#L24" title="internal/core/dnsserver/rfc7858_bcp195_test.go" target="_blank" rel="noopener"><code>TestRFC7858DoTNegotiatesOnlyBCP195Suites</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L60" title="internal/core/dnsserver/secure_test.go" target="_blank" rel="noopener"><code>TestDoTListener</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1321,7 +1321,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

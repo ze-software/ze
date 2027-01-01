@@ -722,7 +722,7 @@ diff nd.txt ze.txt
 <td><code>ze_task_panics_total</code></td>
 <td>counter</td>
 <td><code>component</code>, <code>task</code></td>
-<td>Panics recovered at a network-input task boundary. Each one ended one unit (a session, a neighbor, a request, a connection) while Ze kept running</td>
+<td>Panics recovered at a task boundary. Each one ended one unit (a session, a neighbor, a request, a connection, a command) while Ze kept running</td>
 </tr>
 </tbody>
 </table>
@@ -913,6 +913,36 @@ at zero from the moment the component has a metrics registry.</p>
 <td><code>plugin</code></td>
 <td><code>engine-op</code></td>
 <td>One request a plugin sent the engine: it is answered with an error and is not applied; the plugin keeps its connection and its other requests are served</td>
+</tr>
+<tr>
+<td><code>command</code></td>
+<td><code>handler</code></td>
+<td>One command: its caller gets an error that names the crash record, and Ze and every other command keep running. Changes the command had begun can be partly made. The failed command may have left a lock held: <code>ze show system goroutines | limit mode blocked</code> shows what waits for a lock, and a restart of <code>ze</code> clears it</td>
+</tr>
+<tr>
+<td><code>stream</code></td>
+<td><code>web</code></td>
+<td>One live web-terminal or relayed stream: its caller gets an error naming the crash record, and Ze and every other stream keep running. The failed monitor may have left a lock held, cleared only by a restart of <code>ze</code> (<code>ze show system goroutines | limit mode blocked</code> shows waiters)</td>
+</tr>
+<tr>
+<td><code>stream</code></td>
+<td><code>ssh-interactive</code></td>
+<td>One live monitor in an interactive SSH session or <code>ze cli</code>: an error line naming the crash record ends that monitor and abandons any <code>| save</code> files, while the session stays open. The failed monitor may have left a lock held, as above</td>
+</tr>
+<tr>
+<td><code>stream</code></td>
+<td><code>api</code></td>
+<td>One REST or gRPC monitor stream: the stream closes with an internal error naming the crash record (without exposing the panic text), and Ze and every other stream keep running. The failed monitor may have left a lock held, as above</td>
+</tr>
+<tr>
+<td><code>managed</code></td>
+<td><code>relay-command</code></td>
+<td>One command the hub of this device sent: the hub gets an error that names the crash record, and Ze, the connection to the hub and every other command keep running. The command may have left a lock held, as for <code>command</code> / <code>handler</code></td>
+</tr>
+<tr>
+<td><code>managed</code></td>
+<td><code>relay-control</code></td>
+<td>The connection of this device to its hub: it closes, and the device connects again on its own schedule</td>
 </tr>
 <tr>
 <td><code>plugin</code></td>
@@ -1166,6 +1196,18 @@ enforced in the firewall and counted on each term in
 <td>Closed before TLS</td>
 </tr>
 <tr>
+<td>Fleet UI</td>
+<td><code>ze_web_fleet_streams_open</code></td>
+<td>none</td>
+<td>Open fleet live-event streams</td>
+</tr>
+<tr>
+<td>Fleet UI</td>
+<td><code>ze_web_fleet_render_failures_total</code></td>
+<td>none</td>
+<td>Failed fleet page/fragment renders</td>
+</tr>
+<tr>
 <td>REST API</td>
 <td><code>ze_rest_source_refused_total</code></td>
 <td><code>reason</code></td>
@@ -1379,7 +1421,7 @@ suppression counts as a completed batch because its old output was retired.</p>
 <td><code>ze_rib_selected_failed_destinations</code></td>
 <td>gauge</td>
 <td><code>network_instance</code></td>
-<td>Current destinations with an unresolved output failure</td>
+<td>Current destinations with an unresolved output failure. A route refresh that waits a few seconds at the start of a session is not counted</td>
 </tr>
 <tr>
 <td><code>ze_rib_selected_batches_total</code></td>
@@ -1946,7 +1988,7 @@ persistence metrics:</p>
 <td><code>ze_managed_config_fetch_total</code></td>
 <td>counter</td>
 <td><code>result</code></td>
-<td>Config fetch requests (<code>served</code>, <code>current</code>, <code>error</code>)</td>
+<td>Config fetch requests (<code>served</code>, <code>current</code>, <code>no-config</code>, <code>error</code>)</td>
 </tr>
 <tr>
 <td><code>ze_managed_config_changed_pushed_total</code></td>
@@ -2384,6 +2426,41 @@ dataplane counters summed across worker threads that reset on VPP restart.</p>
 <td><code>workers</code></td>
 <td>Opt-in per-worker vector rate (<code>worker</code>: <code>"0"</code> for main thread, <code>"1"</code>.. for worker threads)</td>
 </tr>
+<tr>
+<td><code>ze_vpp_losses_total</code></td>
+<td>counter</td>
+<td><code>cause</code></td>
+<td>lifecycle</td>
+<td>VPP dataplane losses declared by cause (<code>alive-test</code>, <code>transport</code>, <code>process-exit</code>)</td>
+</tr>
+<tr>
+<td><code>ze_vpp_restarts_total</code></td>
+<td>counter</td>
+<td><code>method</code>, <code>starter</code></td>
+<td>lifecycle</td>
+<td>VPP process restarts by start method (<code>exec</code>, <code>systemd</code>) and starter (<code>ze</code>, <code>systemd</code>)</td>
+</tr>
+<tr>
+<td><code>ze_vpp_adoptions_total</code></td>
+<td>counter</td>
+<td>-</td>
+<td>lifecycle</td>
+<td>VPP form (1) same-process adoptions completed (<code>vpp/adopted</code>)</td>
+</tr>
+<tr>
+<td><code>ze_vpp_withdrawals_total</code></td>
+<td>counter</td>
+<td><code>reason</code></td>
+<td>lifecycle</td>
+<td>VPP dataplane withdrawals declared by reason (<code>recovery-deadline</code>, <code>crash-loop</code>)</td>
+</tr>
+<tr>
+<td><code>ze_vpp_lifecycle_state</code></td>
+<td>gauge</td>
+<td><code>state</code></td>
+<td>lifecycle</td>
+<td>Active VPP failure lifecycle state (<code>1</code> for active state among <code>starting</code>, <code>ready</code>, <code>lost</code>, <code>verifying</code>, <code>terminating</code>, <code>restarting</code>, <code>reconfiguring</code>, <code>backoff</code>, <code>withdrawn</code>, <code>stabilizing</code>; <code>0</code> otherwise)</td>
+</tr>
 </tbody>
 </table>
 <p>Run <code>show vpp | telemetry</code> (or <code>show vpp | json</code>) on CLI, SSH, web, REST, gRPC,
@@ -2456,7 +2533,7 @@ runs; a stream the daemon or the connection breaks writes no file.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 21:09 UTC</span>
                 </div>
             </div>
         </footer>

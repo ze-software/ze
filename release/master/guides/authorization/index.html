@@ -72,6 +72,7 @@ commands.</p>
 <ol>
 <li><a href="#commands-for-one-network-instance">Commands for one network instance</a></li>
 <li><a href="#configuration-mode">Configuration mode</a></li>
+<li><a href="#the-plugin-debug-session">The plugin debug session</a></li>
 <li><a href="#web-pages-that-a-command-grants">Web pages that a command grants</a></li>
 </ol></li>
 <li><a href="#configuration">Configuration</a>
@@ -97,6 +98,7 @@ commands.</p>
 <li><a href="#fail-closed-behaviour">Fail-closed behaviour</a>
 <ol>
 <li><a href="#explicit-grant-commands-default-deny">Explicit-grant commands (default-deny)</a></li>
+<li><a href="#fleet-command-relay">Fleet command relay</a></li>
 </ol></li>
 <li><a href="#validation">Validation</a></li>
 <li><a href="#things-that-do-not-work">Things that do NOT work</a></li>
@@ -622,6 +624,13 @@ The console of <code>ze start --cli</code>, and <code>ze config edit</code> in f
 backup mode (<code>--backup</code>), authenticate nobody and keep every verb.
 <code>ze config edit</code> in session mode connects to the daemon over SSH, so it is
 authorized like any SSH session.</p>
+<h3 id="the-plugin-debug-session">The plugin debug session</h3>
+<p><code>ze bgp plugin cli</code> opens a session that speaks the plugin protocol over SSH. A user
+needs the permission string <code>plugin protocol</code> in the <code>edit</code> section to open it. No
+command has that name, so <code>system command list</code> does not show it. Each command given in
+the session is judged by the same profile as the user's other commands. The permission
+gives no command, no route, no event and no part of the configuration by itself. See
+<a href="../plugins/#who-may-open-it-and-what-it-may-do">plugins.md</a>.</p>
 <h3 id="web-pages-that-a-command-grants">Web pages that a command grants</h3>
 <p>Some web pages act on the device without running a command. They are
 judged by the Ze command that does the same thing, in the section that
@@ -969,6 +978,74 @@ command that defines it:</p>
 <p>Sensitive commands that expose secret material register <code>RequireExplicitAuthz</code>
 and <code>NotReadOnly</code>. Today <code>show pki certificate bundle pem confirm | limit name &lt;name&gt;</code>
 uses this gate.</p>
+<h3 id="fleet-command-relay">Fleet command relay</h3>
+<p>Before a hub relays a command to a managed device, <code>AuthorizeFleetRelayClass</code>
+checks both that the caller may see the device (<code>AuthorizeFleetDevice</code>) and that
+the caller's hub profile grants the requested relay class. Every class check
+projects a canonical state-changing line evaluated against the <strong><code>edit</code></strong> section
+(never <code>run</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Class</th>
+<th>Projected line for device <code>edge-01</code></th>
+<th>Admits</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>read</code></td>
+<td><code>request fleet command device edge-01 run</code></td>
+<td>Read-only commands, monitors, completion, and help</td>
+</tr>
+<tr>
+<td><code>operate</code></td>
+<td><code>request fleet command device edge-01 operate</code></td>
+<td>Any command the device's own <code>relay-profile</code> allows</td>
+</tr>
+<tr>
+<td><code>console</code></td>
+<td><code>request fleet command device edge-01 console</code></td>
+<td>Opening a per-device console session</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Read-only commands vs. class checks:</strong> <code>request fleet command device ...</code>
+starts with <code>request</code>, so both <code>run</code> and <code>operate</code> are classified in the
+<code>edit</code> section at the dispatcher as well as in <code>AuthorizeFleetRelayClass</code>.
+<code>monitor fleet command ...</code> starts with <code>monitor</code> (read-only at stream
+admission), and is then checked against the <code>read</code> projection in <code>edit</code>
+before anything reaches the device.</li>
+<li><strong>Built-in profiles:</strong> The built-in <code>read-only</code> profile grants none of the
+three relay classes (because <code>edit</code> defaults to deny), while <code>admin</code> grants
+all three. An authorizer that does not implement <code>aaa.LocalScopeAuthorizer</code>
+fails closed.</li>
+<li><strong>Hub vs. device authorization:</strong> A hub profile gates which devices and relay
+classes a hub operator may target; the device's own <code>relay-profile</code>
+independently bounds which commands actually execute on that device. For relay
+commands, the hub authorizer receives the words of the inner command line as
+typed (both quoted and unquoted, both on execution and on Tab completion),
+so a hub-side <code>match</code> entry compares typed words literally (for example <code>show bgp</code>
+does not match <code>show network instance red bgp</code>, and TACACS+ receives the typed
+case), whereas the device's <code>relay-profile</code> evaluates the resolved command.</li>
+</ul>
+<pre><code class="language-ze">system {
+    authorization {
+        profile fleet-operator {
+            run {
+                default-action deny
+                entry 10 { action allow; match "show fleet device | limit name edge-01" }
+            }
+            edit {
+                default-action deny
+                entry 10 { action allow; match "request fleet command device edge-01 run" }
+                entry 20 { action allow; match "request fleet command device edge-01 console" }
+            }
+        }
+    }
+}
+</code></pre>
 <p>An explicit-grant command always defaults to deny. It refuses unconfigured
 RBAC, <code>default-action allow</code> (including <code>admin</code>), <code>read-only</code>, and the recovery
 account. It also refuses shared or unauthenticated API callers, internal RPC,
@@ -1008,8 +1085,8 @@ certificates) or the certificate-scoped form (for one certificate):</p>
 }
 </code></pre>
 <p>A <code>deny</code> entry with a lower sequence number overrides a later <code>allow</code> entry.
-When TACACS+ command authorization is enabled, Ze sends the command tokens over
-RFC 8907. If the server is unreachable and strict fallback is off, Ze falls back
+When TACACS+ command authorization is enabled, Ze sends the command tokens of an
+operator over RFC 8907. If the server is unreachable and strict fallback is off, Ze falls back
 only to local explicit-grant evaluation.</p>
 <h2 id="validation">Validation</h2>
 <p><code>ze config validate</code> checks that:</p>
@@ -1222,7 +1299,7 @@ fix: set system authorization profile test run entry 10 match "&lt;a regular exp
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 21:09 UTC</span>
                 </div>
             </div>
         </footer>

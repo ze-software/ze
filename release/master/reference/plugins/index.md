@@ -40,7 +40,7 @@ Generated group for registry entries mapped to the BGP area. Config roots: `bgp`
 | [`bgp-hostname`](bgp-hostname/index.md) | FQDN capability decoding | `bgp`, `network/instance/*/bgp` | `bgp` | `internal/component/bgp/plugins/hostname` |
 | [`bgp-llnh`](bgp-llnh/index.md) | Link-Local Next-Hop capability plugin | `bgp`, `network/instance/*/bgp` | `bgp` | `internal/component/bgp/plugins/llnh` |
 | [`bgp-ls-export`](bgp-ls-export/index.md) | Export native routing databases through BGP-LS | `bgp/ls-export` | `bgp-nlri-ls` | `internal/component/bgp/plugins/ls_export` |
-| [`bgp-rib`](bgp-rib/index.md) | Route Information Base storage | `bgp`, `network/instance/*/bgp` | None | `internal/component/bgp/plugins/rib` |
+| [`bgp-rib`](bgp-rib/index.md) | Route Information Base storage | `bgp`, `network/instance/*/bgp` | `policy` | `internal/component/bgp/plugins/rib` |
 | [`bgp-role`](bgp-role/index.md) | RFC 9234 BGP Role capability | `bgp`, `network/instance/*/bgp` | `bgp`, `policy` | `internal/component/bgp/plugins/role` |
 | [`bgp-route-refresh`](bgp-route-refresh/index.md) | Route Refresh capability decoding | `bgp`, `network/instance/*/bgp` | `bgp` | `internal/component/bgp/plugins/route_refresh` |
 | [`bgp-rpki`](bgp-rpki/index.md) | RPKI origin validation via RTR protocol | `bgp`, `network/instance/*/bgp` | `bgp`, `bgp-adj-rib-in` | `internal/component/bgp/plugins/rpki` |
@@ -151,6 +151,7 @@ Generated group for registry entries mapped to the Environment area. Config root
 |--------|----------|--------|------------|-------------|
 | [`ntp`](ntp/index.md) | NTP client: system clock synchronization | `environment/ntp` | None | `internal/plugins/ntp` |
 
+- [`ntp`](ntp/index.md): Start after `iface-dhcp` (order only).
 ## FIB
 
 Generated group for registry entries mapped to the FIB area. Config roots: `fib`. Source area: `internal/plugins/fib`.
@@ -162,7 +163,8 @@ Generated group for registry entries mapped to the FIB area. Config roots: `fib`
 | [`fib-p4`](fib-p4/index.md) | FIB P4: programs P4 switch forwarding entries from system RIB via gRPC/P4Runtime | `fib/p4` | `rib` | `internal/plugins/fib/p4` |
 | [`fib-vpp`](fib-vpp/index.md) | FIB VPP: programs VPP FIB entries from system RIB via GoVPP binary API | `fib/vpp` | `rib`, `vpp` | `internal/plugins/fib/vpp` |
 
-- [`fib-kernel`](fib-kernel/index.md): Start after `bgp-rib` (order only).
+- [`fib-kernel`](fib-kernel/index.md): Start after `bgp-rib`, `network-instance` (order only).
+- [`fib-vpp`](fib-vpp/index.md): Start after `bgp-rib`, `network-instance` (order only).
 ## Firewall
 
 Generated group for registry entries mapped to the Firewall area. Config roots: `firewall`, `system`. Source area: `internal/component/firewall`.
@@ -209,7 +211,7 @@ Generated group for registry entries mapped to the Interface area. Config roots:
 | [`interface`](interface/index.md) | OS network interface monitoring and management | `interface` | `sysctl` | `internal/component/iface` |
 | [`vrrp`](vrrp/index.md) | Virtual Router Redundancy Protocol (RFC 9568 / RFC 3768): first-hop gateway redundancy | `interface` | `interface` | `internal/plugins/vrrp` |
 
-- [`vrrp`](vrrp/index.md): Start after `firewall` (order only).
+- [`vrrp`](vrrp/index.md): Start after `firewall`, `vpp` (order only).
 ## Kernel
 
 Generated group for registry entries mapped to the Kernel area. Config roots: `kernel`. Source area: `internal/plugins/kernel`.
@@ -227,9 +229,7 @@ Generated group for registry entries mapped to the L2TP area. Config roots: `l2t
 | [`l2tp-auth-local`](l2tp-auth-local/index.md) | Static local user list for L2TP PPP authentication | `l2tp` | None | `internal/component/l2tp/plugins/authlocal` |
 | [`l2tp-auth-radius`](l2tp-auth-radius/index.md) | RADIUS authentication and accounting for L2TP PPP sessions | `l2tp` | None | `internal/component/l2tp/plugins/authradius` |
 | [`l2tp-pool`](l2tp-pool/index.md) | IPv4 address and IPv6 prefix pool for L2TP PPP sessions | `l2tp` | None | `internal/component/l2tp/plugins/pool` |
-| [`l2tp-shaper`](l2tp-shaper/index.md) | Traffic shaping for L2TP subscriber sessions | `l2tp` | None | `internal/component/l2tp/plugins/shaper` |
 
-- [`l2tp-shaper`](l2tp-shaper/index.md): Start after `l2tp-auth-radius` (order only).
 ## LDP
 
 Generated group for registry entries mapped to the LDP area. Config roots: `ldp`. Source area: `internal/plugins/ldp`.
@@ -272,13 +272,15 @@ Generated group for registry entries mapped to the OSPF area. Config roots: `net
 
 ## Policy
 
-Generated group for registry entries mapped to the Policy area. Config roots: `policy`. Source area: `internal/component/policy`, `internal/plugins/policyroute`.
+Generated group for registry entries mapped to the Policy area. Config roots: `l2tp`, `policy`, `pppoe`. Source area: `internal/component/l2tp`, `internal/component/policy`, `internal/plugins/policyroute`.
 
 | Plugin | Used for | Config | Depends on | Source path |
 |--------|----------|--------|------------|-------------|
+| [`l2tp-shaper`](l2tp-shaper/index.md) | Traffic shaping for L2TP subscriber sessions | `policy/shaper`, `l2tp`, `pppoe` | None | `internal/component/l2tp/plugins/shaper` |
 | [`policy`](policy/index.md) | Route policy library: the policy root, named filter instances and the route field vocabulary | `policy` | None | `internal/component/policy` |
 | [`policy-routes`](policy-routes/index.md) | Policy-based routing: nftables packet marking and ip rule table selection | `policy/route` | `firewall` | `internal/plugins/policyroute` |
 
+- [`l2tp-shaper`](l2tp-shaper/index.md): Start after `l2tp-auth-radius`, `traffic` (order only).
 ## RIB
 
 Generated group for registry entries mapped to the RIB area. Config roots: `rib`. Source area: `internal/component/sysrib`.
@@ -302,7 +304,7 @@ Generated group for registry entries mapped to the Redistribute area. Config roo
 
 | Plugin | Used for | Config | Depends on | Source path |
 |--------|----------|--------|------------|-------------|
-| [`redistribute-orchestrator`](redistribute-orchestrator/index.md) | Redistribute orchestrator: dispatches protocol route events to registered consumers | `redistribute`, `network/instance/*/redistribute` | `policy` | `internal/plugins/redistribute` |
+| [`redistribute-orchestrator`](redistribute-orchestrator/index.md) | Redistribute orchestrator: dispatches protocol route events to registered consumers | `redistribute`, `network/instance/*/redistribute`, `network/import`, `network/instance/*/import` | `policy` | `internal/plugins/redistribute` |
 
 - [`redistribute-orchestrator`](redistribute-orchestrator/index.md): Start after `bgp` (order only).
 ## Routing
@@ -379,4 +381,4 @@ Generated group for registry entries mapped to the VPP area. Config roots: `vpp`
 
 | Plugin | Used for | Config | Depends on | Source path |
 |--------|----------|--------|------------|-------------|
-| [`vpp`](vpp/index.md) | VPP data plane lifecycle management | `vpp` | None | `internal/component/vpp` |
+| [`vpp`](vpp/index.md) | VPP data plane lifecycle management | `vpp` | `sysctl` | `internal/component/vpp` |

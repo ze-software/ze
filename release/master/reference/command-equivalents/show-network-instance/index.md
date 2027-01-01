@@ -1,6 +1,6 @@
 # `show network instance`
 
-Show the network instances with their kernel tables and interfaces\.
+Show the network instances with their routing tables and interfaces\.
 
 Vendor map last reviewed 21 December 2026.
 
@@ -23,7 +23,7 @@ Vendor map last reviewed 21 December 2026.
 - Command pipes: `limit <name|table> <value>`: Narrow network instances by name or kernel table ID
 - Pipe aliases: none
 
-Each row gives the name of an instance\, its kernel routing table\, its state and its interfaces\. The default instance is always present\, in the kernel main table\, and it lists every configured interface that no other instance has\. The loopback is not listed\. Narrow the answer with \'\| limit name \<name\>\' or \'\| limit table \<id\>\'\.
+Each row gives the name of an instance\, its routing table\, its state and its interfaces\. The default instance is always present\, in the main table\, and it lists every configured interface that no other instance has\. The loopback is not listed\. Narrow the answer with \'\| limit name \<name\>\' or \'\| limit table \<id\>\'\.
 
 ## Arguments
 

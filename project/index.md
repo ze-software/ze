@@ -14,11 +14,11 @@ Recent work
 
 ## Latest development
 
-2026-11-30 – 2026-12-07 (8 days)
+2026-12-07 – 2026-12-31 (25 days)
 
-Composable route policy, piped CLI selectors, signed updates and coordinated routing drain on shutdown.
+Separate networks on one router, a managed VPP data plane, containers and a CLI drawn on your machine.
 
- [Read the latest update](https://ze-software.net/project/changes/2026-11-30/)
+ [Read the latest update](https://ze-software.net/project/changes/2026-12-07/)
 
 [Browse all update reports](https://ze-software.net/project/changes/)
 
@@ -50,21 +50,21 @@ Recorded achievements
 
 These recent landmarks mark capabilities that arrived in Ze. The full timeline and project history explain how the system developed.
 
-1. 2026-11-30
+1. 2026-12-07
 
- ### Daemon-wide routing drain on stop
+ ### Network instances (VRF)
 
- Opt-in pre-stop routing drain across BGP (`GRACEFUL_SHUTDOWN`, RFC 8326), OSPF/OSPFv3 (`MaxLinkMetric`, RFC 6987, and planned Graceful Restart on restart), and IS-IS (overload bit, RFC 3787), coordinated by the hub under a 60-second ceiling and verified against FRR.
-2. 2026-11-09
+`network { instance &lt;name&gt; { ... } }` gives a set of interfaces its own routing table, with static routes, unicast BGP, OSPF, IS-IS and BFD running inside it. Experimental: LDP, RSVP-TE, VRRP and IPsec still run only in the default instance.
+2. 2026-12-07
 
- ### BGP route aggregation
+ ### MPLS L3VPN provider edge
 
-`bgp { aggregate &lt;prefix&gt; { ... } }` builds an aggregate route from the more specific routes it covers (RFC 4271 Section 9.2.2.2). It has not yet been tested against another implementation.
-3. 2026-10-25
+ A network instance with a `route-distinguisher` and a `route-target` exchanges customer IPv4 and IPv6 routes with other edge routers over an MPLS backbone (RFC 4364, RFC 4659), tested against FRR. Experimental: inter-AS connections are not built.
+3. 2026-12-07
 
- ### LAN caching DNS resolver
+ ### Containers on the router
 
-`service dns-resolver` answers DNS queries from allowed LAN and subscriber prefixes over UDP and TCP, caches answers, and forwards cache misses to configured upstream servers. DNSSEC validation is still pending.
+ Ze runs OCI container images itself, without Docker, with resource limits, networks, published ports, volumes, health checks and a shell. Experimental: Linux only, and it needs root and cgroup v2.
 
  [Explore the milestone timeline](https://ze-software.net/project/milestones/) [From ExaBGP to Ze](https://ze-software.net/project/history/)
 

@@ -1,9 +1,8 @@
 # VPP Data Plane
 
-**Release:** VPP works, but it is not supported in the first release, which
-supports only the Linux kernel data plane. The VPP code this page describes is in the tree and is built
-only with the `ze_vpp` tag, so you can try it, but it is not ready for
-production use.
+**Release:** the first release supports two data planes, the Linux kernel and
+VPP. Every standard build of Ze has the VPP code this page describes. Only a
+custom build without the `ze_vpp` tag leaves it out.
 <!-- source: feature-gates.txt -- ze_vpp -->
 
 **Status:** the VPP component manages the VPP process lifecycle (startup,
@@ -153,21 +152,22 @@ and `linux_nl_plugin.so`. On a VPP built
 without it, no interface gets a Linux device. A port, a VLAN or a tunnel still
 forwards, but BGP cannot use its addresses. A dummy or a bond fails the WHOLE
 apply at the binary-API layer, with a raw VPP error that names the failing message
-rather than the missing plugin. `ze doctor` reports `doctor-vpp-lcp-plugin` first. The probe reads the
-RUNNING VPP with `vppctl show plugins`, not the filesystem: what matters is what
-the loaded VPP has, not whether a copy exists on disk. An absent `enabled` leaf
-reads as on, matching the YANG default.
+rather than the missing plugin. `ze doctor` reports `doctor-vpp-lcp-plugin` first. The probe
+connects to the RUNNING VPP over its binary API socket (`probeVPPLCPPluginAPI`)
+and queries its live message table via `channel.CheckCompatiblity` for
+`linux_cp` messages without invoking `vppctl`, rather than scanning the
+filesystem: what matters is what the loaded VPP serves, not whether a copy
+exists on disk. An absent `enabled` leaf reads as on, matching the YANG
+default.
 
-Severity follows what the probe proved. A probe that answers and does not list
-the plugin is an ERROR, and `ze doctor` reports the host as not ready. A probe
-that cannot answer degrades to a WARNING and never claims the plugin is missing.
-`vppctl` exits non-zero identically for an absent binary, an absent socket, and a
-wedged VPP. A zero exit counts as an answer only when the output carries the
-`Plugin path is:` line VPP prints ahead of the plugin rows: empty or truncated
-output lists no plugin at all, so it is a WARNING too. None of those is evidence
-about which plugins VPP loaded.
-<!-- source: internal/plugins/iface/vpp/doctor.go -- checkVPPLCPPlugin, lcpEnabled, lcpPluginSO, vppctlPluginsHeader -->
+Severity follows what the probe proved. A `*api.CompatibilityError` answer
+proving VPP loaded without `linux_cp` is an ERROR, and `ze doctor` reports the
+host as not ready. Any socket or connection failure degrades to a WARNING and
+never claims the plugin is missing, because an unreachable or wedged VPP yields
+no evidence about which plugins VPP loaded.
+<!-- source: internal/plugins/iface/vpp/doctor.go -- checkVPPLCPPlugin, lcpEnabled, lcpPluginSO, probeVPPLCPPluginAPI -->
 <!-- source: internal/plugins/iface/vpp/register_doctor_codes.go -- doctor-vpp-lcp-plugin -->
+<!-- test: internal/plugins/iface/vpp/doctor_test.go TestLCPPluginCheckReadsAPITable -->
 
 <!-- source: internal/component/vpp/yang/ze-vpp-conf.yang -- lcp container netns, empty default -->
 <!-- source: internal/core/network/network.go -- RealListenerFactory.Listen binds via net.ListenConfig, no netns awareness -->
@@ -282,7 +282,18 @@ firewall {
   }
 }
 ```
-<!-- source: internal/plugins/firewall/vpp/verify.go -- refuseHiddenChains -->
+<!-- source: internal/plugins/firewall/vpp/verify.go -- refuseHiddenChains, verifyNetworkInstanceTerm -->
+<!-- source: internal/plugins/firewall/vpp/instance_acl.go -- expandChainACLTargets, aclInstanceTag -->
+
+To filter individual network instances separately under `firewall backend vpp`,
+match `input-network-instance` on arriving hooks (`ingress`, `prerouting`,
+`input`, or `forward`) and `output-network-instance` on leaving hooks (`output`,
+`postrouting`, or `egress`). Ze compiles each instance's terms into a stateless
+per-instance ACL (`ACL_ACTION_API_PERMIT`/`ACL_ACTION_API_DENY` only) and binds
+it solely to that instance's member interfaces (or unassigned `default`
+interfaces), allowing one filter chain per direction in each network instance.
+`connection-state`, `ct zone`, and all `system conntrack` settings (`ze:backend
+"kernel"`) remain refused on VPP.
 
 **Some interfaces get no Linux device.** A port, a VLAN or a tunnel without one
 still forwards, but BGP and SSH cannot use its addresses. Ze tries again at each
@@ -333,19 +344,32 @@ delay) and subscribes to `ip6_dad_event` notifications. Newly installed unicast
 IPv6 addresses are pre-marked tentative until VPP reports `PREFERRED` or
 `DUPLICATE`. On conflict, Ze marks the address `DADFailed`, logs an error, and
 removes the duplicate address from VPP (RFC 4862 Section 5.4.5) on a dedicated
-monitor worker so VPP does not leave a conflicting address configured. While DAD
+monitor worker so VPP does not leave a conflicting address configured. On a `dummy`
+interface and on the address of a `bridge`, both loopbacks in VPP, Ze ignores a
+reported conflict and keeps the address: a loopback needs no detection, and the
+Linux device of one echoes the probes that VPP sends. While DAD
 monitoring is inactive or if VPP refuses `ip6_dad` setup, `DADReported` remains
-false so the DHCPv6 client never treats unverified addresses as unique.
+false so the DHCPv6 client never treats unverified addresses as unique, and
+while VPP is connected and monitoring, `ze show doctor` warns under
+`doctor-iface-vpp-dad-inactive` (`iface-vpp-dad`, fix
+`ze request plugin restart interface`), staying silent while `ip6_dad` is active
+or while VPP is stopped or unreachable.
 
 DHCPv6 (`ipv6 { dhcpv6 { enabled true; } }`) is accepted on VPP-capable
-interface kinds (`ethernet`, `bond`, `dummy`, `wireguard`, `vxlan`, and VLAN
-units) while kernel-only interface kinds (`pppoe-client`, `veth`, `bridge`,
-`cross-connect`, `xfrm`, `sit`/`ip6tnl` tunnels) and IPv4 DHCP remain kernel-only.
+interface kinds (`ethernet`, `bond`, `dummy`, `bridge`, `wireguard`, `vxlan`,
+`cross-connect` ports, and VLAN units) while kernel-only interface kinds
+(`pppoe-client`, `veth`, `xfrm`, `sit`/`ip6tnl` tunnels) and IPv4 DHCP remain
+kernel-only (`cross-connect` on VPP uses dedicated internal `pipe` pairs per
+port and `vlan-id` unit, supports `bridge` attachment for ports on distinct
+cross-connects, and promotes unbridged ports/VLANs to private BVIs when host
+LCP mirroring is active).
 The DHCPv6 client binds its UDP socket on the settled LCP TAP returned by
 `iface.ResolveLinuxControl`, registers live leases with `iface.RegisterLeasedAddresses`
 so commits spare zero-lifetime VPP leases, refreshes existing leases idempotently
 on VPP, and sends an RFC 9915 Decline when VPP reports a duplicate address.
-<!-- source: internal/plugins/iface/vpp/dad.go -- dadTracker, startDAD, handleDADEvent, runDuplicateRemoval -->
+<!-- source: internal/plugins/iface/vpp/dad.go -- dadTracker, startDAD, handleDADEvent, runDuplicateRemoval, isLoopbackInterfaceLocked -->
+<!-- source: internal/plugins/iface/vpp/doctor_runtime.go -- checkIfaceVPPDAD -->
+<!-- source: internal/plugins/iface/vpp/register_doctor_codes.go -- codeDoctorIfaceVPPDADInactive -->
 <!-- source: internal/plugins/iface/vpp/monitor.go -- startMonitor, stop -->
 <!-- source: internal/plugins/iface/vpp/query.go -- fillAddresses -->
 <!-- source: internal/plugins/iface/vpp/ifacevpp.go -- AddAddress, ReplaceAddressWithLifetime, RemoveAddress -->
@@ -370,11 +394,14 @@ Then look at two settings:
   binds on them only when Ze runs there.
 
 **After the upgrade,** VPP must start again once. It keeps the place of Ze's routes
-behind those of Linux until then, and the Linux devices stay where they are. A VPP
-that Ze starts stops and starts with Ze. Restart an external VPP yourself: it forwards
-nothing until it is ready again. While the restart is owed, `ze show doctor` reports
-`doctor-fib-vpp-source-priority`.
+behind those of Linux until then, and the Linux devices stay where they are. Where Ze
+starts VPP as its own child process, VPP stops and starts with Ze. On a systemd host
+`ze-vpp@<release>.service` keeps VPP running while Ze restarts, and Ze replaces it only
+when the new release ships another VPP. If an earlier VPP process remained running,
+[restart it](#restarting-vpp-by-hand) so it forwards with Ze's route priority. While the restart is owed,
+`ze show doctor` reports `doctor-fib-vpp-source-priority`.
 <!-- source: internal/component/vpp/config.go -- LCPNetnsDefault -->
+<!-- source: internal/component/vpp/lifecycle.go -- stopAndCleanupActive, stopOtherReleaseUnit -->
 <!-- source: internal/component/vpp/vpp.go -- waitVPPConnection -->
 <!-- source: internal/plugins/fib/vpp/doctor_source_order.go -- sourcePriorityDoctorFindings -->
 
@@ -409,7 +436,7 @@ traffic it forwards for that prefix.
 | Code | What it reports | Fix |
 |------|-----------------|-----|
 | `doctor-fib-vpp-linux-route` | a route typed by hand in Linux that hides a route of Ze in VPP | `ip route del <prefix>`. Remove the route from netplan or systemd-networkd too when one of them writes it |
-| `doctor-fib-vpp-source-priority` | a VPP that kept running while Ze was upgraded, so routes that Linux learned still hide Ze's | restart VPP, which stops its forwarding until it is ready again |
+| `doctor-fib-vpp-source-priority` | a VPP that kept running while Ze was upgraded, so routes that Linux learned still hide Ze's | [restart VPP](#restarting-vpp-by-hand), which stops its forwarding until it is ready again |
 <!-- source: internal/plugins/fib/vpp/doctor_source_order.go -- sourcePriorityDoctorFindings, linuxRouteDoctorFindings -->
 
 ## What ze does for you
@@ -431,7 +458,7 @@ Ze does the following, in order, every time it starts or VPP crashes:
 | 7 | Connects one non-reconnecting GoVPP transport to the configured API socket (10 attempts, 1 s apart), retaining its actual Unix peer. Managed mode matches that peer to the child's atomic process descriptor, then waits for the configured original startup CLI file on the same generation. | `conn.go: Connect`, `process_exit.go: bindManagedProcess`, `startup_cli.go: activateManagedRuntime` |
 | 8 | Opens the configured statistics mapping and checks that its actual Unix peer is the same live physical API process before reading or publishing counters. Starts optional telemetry. | `runtime_stats.go`, `process_peer.go` |
 | 9 | Checks selected plugin APIs, then emits `("vpp", "connected")` and completes service readiness. | `runtime_stats.go: activateRuntimeStatsGeneration` |
-| 10 | Waits for VPP to exit. On crash: emits `("vpp", "disconnected")`, backs off (1 s, 2 s, 4 s, capped at 30 s), restarts, emits `("vpp", "reconnected")`. Ze then puts its configuration back, as [After VPP restarts](#after-vpp-restarts) describes. | `vpp.go: Run loop`, `fibvpp.go: reconnect handler`, `restored.go: FollowDataplaneRestored` |
+| 10 | Runs the D-4/D-5/D-6 failure lifecycle: waits on alive-test silence (`vpp.recovery.alive-time`, default 10 s), declared long reads (`long-read-time`, default 60 s), transport loss, or process exit. On loss: emits `("vpp", "lost")` then `("vpp", "disconnected")`; verifies for `verify-time` (default 20 s) to adopt the same pidfd-proven VPP (`("vpp", "adopted")`) without killing or dumping; otherwise kills via retained pidfd, awaits exit proof, restarts (sliding crash-loop window + capped 60 s backoff), emits `("vpp", "reconnected")`, and reconfigures ([After VPP restarts](#after-vpp-restarts)). Past `deadline` (120 s) or `crash-loop.count` (3 restarts in 600 s), emits `("vpp", "withdrawn")` and withdraws VPP interfaces until recovery (plus 60 s–600 s stability wait after crash loop) and `("vpp", "recovered")` | `lifecycle.go`, `conn_health.go`, `unit_restart.go`, `fibvpp.go`, `restored.go` |
 | 11 | On shutdown: kills the exact supervised VPP child and joins its wait, then restores each owned NIC's original driver and driver override. A NIC that originally had no driver returns to that state. | `vpp.go: waitVPPConnection`, `dpdk.go: UnbindAll` |
 
 The point is that VPP's system-level prerequisites (vfio module load,
@@ -439,6 +466,49 @@ NIC unbind, original driver and override restoration) are part of ze's job, not
 the operator's. This matters on a gokrazy appliance where there is no
 systemd and ze is PID 1 for the data plane.
 <!-- source: internal/plugins/init/main.go -- gokrazy PID-1 appliance lifecycle -->
+
+### When Ze restarts and VPP does not
+
+A VPP in its systemd unit forwards by the routes it has while Ze restarts. Ze then
+announces its routes again and removes the old ones that nobody announced, for each
+network instance on its own:
+
+| In the network instance | The old routes go |
+|-------------------------|-------------------|
+| BGP does not run, or waits for no neighbor | 30 seconds after Ze has connected to VPP, or once Ze has sent VPP all its routes if that takes longer |
+| BGP waits for its neighbors before it chooses its routes, up to 120 seconds by default (`bgp update-delay max-delay`) | When BGP has chosen and Ze has sent VPP the routes it chose |
+
+The old MPLS label entries go after the routes of the last network instance. When BGP
+never says that it has chosen, the old routes go 30 seconds after the longest wait that
+BGP announced. When Ze does not finish sending its routes, the old ones go 5 minutes
+after BGP has chosen, or 5 minutes after Ze has connected to VPP where BGP waits for no
+neighbor. Ze then logs a warning.
+<!-- source: internal/plugins/fib/vpp/fibvpp.go -- newSweepSchedule -->
+<!-- source: internal/component/sysrib/stalesweep/schedule.go -- Schedule, ReplayWait -->
+<!-- test: internal/plugins/fib/vpp/rfc4724_stale_sweep_test.go TestVPPStaleRouteOutlivesTheSelectionDeferral, TestVPPStaleSweepIsBounded, TestVPPSweepsEachInstanceAlone, TestVPPFirstReplayIsAskedUntilAnswered -->
+
+### Restarting VPP by hand
+
+Ze has no command made for restarting VPP alone. What to run depends on [how Ze starts
+VPP](#how-ze-starts-vpp-exec-vs-systemd), which `ze show vpp` answers as
+`start-method`:
+
+| `start-method` | Command |
+|----------------|---------|
+| `systemd` | `sudo systemctl restart ze-vpp@<release>.service`. `systemctl list-units 'ze-vpp@*'` shows the release |
+| `exec` | `ze request restart`. It restarts Ze too, because VPP is a child process of Ze. A Ze that you started in the foreground stops, and you start it again |
+
+VPP forwards nothing until it is ready again, and Ze then puts back what it had
+configured ([After VPP restarts](#after-vpp-restarts)).
+
+**Do not use the command `restart` of VPP's own CLI**, such as `vppctl restart`. It
+closes the sockets of VPP, those Ze uses among them, and then starts nothing
+([facts about VPP v26.06](https://github.com/ze-software/ze/blob/main/docs/architecture/vpp-direct-start.md#facts), read in its
+source).
+<!-- source: internal/component/vpp/process_identity.go -- formatOutsideUnitDiagnostic -->
+<!-- source: internal/component/vpp/unit_restart.go -- decideUnitRestartAction -->
+<!-- source: internal/component/vpp/lifecycle.go -- stopAndCleanupActive -->
+<!-- source: internal/component/plugin/server/daemon_restart.go -- handleDaemonRestart -->
 
 ### After VPP restarts
 
@@ -463,7 +533,7 @@ While VPP leaves a firewall apply or link raise unanswered, the waiting links
 stay down, Ze tries again every 30 seconds, `doctor-firewall-reapply` reports
 the unanswered try and the waiting links, and routing protocols are not told so
 their routes stay in place during recovery. When the finding stays because VPP
-never answers the firewall again, restart VPP. If VPP refuses the rules (or
+never answers the firewall again, [restart VPP](#restarting-vpp-by-hand). If VPP refuses the rules (or
 refuses to raise a filtered link), Ze stops retrying on a timer, publishes
 `interface/down` for those links, and `ze show doctor` names the part that is
 missing and the fix:
@@ -479,28 +549,48 @@ firewall so waiting links come up with the previous rules and reports
 `doctor-firewall-late-refusal` (naming the refused tables, the links, and the
 fix to correct the configuration and commit before Ze restarts).
 
-| Code | What is missing |
+| Code | What it reports |
 |------|-----------------|
+| `doctor-vpp-recovery` | active failure recovery (loss cause, since when, D-4 state, next step, including `ops.runOnce` crash-loop restarts), withdrawal (`recovery-deadline` or `crash-loop`, restarts inside window, next attempt), remaining crash-loop stability hold after return, or `interface backend vpp` configured while `vpp` is not running |
+| `doctor-vpp-stats` | VPP statistics socket or connection failure, degraded `vpp-stats` health probe, telemetry poll failure (single-group read failure or `ze_vpp_stats_up == 0`), or all stat groups disabled (silent before the first poll or while VPP is stopped or unreachable; fix `show warnings` or `set vpp stats groups interfaces`) |
+| `doctor-vpp-start-method` | detected start-method prerequisites (`CAP_NET_ADMIN`/`CAP_NET_RAW` or `RLIMIT_MEMLOCK < 256 MiB` without `CAP_IPC_LOCK` under `exec`; `ze-vpp@<release>.service` `User=` mismatch or signal-0 pidfd failure, `RestartUSec > deadline`, or `ze.service` coupling under `systemd`) |
+| `doctor-vpp-port-absent` | configured Ethernet port (by `os-name` or `match mac`) absent in VPP and since when; Ze binds it automatically when it appears |
+| `doctor-vpp-outside-unit` | Ze's own VPP (matching `/run/ze-vpp/start-record` and manifest digest) running outside `ze-vpp@<release>.service`, with PID, cgroup/unit, and restart fix |
+| `doctor-vpp-not-ours` | foreign VPP answering on `/run/ze-vpp/api.sock` without matching `/run/ze-vpp/start-record` or digest, with PID, cgroup/unit, and stop fix (never programmed or signaled) |
 | `doctor-iface-vpp-restore` | the interfaces Ze made, a config committed before VPP connected, the Linux device of a dummy or a bond, or the earlier interfaces after a refused commit ([When VPP does not answer](#when-vpp-does-not-answer)) |
+| `doctor-iface-vpp-name-map-empty` | connected VPP whose interface name map (`sw_interface_dump`) failed to populate or stayed empty while interfaces are configured (silent while VPP is stopped or unreachable; fix `ze request plugin restart interface`) |
+| `doctor-iface-vpp-dad-inactive` | connected VPP interface monitor whose `ip6_dad` setup failed or is inactive (silent when active or while VPP is stopped or unreachable; fix `ze request plugin restart interface`) |
 | `doctor-firewall-pending` | the committed firewall is queued because VPP is not connected (listing any waiting links that stay down until VPP connects), or VPP holds the rules but refused to set a filtered link admin up (`ze show diagnostic doctor-firewall-pending`) |
 | `doctor-firewall-reapply` | the firewall, or waiting links held down after an unanswered or refused apply (fix: correct what the error names, then commit — do not restart the firewall plugin, which flushes rules on links that are already up) |
 | `doctor-firewall-late-refusal` | a firewall commit queued while VPP was not connected was refused (or went unanswered) after VPP connected; Ze applied the previous firewall so waiting links came up with it (or left links down when no earlier firewall was accepted). Correct the configuration and commit before Ze restarts |
+| `doctor-firewall-vpp-orphan-nat` | surviving Ze-tagged (`ze/` or `ze-nat/`) NAT44 static mappings left in VPP after failed orphan cleanup while VPP is connected, ignoring untagged mappings |
 | `doctor-traffic-pending` | the committed `traffic control` configuration is recorded and waiting for VPP to connect (`ze show diagnostic doctor-traffic-pending`) |
 | `doctor-traffic-reapply` | the traffic control |
+| `doctor-traffic-vpp-orphan` | surviving Ze-owned policers (`ze/<iface>/<class>`) or classify tables (`0x5a655443`) left in VPP after failed cleanup or deleted-interface retention while VPP is connected, ignoring untagged objects |
 | `doctor-static-route-skipped` | a static route |
-| `doctor-fib-vpp-route-failed` | a route of `fib vpp` ([When VPP does not answer](#when-vpp-does-not-answer)) <!-- source: internal/plugins/fib/vpp/doctor_reply_timeout.go -- codeRouteFailed --> |
+| `doctor-fib-vpp-no-writer` | running `fib-vpp` plugin with no open VPP FIB writer for non-socket, non-FIB-source causes (such as `vpp` not running or missing event bus); silent when `fib-vpp-stale-routes` or `doctor-vpp-unreachable` owns the fault |
+| `doctor-fib-vpp-route-failed` | a route of `fib vpp`, including how long it has stayed failed (`firstFailed`) ([When VPP does not answer](#when-vpp-does-not-answer)) |
+<!-- source: internal/component/vpp/doctor_recovery.go -- vppRecoveryDoctorCheck -->
+<!-- source: internal/component/vpp/runtime_stats_doctor.go -- checkRuntimeStats, telemetryStatsDoctorFinding -->
+<!-- source: internal/plugins/iface/vpp/doctor_runtime.go -- checkIfaceVPPNameMap, checkIfaceVPPDAD -->
+<!-- source: internal/plugins/fib/vpp/doctor_no_writer.go -- noWriterCheckDecl, noWriterDoctorFindings -->
+<!-- source: internal/plugins/fib/vpp/doctor_reply_timeout.go -- codeRouteFailed -->
+<!-- source: internal/plugins/fib/vpp/route_failure.go -- routeFailure -->
+<!-- source: internal/plugins/firewall/vpp/nat_doctor_linux.go -- firewallVPPOrphanNATDoctorCheck, checkFirewallVPPOrphanNAT -->
+<!-- source: internal/plugins/traffic/vpp/doctor_linux.go -- trafficVPPOrphanDoctorCheck, checkTrafficVPPOrphan -->
 
-If you turn `vpp` off (`delete vpp` or `vpp enabled false`) beside an external
-VPP while links are still waiting for the firewall, Ze disconnects without
-raising them and leaves them admin down. To bring a waiting link up by hand on
-that external VPP, run `vppctl set interface state <name> up`. For a waiting
-tunnel that still carries Ze's `ze-hold/deny` deny-all ACL, find its index with
+If you turn `vpp` off (`delete vpp` or `vpp enabled false`) while links are still
+waiting for the firewall and a VPP process remains running (for example, one
+running outside `ze-vpp@<release>.service`), Ze disconnects without raising them
+and leaves them admin down. To bring a waiting link up by hand on that running
+VPP, run `vppctl set interface state <name> up`. For a waiting tunnel that still
+carries Ze's `ze-hold/deny` deny-all ACL, find its index with
 `vppctl show acl-plugin acl`, detach it with
 `vppctl set acl-plugin interface <name> input acl <index> del`, delete the ACL
 object once no interface binds it with `vppctl delete acl-plugin acl index <index>`,
 and then run `vppctl set interface state <name> up`.
 
-When an external VPP keeps running while Ze restarts, or loses only its
+When a VPP process keeps running while Ze restarts, or loses only its
 connection to Ze, the interfaces are still there and Ze does not make them again.
 Ze recognizes them by the tag it writes on each interface it makes, for example
 `ze:tun0` for the tunnel `tun0`. `vppctl show interface tag gre0` prints it. Do
@@ -527,16 +617,70 @@ name, and commit again.
 
 ### Where the VPP program comes from
 
-Today Ze starts the program at `/usr/bin/vpp` and does not install it. On a
-Linux host you install VPP yourself, from your distribution or from FD.io. A
-PPPoE configuration on VPP needs Ze's patched build, which
-`third_party/vpp-patches/README.md` describes. The appliance image holds no VPP
-program, so a managed VPP cannot start there yet.
-<!-- source: internal/component/vpp/register.go -- defaultVPPBinary, runConfiguredVPP -->
-
-Ze does not install VPP today. The design is that Ze's own VPP build comes with
-Ze, in the appliance image and in the Ze package, and that Ze finds it in its own
-folder. That is not built yet.
+Ze runs only its own patched VPP v26.06 bundle
+(`third_party/vpp-patches-v26.06/README.md`) and never falls back to `/usr/bin/vpp`.
+- **Appliance images** carry the bundle by default. `./le build vpp bundle arch
+  <arch>` prepares it, and `ze appliance build` refuses to make an image without
+  it, unless the appliance's build file sets `"vpp": false` under `"image"`
+  ([An image without VPP](../appliance/index.md#an-image-without-vpp)).
+- **A `ze` you build with `./ze` on Linux** embeds the bundle when your cache
+  holds the one for your checkout. If not, the build succeeds without VPP. It
+  says so, with the command that gets VPP and the command that builds `ze` again.
+  `./le setup install` downloads a ready-built bundle when the checkout names
+  one, and `./le build vpp bundle` compiles it.
+- **To see whether a `ze` has VPP**, run `ze version --extended`. Its `vpp` line
+  gives the version, and says whether VPP is inside the program or in Ze's
+  installation folder. Without VPP it says `none`. When the configuration of such a
+  `ze` enables VPP, VPP does not start, and `ze doctor` reports
+  `doctor-vpp-bundle-missing`.
+- **Linux hosts:** The Linux downloads of a Ze release and of a nightly build carry
+  the bundle inside `ze`, with the SHA-256 digest of each file. When the configuration
+  enables VPP, Ze unpacks the bundle into `<version-dir>/vpp/runtime` under its
+  installation folder and removes it again when VPP leaves the configuration. If
+  one file is damaged or missing, Ze repairs the bundle once before starting
+  VPP; a second mismatch refuses startup and reports `doctor-vpp-bundle-damaged`.
+- **Systemd supervision:** On systemd hosts, VPP runs under the unprivileged
+  template unit `ze-vpp@<release>.service` (`User=ze`, `Group=ze`,
+  `CAP_NET_ADMIN CAP_NET_RAW CAP_IPC_LOCK`) generated by `sudo ze install systemd`,
+  which also installs the root-owned card helper (`/usr/local/libexec/ze-vpp-cards`
+  on standalone installs, `/usr/lib/ze/vpp-cards` in packages) and a polkit rule
+  allowing `ze` to manage only valid `ze-vpp@<YY.WW.DR>.service` units. Before
+  starting VPP, Ze writes configured DPDK PCI addresses to `/run/ze-vpp/cards`
+  (up to 256 addresses), and `ExecStartPre=+` runs the card helper as root to
+  verify IOMMU group isolation, rebind each card to `vfio-pci`, record its original
+  driver state under root-only `/run/ze-vpp-cards`, and grant `u:ze:rw` ACLs on
+  `/dev/vfio/vfio` and that card's `/dev/vfio/<group>` node. The unit executes
+  `ze vpp bundle exec`, which verifies every file in the bundle, writes
+  `/run/ze-vpp/start-record` with its pidfs inode and manifest digest, and execs
+  VPP using runtime state in `/run/ze-vpp` and logs in `/var/log/ze-vpp`. On
+  stop, `ExecStopPost=+` revokes the `/dev/vfio/<group>` ACL and restores each
+  card's original driver unless `/dev/vfio/<group>` is still held open by another
+  process (`EBUSY`), in which case it fails without deleting `/run/ze-vpp-cards/<pci>`
+  so a retry or `ze uninstall all` can return the card once released. Run
+  `ze vpp bundle info` (or `ze vpp bundle info --json`) to inspect the embedded
+  bundle's VPP version, source commit, patch digest, architecture, entry
+  program, loader, and file digests without starting VPP.
+- **Process identity:** On connect, Ze verifies the API peer's `SO_PEERPIDFD`
+  inode and bundle manifest digest against `/run/ze-vpp/start-record` (and
+  its cgroup/unit when readable, never reading `/proc/<pid>/exe`). A foreign VPP
+  on Ze's socket is reported under `doctor-vpp-not-ours` (naming PID, socket path,
+  cgroup/unit, start-record/digest status, and fix) and never programmed or
+  signaled; a Ze VPP running outside `ze-vpp@<release>.service` is reported under
+  `doctor-vpp-outside-unit` with PID and cgroup/unit, used while healthy, and
+  terminated via its retained pidfd on failure so `ze-vpp@<release>.service` can
+  take over; a VPP belonging to an older Ze release in `ze-vpp@<other>.service`
+  with a differing manifest digest is stopped cleanly before `ze-vpp@<release>.service` starts.
+<!-- source: internal/component/vpp/register.go -- runVPPEngine, runConfiguredVPPWithRepair -->
+<!-- source: internal/component/vpp/bundle.go -- resolveVPPBundle, removeVPPBundleRuntime, vppBundleDoctorCheck -->
+<!-- source: internal/component/vpp/startcommand.go -- runVPPRuntimeExec, executeVerifiedVPP, runVPPRuntimeInfo, StartRecord -->
+<!-- source: internal/component/vpp/unit_doctor.go -- vppUnitDoctorCheck, checkVPPUnitSetup -->
+<!-- source: internal/component/vpp/register_version.go -- describeCarriedVPP -->
+<!-- source: launcher-lib -- launcher_find_vpp -->
+<!-- source: internal/component/vpp/doctor_recovery.go -- vppRecoveryDoctorCheck, vppStartMethodDoctorCheck, vppPortAbsentDoctorCheck -->
+<!-- source: internal/component/vpp/process_identity.go -- classifyPeerIdentity, formatOutsideUnitDiagnostic, formatNotOursDiagnostic, runOnceSystemdUnit -->
+<!-- source: internal/component/vpp/vpp.go -- VPPManager.syncCardsFile, VPPManager.removeCardsFile -->
+<!-- source: internal/plugins/systemd/vppunit.go -- BuildVPPUnitFile, BuildVPPCardHelper, BuildVPPPolkitRule, BuildVPPTmpfiles -->
+<!-- source: internal/plugins/systemd/cmd_uninstall.go -- serviceRuntime.returnRecordedVPPCards -->
 
 Binding changes only the configured PCI device. Ze uses its `driver_override`
 and the driver's exact-address `bind` file, without adding a vendor/device-wide
@@ -548,12 +692,18 @@ recovery journal.
 <!-- source: internal/component/vpp/dpdk.go -- bindPCIWithOps, restoreDPDKDevice, setDPDKOverride -->
 
 Ze reads `driver_override_raw` when the kernel provides it. Only its absence
-permits the legacy getter; a legacy `(null)` is ambiguous and is refused before
-changing the NIC. Upgrade to a kernel that provides `driver_override_raw` before
-binding that NIC. Captured spaces, tabs and carriage returns are preserved;
-only the final framing newline is removed, and nonempty restoration writes
-gain no extra newline.
+permits the legacy getter; a legacy `(null)` is ambiguous and is refused by both
+Ze and the root card helper before changing the NIC. Debian 13 (Linux 6.12) does
+not expose `driver_override_raw`, so unset devices report `(null)` and are refused.
+On such a kernel, pre-bind the NIC to
+`vfio-pci`, set an explicit `driver_override` value matching its kernel driver,
+or run a kernel that provides `driver_override_raw`. The stock kernel of Ubuntu
+24.04 (Linux 6.8) does not expose it either, and is [too old for
+VPP](#system-prerequisites) in any case. Captured spaces, tabs and
+carriage returns are preserved; only the final framing newline is removed, and
+nonempty restoration writes gain no extra newline.
 <!-- source: internal/component/vpp/dpdk.go -- readDriverOverrideAt, setDriverOverrideAt, readSysfsValue -->
+<!-- source: internal/plugins/systemd/vppunit.go -- BuildVPPCardHelper -->
 
 The `vpp-dpdk` doctor check reads the same original-state prerequisite for each
 configured, present PCI device without binding it. Its diagnostic retains the
@@ -577,8 +727,12 @@ start a fresh manager while the original native cleanup is unresolved.
 <!-- source: internal/component/vpp/startup_lifecycle.go -- Install, stop -->
 
 The generator targets upstream VPP v26.06 grammar. In particular, it writes
-`buffers { default data-size 2048 ... }`, `linux-nl { nl-rx-buffer-size 67108864 }`,
-and `memory { main-heap-size ... }`. The
+`buffers { default data-size 2048 ... }`, `linux-nl { nl-rx-buffer-size 67108864 }`
+(driven by one constant shared with VPP's automatic `net.core.rmem_max >= 67108864`
+sysctl floor and `vpp-sysctl-floors` commit guard when LCP is enabled), and
+`memory { main-heap-size ... }`. The
+<!-- source: internal/component/vpp/startupconf.go -- GenerateStartupConf, nlRxBufferSize -->
+<!-- source: internal/component/vpp/sysctl_floor.go -- verifyVPPSysctlFloors -->
 [deployment reference](../../architecture/vpp-deployment/index.md#generated-grammar-and-upstream-consumers)
 maps every emitted directive to its release-pinned consumer. Grammar matching
 and unit tests are not proof of native startup: the installed VPP plugins,
@@ -626,43 +780,35 @@ pair. The declared managed bootstrap must provide those before PPPoE accesses
 can prepare. The native acceptance scenario must observe the actual executable,
 its generated `-c` path and config hash, the declared image's loaded plugins,
 real API/statistics readiness and original connector/process identities. An exec
-wrapper that replaces the generated configuration, an external-mode run, or a
-unit rendering result cannot supply that managed-startup evidence. The complete
-restart, accounting, pool and productive fresh-session checks remain required.
+wrapper that replaces the generated configuration or a unit rendering result
+cannot supply that managed-startup evidence. The complete restart, accounting,
+pool and productive fresh-session checks remain required.
 <!-- source: internal/component/vpp/vpp.go -- VPPManager.runOnce -->
 <!-- source: internal/component/l2tp/plugins/pppoe-vpp/startup.go -- registerStartup, startupRequired -->
 
-## Running against an externally supervised VPP
+## How Ze starts VPP (`exec` vs `systemd`)
 
-Set `vpp.external true` when something other than ze owns the VPP
-process -- a systemd unit, a container sidecar, or the Python stub
-the functional tests use. In this mode ze skips steps 3, 4, 5, 6 and 11
-of the table above: no `startup.conf` generation, no vfio module load,
-no NIC unbind, no `exec vpp`, no NIC restoration writes on shutdown. Ze still
-connects via GoVPP at step 7, opens statistics and optional telemetry at
-step 8, then emits lifecycle events and completes readiness at step 9.
-It blocks on context cancellation instead of `cmd.Wait` at step 10.
-<!-- source: internal/component/vpp/vpp.go -- External branch in Run and runOnce -->
+Ze always owns and starts VPP itself; configuring the deleted `external` leaf under
+`vpp` is refused at parse and validate with `Delete the external line from the vpp block, then run ze config validate <file>.`
+<!-- source: internal/component/vpp/register.go -- MustRegisterDeletedLeaf external -->
 
-This mode will change. The design is that Ze refuses to run VPP unmanaged: with
-an external VPP the operator will accept that Ze may stop and restart it, through
-its systemd unit or by starting the binary directly. That is not built yet.
+Ze detects the start method automatically from the host at commit and startup:
 
-Typical configurations:
-
-```ze
-vpp {
-  enabled  true;
-  external true;
-  api-socket /run/vpp/api.sock;
-}
-```
-
-The operator owns `startup.conf`, owns the systemd unit, owns the vfio
-bind. Ze owns the API socket conversation and the FIB programming.
+- **`systemd`:** On Linux hosts running systemd (`/run/systemd/system` and
+  `systemctl`), Ze verifies at commit that `ze-vpp@.service`, the polkit rule
+  `50-ze-vpp.rules`, and `polkitd >= 0.106` are installed (`sudo ze install
+  systemd`), then starts and supervises VPP through `ze-vpp@<release>.service`.
+  `ze doctor` reports a missing unit as `doctor-vpp-unit-missing`, and a missing
+  rule or an older `polkitd` as `doctor-vpp-unit-control`.
+- **`exec`:** On the gokrazy appliance, inside containers, or on Linux hosts
+  without systemd, Ze verifies `CAP_NET_ADMIN` and `CAP_NET_RAW`, binds DPDK
+  NICs, and spawns VPP directly as a child process.
+<!-- source: internal/component/vpp/unit_doctor.go -- vppUsesSystemdUnit, checkVPPStartMethodForCommit, checkExecVPPCapabilities, checkVPPUnitSetup -->
+<!-- source: internal/component/vpp/vpp.go -- StartMethod, StartMethodExec, StartMethodSystemd, GetActiveVPPStartMethod -->
 
 **BGP needs Ze and VPP in one network namespace.** Remove `PrivateNetwork=` and
-`NetworkNamespacePath=` from the systemd unit of VPP. When VPP runs in another namespace and names none:
+`NetworkNamespacePath=` from the systemd unit of VPP if customized. When VPP
+runs in another namespace and names none:
 
 | What | Works |
 |------|-------|
@@ -679,12 +825,10 @@ that connects to one of these addresses.
 <!-- source: internal/plugins/iface/vpp/host_side.go -- makePair -->
 <!-- source: internal/plugins/iface/vpp/doctor_lcp_netns.go -- lcpNetnsProcessDiagnostic -->
 
-Use this for:
-- **Systemd deployments:** the system VPP unit starts before ze, ze
-  connects to its API socket on startup.
-- **Functional tests:** `./le test functional vpp` drives the compiled Go VPP
-  stub instead of a real VPP. See `docs/functional-tests.md` for the harness.
-<!-- source: internal/test/cli/cmd_vpp_stub.go -- runVPPStub -->
+For functional tests, `./le test functional vpp` drives the compiled Go VPP
+stub instead of a real VPP. See `docs/functional-tests.md` for the harness.
+<!-- source: internal/test/cli/cmd_vpp_stub.go -- CmdVPPStub -->
+<!-- source: internal/test/vppstub/vppstub.go -- RunCLI, runVPPStub -->
 
 The real-VPP deployment action, `./le test deployment vpp`, stops each Ze
 daemon by signalling its exact command inside the container, not the host
@@ -716,11 +860,18 @@ labeled container that the next lab start or that cleanup removes.
 
 PPPoE access follows `interface backend`. When a VPP PPPoE provider is installed
 and access interfaces are configured, its registration selects
-`pppoe_plugin.so` and the `enable-pass-nd-and-dhcpv6` startup flag automatically.
-The candidate must enable both VPP and LCP; a missing provider or disabled
-prerequisite is refused before apply. No separate plugin toggle is required.
+`pppoe_plugin.so` (`doctor-vpp-pppoe-plugin`), `policer_plugin.so`
+(`doctor-vpp-pppoe-policer-plugin`), and the `enable-pass-nd-and-dhcpv6`
+startup flag automatically. The candidate must enable both VPP and LCP; a missing
+provider or disabled prerequisite is refused before apply. No separate plugin
+toggle is required. VPP PPPoE sessions use per-session `mode policer` rate
+limits and RADIUS CoA via `request pppoe rate`, hold data traffic until
+`firewall backend vpp` ACLs attach, and follow Form 1 hold/adopt and Form 2
+loss drain (`doctor-pppoe-backend-lost`) across VPP restarts; see
+[PPPoE Access Concentrator](../pppoe/index.md) for the full configuration and lifecycle.
 <!-- source: internal/component/l2tp/pppoe/backend_gate.go -- validateBackendGate -->
-<!-- source: internal/component/l2tp/plugins/pppoe-vpp/startup.go -- registerStartup, startupRequired -->
+<!-- source: internal/component/l2tp/plugins/pppoe-vpp/startup.go -- registerStartup, registerPolicerStartup, startupRequired -->
+<!-- source: internal/component/l2tp/plugins/pppoe-vpp/lifecycle.go -- subscribeVPPLifecycle -->
 
 ### Plugins loaded for the firewall and tunnels
 
@@ -733,15 +884,25 @@ setting for them:
 | a firewall chain of `type nat` on VPP | `nat_plugin.so` | `doctor-vpp-nat-plugin` |
 | a `vxlan` tunnel under `interface backend vpp` | `vxlan_plugin.so` | `doctor-vpp-vxlan-plugin` |
 | a `gre` or `gretap` tunnel under `interface backend vpp` | `gre_plugin.so` | `doctor-vpp-gre-plugin` |
+| `vrrp` groups under `ethernet`/`bond`/`dummy` on `interface backend vpp` | `vrrp_plugin.so` | `doctor-vpp-vrrp-plugin` |
 | a firewall term with [a `limit-rate` that VPP accepts](../firewall/index.md#rate-limits-on-vpp) | `policer_plugin.so` | `doctor-vpp-firewall-policer-plugin` |
 | `traffic control backend vpp` | `policer_plugin.so` | `doctor-vpp-traffic-policer-plugin` |
 | PPPoE access under `interface backend vpp` | `policer_plugin.so` | `doctor-vpp-pppoe-policer-plugin` |
 
-Ze loads `nat_plugin.so` for a chain of `type nat` and supports single-outside-interface
-IPv4 NAT44-ED (`masquerade`, `snat`, and `dnat` on that interface). See
-[NAT on VPP](../firewall/index.md#nat-on-vpp) for accepted forms, warnings, and limits.
-Multiple NAT interfaces or unsupported NAT forms require `firewall backend kernel`
-and `interface backend kernel` in one commit.
+Ze loads `vrrp_plugin.so` automatically when IPv4 (`checksum rfc5798-compatible`)
+or IPv6 VRRPv3 groups exist on `ethernet`, `bond`, or `dummy` interfaces (or
+VLAN units) under `interface backend vpp`; see [VRRP on VPP](../vrrp/index.md#vpp-data-plane).
+
+Ze loads `nat_plugin.so` for a chain of `type nat` and supports per-`network-instance`
+IPv4 NAT44-ED (`masquerade`, `snat`, and `dnat` on one outside interface per
+instance across `default` VRF `0` and named instances `1000..1999`, using
+`Nat44EdAddDelVrfTable` and `Nat44EdAddDelVrfRoute` to isolate overlapping
+subnets). See [NAT on VPP](../firewall/index.md#nat-on-vpp) for accepted forms, warnings,
+and limits. Multiple NAT outside interfaces inside the same `network-instance`,
+cross-instance NAT mismatches, `system conntrack`, or unsupported NAT forms
+require `firewall backend kernel` and `interface backend kernel` in one commit.
+<!-- source: internal/plugins/firewall/vpp/nat_plan.go -- planNAT -->
+<!-- source: internal/plugins/firewall/vpp/nat_linux.go -- writeNAT -->
 
 VPP loads plugins only when it starts. A commit that uses one of these for the
 first time, or removes the last use, therefore restarts the VPP that Ze
@@ -765,8 +926,8 @@ recreated later.
 <!-- source: internal/plugins/firewall/vpp/restored_linux.go -- restoredFollower, followRestoredInterfaces -->
 <!-- source: internal/plugins/firewall/vpp/nat_events_linux.go -- natEventFollower, followNATInterfaceEvents -->
 
-With `vpp external true`, Ze writes no `startup.conf`: enable the plugin there
-and restart VPP before the commit. Ze does not use a VPP that lacks a plugin
+Ze writes the required plugin entries into `startup.conf` automatically and
+restarts VPP when needed. Ze does not use a VPP that lacks a plugin
 the config needs, and `ze doctor` names the plugin and the feature.
 <!-- source: internal/plugins/firewall/vpp/register_startup.go -- init, aclPluginRequired, natPluginRequired -->
 <!-- source: internal/plugins/iface/vpp/register_startup.go -- init, vxlanPluginRequired, grePluginRequired -->
@@ -801,21 +962,20 @@ defaults do not fit the workload.
 | Path | Type | Default | What it controls |
 |------|------|---------|------------------|
 | `vpp.enabled` | boolean | `false` | Master switch. `false` means ze does not start VPP at all. |
-| `vpp.external` | boolean | `false` | When `true`, ze connects to an existing VPP via `api-socket` but does NOT generate `startup.conf`, bind DPDK NICs, or exec the VPP binary. Use this on systemd-managed hosts, container sidecars, or the stub harness of `./le test functional vpp`. Default `false` preserves the ze-owned-lifecycle behaviour. |
-| `vpp.api-socket` | string | `/run/vpp/api.sock` | GoVPP Unix socket. Ze validates it is absolute, has no `..`, and fits in 108 characters. |
-| `vpp.startup-cli-file` | absolute path | unset | Optional original VPP CLI file. After the retained API Unix peer matches the supervised child's atomic process descriptor, Ze waits for native command completion on that same API generation before statistics and service readiness. Failure kills and reaps that child before runOnce returns; the independent retained pidfd observer alone proves physical death. The generator omits asynchronous unix exec for this setting. Invalid paths and missing/unreadable or nonregular files are refused before child startup; the doctor names the original path and repair. External mode neither inspects nor executes it. <!-- source: internal/component/vpp/startup_cli.go -- ExecuteStartupCLI, VPPManager.activateManagedRuntime --> <!-- source: internal/component/vpp/managed_startup.go -- checkManagedStartupCLI, managedStartupCLIDoctorCheck --> |
+| `vpp.api-socket` | string | `/run/ze-vpp/api.sock` | GoVPP Unix socket. Ze validates it is absolute, has no `..`, and fits in 108 characters. |
+| `vpp.startup-cli-file` | absolute path | unset | Optional original VPP CLI file. After the retained API Unix peer matches the supervised child's atomic process descriptor, Ze waits for native command completion on that same API generation before statistics and service readiness. Failure kills and reaps that child before runOnce returns; the independent retained pidfd observer alone proves physical death. The generator omits asynchronous unix exec for this setting. Invalid paths and missing/unreadable or nonregular files are refused before child startup; the doctor names the original path and repair. <!-- source: internal/component/vpp/startup_cli.go -- ExecuteStartupCLI, VPPManager.activateManagedRuntime --> <!-- source: internal/component/vpp/managed_startup.go -- checkManagedStartupCLI, managedStartupCLIDoctorCheck --> |
 | `vpp.cpu.main-core` | uint8 | auto | CPU core pinned to the VPP main thread. The core is excluded from the worker set. Omit for VPP default. A core the host does not hold online is refused at commit. |
 | `vpp.cpu.workers` | uint8 | auto | Number of worker threads. Ze takes the cores from the kernel's isolated set (`/sys/devices/system/cpu/isolated`), lowest first, `main-core` excluded and any CPU no longer online excluded, and writes them as `corelist-workers`. On a host that isolated nothing, the list falls back to `main-core+1 .. main-core+workers` and `ze doctor` reports `doctor-vpp-cpu-isolation`. A count the host cannot satisfy is refused at commit. <!-- source: internal/component/vpp/cpuset.go -- resolveWorkerCores --> |
 | `vpp.cpu.worker-cores` | CPU list | unset | Explicit worker cores in the kernel's `isolcpus` syntax (`2-4`, `2,4,6`). Names the cores instead of deriving them, and MUST NOT be set beside `workers`. A core off the host, a core that is also `main-core`, and a core listed twice are each refused at commit. <!-- source: internal/core/cpulist/cpulist.go -- Parse --> |
-| `vpp.cpu.poll-sleep` | `Nms` (0ms–100ms) | unset | Fixed sleep between VPP main-loop polls, expressed in whole milliseconds (`ms` is the only accepted unit, e.g. `10ms`), emitted as `unix { poll-sleep-usec N }` (1ms = 1000µs). Omit for lowest latency (workers busy-poll at 100% CPU); set a non-zero value on shared or dev hosts to trade latency for idle CPU. An explicit `0ms` is emitted and equals VPP's default. <!-- source: internal/component/vpp/config.go -- parsePollSleepMs --> |
+| `vpp.cpu.poll-sleep` | `Nms` (0ms–100ms) | unset | Fixed sleep between VPP main-loop polls, expressed in whole milliseconds (`ms` is the only accepted unit, e.g. `10ms`), emitted as `unix { poll-sleep-usec N }` (1ms = 1000µs). Omit for lowest latency (workers busy-poll at 100% CPU); set a non-zero value on shared or dev hosts to trade latency for idle CPU. An explicit `0ms` is emitted and equals VPP's default. <!-- source: internal/component/vpp/config.go -- parsePollSleep --> |
 | `vpp.memory.main-heap` | size string | `1G` | Emitted as `memory { main-heap-size ... }`. Ze leaves the heap page size at VPP's OS-page default. Use `1536M` for a full DFZ (approximately 958k IPv4 + 198k IPv6 routes). |
 | `vpp.memory.hugepage-size` | `2M`, `1G` or `default` | `2M` | `2M` emits `default-hugepage`; `1G` emits `1G`. Explicit `default` emits native base pages for buffers and statistics, without a hugepage reservation. The kernel determines the base-page size. Hugepage failure never changes this choice. <!-- source: internal/component/vpp/startupconf.go -- pageSize --> |
 | `vpp.memory.buffers` | uint32 | `128000` | `buffers-per-numa`, beside fixed `default data-size 2048`. 128k is proven for full DFZ at 10G; packet data needs 250 MiB per NUMA node plus metadata and alignment. |
 | `vpp.dpdk.interface[pci-address].name` | string | (required) | Short interface name used in ze (e.g. `xe0`). Must start with a letter, max 15 chars. |
-| `vpp.dpdk.interface[pci-address].rx-queues` | uint8 | VPP default | Receive queues. Omit unless the NIC needs more. |
-| `vpp.dpdk.interface[pci-address].tx-queues` | uint8 | VPP default | Transmit queues. Omit unless the NIC needs more. |
+| `vpp.dpdk.interface[pci-address].rx-queues` | uint8 | VPP default | Receive queues (0 writes `num-rx-queues 0` and stays valid). While bound to a kernel driver, `ze config validate`/commit refuse counts above `ETHTOOL_GCHANNELS` (`config-host-backend`); at VPP startup, over-maximum counts are skipped with a warning (`doctor-vpp-dpdk-queues-skipped`) so boot still succeeds. <!-- source: internal/component/vpp/queue_check.go -- verifyVPPDPDKQueues --> |
+| `vpp.dpdk.interface[pci-address].tx-queues` | uint8 | VPP default | Transmit queues (same `ETHTOOL_GCHANNELS` validate/commit check and startup warn-and-skip). <!-- source: internal/component/vpp/doctor_queue_linux.go -- vppDPDKQueuesDoctorCheck --> |
 | `vpp.stats.segment-size` | size string | `512M` | Stats segment shared memory size. Changing it changes `startup.conf` and restarts managed VPP. |
-| `vpp.stats.socket-path` | string | `/run/vpp/stats.sock` | Stats Unix socket path. Separate from the API socket. Changing it changes `startup.conf` and restarts managed VPP. |
+| `vpp.stats.socket-path` | string | `/run/ze-vpp/stats.sock` | Stats Unix socket path. Separate from the API socket. Changing it changes `startup.conf` and restarts managed VPP. |
 | `vpp.stats.poll-interval` | uint16 seconds, 1..3600 | `30` | How often ze reads the stats segment for Prometheus metrics. Changes hot-reload in place without restarting managed VPP. |
 | `vpp.stats.groups` | leaf-list (`interfaces`, `nodes`, `system`, `errors`, `buffer-pools`, `memory`, `workers`) | `[interfaces, nodes, system, errors, buffer-pools, memory]` | Stat-segment groups polled into Prometheus. Selecting any group replaces the default six; `workers` is opt-in. Changes hot-reload in place without restarting managed VPP. Any explicit `vpp stats` setting is refused at validate, boot, commit, and reload when `vpp.enabled` is `false` (fix: `set vpp enabled true`). <!-- source: internal/component/vpp/config.go -- StatsSettings, parseStats, VPPSettings.Validate --> <!-- source: internal/component/vpp/startup_requirements.go -- startsSameVPP --> |
 | `vpp.stats.per-node-counters` | boolean | `false` | When `true`, writes `per-node-counters on` inside `statseg { ... }` in `startup.conf` so VPP populates `/sys/node/` graph-node counters (`ze_vpp_node_*`). Omitted from `startup.conf` when `false`. Changing this leaf restarts managed VPP. Explicitly selecting `nodes` in `vpp.stats.groups` while this leaf is `false` commits with a non-blocking `info` warning and raises the post-config `vpp-stats-per-node-counters` check (`doctor-vpp-stats-per-node-counters`, fix: `set vpp stats per-node-counters true`). <!-- source: internal/component/vpp/startupconf.go -- GenerateStartupConf --> <!-- source: internal/component/vpp/register_telemetry.go -- needsPerNodeCountersWarning, verifyVPPWarnings --> <!-- source: internal/component/vpp/runtime_stats_doctor.go -- checkStatsPerNodeCounters --> |
@@ -823,9 +983,16 @@ defaults do not fit the workload.
 | `vpp.lcp.sync` | boolean | `true` | Mirror VPP state changes (link, MTU, IP) into the Linux TAPs. When `false`, no address reaches Linux, so BGP cannot use the interfaces of VPP. |
 | `vpp.lcp.auto-subint` | boolean | `true` | Give each VLAN a Linux device of its own. When `false`, a VLAN has none and BGP cannot use its addresses. |
 | `vpp.lcp.netns` | string | empty | Network namespace where LCP TAPs appear. Empty means that ze names none, and VPP creates the TAPs in its own namespace unless a file it reads at its start gives it another default. Ze writes a name as VPP's `default netns`. A name must be printable, carry no whitespace and no path separator, and stay under 256 characters. VPP resolves it under `/var/run/netns/`, so it must be a namespace that exists: `host` and `root` are not special to VPP and do **not** mean "the host namespace". BGP cannot bind on a TAP in a namespace ze does not run in, and `ze doctor` reports `doctor-vpp-lcp-netns` for such a name. See ["How the two halves fit together"](#how-the-two-halves-fit-together). |
+| `vpp.recovery.alive-time` | uint16 seconds, 2..300 | `10` | Silence on `control_ping` / API socket before declaring `vpp/lost` (`alive-test`). Must leave room under `deadline` (`alive-time + verify-time < deadline`) and not exceed `long-read-time`. <!-- source: internal/component/vpp/config.go -- RecoverySettings, parseRecovery, VPPSettings.Validate --> |
+| `vpp.recovery.verify-time` | uint16 seconds, 1..300 | `20` | Reconnect-and-verify window to adopt the same pidfd-proven VPP (`vpp/adopted`) before killing and restarting. |
+| `vpp.recovery.deadline` | uint16 seconds, 30..3600 | `120` | Total recovery time before declaring `vpp/withdrawn` (`recovery-deadline`) and withdrawing VPP interfaces. Must exceed `alive-time + verify-time`. |
+| `vpp.recovery.long-read-time` | uint16 seconds, 10..3600 | `60` | Alive-test bound while an owner declares a blocking VPP read (such as a FIB mark dump), and while VPP runs the `startup-cli-file`; must be `>= alive-time`. <!-- source: internal/component/vpp/startup_cli.go -- ExecuteStartupCLI --> |
+| `vpp.recovery.crash-loop.count` | uint16, 2..20 | `3` | Restarts inside `crash-loop.window` that trigger immediate `vpp/withdrawn` (`crash-loop`) and crash-loop stability hold (`60s` doubling to `600s`, reset after 10 min up) on return. |
+| `vpp.recovery.crash-loop.window` | uint32 seconds, 60..86400 | `600` | Sliding window over which restarts count toward `crash-loop.count` and exponential retry backoff (capped at `60s`). |
 | `vpp.plugins.dpdk` | boolean | `true` | Load DPDK. Explicit false is refused with configured DPDK interfaces. An absent installed plugin never changes this selection. <!-- source: internal/component/vpp/managed_startup.go -- startupPluginChoice, VPPSettings.managedStartupPlugins --> |
 | `vpp.plugins.af-packet` | boolean | `false` | Load AF_PACKET for an explicitly configured host-interface access path. It does not create interfaces or their LCP pairs. uRPF remains enabled independently. <!-- source: internal/component/vpp/startupconf.go -- GenerateStartupConf --> |
 | `vpp.plugins.wireguard` | boolean | `false` | Load `wireguard_plugin.so` so the vpp interface backend can program WireGuard tunnels (`interface { backend vpp; wireguard ...; }`). `ze doctor` warns (`doctor-vpp-wireguard`) if a wireguard interface is configured under vpp with this off. <!-- source: internal/component/vpp/yang/ze-vpp-conf.yang -- every leaf above --> <!-- source: internal/component/vpp/config.go -- defaults and validation --> <!-- source: internal/plugins/iface/vpp/doctor.go -- doctor-vpp-lcp-netns, doctor-vpp-lcp-plugin, doctor-vpp-wireguard --> |
+| `vpp.plugins.lacp` | boolean | `false` | Load `lacp_plugin.so`, which an `802.3ad` bond under `interface backend vpp` needs. The other bond modes do not need it. A commit refuses an `802.3ad` bond with this off, and `ze doctor` reports `doctor-vpp-lacp`. <!-- source: internal/plugins/iface/vpp/verify_lacp.go -- verifyLACPPluginTree --> |
 
 ### Enabling FIB programming
 
@@ -845,7 +1012,7 @@ fib {
 
 | Path | Type | Default | What it controls |
 |------|------|---------|------------------|
-| `fib.vpp.table-id` | uint32 | `0` | The VPP table that holds the routes of the main table. `0` is the default VRF. `1000` to `1999` are refused, because Ze keeps these numbers for [network instances](../network-instances/index.md). Network instances themselves do not work with `backend vpp` yet: Ze refuses a configuration that has one. A new value takes effect when VPP next connects or Ze restarts. |
+| `fib.vpp.table-id` | uint32 | `0` | The VPP table that holds the routes of the main (`default`) instance. `0` is the default VRF. `1000` to `1999` are refused, because Ze keeps these numbers for named [network instances](../network-instances/index.md), which create and bind VPP IPv4/IPv6 FIB tables `1000..1999` via `ip_table_add_del` and `sw_interface_set_table`. A new `fib.vpp.table-id` takes effect when VPP next connects or Ze restarts. |
 | `fib.vpp.batch-size` | uint16 (`1..65535`) | `256` | Maximum number of coalesced route changes dispatched to VPP per writer lock hold. Rapid updates to the same prefix and table collapse within `batch-interval-ms`, and chunks of up to `batch-size` routes release the lock between chunks so `show fib vpp`, doctor checks, and synchronous MPLS label entries do not starve. Setting `1` dispatches each change immediately with no cross-emission accumulation. Changes apply live on commit without restarting VPP. |
 | `fib.vpp.batch-interval-ms` | uint16 (`1..60000` ms) | `10` | Maximum time in milliseconds to coalesce incoming route changes before dispatching a partial batch. The timer starts when the queue becomes non-empty and never resets on later arrivals. Ignored when `batch-size` is `1` and the queue is empty. Changes apply live on commit without restarting VPP. |
 | `fib.vpp.srv6.locator` | leafref (`/segment-routing/srv6/locator/name`) | unset | Optional selector naming which configured `segment-routing srv6 locator` prefix supplies local VPP binding SIDs. Optional when one locator is configured (auto-selected); required when multiple locators are configured. Changes apply live on commit without restarting VPP. <!-- source: internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang -- augments /fib:fib --> <!-- source: internal/plugins/fib/vpp/batcher.go -- routeBatcher, coalesceChange --> <!-- source: internal/plugins/fib/vpp/srv6.go -- resolveActiveLocator --> |
@@ -872,12 +1039,14 @@ A restart removes the IP routes Ze left in the old table. It does not remove the
 SRv6 steering entries Ze left there at once: Ze removes the one of a prefix when
 the main route for that prefix is next announced or withdrawn. The replay after
 the restart announces every current route, so only the entry of a prefix that no
-message names stays, and VPP still forwards that prefix in the old table. From 30
-seconds after Ze connects to VPP, `ze show doctor` reports each one as a warning
+message names stays, and VPP still forwards that prefix in the old table. Once Ze
+has removed the old IP routes
+([When Ze restarts and VPP does not](#when-ze-restarts-and-vpp-does-not)),
+`ze show doctor` reports each one as a warning
 under `doctor-fib-vpp-srv6-former-table`. If the prefix has no main route any
 more, remove the entry with the command the warning gives, for example
 `vppctl sr steer del l3 10.4.0.0/16 fib-table 0`, then restart Ze.
-<!-- source: internal/plugins/fib/vpp/routesource.go -- markStale, sweep -->
+<!-- source: internal/plugins/fib/vpp/routesource.go -- markStale, sweepInstanceRoutes -->
 <!-- source: internal/plugins/fib/vpp/tables.go -- removeFormerMain, finishReplayWindow -->
 <!-- source: internal/plugins/fib/vpp/doctor_srv6.go -- srv6FormerTableFindings -->
 
@@ -887,8 +1056,26 @@ route and logs an ERROR naming the cause; the rest of ze keeps running.
 When VPP connects, the plugin opens its writer and asks the system RIB to
 replay every route. Until then `show fib vpp` answers the cause as an
 error, never an empty route list.
+
+`fib-vpp` runs inside the daemon only, because it uses the daemon's connection to
+VPP. A commit refuses `process separate;` on a `bus` endpoint that runs it
+([plugins](../plugins/index.md)).
+<!-- source: internal/plugins/fib/vpp/register.go -- init, RunsInProcessOnly with no CLIHandler -->
 <!-- source: internal/plugins/fib/vpp/register.go -- Dependencies: ["rib", "vpp"] -->
 <!-- source: internal/plugins/fib/vpp/register.go -- openFibVPPWriter, answerShowFibVPP -->
+
+When OSPF `fast-reroute` (`lfa` or `ti-lfa`) supplies precomputed backup
+next hops, `fib-vpp` programs them natively alongside the primary/ECMP paths in
+one `ip_route_add_del_v2` update under `ze-fib-vpp`: primary paths carry
+`FibPath.Preference` `0` and backup paths carry `FibPath.Preference` `1`
+(including uniform-mode MPLS repair label stacks when supplied), so VPP keeps
+steady-state traffic on primary paths and fails over in the data plane when
+the primary path goes down with no control-plane rewrite. (`fib-kernel` keeps
+kernel LFA backup rewrites without steady-state nexthop backup entries.)
+`FibPath.Weight` controls ECMP load sharing only and stays independent of
+route metrics.
+<!-- source: internal/plugins/fib/vpp/backend.go -- addRichRoute -->
+<!-- source: internal/plugins/fib/vpp/fibvpp.go -- singlePathPush -->
 
 ### When VPP does not answer
 
@@ -901,14 +1088,14 @@ table. The firewall and traffic control have their own.
 <!-- source: internal/plugins/fib/vpp/reply_timeout.go -- vppReplyTimeout -->
 <!-- source: internal/component/vpp/reply_timeout.go -- ReplyTimeout -->
 
-**A limit above about 6 seconds seldom helps a slow VPP.** Each second, Ze also
-asks VPP if it is alive. When that question gets no answer for 5 seconds, Ze gives
-up the connection, and a request that still waits on it can no longer succeed. A
-higher limit helps only when VPP answers that question and is slow on the request
-itself. Otherwise it only delays the error. Do not set the limit below 6 seconds
-either: a busy VPP can then miss a route while the connection stays up, and no
-timer sends that route again.
-<!-- source: internal/component/vpp/conn_health.go -- connectionProbeInterval, connectionProbeTimeout, startHealth -->
+**A limit above `vpp recovery alive-time` seldom helps a slow VPP.** Each second,
+Ze also asks VPP if it is alive. When VPP has answered nothing for `alive-time`, 10
+seconds by default, Ze gives up the connection, and a request that still waits on it
+can no longer succeed. A higher limit helps only when VPP answers that question and
+is slow on the request itself. Otherwise it only delays the error. Do not set a much
+lower limit either: a busy VPP can then miss a route while the connection stays up,
+and no timer sends that route again.
+<!-- source: internal/component/vpp/conn_health.go -- runPolicyHealthWorker, effectiveSilenceLimit -->
 
 **Routes of `fib vpp`.** No commit fails because of a route that VPP did not take.
 `show fib vpp` marks each one with `skipped` and says why in `skip-reason`:
@@ -982,7 +1169,7 @@ VPP can also make a loopback or a tunnel after Ze stopped waiting for it. Ze doe
 know that interface and does not remove it. It stays under VPP's own name, such as
 `loop0` or `gre0`, until VPP restarts, and VPP then refuses a second tunnel with the
 same endpoints. `vppctl show interface` lists it. When a commit is refused for it,
-restart VPP: Ze then applies its own configuration to the new process.
+[restart VPP](#restarting-vpp-by-hand): Ze then applies its own configuration to the new process.
 <!-- source: internal/plugins/iface/vpp/kept.go -- finishCreateLocked -->
 <!-- source: internal/component/iface/config_apply.go -- reconcileOnVPPEvent -->
 <!-- source: internal/component/iface/commit_step.go -- missingAnswerError, oweUndo, settleOwedUndo, reportUndoOwed -->
@@ -1089,7 +1276,7 @@ routes are never adopted as proof of ownership.
 <!-- source: internal/plugins/fib/vpp/srv6.go -- restoreSRv6 -->
 
 Normal Ze restart can reuse confirmed live ownership. When Ze connects to VPP
-again, managed or external, `fib-vpp` retires the old consumer, restores
+again, `fib-vpp` retires the old consumer, restores
 ownership, and requests system-RIB replay. Replay is partial, not a snapshot:
 omitted owned live routes remain until explicit withdrawal. The
 [real VPP proof](../../architecture/testing/interop/index.md#real-vpp-srv6-service-route-proof)
@@ -1109,15 +1296,23 @@ says why.
 
 VPP needs a route to reach the tunnel address of a WireGuard peer, where Linux
 needs none. Ze adds it, from the `allowed-ips` of the peer and the addresses of the
-interface, so you configure no route for it. A destination outside the prefixes of
-the interface, such as a network behind the peer, needs a route of yours or of a
-protocol, as on Linux. [Routes to the peers on
+interface, in the VPP table the WireGuard interface is bound to, so you configure no
+route for it. A destination outside the prefixes of the interface, such as a network
+behind the peer, needs a route of yours or of a protocol, as on Linux.
+Underlay peer endpoint lookups (`WireguardPeer.TableID`, `GreTunnel.OuterTableID`,
+`IpipTunnel.TableID`, `VxlanAddDelTunnelV3.EncapVrfID`) always use `fib.vpp.table-id`
+(`0` by default) even when the tunnel or WireGuard interface itself belongs to a
+named network instance, and non-zero WireGuard `fwmark` is refused on VPP
+(`ze:backend "kernel"`). [Routes to the peers on
 VPP](../../features/interfaces/index.md#routes-to-the-peers-on-vpp) lists the routes.
-<!-- source: internal/plugins/iface/vpp/wireguard_routes.go -- wireguardRoutesWanted -->
+<!-- source: internal/plugins/iface/vpp/wireguard_routes.go -- wireguardRoutesWanted, settleWireguardRoutes -->
+<!-- source: internal/plugins/iface/vpp/verify_wireguard.go -- verifyWireguardFWMarkTree -->
+<!-- source: internal/plugins/iface/vpp/tunnel.go -- CreateTunnel -->
+<!-- source: internal/plugins/iface/vpp/vxlan.go -- createVxlanTunnel -->
 
 ### IPsec on VPP
 
-In a `ze_vpp` build (post-release), select VPP's IPsec dataplane with
+In a `ze_vpp` build, select VPP's IPsec dataplane with
 `vpn ipsec backend vpp` alongside `interface backend vpp`. Leaving
 `vpn ipsec backend` at its `kernel` default under `interface backend vpp` is
 refused at `ze config validate`, commit, and reload with the fix
@@ -1125,9 +1320,11 @@ refused at `ze config validate`, commit, and reload with the fix
 `doctor-dataplane-mismatch`).
 
 Because VPP has no node-wide SPD, Ze binds its single VPP SPD to
-`vpn ipsec interface` and enforces VPP's capability limits at validate, commit,
-and reload (`vpn ipsec interface`, `unmatched bypass`, per-peer
-`icmp-error-check false`, no `df-bit set`, and no `esp-group` volume lifetimes).
+`vpn ipsec interface`, installs the final `catch-all` disposition there
+(`unmatched discard` by default, or `unmatched bypass`), and enforces VPP's
+capability limits at validate, commit, and reload (`vpn ipsec interface`,
+per-peer `icmp-error-check false`, no `df-bit set`, and no `esp-group` volume
+lifetimes).
 See [Native IKEv2 and IPsec](../ipsec/index.md#configuration) for a full VPP IPsec
 configuration example and [Features by data plane](../dataplane-features/index.md) for
 the full capability matrix.
@@ -1136,6 +1333,16 @@ the full capability matrix.
 
 ## System prerequisites
 
+**Ze can manage VPP only on Linux 6.9 or later**, with DPDK or without it, and
+whichever way VPP starts. Ze recognizes the VPP process through pidfs, which that
+version of Linux added. On an older kernel Ze makes no connection to VPP, and
+`ze doctor` reports the error `doctor-vpp-process`, before the first start too. The
+stock kernel of Ubuntu 24.04 (Linux 6.8) is too old. Install a newer kernel there
+before you enable VPP. The appliance image has a kernel that is new enough.
+<!-- source: internal/component/vpp/process_peer_linux.go -- captureProcessWitness, processWitnessForPIDFD, probePhysicalProcessCapability -->
+<!-- source: internal/component/vpp/process_peer_doctor.go -- checkProcessPeerWithProbe -->
+<!-- source: internal/component/vpp/process_managed_linux.go -- startManagedProcess -->
+
 VPP is not a user-space toy; DPDK needs real kernel cooperation. On a
 general-purpose host Ze cannot set kernel boot parameters, so you reserve
 hugepages yourself. On the gokrazy appliance Ze owns the kernel cmdline: set
@@ -1143,7 +1350,24 @@ hugepages yourself. On the gokrazy appliance Ze owns the kernel cmdline: set
 `ze appliance build` bakes `default_hugepagesz`/`hugepagesz`/`hugepages` into the
 boot cmdline for you (see the appliance guide). `ze doctor` reports
 `doctor-vpp-hugepages` when VPP is enabled but the reservation is missing,
-insufficient, or clamped.
+insufficient (including per-NUMA-node `buffers-per-numa` demand on multi-socket hosts),
+or clamped. On multi-socket or SMT hosts, `vpp-numa-alignment` (`doctor-vpp-numa-alignment`)
+flags DPDK NICs whose NUMA node has no VPP workers (or active `kernel.numa_balancing=1`),
+and `vpp-smt-siblings` (`doctor-vpp-smt-siblings`) flags workers whose SMT hardware-thread
+sibling is neither another VPP worker nor isolated; single-node non-SMT hosts stay silent.
+While bound to a kernel driver or unbound, `vpp-dpdk-queues` warns under
+`doctor-vpp-dpdk-queues-unreadable` when queue limits cannot be read (`vfio-pci` stays silent).
+When a configured `vpp dpdk interface` PCI device remains bound to `vfio-pci`
+while VPP is stopped (for example after an unclean stop or failed DPDK unbind),
+`vpp-dpdk` warns under `doctor-vpp-dpdk-left-bound` with an explicit unbind command
+(`echo <pci> | sudo tee /sys/bus/pci/drivers/vfio-pci/unbind`). Across `vpp-cpu-isolation`,
+`vpp-dpdk`, `vpp-hugepages`, and `vpp-api-socket` (`doctor-vpp-unreachable`), each
+finding carries its command or config leaf in `Fix` (`fix` in `ze doctor '|' json`).
+<!-- source: internal/component/vpp/doctor_numa_linux.go -- checkVPPNUMAAlignment -->
+<!-- source: internal/component/vpp/doctor_smt_linux.go -- checkVPPSMTSiblings -->
+<!-- source: internal/component/vpp/doctor_queue_linux.go -- checkVPPDPDKQueues -->
+<!-- source: internal/component/vpp/doctor_dpdk_linux.go -- checkVPPDPDK -->
+<!-- source: internal/plugins/iface/vpp/doctor_api.go -- checkVPPAPISocket -->
 
 The boot-time reservation proof is `./le test qemu vpp-hugepages`. Its invocation
 root covers the native host build, appliance build and boot-time SSH assertions;
@@ -1161,10 +1385,10 @@ Before enabling a DPDK profile with hugepages:
 
 | Requirement | How to provide it |
 |-------------|-------------------|
-| Hugepages (approximately 6 GB for production 10G, 2 GB for lab) | Appliance: `image.hugepages { page-size, count }` in `appliance.json`. Non-appliance host: `echo 3072 > /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages` or via `/etc/sysctl.d/`. <!-- source: internal/appliance/kernelargs.go -- hugepageKernelArgs --> |
+| Hugepages (approximately 6 GB for production 10G, 2 GB for lab) | Appliance: `image.hugepages { page-size, count }` (or `nodes` per NUMA node, which also sets `numa_balancing=disable`) in `appliance.json`. Non-appliance host: `echo 3072 > /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages` or via `/etc/sysctl.d/`. <!-- source: internal/appliance/kernelargs.go -- hugepageKernelArgs --> |
 | IOMMU enabled | BIOS: enable VT-d / AMD-Vi. Kernel cmdline: `intel_iommu=on iommu=pt` |
-| CPU isolation for VPP workers | Appliance: `image.isolated-cpus` in `appliance.json`, which writes `isolcpus`, `nohz_full` and `rcu_nocbs` for those cores. Non-appliance host: the same three kernel cmdline arguments. Ze then draws its worker cores from that set, and `ze doctor` reports `doctor-vpp-cpu-isolation` when it cannot. <!-- source: internal/appliance/kernelargs.go -- isolatedCPUKernelArgs --> |
-| Netlink socket buffer for route injection | `sysctl net.core.rmem_default=67108864` |
+| CPU isolation & NUMA alignment | Appliance: `image.isolated-cpus` in `appliance.json`, which writes `isolcpus`, `nohz_full` and `rcu_nocbs` for those cores. Non-appliance host: the same three kernel cmdline arguments. On multi-socket hosts, Ze also claims `kernel.numa_balancing=0` while managed VPP runs and flags worker/NIC NUMA or SMT sibling mismatches in `ze doctor`. <!-- source: internal/appliance/kernelargs.go -- isolatedCPUKernelArgs --> <!-- source: internal/component/vpp/vpp.go -- VPPManager.ensureNUMABalancingClaim --> |
+| Netlink socket buffer for route injection | Managed VPP with LCP automatically raises `net.core.rmem_max` to at least `67108864` via sysctl floor precedence (never lowering a higher host value, refusing lower `sysctl setting net.core.rmem_max` values at commit, and restoring on stop/disable); optionally also set `sysctl net.core.rmem_default=67108864`. <!-- source: internal/component/vpp/vpp.go -- VPPManager.ensureSysctlFloor, VPPManager.releaseVPPSysctlClaims --> |
 | Minimum hardware | 4 CPU cores, 8 GB RAM, a DPDK-compatible NIC <!-- source: docs/research/vpp-deployment-reference.md -- system prerequisites table --> |
 
 Supported NICs through DPDK include Intel i210/i350, X520/X540, X710/XL710
@@ -1179,7 +1403,10 @@ Three places expose VPP state through ze:
 
 1. **Prometheus metrics.** The stats poller reads VPP's shared-memory stats
    segment and publishes selectable stat groups into Ze's Prometheus registry
-   (see [VPP Metrics](../monitoring/index.md#vpp-metrics) for the complete metric
+   alongside VPP failure-lifecycle counters and state gauges
+   (`ze_vpp_losses_total`, `ze_vpp_restarts_total`, `ze_vpp_adoptions_total`,
+   `ze_vpp_withdrawals_total`, and `ze_vpp_lifecycle_state`;
+   see [VPP Metrics](../monitoring/index.md#vpp-metrics) for the complete metric
    catalog):
 
    - **Default six groups (enabled when `vpp.stats.groups` is omitted):**
@@ -1220,6 +1447,7 @@ Three places expose VPP state through ze:
    `false`, VPP leaves `/sys/node/` empty and `show vpp` reports the `nodes`
    group as `empty` while `ze_vpp_stats_up` remains `1`.
 <!-- source: internal/component/vpp/telemetry.go -- newVPPMetrics, statGroupRegistry, statsPoller.poll, statsPoller.UpdateSettings -->
+<!-- source: internal/component/vpp/lifecycle_metrics.go -- activeLifecycleMetrics, recordVPPLifecycleState, recordVPPLossMetric, recordVPPRestartMetric, recordVPPAdoptionMetric, recordVPPWithdrawalMetric -->
 <!-- source: internal/component/vpp/runtime_stats.go -- runtimeStats.UpdateStatsSettings, probeInitialGroups -->
 <!-- source: internal/component/vpp/startup_lifecycle.go -- vppLifecycle.Install -->
 <!-- source: internal/component/vpp/register_telemetry.go -- needsPerNodeCountersWarning, verifyVPPWarnings -->
@@ -1244,7 +1472,7 @@ Three places expose VPP state through ze:
 
    | Command | Purpose |
    |---------|---------|
-   | `show vpp` | Structured VPP lifecycle state (`enabled`, `external`, `connected`, `api-socket`) and `telemetry` health (`connected`, `socket-path`, `poll-interval`, `per-node-counters`, and per-group `name`, `enabled`, `state`, `last-poll`, `last-error`) |
+   | `show vpp` | Structured VPP lifecycle state (`enabled`, `start-method` — `"exec"`, `"systemd"`, or `""` when inactive — `connected`, `api-socket`) and `telemetry` health (`connected`, `socket-path`, `poll-interval`, `per-node-counters`, and per-group `name`, `enabled`, `state`, `last-poll`, `last-error`) |
    | `show vpp \| telemetry` (shorthand `show vpp telemetry`) | Narrow `show vpp` to the `telemetry` subtree and per-group status table (`ok`, `empty`, `error`, `disabled`, `pending`, or `disconnected`) |
    | `show vpp \| json` | Identical structured JSON payload across CLI, SSH, web, REST, gRPC, and MCP |
    | `show vpp runtime` | Statistics for each graph node, to find the node that limits throughput |
@@ -1261,8 +1489,22 @@ Three places expose VPP state through ze:
 <!-- source: internal/plugins/iface/vpp/yang/ze-vpp-cmd.yang -- show vpp trace -->
 
 Direct VPP introspection (`vppctl show int`, `vppctl show ip fib`) is
-still available through the CLI socket ze writes to `/run/vpp/cli.sock`.
+still available through the CLI socket ze writes to `/run/ze-vpp/cli.sock`.
 <!-- source: internal/component/vpp/startupconf.go -- unix cli-listen -->
+
+### Health rows and doctor checks
+
+Two runtime health rows report VPP status in `show health` and map directly to
+VPP doctor checks:
+
+| Health row | Mapped runtime doctor checks | Diagnostic codes |
+|------------|------------------------------|------------------|
+| `vpp-stats` | `vpp-runtime-stats` | `doctor-vpp-stats` |
+| `vpp` | `vpp-api-socket`, `vpp-recovery` | `doctor-vpp-unreachable`, `doctor-vpp-recovery` |
+<!-- source: internal/component/vpp/runtime_stats_doctor.go -- init, checkRuntimeStats -->
+<!-- source: internal/plugins/iface/vpp/health.go -- RegisterHealthCheck, checkVPPHealth -->
+<!-- source: internal/plugins/iface/vpp/doctor_api.go -- checkVPPAPISocket -->
+<!-- source: internal/component/vpp/doctor_recovery.go -- vppRecoveryDoctorCheck -->
 
 ## Implementation status
 
@@ -1273,16 +1515,16 @@ writes, so a reload updates the existing VLAN. If that registered index
 cannot be read, the reload refuses instead of treating the VLAN as absent
 and creating it again. An unregistered name is looked up as an exact VPP
 interface name.
-<!-- source: internal/plugins/iface/vpp/query.go -- detailsByName -->
+<!-- source: internal/plugins/iface/vpp/query.go -- detailsByNameLocked -->
 
 The implementation status differs by subsystem:
 
 | Phase | Scope | Status |
 |-------|-------|--------|
-| vpp-3 | MPLS label stacks on IP routes | `processMPLSChange` dispatches labeled route installs and replacements to `addMPLSRoute`, and removals to `delMPLSRoute`. A route that loses its label, or becomes a blackhole, is installed as an IP route in its place, so VPP stops pushing the label. The GoVPP backend sends `IPRouteAddDel` with a label stack for installs, every label in uniform mode, so the label TTL is copied from the IP TTL. Transit swap and pop entries from LDP and RSVP-TE arrive as `(mpls-fib, entry)` events: fib-vpp creates MPLS table 0 and installs each entry as two `MplsRouteAddDel` routes, one per value of the S bit, never in `fib.vpp.table-id`. A pop imposes the Implicit NULL label; an egress pop with no next hop looks the packet up in IP table `fib.vpp.table-id` of its FEC's family. VPP has no per-route MTU, so neither a label entry's nor a labeled ingress route's path MTU is installed and fib-vpp warns once. A push into a private table (an RSVP-TE facility-backup context) is refused, because VPP has no packet-mark context. `mpls { enabled true; }` on a unit enables MPLS input on the VPP interface. <!-- source: internal/plugins/fib/vpp/fibvpp.go -- processMPLSChange --> <!-- source: internal/plugins/fib/vpp/mpls.go -- addMPLSRoute, delMPLSRoute, addLabelRoutes, labelPath --> <!-- source: internal/plugins/fib/vpp/mplsentry.go -- handleMPLSEntry --> <!-- source: internal/plugins/iface/vpp/mplsinput.go -- ReplaceMPLSInput --> |
-| vpp-4 | VPP-native `iface.Backend`: managing interfaces directly via GoVPP instead of through the kernel | **In tree.** Backend registers as `"vpp"` and loads cleanly under `interface { backend vpp; }`. Interface lifecycle (CreateDummy/Bridge/VLAN, Delete, SetAdminUp/Down, SetMTU), addressing, bridge domains and their ports (in the backend only: the `interface bridge` list is accepted for the kernel backend alone), query (`ListInterfaces`, `GetInterface`, `GetMACAddress`, `SetMACAddress`), and monitor (`WantInterfaceEvents` -> EventBus) all wired against vendored GoVPP. During live commit verification, `VerifyMACChange` inspects `SwInterfaceDetails` read-only and refuses MAC address changes on zero-`L2Address` VPP interfaces (such as `local0` or L3 tunnels) with a `delete <config-path> mac address` fix before apply modifies any interface; apply-time `SetMACAddress` refusals return structured `*opererr.Error` messages naming the interface, VPP device class, requested MAC address, and named VPP API error. Tunnels (GRE/GRETAP/IPIP + VXLAN as a new kind), mirror (SPAN), wireguard, bonds/LACP (`BondEthernet` + `lacp_plugin.so`), and LCP TAP pairs are implemented. GRE tunnels and wireguard interfaces are proven against real VPP 25.10 by `internal/le/test/deployment.Answer`; 802.3ad bonds, LACP readback, member detachment, and LCP pairing on a bond (with member LCP refused) are proven against real VPP v26.06 by `TestVPPBondLACPDeployment`. Enable `vpp { plugins { lacp true; } }` for `802.3ad` bonds (static bond modes do not need `lacp_plugin.so`). `doctor-vpp-lacp` and `verifyLACPPluginTree` refuse missing `vpp.plugins.lacp`, and `OnDrain` detaches `802.3ad` members only on managed VPP stops (`vpp.external` false). Kernel-only bond leaves (`min-links`, `primary`, `primary-reselect`, `fail-over-mac`, `miimon`, `up-delay`, `down-delay`, `lacp system-priority`, `lacp select`, and `encap2+3`/`encap3+4`/`vlan+srcmac` hash policies) are rejected under exact-or-reject. An interface apply that runs before the vpp handshake completes is deferred whole and performed when `EventConnected` fires (`docs/features/interfaces.md`, VPP backend). <!-- source: internal/component/iface/config_apply.go -- applyConfig, applyOwedConfig --> <!-- source: internal/component/iface/mac_verify.go -- verifyMACChanges --> <!-- source: internal/plugins/iface/vpp/mac_capability.go -- VerifyMACChange, macChangeRefusal --> <!-- source: internal/plugins/iface/vpp/tunnel.go -- CreateTunnel gre/gretap/ipip --> <!-- source: internal/plugins/iface/vpp/mirror.go -- SetupMirror via SPAN --> <!-- source: internal/plugins/iface/vpp/wireguard.go -- wireguard plugin binary API --> <!-- source: internal/plugins/iface/vpp/bond.go -- CreateBond, BondAddMember, BondDelMember, fillBondInfos --> <!-- source: internal/plugins/iface/vpp/verify_lacp.go -- verifyLACPPluginTree --> <!-- source: internal/plugins/iface/vpp/host_side.go -- EnsureHostSide via lcp_itf_pair_add_del --> |
+| vpp-3 | MPLS label stacks on IP routes | `processMPLSChange` dispatches labeled route installs and replacements without backup paths to `addMPLSRoute`, and removals to `delMPLSRoute` (single-path labeled primary routes carrying LFA/TI-LFA `Backup` go through `addRichRoute` instead so primary `Preference = 0` and backup `Preference = 1` are installed together). A route that loses its label, or becomes a blackhole, is installed as an IP route in its place, so VPP stops pushing the label. The GoVPP backend sends `IPRouteAddDel` with a label stack for installs, every label in uniform mode, so the label TTL is copied from the IP TTL. Transit swap and pop entries from LDP and RSVP-TE arrive as `(mpls-fib, entry)` events: fib-vpp creates MPLS table 0 and installs each entry as two `MplsRouteAddDel` routes, one per value of the S bit, never in `fib.vpp.table-id`. A pop imposes the Implicit NULL label; an egress pop with no next hop looks the packet up in IP table `fib.vpp.table-id` of its FEC's family. VPP has no per-route MTU, so neither a label entry's nor a labeled ingress route's path MTU is installed and fib-vpp warns once. A push into a private table (an RSVP-TE facility-backup context) is refused, because VPP has no packet-mark context. `mpls { enabled true; }` on a unit enables MPLS input on the VPP interface. <!-- source: internal/plugins/fib/vpp/fibvpp.go -- processMPLSChange --> <!-- source: internal/plugins/fib/vpp/mpls.go -- addMPLSRoute, delMPLSRoute, addLabelRoutes, labelPath --> <!-- source: internal/plugins/fib/vpp/mplsentry.go -- handleMPLSEntry --> <!-- source: internal/plugins/iface/vpp/mplsinput.go -- ReplaceMPLSInput --> |
+| vpp-4 | VPP-native `iface.Backend`: managing interfaces directly via GoVPP instead of through the kernel | **In tree.** Backend registers as `"vpp"` and loads cleanly under `interface { backend vpp; }`. Interface lifecycle (CreateDummy/Bridge/VLAN/Pipe, Delete, SetAdminUp/Down, SetMTU), named `network { instance }` VPP IPv4+IPv6 tables (`1000..1999`, `ip_table_add_del`, `sw_interface_set_table`, address-preserving live rebind, teardown, and dump reconciliation), `cross-connect` pairs (`pipe_create`/`pipe_delete` with `UserInstance >= 1` non-zero MACs, per-VLAN `pipe` pairs for `vlan-id` units, and private BVI promotion `ze-xc-bvi:<port>` for LCP host TAP mirroring on unbridged ports/VLANs while `qos-map` stays refused), `bridge` domains (`list bridge` accepts `kernel vpp`; `BridgeDomainAddDelV2` with `Learn: true` and BVI loopbacks while `stp true` and same-`cross-connect` bridge loops stay refused), conditional LCP Linux VRF mirroring (`netlink.Vrf` + TAP enslavement before address sync when `vpp.lcp.enabled`, empty `netns`, and `fib kernel` hold), query (`ListInterfaces`, `GetInterface`, `GetMACAddress`, `SetMACAddress`), and monitor (`WantInterfaceEvents` -> EventBus) all wired against vendored GoVPP. During live commit verification, `VerifyMACChange` inspects `SwInterfaceDetails` read-only and refuses MAC address changes on zero-`L2Address` VPP interfaces (such as `local0` or L3 tunnels) with a `delete <config-path> mac address` fix before apply modifies any interface; apply-time `SetMACAddress` refusals return structured `*opererr.Error` messages naming the interface, VPP device class, requested MAC address, and named VPP API error. Tunnels (GRE/GRETAP/IPIP + VXLAN, with underlay `TableID`/`OuterTableID`/`EncapVrfID` mapped to `fib.vpp.table-id`), mirror (SPAN), wireguard (with `fwmark` refused as kernel-only), bonds/LACP (`BondEthernet` + `lacp_plugin.so`), and LCP TAP pairs are implemented. GRE tunnels and wireguard interfaces are proven against real VPP 25.10 by `internal/le/test/deployment.Answer`; 802.3ad bonds, LACP readback, member detachment, and LCP pairing on a bond (with member LCP refused) are proven against real VPP v26.06 by `TestVPPBondLACPDeployment`; and `cross-connect` VLAN multiplexing, 3-instance `bridge` MAC learning, and single-hop eBGP/LCP mirroring are proven against real VPP v26.06 by `TestVPPIfaceCrossConnectVLANDeployment`, `TestVPPIfaceCrossConnectBridge3NIDeployment`, and `TestVPPIfaceCrossConnectBGPDeployment`. Enable `vpp { plugins { lacp true; } }` for `802.3ad` bonds (static bond modes do not need `lacp_plugin.so`). `doctor-vpp-lacp` and `verifyLACPPluginTree` refuse missing `vpp.plugins.lacp`, and `OnDrain` detaches `802.3ad` members only when `start-method` is `exec` (`ShouldDrainBonds`, not `systemd`). Kernel-only bond leaves (`min-links`, `primary`, `primary-reselect`, `fail-over-mac`, `miimon`, `up-delay`, `down-delay`, `lacp system-priority`, `lacp select`, and `encap2+3`/`encap3+4`/`vlan+srcmac` hash policies) are rejected under exact-or-reject. An interface apply that runs before the vpp handshake completes is deferred whole and performed when `EventConnected` fires (`docs/features/interfaces.md`, VPP backend). <!-- source: internal/component/iface/config_apply.go -- applyConfig, applyOwedConfig --> <!-- source: internal/component/iface/mac_verify.go -- verifyMACChanges --> <!-- source: internal/plugins/iface/vpp/mac_capability.go -- VerifyMACChange, macChangeRefusal --> <!-- source: internal/plugins/iface/vpp/tunnel.go -- CreateTunnel gre/gretap/ipip --> <!-- source: internal/plugins/iface/vpp/mirror.go -- SetupMirror via SPAN --> <!-- source: internal/plugins/iface/vpp/wireguard.go -- wireguard plugin binary API --> <!-- source: internal/plugins/iface/vpp/bond.go -- CreateBond, BondAddMember, BondDelMember, fillBondInfos --> <!-- source: internal/plugins/iface/vpp/verify_lacp.go -- verifyLACPPluginTree --> <!-- source: internal/plugins/iface/vpp/host_side.go -- EnsureHostSide via lcp_itf_pair_add_del --> <!-- source: internal/plugins/iface/vpp/vrf.go -- EnsureInstanceTable, SetInterfaceTable --> <!-- source: internal/plugins/iface/vpp/pipe.go -- CreateVeth, deletePipeLocked --> |
 | vpp-5 | Other forwarding features: policers, ACLs, SRv6, sampling | Each has its own state. [Features by data plane](../dataplane-features/index.md) lists what works on VPP today. |
-| (netns) | Netns-aware BGP listening: BGP binds inside a named network namespace | **Not in tree.** `RealListenerFactory.Listen` binds via `net.ListenConfig` in whatever namespace the ze process runs in; nothing in the BGP reactor references a network namespace. The default `vpp.lcp.netns` is empty, so the TAPs of a VPP that ze starts are in ze's own namespace, and BGP works over its ports. With a name there, BGP reaches a TAP only if ze itself runs in that namespace (see "How the two halves fit together"), and `ze doctor` reports `doctor-vpp-lcp-netns` when it does not. [Network instances](../network-instances/index.md) do not work with `backend vpp`. <!-- source: internal/core/network/network.go -- RealListenerFactory.Listen, no netns awareness --> |
+| (netns) | Named [network instances](../network-instances/index.md) on VPP and netns-aware listening | **VPP instances in tree; non-empty `lcp.netns` host listeners refused.** Named `network { instance }` tables (`1000..1999`), interface bindings, `fib-vpp` routing, per-port and per-VLAN `pipe` cross-connects, 3+ instance `bridge` learning, multi-instance NAT44-ED (`Nat44EdAddDelVrfTable`/`Route`), and table-scoped FIB readbacks work with `interface backend vpp`. `RealListenerFactory.Listen` binds host sockets in Ze's own namespace: with `vpp.lcp.enabled true`, empty `vpp.lcp.netns`, `fib kernel`, and an LCP-shadowed interface (including unbridged `cross-connect` ports/VLANs) in the instance, Ze mirrors the instance to a Linux `netlink.Vrf` and enslaves its TAP/TUN shadows so host management listeners and BGP/OSPF/IS-IS run in that instance; when `vpp.lcp.netns` names another namespace or `fib kernel` / LCP is off, named-instance host listeners are refused fail-closed (`refuseVPPListener`) and `ze doctor` reports `doctor-vpp-lcp-netns` if Ze and VPP namespaces diverge. <!-- source: internal/core/network/network.go -- RealListenerFactory.Listen, no netns awareness --> <!-- source: internal/plugins/networkinstance/listener_address.go -- refuseVPPListener --> <!-- source: internal/component/iface/host_side_apply.go -- reconcileMirroredVRFs, enslaveMirroredHostSide --> |
 
 The three-strategy framing in
 [`docs/research/ze-vpp-analysis.md`](https://github.com/ze-software/ze/blob/main/docs/research/ze-vpp-analysis.md)

@@ -243,7 +243,7 @@ enabled simultaneously:</p>
 <tr>
 <td><code>syslog</code></td>
 <td><code>syslog { enabled true; ... }</code></td>
-<td>Local syslog daemon (<code>local;</code>), one or more Unix sockets (<code>socket "/dev/log";</code>), and one or more remote UDP collectors (<code>host &lt;addr&gt; { port 514; source-address &lt;ip | auto&gt;; facility ...; }</code>).</td>
+<td>Local syslog daemon (<code>local;</code>), one or more Unix sockets (<code>socket "/dev/log";</code>), and one or more remote UDP collectors (<code>host &lt;addr&gt; { port 514; source-address &lt;ip | auto&gt;; facility ...; network-instance &lt;name&gt;; }</code>).</td>
 </tr>
 </tbody>
 </table>
@@ -280,18 +280,23 @@ enabled simultaneously:</p>
 }
 </code></pre>
 <p>Every <code>syslog host</code> entry requires an explicit <code>source-address</code> (an IP address
-or <code>auto</code>). <code>local</code> and <code>socket</code> entries need no <code>source-address</code>. Remote
-syslog hostnames resolve strictly through Ze's shared DNS client
+or <code>auto</code>) and accepts an optional <code>network-instance</code> (default <code>"default"</code>).
+<code>local</code> and <code>socket</code> entries need neither. When <code>network-instance</code> names a VRF,
+Ze binds the collector's UDP socket to that VRF's device via <code>SO_BINDTODEVICE</code>
+without falling back to <code>default</code>, and validates both <code>source-address</code> and any
+link-local <code>%&lt;iface&gt;</code> zone in the collector address against that instance.
+Remote syslog hostnames resolve strictly through Ze's shared DNS client
 (<code>network/source.LookupHost</code> and <code>network/source.DialUDPContext</code>), never
-through <code>/etc/resolv.conf</code>. An unreachable or unresolved syslog host never
-stops <code>ze start</code>: records accumulate in the bounded <code>LogRing</code> (evicting
-<code>debug</code>/<code>info</code> before <code>warn</code>/<code>err</code> faults under <code>max-entries</code> and
+through <code>/etc/resolv.conf</code>. An unreachable, unresolved, or device-less syslog
+host never stops <code>ze start</code>: records accumulate in the bounded <code>LogRing</code>
+(evicting <code>debug</code>/<code>info</code> before <code>warn</code>/<code>err</code> faults under <code>max-entries</code> and
 <code>max-memory</code>), raise <code>doctor-log-syslog-pending</code> on the report bus and in
-<code>ze show doctor</code> naming the host, whether it awaits DNS or connection, the
-buffered count, and the <code>system name-server</code> fix when no DNS server is
-configured or learned, and flush in chronological order with exponential
-backoff once the collector resolves and connects (automatically clearing
-<code>doctor-log-syslog-pending</code>).</p>
+<code>ze show doctor</code> naming the host, whether it awaits DNS, a missing
+<code>network-instance</code> device (<code>SyslogPendingDevice</code>), or connection, the buffered
+count, and the <code>system name-server</code> or missing-device fix, and flush in
+chronological order with exponential backoff once the collector resolves, its
+VRF device arrives (<code>vrffollow</code> / <code>WakePendingSyslogInstance</code>), and the socket
+connects (automatically clearing <code>doctor-log-syslog-pending</code>).</p>
 <p>For early-boot <code>crashlog</code> and single-destination bootstrap overrides before
 config load, <code>ze.log.destination</code> (<code>--log-destination</code>) and
 <code>ze.log.source-address</code> (<code>--log-source-address</code>) obey <code>CLI &gt; env &gt; default</code>.
@@ -606,6 +611,10 @@ in-process and forked plugin execution. Run <code>ze env list</code> or <code>ze
 <td>Web UI authentication and session cookies</td>
 </tr>
 <tr>
+<td><code>web.fleet</code></td>
+<td>Fleet interface (only in a build that has it, such as <code>zem</code>)</td>
+</tr>
+<tr>
 <td><code>web.server</code></td>
 <td>Web UI HTTP/TLS server and certificates</td>
 </tr>
@@ -670,7 +679,7 @@ ze cli -c "show log levels"    # show runtime log levels
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

@@ -334,10 +334,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. The 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8484GetPayloadIsBase64URLInTheDNSVariable`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc8484_get_base64url_test.go#L47) | unit/verify | revert, verified |
-| negative | [`TestDoHGetRejectsBadDNSParam`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L504) | unit/verify | revert, verified |
-| positive | [`TestRFC8484GetPayloadIsBase64URLInTheDNSVariable`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc8484_get_base64url_test.go#L46) | unit/verify | revert, verified |
-| positive | [`TestDoHListener`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L160) | unit/verify | revert, verified |
+| negative | [`TestRFC8484GetPayloadIsBase64URLInTheDNSVariable`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc8484_get_base64url_test.go#L47) | unit/verify | mutant, verified |
+| negative | [`TestDoHGetRejectsBadDNSParam`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L504) | unit/verify | mutant, verified |
+| positive | [`TestRFC8484GetPayloadIsBase64URLInTheDNSVariable`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc8484_get_base64url_test.go#L46) | unit/verify | mutant, verified |
+| positive | [`TestDoHListener`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L160) | unit/verify | mutant, verified |
 
 ### [`RFC8484-6-3`](#rfc8484-6-3)
 

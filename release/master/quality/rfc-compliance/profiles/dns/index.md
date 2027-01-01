@@ -10,8 +10,8 @@ Figures as of the last build, read from [data/rfc/profiles/dns.json](../../../..
 
 ## Figures
 
-- **MUST bar**: Ze verified 130, OS verified 2, Not assessed 60, Not built 126
-- **Overview bar**: Ze MUST verified 130, OS verified 2, SHOULD verified 2, Not owed 31, Tests awaiting verification 1, Not assessed 311, Not built 128
+- **MUST bar**: Ze verified 128, OS verified 4, Not assessed 60, Not built 126
+- **Overview bar**: Ze MUST verified 128, OS verified 4, SHOULD verified 2, Not owed 31, Tests awaiting verification 1, Not assessed 311, Not built 128
 
 | Figure | Rows |
 |---|---|
@@ -20,8 +20,8 @@ Figures as of the last build, read from [data/rfc/profiles/dns.json](../../../..
 | Mandatory requirements complete | not complete |
 | MUST rows | 349 |
 | MUST rows kept (the MUST bar) | 318 |
-| Ze verified | 130 |
-| OS verified | 2 |
+| Ze verified | 128 |
+| OS verified | 4 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
@@ -61,7 +61,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
 | [RFC 2181](../../rfc2181/) | Clarifications to the DNS Specification | Ze verified 21, Not built 1 | Ze MUST verified 21, SHOULD verified 1, Not owed 1, Not assessed 46, Not built 1 |
-| [RFC 6891](../../rfc6891/) | Extension Mechanisms for DNS (EDNS(0)) | Ze verified 13, OS verified 2, Not built 7 | Ze MUST verified 13, OS verified 2, Not assessed 20, Not built 7 |
+| [RFC 6891](../../rfc6891/) | Extension Mechanisms for DNS (EDNS(0)) | Ze verified 12, OS verified 3, Not built 7 | Ze MUST verified 12, OS verified 3, Not assessed 20, Not built 7 |
 
 ### Level 4
 
@@ -97,4 +97,4 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 7858](../../rfc7858/) | Specification for DNS over Transport Layer Security (TLS) | Ze verified 9, Not built 10 | Ze MUST verified 9, Not assessed 19, Not built 10 |
+| [RFC 7858](../../rfc7858/) | Specification for DNS over Transport Layer Security (TLS) | Ze verified 8, OS verified 1, Not built 10 | Ze MUST verified 8, OS verified 1, Not assessed 19, Not built 10 |

@@ -124,12 +124,15 @@ ze cli -c "show mpls forwarding | first 500"     # cap the response size
 
 Each row reports the incoming label (`in-label`) or destination prefix (`fec`),
 the `operation` (`push`, `swap`, or `pop`), any outgoing `out-labels`, the
-`next-hop`, and the egress `device`. Under `kernel`, a `push` row also names the
-route table of the prefix in `table-id`: 254 for the main table, 1000 to 1999
-for the table of a network instance. `show mpls forwarding` reads from the
-selected data plane's registered reader: the kernel AF_MPLS table and labeled IP
-routes under `kernel`, or VPP MPLS table 0 and VPP's labeled IP routes under
-`vpp`.
+`next-hop`, and the egress `device`. A `push` row also names the route table of
+the prefix in `table-id` (under `kernel`: `254` for the main table, `1000` to
+`1999` for a network instance; under `vpp`: the VPP IP table, `0` by default
+for the main table and `1000` to `1999` for a network instance). A VRF egress
+`pop` row (`1000` to `1999`) also reports its target VRF `table-id` on both
+`kernel` and `vpp`, while default-table `swap` and `pop` rows omit `table-id`.
+`show mpls forwarding` reads from the selected data plane's registered reader:
+the kernel AF_MPLS table and labeled IP routes under `kernel`, or VPP MPLS
+table 0 and VPP's labeled IP routes under `vpp`.
 <!-- source: internal/component/mpls/show_forwarding.go -- handleShowMPLSForwarding, selectedForwardingReader -->
 <!-- source: internal/core/mplsfib/forwarding.go -- RegisterForwardingReader, ForwardingReaderFor -->
 <!-- source: internal/plugins/fib/vpp/mplsforwarding.go -- readMPLSForwarding -->
@@ -197,8 +200,16 @@ is applied. The Initialization PDU's LSR ID and label-space ID must also match
 the Hello adjacency that opened the session; a mismatch receives Session
 Rejected/No Hello.
 
+A label in a Label Mapping or a Label Withdraw is a 20-bit number, 0 to 1048575.
+When a peer sends any other label, ze sends it a Malformed TLV Value
+Notification, uses nothing from that message, and ends the session, which
+removes the labels of that peer. The labels of the other peers stay in use.
+When a Label Mapping has no label or no prefix, ze sends a Missing Message
+Parameters Notification, ignores that message, and keeps the session. The first
+such message of a session is in `ze show errors` under `doctor-ldp-message-ignored`.
+
 <!-- source: internal/plugins/ldp/session.go -- NewSession, SendInit -->
-<!-- source: internal/plugins/ldp/session.go -- processMessages, rejectInit -->
+<!-- source: internal/plugins/ldp/session.go -- processMessages, rejectInit, refuseMalformedTLV -->
 <!-- source: internal/plugins/ldp/register.go -- sessionConfigForAdj -->
 
 With the LDP log at info (`system { log { subsystem { ldp info; } } }`), ze logs

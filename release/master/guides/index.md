@@ -24,7 +24,8 @@ New to Ze? Start with the [quickstart](quickstart/). To set up a coding assistan
 - [Self-update](self-update/) — Update a deployed Ze binary and check the router after the change. [Self-Update overview](../features/#feature-self-update).
 - [Install Ze](ze-install/) covers installation on an existing host.
 - [Build on Ubuntu](ubuntu-build-install/) walks through compilation, installation and SSH setup.
-- [Containers](containers/) and [container shells](container-shell/) describe work in development for running workloads on a router.
+- [Containers on the router](containers/) — Run standard OCI container images under Ze, without Docker. [Containers on the Router overview](../features/#feature-containers).
+- [Container shells](container-shell/) covers sessions and commands inside a running container.
 
 ## Configure and maintain Ze
 
@@ -35,6 +36,7 @@ New to Ze? Start with the [quickstart](quickstart/). To set up a coding assistan
 - [Configuration reload](config-reload/) — Apply configuration changes while the daemon is running. [Configuration Reload overview](../features/#feature-reload).
 - [Configuration archives](config-archive/) — Keep a history of committed configurations outside the live store. [Configuration Archives overview](../features/#feature-archive).
 - [Backup and restore](operations/#offline-data-access) — Recover a configuration or an entire store from a backup. [Backup and Restore overview](../features/#feature-restore).
+- [Configuration rescue](operations/#daemon-wont-start) — Start from the last good configuration when Ze refuses the current one. [Configuration Rescue overview](../features/#feature-config-rescue).
 - [Shutdown drain](operations/#draining-before-stop) — Prepare routing sessions for a planned daemon shutdown. [Shutdown Drain overview](../features/#feature-drain).
 - [Environment variables](environment-variables/) — Change selected runtime defaults for a Ze process. [Environment Variables overview](../features/#feature-environment).
 - [Kernel tunables](configuration-model/#sysctl-configuration) — Apply Linux kernel settings from the router configuration. [Kernel Tunables overview](../features/#feature-kernel-tunables).
@@ -59,7 +61,7 @@ New to Ze? Start with the [quickstart](quickstart/). To set up a coding assistan
 - [MPLS and LDP](mpls/) — Forward labelled traffic and signal paths through an MPLS network. [MPLS / LDP / RSVP-TE overview](../features/#feature-mpls).
 - [SRv6](bgp-peering/#exchange-srv6-routes) — Exchange SRv6 service information across a BGP session. [Segment Routing over IPv6 overview](../features/#feature-segment-routing).
 - [Policy routing](policy-routing/) — Choose a next hop or routing table based on packet fields. [Policy Routing overview](../features/#feature-policy-routing).
-- [Network instances (VRF)](network-instances/) gives interfaces a routing table of their own on Linux.
+- [Network instances (VRF)](network-instances/) — Keep several networks apart on one router, even when they use the same addresses. [Network Instances (VRF) overview](../features/#feature-network-instances).
 - [RSVP-TE](rsvp-te/) sets up explicit paths through an MPLS network.
 
 ## Run BGP
@@ -104,12 +106,13 @@ New to Ze? Start with the [quickstart](quickstart/). To set up a coding assistan
 - [Firewall](firewall/) — Filter packets and translate addresses on the router. [Firewall overview](../features/#feature-firewall).
 - [Control plane policing](firewall/#control-plane-protection-copp) — Limit new connections to the router’s BGP ports. [Control Plane Policing overview](../features/#feature-copp).
 - [Anomaly detection](anomaly/) — Identify unusual traffic and decide how to respond to an incident. [DDoS and Anomaly Detection overview](../features/#feature-anomaly-detection).
+- [Address groups](configuration-model/#address-groups) — Write a list of addresses once and use it by name. [Address Groups overview](../features/#feature-address-groups).
 - [Service access lists](source-access-lists/) — Restrict which clients can connect to router services. [Service Access Lists overview](../features/#feature-source-access).
 - [Named listeners](configuration-model/#named-listeners) — Choose where management services accept connections. [Service Listeners overview](../features/#feature-listeners).
 - [PKI certificates](configuration-model/#pki-certificate-store) — Keep certificates and trust chains in one place for Ze services. [PKI Store overview](../features/#feature-pki-store).
 - [FlowSpec on a protected router](flowspec-protected-router/) applies received rules locally.
 - [FlowSpec route reflection](flowspec-route-reflector/) distributes rules to other routers.
-- [DDoS mitigation](ddos-mitigation/) covers responses to traffic spikes.
+- [DDoS mitigation](ddos-mitigation/) detects a flood, then drops it on this router or asks the upstream network to drop it.
 
 ## Manage operator access
 
@@ -127,6 +130,7 @@ New to Ze? Start with the [quickstart](quickstart/). To set up a coding assistan
 - [Web interface](web-interface/) — Manage Ze in a browser using the same configuration model as the CLI. [Web Workbench overview](../features/#feature-web-workbench).
 - [Looking glass](looking-glass/) — Let operators or visitors inspect the routes seen by a router. [Looking Glass overview](../features/#feature-looking-glass).
 - [Fleet configuration](fleet-config/) — Distribute each router’s configuration from a central hub. [Fleet Management overview](../features/#feature-fleet-management).
+- [Fleet interface](fleet-interface/) explains when a hub serves web pages for its devices.
 - [REST and gRPC](api/) — Automate configuration and operational queries from an external client. [Management APIs overview](../features/#feature-programmable).
 - [Plugins](plugins/) — Extend the router with plugins that provide commands, configuration and events. [Plugin System overview](../features/#feature-plugins).
 - [Modular deployment](plugins/#config-driven-loading) — Start only the router subsystems required by the active configuration. [Modular Deployment overview](../features/#feature-modular).

@@ -42,6 +42,11 @@ but some Workbench workflows are still incomplete. The controls at the top of
 the page switch between the graphical editor, CLI and Workbench; an explicit
 selection of Workbench remains selected for that browser.
 
+In `ze_fleet_ui` builds on a hub declaring at least one managed client, the top
+bar also offers a **Fleet** switch opening the fleet estate pages (`/fleet/`),
+and cookie-authenticated sessions show a **Sign out** control (`POST /logout`;
+see [Fleet Web Interface](../fleet-interface/index.md)).
+
 The startup setting is `environment web ui-mode`, with values `finder` (the
 default) and `workbench`. The equivalent environment key is `ze.web.ui-mode`:
 
@@ -285,6 +290,29 @@ publishes your changes; `session discard` removes your pending intent. The
 ordinary configuration page continues to open committed content.
 <!-- source: internal/component/config/cli/artifact_session.go -- artifactSessionOperation -->
 
+`session discard` is refused, and changes nothing, when it would take somebody
+else's change with it. You copied or renamed an entry, and a colleague, or
+another login of yours, changed a setting in the new one. The command cannot ask
+you, and has no `force`. The refusal lists their changes, with secrets masked,
+and gives one complete `request config artifact key delete` command for each file
+in the artifact that holds them: the change file of that user, the saved draft,
+or both, the draft last. Run the commands in that order, and then the same
+discard again. They remove more than the listed changes, and nobody is told:
+
+| File | What goes with it |
+|------|-------------------|
+| `file/active/<config>.change.<user>` | Every change of that user that is not saved |
+| `file/active/<config>.draft` | Every setting that any user saved in the draft |
+| Both | Also the saved deletes, renames and copies of that user |
+
+Download the artifact first if somebody can still need those changes. A change
+file that cannot be read stops the discard too, because nobody can tell what is
+in it. When your own change file cannot be read, every other session command is
+refused and names `session discard`, which drops what is in it and what you saved
+in artifact sessions.
+<!-- source: internal/component/config/cli/artifact_session.go -- artifactDiscardRefusal, artifactChangeFileRefusal -->
+<!-- test: internal/component/config/cli/artifact_session_discard_test.go TestArtifactSessionDiscardRefused, TestArtifactSessionOwnChangeFileUnreadable -->
+
 `request config artifact restore full artifact <id>` requests a complete device
 store recovery. An accepted response confirms that independent recovery bytes
 are retained; the running configuration remains in place through the response.
@@ -422,6 +450,7 @@ and `compare` are this router's own and the verb registry holds none of them.
 | Config | `/config/compare/` | GET | Compare pending vs committed |
 | Admin | `/admin/<yang-path>` | GET/POST | Administrative commands |
 | Auth | `/login` | GET/POST | Login form and authentication (no auth required) |
+| Auth | `/logout` | POST | End browser cookie session and redirect to `/login` |
 | Static | `/assets/` | GET | CSS, JS, images (no auth required) |
 
 The root URL `/` redirects to `/show/`.
@@ -483,8 +512,9 @@ Each authenticated user gets an independent editor session with its own working 
 4. **Edit:** Click an entry name to see its full config. Edit leaf values through inline fields.
 5. **Review:** The commit bar at the bottom shows pending change count. Click "Review & Commit" to see a diff.
 6. **Commit:** Apply changes. Conflicts with other users are detected and reported.
-7. **Discard:** Click "Discard" to abandon your browser's pending changes. Separate SSH edits under the same username remain pending.
-<!-- source: internal/component/web/editor.go -- Discard -->
+7. **Discard:** Click "Discard" to abandon your browser's pending changes. Separate SSH edits under the same username remain pending. If somebody else changed settings in an entry that your rename or copy made, Ze asks first: a window lists what they would lose, and nothing is discarded until you tick **Discard these changes too** and press **Discard**. **Discard changes here** and **Discard session** ask in the same way.
+<!-- source: internal/component/web/component_discard_question.templ -- discardQuestion -->
+<!-- source: internal/component/web/editor.go -- DiscardPending -->
 <!-- source: internal/component/cli/editor_commit.go -- DiscardSessionPath -->
 
 ### Collections and Configuration Actions
@@ -514,7 +544,8 @@ pending-change counts. Accounts with edit permission can drop the changes of
 another session with **Discard session**, which runs
 `discard session <session-id>`; use Discard for your own changes. Discarding a
 session drops only that session's pending changes, and the account's other
-sessions keep theirs. An id that no session holds, and your own session, are
+sessions keep theirs. When others changed settings in an entry that the session
+made with a rename or copy, Ze asks first, because those go too. An id that no session holds, and your own session, are
 refused with the fix. **Display preferences** changes the shared editor's
 columns and diagnostic presentation for your account. These inspection and
 preference controls are available to read-only accounts.
@@ -680,9 +711,45 @@ cause and a command to run. `No routes found` means that the read worked and fou
 
 ### Conflict Detection
 
-When two users edit the same leaf concurrently, the commit reports which paths conflict, showing both the local and other user's values. The user must resolve conflicts before committing.
+Several people can edit the configuration at the same time. A commit and a discard ask
+before they take somebody else's changes. Another login of your own account counts as
+somebody else.
+
+A **commit** asks when a pending change of a colleague meets one of yours, or when the
+committed configuration changed under one of your changes. Examples are a setting that
+you both changed, and an entry that you delete or rename while a colleague works in it.
+[The configuration editor guide](../config-editor/index.md) has the full list.
+
+Nothing is applied then. The **Review changes** window stays open and shows
+`Commit conflicts:`. Each conflict says what met. Where Ze knows it, the change of the
+other side is listed below it, with passwords masked. The `fix:` line has the commands
+that end the conflict. Type one of them on the **CLI** page:
+
+- `commit now force` publishes your changes and discards those that the conflict lists
+  of the other user.
+- `discard <path>` drops your own change there.
+
+A change that no longer fits the configuration has only `discard` in its `fix:` line,
+because force does not pass it. The window has no button that forces a commit:
+**Confirm Commit** asks the same question again.
 <!-- source: internal/component/web/handler_config_commit.go -- handleCommitPost -->
+<!-- source: internal/component/web/component_diff_modal.templ -- diffModalOpen -->
+<!-- source: internal/component/cli/conflicts_text.go -- ConflictsText, conflictFix -->
 <!-- source: internal/component/cli/contract/contract.go -- CommitResult.Conflicts, Conflict -->
+
+A **discard** asks when it takes away an entry that your rename or copy made, and
+somebody else changed something in that entry. It also asks when the pending changes of
+a user cannot be read. **Discard changes here** and **Discard session** ask in the same
+way.
+
+Nothing is discarded then. The **Confirm discard** window names the entry and the user,
+and lists the changes that would be lost, with passwords masked. To go on, tick
+**Discard these changes too** and press **Discard**. The other user is told. Press
+**Cancel** to keep everything. On the **CLI** page you confirm with `discard force`, for
+example `discard force interface dummy moved`.
+<!-- source: internal/component/web/handler_config_commit.go -- writeDiscardQuestion -->
+<!-- source: internal/component/web/component_discard_question.templ -- discardQuestion -->
+<!-- source: internal/component/cli/editor_discard_question.go -- askDiscard, discardQuestion -->
 
 ### Session Limits
 
@@ -694,9 +761,24 @@ your saved and unsaved web changes. Review, pending counts, save and commit
 refer to those resumed changes, including on a page that was already open
 when the daemon restarted: **Review & Commit** there lists the same changes a
 reloaded page does. Other users' changes and your SSH sessions
-remain separate. If the stored intent cannot be read or recovery cannot finish,
-the page and the review refuse to open; repair the reported problem, then
+remain separate. When two of your web sessions had changed the same setting, the
+change of the later one stays, and the notification bar names the setting with
+both values, a secret masked.
+
+If the saved draft cannot be read, the editor still opens. It shows the committed
+configuration with the changes you have not saved, and you can go on editing. The
+notification bar says so, with the editor command that clears the draft,
+`discard saved all`. Type it in the **CLI** page; it asks before it removes anything. The
+[editor guide](../config-editor/index.md) says what it drops. The bar gives the
+number of a damaged line and never its text, which can hold a password.
+**Save draft**, **Discard** and a commit are refused until then. Once the draft can
+be read again, your saved changes come back. Until the draft changes, the page does
+not follow what others commit.
+
+If your pending changes cannot be read, or the recovery cannot finish for another
+reason, the page and the review refuse to open; repair the reported problem, then
 reload `/show/`.
+<!-- source: internal/component/web/editor.go -- GetOrCreate, resumeAgain -->
 <!-- source: internal/component/cli/editor_resume.go -- ResumeSession -->
 <!-- source: internal/component/web/editor.go -- Diff -->
 <!-- source: internal/component/web/handler_config_commit.go -- HandleConfigChanges -->
@@ -746,6 +828,7 @@ provides configuration editing without an operational command service.
 | `edit <path>`, `up`, `top` | Change the configuration position |
 | `set <path> <value>`, `delete <path> [member]` | Change a schema-backed setting relative to the current position; quoted keys and values retain their token boundaries |
 | `copy <entry> to <key>`, `rename <entry> to <key>` | Copy or rename a keyed list entry |
+| `insert <entry> before\|after <entry>` | Move a list entry before or after another entry of its list ([Moving a list entry](../config-editor/index.md#moving-a-list-entry)). `insert` also places a value in an ordered leaf-list, with `first`, `last`, `before` or `after` |
 | `activate <path>`, `deactivate <path>` | Change activation of a setting, a supported leaf-list member, a container or a list entry |
 | `show [path]` | Display candidate configuration at the current or supplied path |
 | `show confirmed` | Display the committed configuration |
@@ -755,6 +838,9 @@ provides configuration editing without an operational command service.
 | `top <command>` | Run one command at the root; the position stays where it was unless that command moves it |
 | `commit now`, `commit confirmed <seconds>`, `commit accept`, `commit abort`, `commit verify` | Apply, confirm, revert or validate through the shared commit machinery; `commit` alone lists the accepted subcommands |
 | `discard [all\|<path>]` | Drop all candidate changes or only changes under the supplied path |
+| `discard session <session-id>` | Drop the changes of one other editing session, as `show sessions` lists it. To discard at a setting named `session`, type `top discard` and its full path |
+| `discard saved all` | Remove a saved draft that cannot be read, with what every user saved in it |
+| `discard force ...` | Confirm a discard that Ze stopped because others would lose changes. The refusal prints the exact command, `top` included when you are below the root |
 | `run <command>` | Run an operational command while keeping the configuration position |
 | `exit`, `configure` | Leave configuration mode or enter it; operational `exit` returns to the graphical editor |
 | `quit` | Return to the graphical editor |
@@ -880,8 +966,9 @@ The web interface uses Server-Sent Events (SSE) to notify connected browsers whe
 
 The same stream carries, to each user alone, what the SSH editor's status
 line would show that user: the countdown of a `commit confirmed` window, or
-whose window is pending, how a window ended, and that another user's forced
-commit discarded one of your changes. They arrive as `config-change` events,
+whose window is pending, how a window ended, that another user's forced
+commit discarded one of your changes, which values a later session of yours
+replaced, and that the saved draft cannot be read. They arrive as `config-change` events,
 so they use the same banner. While a user's own commit is in flight, the
 window news for that user waits, so a user's own `commit accept` or
 `commit abort` is never reported as closed by another session. See "Commit
@@ -915,15 +1002,17 @@ Admin command results are displayed as titled cards showing the command name, ou
 
 **Corrupt change files:** An unknown path, malformed command or invalid
 structural syntax in a stored per-user change file prevents the browser from
-reopening that candidate. The error names the file, which remains unchanged.
+reopening that candidate. The error names the file, which remains unchanged, and
+the number of the damaged line, but not its text.
 Normal web discard also stops when it cannot read the audit snapshot. Open
 `/config/recover` with an account authorized to discard configuration changes.
 Review the warning, select the confirmation checkbox, and press **Discard
-unreadable pending change file** to discard that account's corrupt change file.
-This also discards SSH or console changes in the same file: their ownership
-cannot be read. The file can retain structural instructions after **Save draft**;
-those instructions are lost too. The separate saved draft file, other accounts
-and running configuration are kept. Cancel leaves the corrupt file intact. If the file changes
+unreadable pending change file** to discard that account's unsaved changes.
+This includes unsaved SSH or console changes in the same file: their ownership
+cannot be read. Changes kept with **Save draft** stay pending, renames, copies and
+deletes included. When the saved draft file cannot be read either, the form says
+so: the renames, copies and deletes in the change file are then lost too. The saved
+draft file, other accounts and running configuration are kept. Cancel leaves the corrupt file intact. If the file changes
 after the form opens, recovery refuses; open the form again to review it.
 An invalid leaf value or leaf-list member
 in an otherwise readable API candidate remains editable: commit refuses the

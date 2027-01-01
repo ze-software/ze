@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>BIRD and Ze: how each one is built - Ze</title>
+        <meta name="description" content="Ze documentation: research/bird-source-comparison.md" />
+        <meta property="og:title" content="BIRD and Ze: how each one is built - Ze" />
+        <meta property="og:description" content="Ze documentation: research/bird-source-comparison.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="BIRD and Ze: how each one is built - Ze" />
+        <meta name="twitter:description" content="Ze documentation: research/bird-source-comparison.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/compare/source/bird/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/compare/source/bird/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" tabindex="-1">
+            <section class="md-content reveal cat-routing">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Compare</span>
+    <h1 id="bird-and-ze-how-each-one-is-built">BIRD and Ze: how each one is built</h1>
+    <p>Reviewed 28 December 2026 by Claude Opus 5.6, an AI model, against BIRD 2.20.1 (tag v2.20.1) and BIRD 3.4.1 (tag v3.4.1) and Ze 171c10d1f0. It read source and ran neither.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#the-short-version">The short version</a></li>
+<li><a href="#process-model">Process model</a></li>
+<li><a href="#bgp-engine-and-attribute-storage">BGP engine and attribute storage</a>
+<ol>
+<li><a href="#where-routes-live">Where routes live</a></li>
+<li><a href="#how-attributes-are-shared">How attributes are shared</a></li>
+<li><a href="#choosing-the-best-path">Choosing the best path</a></li>
+</ol></li>
+<li><a href="#update-generation">Update generation</a></li>
+<li><a href="#policy">Policy</a></li>
+<li><a href="#configuration-and-commit">Configuration and commit</a></li>
+<li><a href="#extension">Extension</a></li>
+<li><a href="#igps">IGPs</a></li>
+<li><a href="#forwarding">Forwarding</a></li>
+<li><a href="#tests">Tests</a></li>
+<li><a href="#what-changed-between-bird-2-and-bird-3">What changed between BIRD 2 and BIRD 3</a></li>
+</ol></details></nav><div class="doc-body">
+<p>This page explains the design choices behind BIRD and Ze, and what each choice means for the
+person who runs the router. It covers both BIRD lines, because 2.20.1 and 3.4.1 were released on
+the same day and share most of their features, while their insides differ a lot. Feature by
+feature answers are in the <a href="https://github.com/ze-software/ze/blob/main/docs/comparison.md" target="_blank" rel="noopener">comparison pages</a>.</p>
+<p>Paths starting with <code>bird2/</code> and <code>bird3/</code> are in the 2.20.1 and 3.4.1 release archives. All
+other paths are in the Ze repository. Ze is pre-release software. This page compares how the two
+are built. It holds no measurements.</p>
+<p>Two older documents go deeper into BIRD:</p>
+<ul>
+<li><a href="https://github.com/ze-software/ze/blob/main/docs/research/bird-bgp-reference.md" target="_blank" rel="noopener">BIRD BGP reference</a> walks through the BGP code of BIRD 3.2.1. Its line
+numbers and its description of the attribute lock predate the lockless cache that arrived in
+3.3.0 (<code>bird3/NEWS:41-48</code>).</li>
+<li><a href="https://github.com/ze-software/ze/blob/main/docs/research/bgp-implementations-analysis.md" target="_blank" rel="noopener">BGP implementations analysis</a> is a survey from December
+2025. Its remark that BIRD uses one core is about BIRD 2.</li>
+</ul>
+<h2 id="the-short-version">The short version</h2>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>BIRD 2.20.1</th>
+<th>BIRD 3.4.1</th>
+<th>Ze</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Language</td>
+<td>C</td>
+<td>C</td>
+<td>Go</td>
+</tr>
+<tr>
+<td>Concurrency</td>
+<td>One main loop, one thread for BFD</td>
+<td>Thread groups running one loop for each protocol</td>
+<td>Goroutines for each peer, destination and engine</td>
+</tr>
+<tr>
+<td>Route storage</td>
+<td>One table shared by all protocols</td>
+<td>One table shared by all protocols</td>
+<td>One store for each BGP peer, then a system-wide Loc-RIB</td>
+</tr>
+<tr>
+<td>Attribute sharing</td>
+<td>Whole set, in a hash cache</td>
+<td>Whole set, in a lockless hash cache</td>
+<td>One pool for each attribute type, plus a shared bundle</td>
+</tr>
+<tr>
+<td>Export</td>
+<td>Direct function call to each channel</td>
+<td>Journal read by each channel</td>
+<td>Received UPDATE forwarded by a worker for each destination</td>
+</tr>
+<tr>
+<td>Policy</td>
+<td>Filter language</td>
+<td>Filter language</td>
+<td>Rules in the configuration, or a plugin</td>
+</tr>
+<tr>
+<td>Configuration</td>
+<td>One text file</td>
+<td>One text file</td>
+<td>YANG model, with a CLI, web and API on top</td>
+</tr>
+<tr>
+<td>Extension</td>
+<td>Compiled in</td>
+<td>Compiled in</td>
+<td>Compiled-in plugins and external programs</td>
+</tr>
+</tbody>
+</table>
+<h2 id="process-model">Process model</h2>
+<p>BIRD 2 is an event loop. <code>io_loop</code> runs timers and events, then waits in <code>poll</code> for every socket
+of the daemon (<code>bird2/sysdep/unix/io.c:2476</code>, <code>:2563</code>). BFD is the exception and has its own
+thread (<code>bird2/proto/bfd/io.c:415</code>). Since only one thing happens at a time, the code needs no
+locks around tables, and a log or a debugger shows events in the order they took place. A long
+filter run or a full table feed does share the core with every other session. BIRD breaks table
+feeds into slices so that timers still run (<code>bird2/nest/rt-table.c:3112-3125</code>).</p>
+<p>BIRD 3 keeps the event loop idea and runs many of them. A protocol that asks for its own lock
+level gets its own loop (<code>bird3/nest/proto.c:1628-1638</code>), and the loops are spread over the
+threads of a thread group (<code>bird3/sysdep/unix/io-loop.c:1261</code>). Two groups exist by default,
+<code>worker</code> and <code>express</code>, with one thread each. The second one is for BFD
+(<code>bird3/doc/bird.sgml:843-866</code>). In source, BGP, BMP, MRT, Pipe, RPKI, BFD, RIP, Babel and OSPF
+all ask for their own loop (for example <code>bird3/proto/bgp/config.Y:60</code> and
+<code>bird3/proto/ospf/config.Y:465</code>). The CLI, reconfiguration and the remaining protocols stay in
+the main thread. The operator raises the thread count, and <code>show threads</code> displays the load of
+each thread (<code>bird3/sysdep/unix/config.Y:291</code>).</p>
+<p>Ze leaves scheduling to the Go runtime. Each BGP peer starts a goroutine for its session and two
+more for readvertisement and filter work (<code>internal/component/bgp/reactor/peer.go:2703-2706</code>),
+another one hands received messages to the plugins
+(<code>internal/component/bgp/reactor/peer_run.go:806-807</code>), and each destination has a worker that
+writes to it (<code>internal/component/bgp/reactor/forward_pool.go:13-17</code>).</p>
+<p>What it means in operation:</p>
+<ul>
+<li>BIRD 2 uses one core and has the simplest order of events to reason about. It suits a router
+with modest churn, or several daemons on one machine.</li>
+<li>BIRD 3 lets the operator decide how many cores routing may use, and keeps BFD away from slow
+work. After an upgrade the default is still one worker thread, so <code>threads</code> is the setting to
+look at first.</li>
+<li>Ze spreads work without tuning. In exchange it has a garbage-collected runtime, and gives less
+control over which core does what.</li>
+</ul>
+<h2 id="bgp-engine-and-attribute-storage">BGP engine and attribute storage</h2>
+<h3 id="where-routes-live">Where routes live</h3>
+<p>In BIRD every protocol writes into a routing table, and a prefix holds the list of all routes
+offered for it, the best one first (<code>bird2/nest/rt-table.c:16-22</code>,
+<code>bird3/nest/rt-table.c:17-23</code>). BGP does not keep a copy for each neighbour unless the operator
+turns on <code>import table</code> for the routes as received, or <code>export table</code> for the routes as sent
+(<code>bird3/doc/bird.sgml:4102-4119</code>). BIRD 2 finds a prefix with a hash
+(<code>bird2/nest/rt-fib.c:19-28</code>). BIRD 3 numbers prefixes through a shared index and finds the
+routes by that number (<code>bird3/nest/route.h:387-388</code>). A trie is an option of the table, for
+commands and checks which look for covering or covered prefixes (<code>bird2/doc/bird.sgml:865-870</code>).</p>
+<p>Ze keeps an Adj-RIB-In for each peer
+(<code>internal/component/bgp/plugins/rib/storage/peerrib.go:17-20</code>). Ordinary prefixes go into a
+trie, and families with structured routes, such as EVPN or FlowSpec, go into a map keyed by the
+bytes of the route (<code>internal/component/bgp/plugins/rib/storage/familyrib.go:23-46</code>). The BGP
+best path then goes to a Loc-RIB where every protocol competes, split into shards so that
+writers of different prefixes do not wait for each other
+(<code>internal/core/rib/locrib/manager.go:25-40</code>).</p>
+<p>The BIRD layout keeps one copy of each accepted route by default, and <code>show route</code> displays the
+candidates of all protocols in one place. After an import filter change BIRD needs either the
+import table or a route refresh from the neighbour. The Ze layout separates peers, so work on
+one does not touch the store of another, and a plugin can also keep the routes exactly as they
+arrived (<code>internal/component/bgp/plugins/adj_rib_in/rib.go:6-13</code>). Each store has its own index
+to pay for.</p>
+<h3 id="how-attributes-are-shared">How attributes are shared</h3>
+<p>Many routes carry the same attributes, and all three programs store them once.</p>
+<p>BIRD 2 describes a route with <code>struct rta</code>: a fixed part (source, preference, next hop, IGP
+metric) and a list of extended attributes for the rest (<code>bird2/nest/route.h:455-469</code>).
+<code>rta_lookup</code> sorts the list, hashes the whole thing and returns the existing copy when there is
+one (<code>bird2/nest/rt-attr.c:1268-1292</code>).</p>
+<p>BIRD 3 drops the fixed part. Everything is one attribute list, including the next hop and the
+preference (<code>bird3/lib/route.h:272-279</code>), and the list records which stage it belongs to: as
+received, after filters or in the table (<code>:281-289</code>). The cache is a hash that threads read
+without a lock, with inserts done by an atomic swap (<code>bird3/nest/rt-attr.c:1712-1735</code>, <code>:2106</code>).
+Many sessions can then receive routes at once without queuing at the cache.</p>
+<p>Ze shares at a finer grain. There are 13 pools, one for each common attribute and one for all
+the others (<code>internal/component/bgp/plugins/rib/pool/attributes.go:16-30</code>). A route holds a
+reference to its AS path and one to a shared bundle of the other twelve
+(<code>internal/component/bgp/plugins/rib/storage/bundle.go:12-28</code>,
+<code>internal/component/bgp/plugins/rib/storage/routeentry.go:109-116</code>). The pools that see many
+values are split into 16 shards to reduce lock contention
+(<code>internal/component/bgp/plugins/rib/pool/attributes.go:51-59</code>), and a scheduler compacts them
+while the daemon runs (<code>internal/component/bgp/plugins/rib/compaction.go:14-17</code>).</p>
+<p>Sharing whole sets is compact when routes carry identical sets. Sharing by type helps when they
+differ in one attribute only, such as the AS path, with more references to follow.</p>
+<h3 id="choosing-the-best-path">Choosing the best path</h3>
+<p>The order of the BGP steps is close. Both apply local preference, then AIGP, then AS path length
+and origin (<code>bird2/proto/bgp/attrs.c</code>, <code>bgp_rte_better</code>;
+<code>internal/component/bgp/plugins/rib/bestpath.go:401-450</code>). Two differences matter when moving a
+configuration:</p>
+<ul>
+<li>BIRD compares MED in a way which can depend on the order of arrival, unless <code>deterministic med</code> is on. The comment in <code>bgp_rte_better</code> explains why. Ze always removes the MED losers of
+each neighbouring AS (<code>internal/component/bgp/plugins/rib/bestpath_selection.go:84</code>).</li>
+<li>BIRD first compares the <code>preference</code> of a route, which any filter can set
+(<code>bird2/nest/rt-table.c:718-721</code>). Ze compares protocols by administrative distance in the
+Loc-RIB (<code>internal/core/rib/locrib/distance.go</code>).</li>
+</ul>
+<h2 id="update-generation">Update generation</h2>
+<p>In BIRD 2 the table calls each channel in turn when a route changes. The channel runs its export
+filter and hands the result to the protocol at once (<code>bird2/nest/rt-table.c:1143-1200</code>,
+<code>:840-895</code>). BGP puts the prefix in a bucket with all the prefixes that share the same outgoing
+attributes (<code>bird2/proto/bgp/attrs.c:2104-2143</code>), and one UPDATE carries as much of the bucket
+as fits.</p>
+<p>BIRD 3 cuts the direct call. The table appends the change to a journal, one for all routes and
+one for best routes only (<code>bird3/nest/rt-table.c:2081-2110</code>). Each channel reads the journal
+from its own loop, when it has time. Two mechanisms come with it, both visible to the operator:</p>
+<ul>
+<li><strong>Settle time.</strong> The table waits a short moment, 1 ms and at most 100 ms by default, before it
+wakes the readers, so a burst of changes becomes one pass (<code>bird3/doc/bird.sgml:965-970</code>).</li>
+<li><strong>Cork.</strong> When readers fall behind and the journal grows, the table pauses the import side
+until the queue shrinks (<code>bird3/doc/bird.sgml:955-963</code>). This limits memory, and one slow
+reader may delay new routes for a while.</li>
+</ul>
+<p>The transmit side of BIRD 3 also remembers more. A prefix knows the bucket it waits in and, with
+<code>export table</code> on (<code>bird3/proto/bgp/bgp.c:3237</code>), the one it was last sent with. An update which returns to the same state
+before it left is dropped (<code>bird3/proto/bgp/attrs.c:2392-2453</code>, <code>:2470-2500</code>).</p>
+<p>Neither BIRD version builds one UPDATE for a group of neighbours. Each session encodes its own
+(<code>bird2/proto/bgp/packets.c:3111</code>, <code>bird3/proto/bgp/packets.c:3081</code>). The cost grows with the
+number of neighbours, whether or not their filters differ.</p>
+<p>Ze starts from the received message. An UPDATE stays in a cache in its wire form
+(<code>internal/component/bgp/reactor/recent_cache.go:70</code>), and when nothing has to change its bytes
+go to the next peer without being rebuilt
+(<code>internal/component/bgp/reactor/forward_pool.go:19-20</code>). When the attributes do change,
+destinations that need the same result share the built body
+(<code>internal/component/bgp/reactor/reactor_api_forward.go:903-917</code>), and Ze also groups peers with
+the same capabilities for the routes it announces itself
+(<code>internal/component/bgp/reactor/update_group.go:17-28</code>). A route server has a shorter path
+still, which writes to the clients from the receiving goroutine
+(<code>internal/component/bgp/reactor/forward_rs.go:29-30</code>, <code>forward_rs_direct.go:10-15</code>). A slow
+destination fills its own channel, then a shared overflow pool with two alarm thresholds
+(<code>internal/component/bgp/reactor/forward_pool.go:13-25</code>).</p>
+<p>The Ze approach saves work for a route server with many clients and few changes for each client.
+When neighbours all have different policies the savings shrink. The BIRD buckets group by
+outgoing attributes wherever the routes came from, so they pack prefixes from several sources
+into one message. Ze merges adjacent messages in a queue when their attributes match
+(<code>internal/component/bgp/reactor/forward_bucket.go:33-41</code>).</p>
+<p>Neither project has a minimum advertisement interval for each prefix. The roadmap of BIRD lists
+it as missing (<code>bird3/doc/roadmap.md:32-35</code>).</p>
+<h2 id="policy">Policy</h2>
+<p>BIRD has a programming language for policy, with variables, functions, sets, <code>case</code> and loops. A
+filter is parsed into a tree, flattened into a list of instructions and run on a small stack
+machine (<code>bird2/filter/f-inst.c:9-43</code>). The same language is used on every channel, so one
+function can serve BGP, OSPF and the kernel. When the configuration is reloaded, BIRD compares
+old and new filters instruction by instruction and reloads only the channels whose filter
+changed (<code>bird2/nest/proto.c:884-887</code>).</p>
+<p>Ze has no language of its own. A <code>statement</code> is a list of rules with conditions, edits and an
+action, written in the configuration
+(<code>internal/component/policy/yang/ze-policy-conf.yang:369-400</code>). When an UPDATE carries several
+prefixes that meet different rules, Ze judges each prefix on its own and splits the message
+(<code>internal/component/bgp/policychain/statement.go:555</code>). When rules are not enough, a plugin
+receives batches of routes and answers for each one (<code>pkg/plugin/rpc/types.go:1015</code>, <code>:1081</code>).</p>
+<p>A network with logic in its filters (computed communities, loops over an AS path, functions with
+arguments) will find the BIRD language more expressive, and it runs inside the daemon. Rules in
+a YANG model can be checked, completed and edited by tools which do not understand a language,
+and the plugin route lets a team write the hard cases in a language it already uses. An external
+plugin adds a round trip outside the daemon.</p>
+<p>The well-known communities behave alike on export. BIRD checks <code>no-export</code> and <code>no-advertise</code>
+before the export filter (<code>bird2/proto/bgp/attrs.c:1941-1957</code>,
+<code>bird3/proto/bgp/attrs.c:2869-2885</code>), and has an option, <code>interpret communities</code>, to turn the
+check off. Ze checks as well and has no such option
+(<code>internal/component/bgp/reactor/reactor_api_forward.go:1037</code>).</p>
+<h2 id="configuration-and-commit">Configuration and commit</h2>
+<p>BIRD reads one text file, with includes. <code>configure</code> parses the whole file and switches to it if
+it is valid. <code>configure check</code> parses only. <code>configure timeout</code> goes back by itself unless
+<code>configure confirm</code> follows, and <code>configure undo</code> returns to the previous configuration
+(<code>bird2/sysdep/unix/config.Y:167-188</code>, <code>bird3/sysdep/unix/config.Y:259-280</code>). The daemon keeps
+one old configuration, so undo goes back one step (<code>bird2/conf/conf.c:21-30</code>). Each protocol
+then decides which changes it can take without a restart.</p>
+<p>This fits a team that generates the file and keeps it in version control, since the daemon holds
+no second copy to reconcile. BIRD has no command to edit the configuration from its CLI, and the
+roadmap mentions it as a request (<code>bird3/doc/roadmap.md:15-18</code>).</p>
+<p>Ze defines its configuration in YANG, and the CLI, the web interface and the APIs work on the
+same model. A commit asks each affected component to verify the change, then to apply it, and
+rolls all of them back if one fails
+(<code>internal/component/config/transaction/orchestrator.go:381-383</code>, <code>:610</code>, <code>:692</code>, <code>:1387</code>).
+<code>commit confirmed</code> opens a window owned by the daemon, which survives a dropped SSH session
+(<code>internal/component/config/confirm/confirm.go:4-8</code>). Earlier versions stay in a history store
+identified by their content (<code>internal/component/config/storage/history.go:1-3</code>).</p>
+<p>An operator used to a router CLI will feel at home with the second model. A team that manages
+files in Git needs to decide which side is the source of truth.</p>
+<h2 id="extension">Extension</h2>
+<p>A BIRD protocol is a C module chosen when BIRD is built (<code>bird2/configure.ac:323</code>,
+<code>bird3/configure.ac:365</code>). BIRD has no plugin interface and no API to add routes at run time.
+Programs talk to it through the text protocol of the <code>birdc</code> socket. Within these limits a lot
+is possible: filters can define their own attributes, the Pipe protocol connects tables, and a
+script can rewrite an included file and run <code>configure</code>. The roadmap describes a
+machine-readable control protocol based on CBOR (<code>bird3/doc/roadmap.md:147-159</code>).</p>
+<p>In Ze most features are plugins behind one registry
+(<code>internal/component/plugin/registry/registry.go:674</code>). A compiled-in plugin runs as goroutines
+in the daemon (<code>internal/component/plugin/process/process.go:1045-1047</code>) and exchanges data by
+direct function calls (<code>pkg/plugin/rpc/bridge.go:25-31</code>). An external program is started by Ze
+and connects back over TLS (<code>internal/component/plugin/process/process.go:1142-1144</code>). It can
+receive events, announce routes, add commands and filter routes.</p>
+<p>The BIRD choice leaves fewer interfaces to secure and to keep compatible. The Ze choice suits
+sites that want software to react to routing events, and each external plugin is one more
+program to deploy and watch.</p>
+<h2 id="igps">IGPs</h2>
+<p>BIRD has OSPF, RIP and Babel, and sends IPv6 router advertisements. It has no IS-IS, which the
+roadmap calls "nice-to-have" (<code>bird3/doc/roadmap.md:63-64</code>). Ze has OSPF and IS-IS, along with
+LDP and RSVP-TE (<code>internal/plugins/</code>). It has no Babel.</p>
+<p>BIRD implements OSPFv2 and OSPFv3 in one body of code with a version test where they differ. The
+OSPF options and the list of supported standards are the same in 2.20.1 and 3.4.1
+(<code>bird2/proto/ospf/ospf.c:89-105</code>). Its heart is a periodic function, <code>ospf_disp</code>, which updates
+the LSAs, ages the database and runs the route calculation when something changed
+(<code>bird2/proto/ospf/ospf.c:443-470</code>). The period is the <code>tick</code> setting, 1 second by default
+(<code>bird2/doc/bird.sgml:5485-5489</code>). A fixed rhythm limits the CPU used during a storm, and adds
+up to one tick to the reaction to a single change.</p>
+<p>Ze also shares one OSPF engine between the versions, behind an interface for the packet format
+(<code>internal/plugins/ospf/codec.go:59-64</code>). Route calculation is triggered by a change, with a
+first delay of 50 ms, then a hold that grows from 200 ms to 5 seconds
+(<code>internal/plugins/ospf/spf/computer.go:20-24</code>). IS-IS waits 200 ms to group changes
+(<code>internal/plugins/isis/spf/computer.go:32-36</code>). A lone change is handled sooner, and repeated
+ones are slowed down.</p>
+<p>BFD runs apart from routing work in all three: a thread in BIRD 2, the <code>express</code> group in BIRD
+3, and an engine goroutine in Ze that checks its timers every 5 ms
+(<code>internal/component/bfd/engine/engine.go:45-48</code>).</p>
+<h2 id="forwarding">Forwarding</h2>
+<p>BIRD treats the kernel as another protocol attached to a table. An export filter decides which
+routes are installed, <code>learn</code> imports foreign routes, and a periodic scan compares the kernel
+with what BIRD believes is there (<code>bird2/doc/bird.sgml:4950-4954</code>). It records which routes the
+kernel accepted (<code>bird2/sysdep/unix/krt.h:73</code>), and <code>show route</code> uses this to mark a failed one
+(<code>bird2/nest/rt-show.c:46</code>). It drives Linux through netlink (<code>bird2/sysdep/linux/netlink.c</code>)
+and the BSD systems through the routing socket (<code>bird2/sysdep/bsd/krt-sock.c</code>). Both versions
+can also exchange MAC addresses with a Linux bridge for EVPN (<code>bird2/proto/bridge/bridge.c</code>).</p>
+<p>Ze sends the winners of its Loc-RIB through a system RIB, which resolves recursive next hops
+(<code>internal/component/sysrib/nhresolver.go:40-45</code>), to a FIB plugin. The kernel plugin tags its
+routes, watches for outside changes and puts back a route that something else deleted
+(<code>internal/plugins/fib/kernel/fibkernel.go:13-17</code>). Other plugins target VPP and P4
+(<code>internal/plugins/fib/</code>).</p>
+<p>BIRD covers the BSD systems, and its export filter gives fine control over what reaches the
+kernel. The split in Ze allows another data plane to be used without changes to the routing
+protocols.</p>
+<p>BIRD can drop root and keep the few network capabilities it needs
+(<code>bird2/sysdep/linux/syspriv.h:53-62</code>). Ze does the same on Linux
+(<code>internal/core/privilege/drop_linux.go:41</code>). Neither splits its protocols into processes with
+separate users.</p>
+<h2 id="tests">Tests</h2>
+<p>The BIRD archives hold unit tests next to the code, 23 files in 2.20.1 and 32 in 3.4.1, for the
+libraries, the filters and the routing table. Protocol tests run on several virtual routers. The
+CI list names the scenarios for BGP, OSPF, RIP, Babel, EVPN and L3VPN
+(<code>bird2/gitlab/data.yml.j2:191</code>, <code>bird3/gitlab/data.yml.j2:193</code>), and their definitions are in a
+second repository (<code>bird2/CONTRIBUTING.md:141-153</code>).</p>
+<p>Ze keeps everything in one tree: Go unit tests and fuzz targets beside the code, functional
+tests under <code>test/</code>, and interoperability scenarios in <code>test/interop/scenarios/</code>. Several of
+these run Ze against BIRD (<code>test/interop/Dockerfile.bird</code>).</p>
+<p>One checkout is enough to read or change a Ze test together with the code it covers. The BIRD
+split keeps the source archive small, and a contributor needs both repositories to see what a
+protocol test does.</p>
+<h2 id="what-changed-between-bird-2-and-bird-3">What changed between BIRD 2 and BIRD 3</h2>
+<table>
+<thead>
+<tr>
+<th>Subject</th>
+<th>2.20.1</th>
+<th>3.4.1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Threads</td>
+<td>The <code>threads</code> keyword is accepted and has no effect</td>
+<td>Thread groups, one worker thread by default</td>
+</tr>
+<tr>
+<td>Attributes</td>
+<td>Fixed fields plus a list, one cache</td>
+<td>One list for everything, lockless cache</td>
+</tr>
+<tr>
+<td>Export</td>
+<td>Direct call to each channel</td>
+<td>Journals, settle time and cork</td>
+</tr>
+<tr>
+<td><code>export table</code></td>
+<td>Routes after the filter</td>
+<td>Routes as they go on the wire</td>
+</tr>
+<tr>
+<td>Changed export filter</td>
+<td>All routes are sent again, even with an export table</td>
+<td>The export table removes the ones that did not change</td>
+</tr>
+<tr>
+<td>Filter reload command</td>
+<td><code>reload</code></td>
+<td><code>reload filters</code>. <code>reload bgp</code> handles route refresh</td>
+</tr>
+<tr>
+<td>ROA change</td>
+<td>Reloads the channel</td>
+<td>Reloads only the routes it may affect, by default</td>
+</tr>
+<tr>
+<td><code>scope</code> attribute</td>
+<td>Present</td>
+<td>Removed. A custom attribute replaces it</td>
+</tr>
+<tr>
+<td>Log lines</td>
+<td>No thread mark</td>
+<td>Thread number in each line</td>
+</tr>
+</tbody>
+</table>
+<p>Most rows come from the migration guide shipped with BIRD 3
+(<code>bird3/doc/migration-bird3.md:12-110</code>). The <code>reload bgp</code> commands are in
+<code>bird3/proto/bgp/config.Y:526-541</code>. Two more changes affect filters: several commands after a
+<code>case</code> label now need braces, and <code>from</code> is set only when it is relevant, so a filter should
+test <code>defined(from)</code> first. Read the whole guide before an upgrade.</p>
+</div>
+</div>
+            </section>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

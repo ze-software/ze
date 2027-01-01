@@ -6,10 +6,10 @@ The interactive graph is available on the [RFC map page](./).
 
 ## Recorded inputs
 
-RFC evidence revision and age are unknown where the recorded input supplies neither. Specification snapshot: `48fbc010cd87b73f09f3c863cdef612e211aebc5`. These inputs do not certify one release candidate.
+RFC evidence revision and age are unknown where the recorded input supplies neither. Specification snapshot: `48ac52e413930c2621421f7a79f587c4de775f17`. These inputs do not certify one release candidate.
 
-- RFC requirement ledger: `data/rfc-requirements.json`, SHA-256 `96c7bfce4d8b98ae9a840402ca0cfb990655da3c1b06018f9f60a7becc013e33`
-- Committed spec roadmap: `data/release-roadmap.json`, SHA-256 `96a6db4d24aeff21f535fb6e68102b89f0e485991523e7283e7b5233934bc542`, revision `48fbc010cd87b73f09f3c863cdef612e211aebc5`
+- RFC requirement ledger: `data/rfc-requirements.json`, SHA-256 `57ea0704cd4ca53de9412b8c64ec436535c64145d2c7645bb421b5fbd9bad871`
+- Committed spec roadmap: `data/release-roadmap.json`, SHA-256 `e51c64e4106d459520cf179c15664d2351322d2b7475e7435a9dfe615fba7de3`, revision `48ac52e413930c2621421f7a79f587c4de775f17`
 - Proposed release layers: `website/data/rfc-release-layers.json`, SHA-256 `4718bc1578afc15183efee2fcbadd9f52ed5434b4fb57eeb61b980dbd928ac68`
 
 ## Proposed release layers
@@ -86,6 +86,7 @@ RFC evidence revision and age are unknown where the recorded input supplies neit
 - [rfc7854](../rfc-compliance/rfc7854/) — BGP Monitoring Protocol (BMP)
 - [rfc7999](../rfc-compliance/rfc7999/) — BLACKHOLE Community
 - [rfc8092](../rfc-compliance/rfc8092/) — BGP Large Communities Attribute
+- [rfc8654](../rfc-compliance/rfc8654/) — Extended Message Support for BGP
 - [rfc8893](../rfc-compliance/rfc8893/) — Resource Public Key Infrastructure (RPKI) Origin Validation for BGP Export
 - [rfc9234](../rfc-compliance/rfc9234/) — Route Leak Prevention and Detection Using Roles in UPDATE and OPEN Messages
 - [rfc9774](../rfc-compliance/rfc9774/) — Deprecation of AS_SET and AS_CONFED_SET in BGP
@@ -313,7 +314,6 @@ RFC evidence revision and age are unknown where the recorded input supplies neit
 - [rfc7858](../rfc-compliance/rfc7858/) — Specification for DNS over Transport Layer Security (TLS)
 - [rfc8097](../rfc-compliance/rfc8097/) — BGP Prefix Origin Validation State Extended Community
 - [rfc8538](../rfc-compliance/rfc8538/) — Notification Message Support for BGP Graceful Restart
-- [rfc8654](../rfc-compliance/rfc8654/) — Extended Message Support for BGP
 - [rfc8669](../rfc-compliance/rfc8669/) — Segment Routing Prefix Segment Identifier Extensions for BGP
 - rfc8915 (no recorded summary)
 - [rfc8955](../rfc-compliance/rfc8955/) — Dissemination of Flow Specification Rules

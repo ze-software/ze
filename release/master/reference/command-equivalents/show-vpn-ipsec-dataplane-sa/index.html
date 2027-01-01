@@ -66,7 +66,7 @@
 <div><dt>Command pipes</dt><dd><code>limit spi &lt;value&gt;</code>: Narrow installed SAs to one decimal SPI (1..4294967295)</dd></div>
 <div><dt>Answer shape</dt><dd>tab</dd></div>
 <div><dt>Address fields</dt><dd>src, dst</dd></div>
-<div><dt>Column order</dt><dd>spi, direction, src, dst, proto, mode, if-id, reqid, encryption, encryption-keybits, integrity, integrity-keybits, replay-window, bytes, packets, bytes-hard, packets-hard, options-known, df-bit, dscp-map, icmp-error-check, added-at, used-at</dd></div>
+<div><dt>Column order</dt><dd>spi, direction, src, dst, proto, mode, if-id, reqid, encryption, encryption-keybits, integrity, integrity-keybits, replay-window, esn, bytes, packets, bytes-hard, packets-hard, options-known, df-bit, dscp-map, icmp-error-check, added-at, used-at</dd></div>
 </dl>
 <h3>Description</h3><p>Lists each installed ESP SA with its SPI,<br>addresses, mode, algorithms, replay window, byte and packet counters, and<br>timestamps. Narrow to one decimal SPI with &#39;| limit spi &lt;spi&gt;&#39; (RFC 4303<br>Section 2.1 reserves SPI 0, so 0 is refused). Without a selector the command<br>dumps every SA, which on a device with many tunnels is one row per SA.</p>
 <h3>Arguments</h3>
@@ -143,7 +143,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:41 UTC</span>
+                    <span class="footer-published">Published 28 December 2026 00:22 UTC</span>
                 </div>
             </div>
         </footer>

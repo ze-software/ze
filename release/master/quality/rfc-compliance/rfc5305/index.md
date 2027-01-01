@@ -179,7 +179,7 @@ Source: [data/rfc/rfc5305.json](../../../../../data/rfc/rfc5305.json).
 | `RFC5305-3.6-2` | This sub-TLV is optional. This sub-TLV SHOULD appear once at most in each extended IS reachability TLV. (§3.6) | SHOULD | 3.6 | **positive:** no positive test. **negative:** no negative test |
 | `RFC5305-3.7-2` | This sub-TLV is optional. This sub-TLV SHOULD appear once at most in each extended IS reachability TLV. (§3.7) | SHOULD | 3.7 | **positive:** no positive test. **negative:** no negative test |
 | `RFC5305-4.3-1` | If a router implements traffic engineering, it MUST include this TLV in its LSP. (§4.3) | MUST | 4.3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze implements traffic engineering: its RSVP-TE plugin (internal/plugins/rsvpte) signals TE LSPs, yet its IS-IS LSP carries no TLV 134, which is absent from the TLV type set in internal/plugins/isis/packet/tlv.go, so the condition holds for ze and the TLV is not sent |
-| `RFC5305-2-1` | Unknown sub-TLVs are to be ignored and skipped upon receipt. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestISISTLV22RoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L185). **positive:** `unit/verify` [`TestISISTLVIPv4RoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_ipv4_test.go#L81). **negative:** `unit/verify` [`TestISISTLV22Truncated`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L230) |
+| `RFC5305-2-1` | Unknown sub-TLVs are to be ignored and skipped upon receipt. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestISISTLV22RoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L189). **positive:** `unit/verify` [`TestISISTLVIPv4RoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_ipv4_test.go#L81). **negative:** `unit/verify` [`TestISISTLV22Truncated`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L234) |
 | `RFC5305-3.1-1` | This sub-TLV is OPTIONAL. This sub-TLV SHOULD appear once at most in each extended IS reachability TLV. (§3.1) | SHOULD | 3.1 | **positive:** no positive test. **negative:** no negative test |
 | `RFC5305-4.3-2` | This TLV SHOULD not be included more than once in an LSP. (§4.3) | SHOULD NOT | 4.3 | **positive:** no positive test. **negative:** no negative test |
 | `RFC5305-3.6-1` | For stability reasons, rapid changes in the values in this sub-TLV SHOULD NOT cause rapid generation of LSPs. (§3.6) | SHOULD NOT | 3.6 | **positive:** no positive test. **negative:** no negative test |
@@ -218,10 +218,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. §4 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5305PrefixAboveMaxPathMetricNotConsidered`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/rfc5305_max_metric_order_test.go#L80) | unit/verify | revert, verified |
-| negative | [`TestISISMetricWidth`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/spf_test.go#L298) | unit/verify | revert, verified |
-| positive | [`TestRFC5305PrefixAboveMaxPathMetricNotConsidered`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/rfc5305_max_metric_order_test.go#L78) | unit/verify | revert, verified |
-| positive | [`TestISISMetricWidth`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/spf_test.go#L293) | unit/verify | revert, verified |
+| negative | [`TestRFC5305PrefixAboveMaxPathMetricNotConsidered`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/rfc5305_max_metric_order_test.go#L80) | unit/verify | mutant, verified |
+| negative | [`TestISISMetricWidth`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/spf_test.go#L298) | unit/verify | mutant, verified |
+| positive | [`TestRFC5305PrefixAboveMaxPathMetricNotConsidered`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/rfc5305_max_metric_order_test.go#L78) | unit/verify | mutant, verified |
+| positive | [`TestISISMetricWidth`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/spf_test.go#L293) | unit/verify | mutant, verified |
 
 ### [`RFC5305-4.1-1`](#rfc5305-4.1-1)
 
@@ -231,11 +231,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestISISEngineLeakOrigination`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb_wiring_test.go#L270) | unit/verify | revert, verified |
-| negative | [`TestISISRedistConsumerConnected`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/redistribute/rfc5305_consumer_test.go#L169) | unit/verify | revert, verified |
-| negative | [`TestISISLeakOriginationL1L2`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/leak_test.go#L72) | unit/verify | revert, verified |
-| positive | [`TestISISEngineLeakOrigination`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb_wiring_test.go#L258) | unit/verify | revert, verified |
-| positive | [`TestISISLeakOriginationL1L2`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/leak_test.go#L69) | unit/verify | revert, verified |
+| negative | [`TestISISEngineLeakOrigination`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb_wiring_test.go#L270) | unit/verify | mutant, verified |
+| negative | [`TestISISRedistConsumerConnected`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/redistribute/rfc5305_consumer_test.go#L169) | unit/verify | mutant, verified |
+| negative | [`TestISISLeakOriginationL1L2`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/leak_test.go#L72) | unit/verify | mutant, verified |
+| positive | [`TestISISEngineLeakOrigination`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb_wiring_test.go#L258) | unit/verify | mutant, verified |
+| positive | [`TestISISLeakOriginationL1L2`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/leak_test.go#L69) | unit/verify | mutant, verified |
 
 ### [`RFC5305-4.1-3`](#rfc5305-4.1-3)
 
@@ -261,8 +261,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5305ConnectedInjectionClearsUpDown`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/redistribute/rfc5305_inject_test.go#L37) | unit/verify | revert, verified |
-| positive | [`TestRFC5305FirstInjectionClearsUpDown`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/redistribute/rfc5305_inject_test.go#L15) | unit/verify | revert, verified |
+| negative | [`TestRFC5305ConnectedInjectionClearsUpDown`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/redistribute/rfc5305_inject_test.go#L37) | unit/verify | mutant, verified |
+| positive | [`TestRFC5305FirstInjectionClearsUpDown`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/redistribute/rfc5305_inject_test.go#L15) | unit/verify | mutant, verified |
 
 ### [`RFC5305-4.2-1`](#rfc5305-4.2-1)
 
@@ -272,8 +272,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5305SubTLVsSetPresenceBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_ipv4_presence_test.go#L39) | unit/verify | revert, verified |
-| positive | [`TestRFC5305NoSubTLVsClearsPresenceBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_ipv4_presence_test.go#L24) | unit/verify | revert, verified |
+| negative | [`TestRFC5305SubTLVsSetPresenceBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_ipv4_presence_test.go#L39) | unit/verify | mutant, verified |
+| positive | [`TestRFC5305NoSubTLVsClearsPresenceBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_ipv4_presence_test.go#L24) | unit/verify | mutant, verified |
 
 ### [`RFC5305-3.2-1`](#rfc5305-3.2-1)
 
@@ -283,8 +283,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5305TEAddressesInjectNoHostRoute`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5305_no_host_route_test.go#L105) | unit/verify | revert, verified |
-| positive | [`TestRFC5305TEAddressesLeaveOnlyReachabilityRoutes`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5305_no_host_route_test.go#L83) | unit/verify | revert, verified |
+| negative | [`TestRFC5305TEAddressesInjectNoHostRoute`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5305_no_host_route_test.go#L105) | unit/verify | mutant, verified |
+| positive | [`TestRFC5305TEAddressesLeaveOnlyReachabilityRoutes`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5305_no_host_route_test.go#L83) | unit/verify | mutant, verified |
 
 ### [`RFC5305-3.2-2`](#rfc5305-3.2-2)
 
@@ -302,8 +302,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5305TEAddressesInjectNoHostRoute`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5305_no_host_route_test.go#L106) | unit/verify | revert, verified |
-| positive | [`TestRFC5305TEAddressesLeaveOnlyReachabilityRoutes`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5305_no_host_route_test.go#L84) | unit/verify | revert, verified |
+| negative | [`TestRFC5305TEAddressesInjectNoHostRoute`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5305_no_host_route_test.go#L106) | unit/verify | mutant, verified |
+| positive | [`TestRFC5305TEAddressesLeaveOnlyReachabilityRoutes`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5305_no_host_route_test.go#L84) | unit/verify | mutant, verified |
 
 ### [`RFC5305-3.3-2`](#rfc5305-3.3-2)
 
@@ -321,8 +321,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5305TEAddressesInjectNoHostRoute`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5305_no_host_route_test.go#L107) | unit/verify | revert, verified |
-| positive | [`TestRFC5305TEAddressesLeaveOnlyReachabilityRoutes`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5305_no_host_route_test.go#L85) | unit/verify | revert, verified |
+| negative | [`TestRFC5305TEAddressesInjectNoHostRoute`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5305_no_host_route_test.go#L107) | unit/verify | mutant, verified |
+| positive | [`TestRFC5305TEAddressesLeaveOnlyReachabilityRoutes`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5305_no_host_route_test.go#L85) | unit/verify | mutant, verified |
 
 ### [`RFC5305-4.3-1`](#rfc5305-4.3-1)
 
@@ -340,8 +340,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. The 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestISISTLV22Truncated`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L230) | unit/verify | not verified |
-| positive | [`TestISISTLV22RoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L185) | unit/verify | mutant, verified |
+| negative | [`TestISISTLV22Truncated`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L234) | unit/verify | not verified |
+| positive | [`TestISISTLV22RoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L189) | unit/verify | mutant, verified |
 | positive | [`TestISISTLVIPv4RoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_ipv4_test.go#L81) | unit/verify | not verified |
 
 ## Requirement list review

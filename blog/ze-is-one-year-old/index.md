@@ -1,0 +1,97 @@
+# Ze is one year old
+
+*2026-12-31 by Thomas Mangin*
+
+What started as a new ExaBGP is now a router operating system. This is what it can do at the end of 2026.
+
+![Zeledon, the blue and green bird which is the mascot of Ze, beside the words: an operating system for routers, built by an operator, for operators.](../../assets/meet-ze.webp)
+
+**[Watch the film: Meet Ze, in less than five minutes](https://www.youtube.com/watch?v=fHR7_jaz3ew)**
+
+Ze had its first birthday this month. It started as a rewrite of ExaBGP, a program which speaks BGP and leaves the forwarding of packets to others. On 7 December, a mini PC running Ze [connected my laptop to the Internet](../testing-ze-on-my-home-router/) over a real broadband line, on the first try.
+
+We made a film for the occasion, presented by Zeledon, our mascot. It lasts less than five minutes, so it leaves a lot out. This article is the longer answer: what the software contains after one year.
+
+*This article was drafted with Claude from the feature catalogue and the test records of the project. The conclusions are mine. Zeledon's voice in the film is synthetic.*
+
+I do not believe I could have covered this much ground in a year without AI. I have already written about [how we work with it](../a-year-of-building-ze-with-ai/), so the rest of this page is about the router.
+
+## Routing
+
+BGP is where Ze comes from and it is still the largest part. Beyond IPv4 and IPv6 unicast, it carries VPN routes, labelled routes, EVPN, FlowSpec, SR Policy and BGP-LS. It can be a route reflector, or a route server for an Internet exchange which accepts its members without listing each one. ADD-PATH, graceful restart, long-lived graceful restart, BGP roles and route aggregation are there too, and BMP and MRT let you record or export what the router sees.
+
+For the inside of a network, Ze has its own OSPFv2, OSPFv3 and IS-IS. OSPF supports multiple areas, stub and NSSA areas, virtual links, authentication and graceful restart. It also computes backup paths with LFA and TI-LFA, which only the VPP data plane uses for forwarding today. IS-IS runs Level 1 and Level 2, for IPv4 and IPv6. BFD detects a broken path before the routing protocols do, and static routes can follow it.
+
+All the protocols feed one routing table, and one set of policies decides what enters it and what is passed from one protocol to another.
+
+## MPLS, segment routing and virtual networks
+
+Ze can push, swap and pop MPLS labels. LDP distributes them, and RSVP-TE reserves bandwidth along a path, with fast reroute when a link fails. Segment routing works over MPLS with OSPF, and over IPv6 with SRv6.
+
+A router can be split into network instances, which other vendors call VRFs. Each instance has its own routing table, so two customers can use the same addresses on the same router. Static routes, unicast BGP, OSPF and IS-IS all run inside an instance, routes can be leaked between instances, and Ze can act as the provider edge router of an L3VPN.
+
+## Forwarding with the Linux kernel or VPP
+
+Ze can forward packets in two ways, and one setting selects which. The Linux kernel is the default. The other is [VPP](../../release/master/guides/vpp/), the packet processor of the FD.io project, which takes the network cards away from the kernel and handles packets in batches. It exists for the cases where the kernel can not keep up, such as an edge router or a busy broadband gateway.
+
+Supporting VPP meant much more than sending it routes. Ze starts VPP, gives it the network cards, watches it and recovers when it stops. BGP and SSH continue to work on the interfaces VPP owns. On VPP, Ze can also program:
+
+- VLANs, bonds, bridges, and GRE, VXLAN and WireGuard tunnels
+- MPLS labels, SRv6 and network instances
+- firewall rules, NAT and traffic policing
+- IPsec, VRRP and PPPoE subscriber sessions
+
+The first release will support both the kernel and VPP, and much of our work in the last two weeks went into VPP. The nightly builds do not contain the VPP program itself yet. The two are not equal yet. L2TP, policy routing, packet sampling, the PPPoE client and the DHCP client for IPv4 only work with the kernel. When a PPPoE subscriber goes over the agreed rate, VPP drops the excess, while the kernel can also queue it. Ze refuses at commit a setting the selected data plane does not support. We have not measured the speed of Ze with VPP, so I will not give a figure. The guide has a [full list by data plane](../../release/master/guides/dataplane-features/).
+
+## The edge of the network
+
+Ze validates the origin of routes with RPKI, and can check their path with ASPA. It can build the import filter of each customer from the IRR, and refuse the prefixes that customer has not registered. Without an import policy, it accepts no route from an external neighbour.
+
+Against attacks, a customer can ask for its traffic to be dropped with the BLACKHOLE community. FlowSpec rules received over BGP become firewall rules. Ze can also detect a volumetric attack by itself. It only raises an alert by default. Once you allow it, it can block the attack locally, when forwarding with the kernel, or announce a FlowSpec rule upstream. A separate detector learns the normal behaviour of each address and reports what looks unusual. The BGP ports of the router itself can be protected with a limit on new connections.
+
+## Broadband and home
+
+For an ISP, Ze can terminate subscribers over PPPoE and L2TP, as LAC or LNS. RADIUS authenticates them and does the accounting, the speed of each session can be limited, and the quality of each line is recorded.
+
+At the other end of the line, it can be the home router: a PPPoE client, IPv6 with prefix delegation, a DHCP server, a DNS resolver and router advertisements. VRRP lets a second router take over the gateway address. Ze can also run containers beside the routing.
+
+Ze has its own authoritative DNS services too: GeoDNS, which answers according to where the client is, and an AS112 node, which announces its addresses over BGP only while the service is healthy.
+
+## VPN, firewall and traffic
+
+IPsec uses our own IKEv2 implementation, with pre-shared keys, certificates or EAP, for tunnels between sites and for remote users. WireGuard, GRE, VXLAN and IPIP tunnels are available as well. As finding the right MTU for a tunnel is always a pain, `show mtu` measures it and gives the command to correct it.
+
+The firewall filters packets and does NAT, with named groups of addresses which can be reused across the configuration. Policy routing, traffic shaping and connection tracking are part of the same configuration.
+
+## Running the router
+
+One configuration covers everything above. It can be edited over SSH, in a web interface, or by a program using REST, gRPC or gNMI. A commit can be confirmed, so Ze puts the previous configuration back if you lose access. `ze doctor` looks for problems before you start the router, and tells you how to fix them.
+
+Operators can log in with local accounts, RADIUS or TACACS+, with a profile limiting what each one can do. Prometheus metrics, sFlow, NetFlow and IPFIX export, packet capture and a looking glass cover the monitoring. A hub can distribute the configuration of several routers and follow their health, although this is planned for after the first release.
+
+An AI agent can query the router over MCP. There is also an assistant for routers without Internet access: the model stays on your laptop, and the assistant reaches it through your SSH session.
+
+Ze installs on an existing Linux machine, runs in Docker, or becomes the operating system of the router, with its own kernel and a read-only system. ExaBGP users can convert their configuration and keep their existing scripts.
+
+## What has been tested, and what is missing
+
+All of this is a lot of code for one year, and a feature being present does not make it ready. We have written about 500 interoperability scenarios, most of them against other programs. These are the main results so far:
+
+| Area | Tested with |
+|---|---|
+| BGP | FRR, BIRD, GoBGP |
+| OSPF, IS-IS and network instances | FRR |
+| MPLS traffic | freeRtr |
+| RPKI | StayRTR |
+| PPPoE, L2TP and RADIUS | pppd, accel-ppp, xl2tpd, FreeRADIUS |
+| IPsec and WireGuard | strongSwan, Linux WireGuard |
+| VRRP | keepalived |
+| DNS resolver | Unbound |
+
+DDoS detection, anomaly detection and IRR filtering have only passed our own tests. The firewall and traffic policing on VPP are less proven than on the kernel. Ze exchanges EVPN routes but does not yet build the VXLAN tunnels from them. Most features are still marked experimental, and the [feature catalogue](../../release/master/features/) lists the known gaps of each one.
+
+Ze is not released. The [roadmap](../../project/roadmap/) shows what is left before a first stable version, and the site also has [the year month by month](../../project/year/). There is a [nightly build](https://nightly.ze-software.net/ze/) for Linux to try in a lab, and I would very much like to hear what works for you and what does not, on [Discord](https://discord.gg/T8s7CjPDne) or through a [GitHub issue](https://github.com/ze-software/ze/issues).
+
+Part of the year also went into software which is not ours. Our tests found bugs in Go, VPP and several libraries, and we added features to Linux and VPP which a router needs and which they do not have. I wrote about it separately, in [The work beneath Ze](../the-work-beneath-ze/).
+
+*Originally written: 31 December 2026. The history of this article is available in the [project's Git repository](https://github.com/ze-software/ze/commits/main/website/blog/posts/ze-is-one-year-old.md).*

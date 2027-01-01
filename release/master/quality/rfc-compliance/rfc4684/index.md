@@ -225,8 +225,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4684RTCNextHopByLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc4684_nexthop_rtc_test.go#L29) | unit/verify | revert, verified |
-| positive | [`TestRFC4684RTCNextHopByLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc4684_nexthop_rtc_test.go#L28) | unit/verify | revert, verified |
+| negative | [`TestRFC4684RTCNextHopByLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc4684_nexthop_rtc_test.go#L29) | unit/verify | mutant, verified |
+| positive | [`TestRFC4684RTCNextHopByLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc4684_nexthop_rtc_test.go#L28) | unit/verify | mutant, verified |
 
 ### [`RFC4684-5-2`](#rfc4684-5-2)
 
@@ -236,10 +236,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4684RTCAdvertisedAsMultiprotocolPair`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc_open_family_capability_test.go#L130) | unit/verify | revert, verified |
-| negative | [`TestRFC4684RTCPairUnderAnotherCodeIsNotTheFamily`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc4684_rtc_test.go#L74) | unit/verify | revert, verified |
-| positive | [`TestRFC4684RTCAdvertisedAsMultiprotocolPair`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc_open_family_capability_test.go#L129) | unit/verify | revert, verified |
-| positive | [`TestRFC4684RTCFamilyIsAMultiprotocolCapability`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc4684_rtc_test.go#L36) | unit/verify | revert, verified |
+| negative | [`TestRFC4684RTCAdvertisedAsMultiprotocolPair`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc_open_family_capability_test.go#L130) | unit/verify | mutant, verified |
+| negative | [`TestRFC4684RTCPairUnderAnotherCodeIsNotTheFamily`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc4684_rtc_test.go#L74) | unit/verify | mutant, verified |
+| positive | [`TestRFC4684RTCAdvertisedAsMultiprotocolPair`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc_open_family_capability_test.go#L129) | unit/verify | mutant, verified |
+| positive | [`TestRFC4684RTCFamilyIsAMultiprotocolCapability`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc4684_rtc_test.go#L36) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

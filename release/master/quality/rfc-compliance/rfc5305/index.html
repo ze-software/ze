@@ -592,9 +592,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5305-2-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L185" title="internal/plugins/isis/packet/rfc5305_tlv_core_test.go" target="_blank" rel="noopener"><code>TestISISTLV22RoundTrip</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L189" title="internal/plugins/isis/packet/rfc5305_tlv_core_test.go" target="_blank" rel="noopener"><code>TestISISTLV22RoundTrip</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_ipv4_test.go#L81" title="internal/plugins/isis/packet/rfc5305_tlv_ipv4_test.go" target="_blank" rel="noopener"><code>TestISISTLVIPv4RoundTrip</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L230" title="internal/plugins/isis/packet/rfc5305_tlv_core_test.go" target="_blank" rel="noopener"><code>TestISISTLV22Truncated</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L234" title="internal/plugins/isis/packet/rfc5305_tlv_core_test.go" target="_blank" rel="noopener"><code>TestISISTLV22Truncated</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc5305-3.1-1">RFC5305-3.1-1</code></td><td colspan="3"><span class="rfc-subject">This sub-TLV is OPTIONAL. This sub-TLV SHOULD appear once at most in each extended IS reachability TLV. (§3.1)</span></td></tr>
@@ -698,22 +698,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/rfc5305_max_metric_order_test.go#L80" title="internal/plugins/isis/spf/rfc5305_max_metric_order_test.go" target="_blank" rel="noopener"><code>TestRFC5305PrefixAboveMaxPathMetricNotConsidered</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/spf_test.go#L298" title="internal/plugins/isis/spf/spf_test.go" target="_blank" rel="noopener"><code>TestISISMetricWidth</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/rfc5305_max_metric_order_test.go#L78" title="internal/plugins/isis/spf/rfc5305_max_metric_order_test.go" target="_blank" rel="noopener"><code>TestRFC5305PrefixAboveMaxPathMetricNotConsidered</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/spf_test.go#L293" title="internal/plugins/isis/spf/spf_test.go" target="_blank" rel="noopener"><code>TestISISMetricWidth</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -728,27 +728,27 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb_wiring_test.go#L270" title="internal/plugins/isis/lsdb_wiring_test.go" target="_blank" rel="noopener"><code>TestISISEngineLeakOrigination</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/redistribute/rfc5305_consumer_test.go#L169" title="internal/plugins/isis/redistribute/rfc5305_consumer_test.go" target="_blank" rel="noopener"><code>TestISISRedistConsumerConnected</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/leak_test.go#L72" title="internal/plugins/isis/spf/leak_test.go" target="_blank" rel="noopener"><code>TestISISLeakOriginationL1L2</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb_wiring_test.go#L258" title="internal/plugins/isis/lsdb_wiring_test.go" target="_blank" rel="noopener"><code>TestISISEngineLeakOrigination</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/leak_test.go#L69" title="internal/plugins/isis/spf/leak_test.go" target="_blank" rel="noopener"><code>TestISISLeakOriginationL1L2</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -771,12 +771,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/redistribute/rfc5305_inject_test.go#L37" title="internal/plugins/isis/redistribute/rfc5305_inject_test.go" target="_blank" rel="noopener"><code>TestRFC5305ConnectedInjectionClearsUpDown</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/redistribute/rfc5305_inject_test.go#L15" title="internal/plugins/isis/redistribute/rfc5305_inject_test.go" target="_blank" rel="noopener"><code>TestRFC5305FirstInjectionClearsUpDown</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -791,12 +791,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_ipv4_presence_test.go#L39" title="internal/plugins/isis/packet/rfc5305_tlv_ipv4_presence_test.go" target="_blank" rel="noopener"><code>TestRFC5305SubTLVsSetPresenceBit</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_ipv4_presence_test.go#L24" title="internal/plugins/isis/packet/rfc5305_tlv_ipv4_presence_test.go" target="_blank" rel="noopener"><code>TestRFC5305NoSubTLVsClearsPresenceBit</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -811,12 +811,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5305_no_host_route_test.go#L105" title="internal/plugins/isis/rfc5305_no_host_route_test.go" target="_blank" rel="noopener"><code>TestRFC5305TEAddressesInjectNoHostRoute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5305_no_host_route_test.go#L83" title="internal/plugins/isis/rfc5305_no_host_route_test.go" target="_blank" rel="noopener"><code>TestRFC5305TEAddressesLeaveOnlyReachabilityRoutes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -835,12 +835,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5305_no_host_route_test.go#L106" title="internal/plugins/isis/rfc5305_no_host_route_test.go" target="_blank" rel="noopener"><code>TestRFC5305TEAddressesInjectNoHostRoute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5305_no_host_route_test.go#L84" title="internal/plugins/isis/rfc5305_no_host_route_test.go" target="_blank" rel="noopener"><code>TestRFC5305TEAddressesLeaveOnlyReachabilityRoutes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -859,12 +859,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5305_no_host_route_test.go#L107" title="internal/plugins/isis/rfc5305_no_host_route_test.go" target="_blank" rel="noopener"><code>TestRFC5305TEAddressesInjectNoHostRoute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5305_no_host_route_test.go#L85" title="internal/plugins/isis/rfc5305_no_host_route_test.go" target="_blank" rel="noopener"><code>TestRFC5305TEAddressesLeaveOnlyReachabilityRoutes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -881,12 +881,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L230" title="internal/plugins/isis/packet/rfc5305_tlv_core_test.go" target="_blank" rel="noopener"><code>TestISISTLV22Truncated</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L234" title="internal/plugins/isis/packet/rfc5305_tlv_core_test.go" target="_blank" rel="noopener"><code>TestISISTLV22Truncated</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L185" title="internal/plugins/isis/packet/rfc5305_tlv_core_test.go" target="_blank" rel="noopener"><code>TestISISTLV22RoundTrip</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5305_tlv_core_test.go#L189" title="internal/plugins/isis/packet/rfc5305_tlv_core_test.go" target="_blank" rel="noopener"><code>TestISISTLV22RoundTrip</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1159,7 +1159,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

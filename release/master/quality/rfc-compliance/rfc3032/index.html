@@ -443,7 +443,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>2.1 - Encoding the Label Stack</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3032-2.1-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L137" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelPenultimatePop</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/kernel/rfc3032_mplsentry_test.go#L93" title="internal/plugins/fib/kernel/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestHandleMPLSEntryPushImplicitNull</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/kernel/rfc3032_mplsentry_test.go#L94" title="internal/plugins/fib/kernel/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestHandleMPLSEntryPushImplicitNull</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3032_fsm_test.go#L70" title="internal/plugins/rsvpte/rfc3032_fsm_test.go" target="_blank" rel="noopener"><code>TestLSPTableAllocateSkipsReservedLabels</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3032_implicit_null_test.go#L77" title="internal/plugins/rsvpte/rfc3032_implicit_null_test.go" target="_blank" rel="noopener"><code>TestRFC3032ImplicitNullBypassLabelNotStacked</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3032_implicit_null_test.go#L30" title="internal/plugins/rsvpte/rfc3032_implicit_null_test.go" target="_blank" rel="noopener"><code>TestRFC3032ImplicitNullResvProgramsPop</code></a></span></div>
@@ -739,7 +739,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC3032-1-1, so there is no linked test.</p>
 <h3><a href="#rfc3032-2.1-1"><code>RFC3032-2.1-1</code></a></h3>
 <p>A value of 3 represents the &#34;Implicit NULL Label&#34;. This is a label that an LSR may assign and distribute, but which never actually appears in the encapsulation. When an LSR would otherwise replace the label at the top of the stack with a new label, but the new label is &#34;Implicit NULL&#34;, the LSR will pop the stack instead of doing the replacement. Although this value may never appear in the encapsulation, it needs to be specified in the Label Distribution Protocol, so a value is reserved. v. Values 4-15 are reserved. (§2.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-24 against RFC 3032 Section 2.1 iv (&#34;This is a label that an LSR may assign and distribute, but which never actually appears in the encapsulation.&#34;) and v (&#34;Values 4-15 are reserved.&#34;). BGP labeled unicast is now covered. insertLabeledEntry stores the received stack, electRoute (which checkRouteBestChange calls) puts it in the Loc-RIB path, and sysRIB.fibChange drops label 3 with imposedLabels from the primary and each equal-cost member, as backupPaths does for the repair path. ValidateOutLabels refuses a stack that still holds 3, so buildRouteEncap is not asked to impose it. TestReceivedImplicitNullReachesTheFIBUnlabeled feeds UPDATEs for IPv4 and IPv6 through the RIB and the running system RIB: label 3 gives an entry with no label over the UPDATE&#39;s next hop, and labels 500, 600 and Explicit NULL (0, 2) arrive unchanged. With imposedLabels returning its input it goes red, because the publication check refuses the batch and no entry arrives. Both its tags claim only that. The other nine tagged units are unchanged and still prove the empty stack in fib-kernel, the RSVP-TE ingress, transit and bypass, the reserved range in the RSVP-TE allocator, and the fib-vpp swap and pop. Not proven by a tagged test, as before: what a running VPP does with out label 3, which its API reads as a pop, and the LDP allocator, which starts and wraps at 16.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged against committed HEAD for RFC 3032 Section 2.1 iv (&#34;This is a label that an LSR may assign and distribute, but which never actually appears in the encapsulation.&#34;) and v (&#34;Values 4-15 are reserved.&#34;) after RIBManager.electRoute changed to dispatch L3VPN/leak snapshots and sendFullForkedRoutes. All 8 cited producer symbols exist in HEAD, and Implicit NULL and Loc-RIB label handling is unchanged: electRoute delegates selection and Loc-RIB mirroring to checkRouteBestChangeLocked, insertLabeledEntry retains received labels, sysRIB.fibChange strips label 3 via imposedLabels on primary/ECMP paths (and backupPaths on repair paths), ValidateOutLabels rejects stacks containing 3, and buildRouteEncap omits MPLS encap when no labels remain. All 11 tagged tests across bgp-rib, fib-kernel, fib-vpp (fake channel), and rsvpte remain unchanged and enforce Implicit NULL pop/unlabeled behavior alongside RSVP-TE skipping reserved labels 0-15, backed by verified mutant discrimination records. Unproven by RFC3032-2.1-1-tagged tests: live VPP dataplane behavior for out label 3, LDP/L3VPN allocators, and OSPF SR PHP.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -747,7 +747,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc3032_implicit_null_fib_test.go#L116" title="internal/component/bgp/plugins/rib/rfc3032_implicit_null_fib_test.go" target="_blank" rel="noopener"><code>TestReceivedImplicitNullReachesTheFIBUnlabeled</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L111" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelSwapProgramsBothStackPositions</code></a></td>
@@ -757,22 +757,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3032_implicit_null_test.go#L66" title="internal/plugins/rsvpte/rfc3032_implicit_null_test.go" target="_blank" rel="noopener"><code>TestRFC3032IngressPushesOrdinaryLabel</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3032_implicit_null_test.go#L90" title="internal/plugins/rsvpte/rfc3032_implicit_null_test.go" target="_blank" rel="noopener"><code>TestRFC3032OrdinaryResvLabelSwapped</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc3032_implicit_null_fib_test.go#L115" title="internal/component/bgp/plugins/rib/rfc3032_implicit_null_fib_test.go" target="_blank" rel="noopener"><code>TestReceivedImplicitNullReachesTheFIBUnlabeled</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/kernel/rfc3032_mplsentry_test.go#L93" title="internal/plugins/fib/kernel/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestHandleMPLSEntryPushImplicitNull</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/kernel/rfc3032_mplsentry_test.go#L94" title="internal/plugins/fib/kernel/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestHandleMPLSEntryPushImplicitNull</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc3032_mplsentry_test.go#L137" title="internal/plugins/fib/vpp/rfc3032_mplsentry_test.go" target="_blank" rel="noopener"><code>TestFibVPPLabelPenultimatePop</code></a></td>
@@ -782,22 +782,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3032_fsm_test.go#L70" title="internal/plugins/rsvpte/rfc3032_fsm_test.go" target="_blank" rel="noopener"><code>TestLSPTableAllocateSkipsReservedLabels</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3032_implicit_null_test.go#L77" title="internal/plugins/rsvpte/rfc3032_implicit_null_test.go" target="_blank" rel="noopener"><code>TestRFC3032ImplicitNullBypassLabelNotStacked</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3032_implicit_null_test.go#L30" title="internal/plugins/rsvpte/rfc3032_implicit_null_test.go" target="_blank" rel="noopener"><code>TestRFC3032ImplicitNullResvProgramsPop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc3032_implicit_null_test.go#L55" title="internal/plugins/rsvpte/rfc3032_implicit_null_test.go" target="_blank" rel="noopener"><code>TestRFC3032IngressNeverPushesImplicitNull</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1301,7 +1301,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

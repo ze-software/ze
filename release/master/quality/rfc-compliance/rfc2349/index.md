@@ -187,8 +187,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2349ServerAcknowledgesTimeout`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L20) | unit/verify | revert, verified |
-| positive | [`TestRFC2349ServerAcknowledgesTimeout`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L16) | unit/verify | revert, verified |
+| negative | [`TestRFC2349ServerAcknowledgesTimeout`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L20) | unit/verify | mutant, verified |
+| positive | [`TestRFC2349ServerAcknowledgesTimeout`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L16) | unit/verify | mutant, verified |
 
 ### [`RFC2349-x-2`](#rfc2349-x-2)
 
@@ -198,8 +198,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2349ServerDeclinesTimeoutOutOfRange`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L57) | unit/verify | revert, verified |
-| positive | [`TestRFC2349ServerDeclinesTimeoutOutOfRange`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L55) | unit/verify | revert, verified |
+| negative | [`TestRFC2349ServerDeclinesTimeoutOutOfRange`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L57) | unit/verify | mutant, verified |
+| positive | [`TestRFC2349ServerDeclinesTimeoutOutOfRange`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L55) | unit/verify | mutant, verified |
 
 ### [`RFC2349-x-3`](#rfc2349-x-3)
 
@@ -209,10 +209,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2349ClientTsize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2349_client_test.go#L20) | unit/verify | revert, verified |
-| negative | [`TestRFC2349TsizeRRQReturnsActualSize`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_tsize_test.go#L37) | unit/verify | revert, verified |
-| positive | [`TestRFC2349ClientTsize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2349_client_test.go#L17) | unit/verify | revert, verified |
-| positive | [`TestRFC2349TsizeRRQReturnsActualSize`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_tsize_test.go#L32) | unit/verify | revert, verified |
+| negative | [`TestRFC2349ClientTsize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2349_client_test.go#L20) | unit/verify | mutant, verified |
+| negative | [`TestRFC2349TsizeRRQReturnsActualSize`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_tsize_test.go#L37) | unit/verify | mutant, verified |
+| positive | [`TestRFC2349ClientTsize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2349_client_test.go#L17) | unit/verify | mutant, verified |
+| positive | [`TestRFC2349TsizeRRQReturnsActualSize`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_tsize_test.go#L32) | unit/verify | mutant, verified |
 
 ### [`RFC2349-x-4`](#rfc2349-x-4)
 
@@ -230,8 +230,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2349ClientAbortsTooLargeFile`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2349_client_test.go#L63) | unit/verify | revert, verified |
-| positive | [`TestRFC2349ClientAbortsTooLargeFile`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2349_client_test.go#L61) | unit/verify | revert, verified |
+| negative | [`TestRFC2349ClientAbortsTooLargeFile`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2349_client_test.go#L63) | unit/verify | mutant, verified |
+| positive | [`TestRFC2349ClientAbortsTooLargeFile`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2349_client_test.go#L61) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

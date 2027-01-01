@@ -221,7 +221,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5998IKEAuthCarriesNoEAPOnlyNotify`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L253) | unit/verify | revert, verified |
+| positive | [`TestRFC5998IKEAuthCarriesNoEAPOnlyNotify`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L253) | unit/verify | mutant, verified |
 
 ### [`RFC5998-4-1`](#rfc5998-4-1)
 

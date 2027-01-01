@@ -119,7 +119,7 @@
 </tr>
 <tr>
 <td>PKI certificate</td>
-<td><code>environment.web.certificate</code> names a <code>pki {}</code> store entry to serve instead, sending the leaf and every stored intermediate. A configured name that does not resolve makes ze exit at start. ze never falls back to self-signed for it. Rotates on reload without rebinding, so open SSE streams survive. See <a href="../../guides/configuration-model/#tls-certificates-from-the-pki-store">TLS Certificates From the PKI Store</a></td>
+<td><code>environment.web.certificate</code> names a <code>pki {}</code> store entry to serve instead, sending the leaf and every stored intermediate. When a configured name does not resolve at start, ze runs without the web server and reports it in the log and in <code>ze doctor</code>. ze never falls back to self-signed for it. Rotates on reload without rebinding, so open SSE streams survive. See <a href="../../guides/configuration-model/#tls-certificates-from-the-pki-store">TLS Certificates From the PKI Store</a></td>
 </tr>
 <tr>
 <td>Security headers</td>
@@ -230,7 +230,7 @@ Expected result: Ze commits the browser user&#39;s isolated draft and the active
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:30 UTC</span>
                 </div>
             </div>
         </footer>

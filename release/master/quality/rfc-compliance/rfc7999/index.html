@@ -134,6 +134,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 4 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 4 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
 <article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>20</strong><b>20 of 39 tests linked to requirements, 19 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Audit verdicts</span><strong>7</strong><b>of 4 mandatory requirements reviewed</b><p>0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -201,7 +202,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
 </tr>
 <tr><td>Audit verdicts</td>
-<td><span class="rfc-swatch rfc-warn"></span> warn</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
 <td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
 </tr>
 <tr><td>Mandatory requirements (MUST level)</td>
@@ -621,7 +622,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/rfc7999_blackhole_readvertise_test.go#L78" title="internal/component/bgp/plugins/filter_community/rfc7999_blackhole_readvertise_test.go" target="_blank" rel="noopener"><code>TestRFC7999ReadvertiseReachesAgreedAndExemptDestinations</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go#L303" title="internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go" target="_blank" rel="noopener"><code>TestAnnounceBlackholeReachesAMemberOfADynamicGroup</code></a></td>
@@ -636,17 +637,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go#L160" title="internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go" target="_blank" rel="noopener"><code>TestAnnounceUnicastWithBlackholeCommunityMeetsTheSameGate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go#L175" title="internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go" target="_blank" rel="noopener"><code>TestAnnounceUnicastWithBlackholeCommunityNarrowsToAgreedPeers</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/rfc7999_blackhole_readvertise_test.go#L59" title="internal/component/bgp/plugins/filter_community/rfc7999_blackhole_readvertise_test.go" target="_blank" rel="noopener"><code>TestRFC7999ReadvertiseWithheldWithoutAgreement</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -766,19 +767,19 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc7999_blackhole_decision_test.go#L80" title="internal/component/bgp/plugins/rpki/rfc7999_blackhole_decision_test.go" target="_blank" rel="noopener"><code>TestBlackholeDoesNotSurviveAWrongOrigin</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc7999_blackhole_decision_test.go#L60" title="internal/component/bgp/plugins/rpki/rfc7999_blackhole_decision_test.go" target="_blank" rel="noopener"><code>TestBlackholeSurvivesLengthOnlyInvalid</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc7999-3.2-1"><code>RFC7999-3.2-1</code></a></h3>
 <p>A BGP speaker receiving an announcement tagged with the BLACKHOLE community SHOULD add the NO_ADVERTISE or NO_EXPORT community as defined in [RFC1997], or a similar community, to prevent propagation of the prefix outside the local AS. (§3.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: test/plugin/community-blackhole-noexport-forked.ci, test/plugin/community-blackhole-noexport.ci moved. Independent re-judgment against RFC 7999 Section 3.2 (&#34;A BGP speaker receiving an announcement tagged with the BLACKHOLE community SHOULD add the NO_ADVERTISE or NO_EXPORT community as defined in [RFC1997], or a similar community, to prevent propagation of the prefix outside the local AS.&#34;). Re-read standards/rfc/full/rfc7999.txt Section 3.2 and diffs since the prior verdict. test/plugin/community-blackhole-noexport.ci and community-blackhole-noexport-forked.ci changed only by migrating legacy plugin/attach config to bus { endpoint ... } (keeping process separate in the forked twin); all peer wire inputs, expect/reject assertions, and all three tagged Go unit tests in internal/component/bgp/plugins/filter_community/ are unchanged. Verdict unchanged: enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 7999 Section 3.2 after e7a262d5cb renamed the debug log env key in test/plugin/community-blackhole-noexport.ci and community-blackhole-noexport-forked.ci (ze.log.bgp.reactor.session to ze.log.bgp.session). All wire inputs, BGP/bus configs, RIB community assertions in p05CommunityBlackhole (verifying both 65535:666 BLACKHOLE and added 65535:65281 NO_EXPORT survive in RIB in both internal and forked plugin modes), stderr assertions, and all three Go unit tests in internal/component/bgp/plugins/filter_community/ are unchanged. Positive tests prove NO_EXPORT and NO_ADVERTISE are added to BLACKHOLE-tagged received routes; TestRFC7999RouteWithoutBlackholeGainsNoPropagationCommunity isolates the BLACKHOLE trigger against no-community, 65535:665, and 64496:1 routes with the guard enabled. Both propagation unit tests carry verified mutant discrimination records.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -786,7 +787,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/rfc7999_blackhole_propagation_test.go#L46" title="internal/component/bgp/plugins/filter_community/rfc7999_blackhole_propagation_test.go" target="_blank" rel="noopener"><code>TestRFC7999RouteWithoutBlackholeGainsNoPropagationCommunity</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/rfc7999_blackhole_guard_test.go#L42" title="internal/component/bgp/plugins/filter_community/rfc7999_blackhole_guard_test.go" target="_blank" rel="noopener"><code>TestRFC7999BlackholeFieldHasReader</code></a></td>
@@ -796,7 +797,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/rfc7999_blackhole_propagation_test.go#L25" title="internal/component/bgp/plugins/filter_community/rfc7999_blackhole_propagation_test.go" target="_blank" rel="noopener"><code>TestRFC7999ReceivedBlackholeRouteGainsThePropagationCommunity</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/community-blackhole-noexport-forked.ci#L10" title="test/plugin/community-blackhole-noexport-forked.ci" target="_blank" rel="noopener"><code>community-blackhole-noexport-forked.ci</code></a></td>
@@ -821,7 +822,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/rfc7999_blackhole_propagation_test.go#L84" title="internal/component/bgp/plugins/filter_community/rfc7999_blackhole_propagation_test.go" target="_blank" rel="noopener"><code>TestRFC7999PropagationCommunityIsNeverForced</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/rfc7999_blackhole_guard_test.go#L63" title="internal/component/bgp/plugins/filter_community/rfc7999_blackhole_guard_test.go" target="_blank" rel="noopener"><code>TestBlackholeGuardNoAdvertise</code></a></td>
@@ -831,7 +832,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/rfc7999_blackhole_propagation_test.go#L64" title="internal/component/bgp/plugins/filter_community/rfc7999_blackhole_propagation_test.go" target="_blank" rel="noopener"><code>TestRFC7999PropagationCommunityFollowsTheOperatorLeaf</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -846,7 +847,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/policychain/rfc7999_statement_match_test.go#L20" title="internal/component/bgp/policychain/rfc7999_statement_match_test.go" target="_blank" rel="noopener"><code>TestBlackholeCommunityRewritesNextHopWhenAgreed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go#L162" title="internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go" target="_blank" rel="noopener"><code>TestBlackholeNotStampedWhenNoCommunityAgreedButAuthorizationExists</code></a></td>
@@ -861,7 +862,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/policychain/rfc7999_statement_match_test.go#L82" title="internal/component/bgp/policychain/rfc7999_statement_match_test.go" target="_blank" rel="noopener"><code>TestBlackholeCommunityLeavesNextHopAloneWithoutAgreement</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1050,7 +1051,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

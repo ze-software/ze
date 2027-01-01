@@ -161,14 +161,14 @@ Source: [data/rfc/rfc5443.json](../../../../../data/rfc/rfc5443.json).
 
 | Requirement | Text | Level | Section | Tests |
 |---|---|---|---|---|
-| `RFC5443-2-1` | In detail: when LDP is not "fully operational" (see below) on a given link, the IGP will advertise the link with maximum cost to avoid any transit traffic over it. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestRFC5443NotOperationalLinkAdvertisedAtMaxCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L145). **positive:** `unit/verify` [`TestRFC5443V6NotOperationalLinkAdvertisedAtMaxCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_v6_test.go#L57). **negative:** `unit/verify` [`TestRFC5443OperationalLinkAdvertisedAtConfiguredCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L170). **negative:** `unit/verify` [`TestRFC5443V6OperationalLinkAdvertisedAtConfiguredCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_v6_test.go#L76) |
-| `RFC5443-2-2` | In the case of OSPF, this cost is LSInfinity (16-bit value 0xFFFF), as proposed in [RFC3137]. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestRFC5443NotOperationalLinkAdvertisedAtMaxCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L148). **positive:** `unit/verify` [`TestRFC5443V6NotOperationalLinkAdvertisedAtMaxCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_v6_test.go#L60). **negative:** `unit/verify` [`TestRFC5443MaxCostIsNotTheConfiguredNearMaxCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L188). **negative:** `unit/verify` [`TestRFC5443V6OperationalLinkAdvertisedAtConfiguredCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_v6_test.go#L79) |
+| `RFC5443-2-1` | In detail: when LDP is not "fully operational" (see below) on a given link, the IGP will advertise the link with maximum cost to avoid any transit traffic over it. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestRFC5443NotOperationalLinkAdvertisedAtMaxCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L146). **positive:** `unit/verify` [`TestRFC5443V6NotOperationalLinkAdvertisedAtMaxCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_v6_test.go#L57). **negative:** `unit/verify` [`TestRFC5443OperationalLinkAdvertisedAtConfiguredCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L171). **negative:** `unit/verify` [`TestRFC5443V6OperationalLinkAdvertisedAtConfiguredCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_v6_test.go#L76) |
+| `RFC5443-2-2` | In the case of OSPF, this cost is LSInfinity (16-bit value 0xFFFF), as proposed in [RFC3137]. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestRFC5443NotOperationalLinkAdvertisedAtMaxCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L149). **positive:** `unit/verify` [`TestRFC5443V6NotOperationalLinkAdvertisedAtMaxCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_v6_test.go#L60). **negative:** `unit/verify` [`TestRFC5443MaxCostIsNotTheConfiguredNearMaxCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L189). **negative:** `unit/verify` [`TestRFC5443V6OperationalLinkAdvertisedAtConfiguredCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_v6_test.go#L79) |
 | `RFC5443-2-3` | In the case of ISIS, the maximum metric value is 2^24-2 (0xFFFFFE). (§2) | MUST | 2 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze implements RFC 5443 LDP-IGP sync only in OSPF (internal/plugins/ospf/ldp_sync.go); IS-IS has no LDP-IGP sync state machine, so there is no IS-IS 2^24-2 max-metric cost-out producer (internal/plugins/isis defines only the generic MaxMetric topology-removal value) |
 | `RFC5443-2-4` | Indeed, if a link is configured with 2^24-1 (the maximum link metric per [RFC5305]), then this link is not advertised in the topology. It is important to keep the link in the topology to allow IP traffic to use the link as a last resort in case of massive failure. (§2) | MUST NOT | 2 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze implements no IS-IS LDP-IGP synchronization and no owner decision declines it: internal/plugins/isis has no sync state machine, so no IS-IS cost-out exists to keep off the 2^24-1 value |
 | `RFC5443-2-5` | LDP is considered fully operational on a link when an LDP hello adjacency exists on it, a suitable associated LDP session (matching the LDP Identifier of the hello adjacency) is established to the peer at the other end of the link, and all label bindings have been exchanged over the session. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestLDPSyncSubscribesSessionEvents`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ldp_sync_test.go#L178). **positive:** `unit/verify` [`TestRFC5443SessionUpOnPeerKeepAlive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5443_sessionup_test.go#L144). **negative:** `unit/verify` [`TestLDPSyncRestoresAfterHoldDown`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ldp_sync_test.go#L203). **negative:** `unit/verify` [`TestRFC5443NoSessionUpBeforePeerKeepAlive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5443_sessionup_test.go#L121) |
 | `RFC5443-2-6` | The neighbor LDP session is considered fully operational when the End-of-LIB notification message is received. (§2) | MUST | 2 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze's LDP (internal/plugins/ldp) implements no End-of-LIB notification and no owner decision declines it, so an LDP session is never considered fully operational on End-of-LIB and internal/plugins/ospf/ldp_sync.go falls back on the hold-down estimate |
 | `RFC5443-3-1` | On broadcast links with more than one IGP/LDP peer, the cost-out procedure can only be applied to the link as a whole and not to an individual peer. (§3) | MUST | 3 | **positive:** `unit/verify` [`TestRFC5443BroadcastCostOutCoversWholeSegment`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc6138_broadcast_origination_test.go#L156). **negative:** `unit/verify` [`TestRFC5443BroadcastOnePeerUpKeepsSegmentCostedOut`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc6138_broadcast_origination_test.go#L203) |
-| `RFC5443-4-1` | The mechanism described in this document should only be applied to the IP link cost to prevent unnecessary TE tunnel reroutes. (§4) | MUST | 4 | **positive:** `unit/verify` [`TestRFC5443CostOutRaisesIPCostNotDefaultTEMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L208). **negative:** `unit/verify` [`TestRFC5443CostOutLeavesExplicitTEMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L226) |
+| `RFC5443-4-1` | The mechanism described in this document should only be applied to the IP link cost to prevent unnecessary TE tunnel reroutes. (§4) | MUST | 4 | **positive:** `unit/verify` [`TestRFC5443CostOutRaisesIPCostNotDefaultTEMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L209). **negative:** `unit/verify` [`TestRFC5443CostOutLeavesExplicitTEMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L227) |
 | `RFC5443-3-2` | Note however that non- optimal IP forwarding only occurs for a short time after a link comes up or when there is a genuine problem on a link. In the latter case, an implementation should issue network management alerts to report the error condition and enable the operator to address it. (§3) | SHOULD | 3 | **positive:** no positive test. **negative:** no negative test |
 | `RFC5443-5-1` | These errors are considered general security issues and implementors should follow the current best security practice [MPLS-GMPLS-Sec]. (§5) | SHOULD | 5 | **positive:** no positive test. **negative:** no negative test |
 | `RFC5443-2-7` | A simple implementation strategy is to use a configurable hold-down timer to allow LDP session establishment before declaring LDP fully operational. (§2) | MAY | 2 | **positive:** no positive test. **negative:** no negative test |
@@ -196,10 +196,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5443OperationalLinkAdvertisedAtConfiguredCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L170) | unit/verify | revert, verified |
-| negative | [`TestRFC5443V6OperationalLinkAdvertisedAtConfiguredCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_v6_test.go#L76) | unit/verify | revert, verified |
-| positive | [`TestRFC5443NotOperationalLinkAdvertisedAtMaxCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L145) | unit/verify | revert, verified |
-| positive | [`TestRFC5443V6NotOperationalLinkAdvertisedAtMaxCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_v6_test.go#L57) | unit/verify | revert, verified |
+| negative | [`TestRFC5443OperationalLinkAdvertisedAtConfiguredCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L171) | unit/verify | mutant, verified |
+| negative | [`TestRFC5443V6OperationalLinkAdvertisedAtConfiguredCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_v6_test.go#L76) | unit/verify | mutant, verified |
+| positive | [`TestRFC5443NotOperationalLinkAdvertisedAtMaxCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L146) | unit/verify | mutant, verified |
+| positive | [`TestRFC5443V6NotOperationalLinkAdvertisedAtMaxCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_v6_test.go#L57) | unit/verify | mutant, verified |
 
 ### [`RFC5443-2-2`](#rfc5443-2-2)
 
@@ -209,10 +209,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5443MaxCostIsNotTheConfiguredNearMaxCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L188) | unit/verify | revert, verified |
-| negative | [`TestRFC5443V6OperationalLinkAdvertisedAtConfiguredCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_v6_test.go#L79) | unit/verify | revert, verified |
-| positive | [`TestRFC5443NotOperationalLinkAdvertisedAtMaxCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L148) | unit/verify | revert, verified |
-| positive | [`TestRFC5443V6NotOperationalLinkAdvertisedAtMaxCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_v6_test.go#L60) | unit/verify | revert, verified |
+| negative | [`TestRFC5443MaxCostIsNotTheConfiguredNearMaxCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L189) | unit/verify | mutant, verified |
+| negative | [`TestRFC5443V6OperationalLinkAdvertisedAtConfiguredCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_v6_test.go#L79) | unit/verify | mutant, verified |
+| positive | [`TestRFC5443NotOperationalLinkAdvertisedAtMaxCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L149) | unit/verify | mutant, verified |
+| positive | [`TestRFC5443V6NotOperationalLinkAdvertisedAtMaxCost`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_v6_test.go#L60) | unit/verify | mutant, verified |
 
 ### [`RFC5443-2-3`](#rfc5443-2-3)
 
@@ -238,10 +238,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5443NoSessionUpBeforePeerKeepAlive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5443_sessionup_test.go#L121) | unit/verify | revert, verified |
-| negative | [`TestLDPSyncRestoresAfterHoldDown`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ldp_sync_test.go#L203) | unit/verify | revert, verified |
-| positive | [`TestRFC5443SessionUpOnPeerKeepAlive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5443_sessionup_test.go#L144) | unit/verify | revert, verified |
-| positive | [`TestLDPSyncSubscribesSessionEvents`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ldp_sync_test.go#L178) | unit/verify | revert, verified |
+| negative | [`TestRFC5443NoSessionUpBeforePeerKeepAlive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5443_sessionup_test.go#L121) | unit/verify | mutant, verified |
+| negative | [`TestLDPSyncRestoresAfterHoldDown`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ldp_sync_test.go#L203) | unit/verify | mutant, verified |
+| positive | [`TestRFC5443SessionUpOnPeerKeepAlive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5443_sessionup_test.go#L144) | unit/verify | mutant, verified |
+| positive | [`TestLDPSyncSubscribesSessionEvents`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ldp_sync_test.go#L178) | unit/verify | mutant, verified |
 
 ### [`RFC5443-2-6`](#rfc5443-2-6)
 
@@ -259,8 +259,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5443BroadcastOnePeerUpKeepsSegmentCostedOut`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc6138_broadcast_origination_test.go#L203) | unit/verify | revert, verified |
-| positive | [`TestRFC5443BroadcastCostOutCoversWholeSegment`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc6138_broadcast_origination_test.go#L156) | unit/verify | revert, verified |
+| negative | [`TestRFC5443BroadcastOnePeerUpKeepsSegmentCostedOut`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc6138_broadcast_origination_test.go#L203) | unit/verify | mutant, verified |
+| positive | [`TestRFC5443BroadcastCostOutCoversWholeSegment`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc6138_broadcast_origination_test.go#L156) | unit/verify | mutant, verified |
 
 ### [`RFC5443-4-1`](#rfc5443-4-1)
 
@@ -270,8 +270,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5443CostOutLeavesExplicitTEMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L226) | unit/verify | revert, verified |
-| positive | [`TestRFC5443CostOutRaisesIPCostNotDefaultTEMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L208) | unit/verify | revert, verified |
+| negative | [`TestRFC5443CostOutLeavesExplicitTEMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L227) | unit/verify | mutant, verified |
+| positive | [`TestRFC5443CostOutRaisesIPCostNotDefaultTEMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5443_origination_test.go#L209) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

@@ -107,6 +107,11 @@ Neither build failure measures routing performance.
 Fixed RPKI validation gate (was adding 30s pending delay without cache servers)
 and throughput stddev (now derived from convergence via error propagation).
 
+The freeRtr rows on this page used a configuration that left `scantime` at its
+default of one second. freeRtr waits that long between route calculations when
+more updates arrive during one. The convergence figure can include such waits,
+so it does not measure how fast freeRtr processes routes.
+
 | DUT | Convergence | +/- | Throughput (r/s) | +/- | p99 | +/- | Withdrawal | +/- |
 |-----|-------------|-----|------------------|-----|-----|-----|------------|-----|
 | ze | 62ms | 10ms | 1,612,903 | 260,145 | 43ms | 13ms | 596ms | 15ms |

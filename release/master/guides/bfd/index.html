@@ -1350,10 +1350,18 @@ do not restart Ze. An interface that only goes down keeps its socket. A socket t
 bound to no interface is not replaced, because it still receives.</p>
 <p>One thing is different in the default instance: a commit that opens the socket on an
 interface that does not exist is refused. Make the interface first.</p>
-<!-- test: internal/component/bfd/reopen_test.go TestInstanceLoopReopensOnANewDevice -->
+<!-- test: internal/component/bfd/reopen_test.go TestInstanceLoopReopensOnANewDevice, TestBoundLoopReopensOnRecreatedDevice -->
 <!-- test: internal/component/bfd/rfc5880_instance_sockets_test.go TestInstanceLoopKeepsItsClients, TestClientGetsSessionWithoutDevice -->
 <!-- test: internal/component/bfd/instance_device_missing_test.go TestOwnProcessFollowsTheDevice -->
 <!-- test: internal/component/bfd/default_loop_device_test.go TestDefaultLoopFollowsItsInterface, TestInterfaceThatGoesDownKeepsTheSockets, TestUnboundDefaultLoopKeepsItsSockets, TestDefaultLoopWithNoInterfaceAtTheCommit -->
+<p>On a forced VPP restart (<code>vpp/reconnected</code>), any VPP-backed BFD session still
+in <code>up</code> or <code>init</code> transitions to <code>down</code> with diagnostic <code>forwarding-plane-reset</code>
+(code 4, RFC 5880 §6.8.15) and notifies its clients immediately, while
+<code>admin-down</code> and non-VPP sessions stay untouched. When Ze adopts the same
+running VPP process without restarting it (<code>vpp/adopted</code>), forwarding continues
+and live BFD sessions remain <code>up</code>. Bound loops automatically reopen on
+recreated VPP TAP devices without restarting Ze.</p>
+<!-- test: internal/component/bfd/bfd_test.go TestBFDForwardingPlaneResetOnFormTwoRestart, TestBFDAdoptedDoesNotResetForwardingPlane -->
 <p><code>SO_BINDTODEVICE</code> can only name one device per socket, so under a
 non-default VRF the session <code>interface</code> leaf is ignored -- the socket
 binds to the VRF master and receives packets from every slave device
@@ -1502,7 +1510,7 @@ how protocol clients share sessions.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

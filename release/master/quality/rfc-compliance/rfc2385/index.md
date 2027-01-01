@@ -181,8 +181,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Coll
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2385KeyOnOneEndOnlyCarriesNoSession`](https://github.com/ze-software/ze/blob/main/internal/core/network/md5_rfc2385_linux_test.go#L178) | unit/verify | revert, verified |
-| positive | [`TestRFC2385MatchingKeysCarryASignedSession`](https://github.com/ze-software/ze/blob/main/internal/core/network/md5_rfc2385_linux_test.go#L76) | unit/verify | revert, verified |
+| negative | [`TestRFC2385KeyOnOneEndOnlyCarriesNoSession`](https://github.com/ze-software/ze/blob/main/internal/core/network/md5_rfc2385_linux_test.go#L178) | unit/verify | mutant, verified |
+| positive | [`TestRFC2385MatchingKeysCarryASignedSession`](https://github.com/ze-software/ze/blob/main/internal/core/network/md5_rfc2385_linux_test.go#L76) | unit/verify | mutant, verified |
 
 ### [`RFC2385-2.0-2`](#rfc2385-2.0-2)
 
@@ -192,8 +192,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Coll
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2385MismatchedKeyIsDroppedWithNoResponse`](https://github.com/ze-software/ze/blob/main/internal/core/network/md5_rfc2385_linux_test.go#L148) | unit/verify | revert, verified |
-| positive | [`TestRFC2385MatchingKeysCarryASignedSession`](https://github.com/ze-software/ze/blob/main/internal/core/network/md5_rfc2385_linux_test.go#L79) | unit/verify | revert, verified |
+| negative | [`TestRFC2385MismatchedKeyIsDroppedWithNoResponse`](https://github.com/ze-software/ze/blob/main/internal/core/network/md5_rfc2385_linux_test.go#L148) | unit/verify | mutant, verified |
+| positive | [`TestRFC2385MatchingKeysCarryASignedSession`](https://github.com/ze-software/ze/blob/main/internal/core/network/md5_rfc2385_linux_test.go#L79) | unit/verify | mutant, verified |
 
 ### [`RFC2385-2.0-3`](#rfc2385-2.0-3)
 
@@ -203,7 +203,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2385MatchingKeysCarryASignedSession`](https://github.com/ze-software/ze/blob/main/internal/core/network/md5_rfc2385_linux_test.go#L82) | unit/verify | revert, verified |
+| negative | [`TestRFC2385MatchingKeysCarryASignedSession`](https://github.com/ze-software/ze/blob/main/internal/core/network/md5_rfc2385_linux_test.go#L82) | unit/verify | mutant, verified |
 | positive | [`TestRFC2385MalformedWireSignaturesAreDropped`](https://github.com/ze-software/ze/blob/main/internal/core/network/rfc2385_md5_egress_integration_linux_test.go#L341) | unit/verify | revert, verified |
 
 ### [`RFC2385-2.0-4`](#rfc2385-2.0-4)
@@ -214,7 +214,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC2385UnsignedSYNACKDoesNotDisableSignatures`](https://github.com/ze-software/ze/blob/main/internal/core/network/rfc2385_md5_egress_integration_linux_test.go#L145) | unit/verify | revert, verified |
+| positive | [`TestRFC2385UnsignedSYNACKDoesNotDisableSignatures`](https://github.com/ze-software/ze/blob/main/internal/core/network/rfc2385_md5_egress_integration_linux_test.go#L145) | unit/verify | mutant, verified |
 
 ### [`RFC2385-2.0-5`](#rfc2385-2.0-5)
 
@@ -224,10 +224,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2385NoKeyWithoutConfiguration`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2385_test.go#L93) | unit/verify | revert, verified |
-| negative | [`TestRFC2385UnconfiguredSocketSendsNoSignature`](https://github.com/ze-software/ze/blob/main/internal/core/network/rfc2385_md5_egress_integration_linux_test.go#L303) | unit/verify | revert, verified |
-| positive | [`TestRFC2385ConfiguredKeyReachesBothSockets`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2385_test.go#L40) | unit/verify | revert, verified |
-| positive | [`TestRFC2385UnsignedSYNACKDoesNotDisableSignatures`](https://github.com/ze-software/ze/blob/main/internal/core/network/rfc2385_md5_egress_integration_linux_test.go#L146) | unit/verify | revert, verified |
+| negative | [`TestRFC2385NoKeyWithoutConfiguration`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2385_test.go#L93) | unit/verify | mutant, verified |
+| negative | [`TestRFC2385UnconfiguredSocketSendsNoSignature`](https://github.com/ze-software/ze/blob/main/internal/core/network/rfc2385_md5_egress_integration_linux_test.go#L303) | unit/verify | mutant, verified |
+| positive | [`TestRFC2385ConfiguredKeyReachesBothSockets`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2385_test.go#L40) | unit/verify | mutant, verified |
+| positive | [`TestRFC2385UnsignedSYNACKDoesNotDisableSignatures`](https://github.com/ze-software/ze/blob/main/internal/core/network/rfc2385_md5_egress_integration_linux_test.go#L146) | unit/verify | mutant, verified |
 
 ### [`RFC2385-2.0-6`](#rfc2385-2.0-6)
 
@@ -237,8 +237,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2385MalformedWireSignaturesAreDropped`](https://github.com/ze-software/ze/blob/main/internal/core/network/rfc2385_md5_egress_integration_linux_test.go#L342) | unit/verify | revert, verified |
-| positive | [`TestRFC2385CapturedSegmentsHaveIndependentDigests`](https://github.com/ze-software/ze/blob/main/internal/core/network/rfc2385_md5_egress_integration_linux_test.go#L36) | unit/verify | revert, verified |
+| negative | [`TestRFC2385MalformedWireSignaturesAreDropped`](https://github.com/ze-software/ze/blob/main/internal/core/network/rfc2385_md5_egress_integration_linux_test.go#L342) | unit/verify | mutant, verified |
+| positive | [`TestRFC2385CapturedSegmentsHaveIndependentDigests`](https://github.com/ze-software/ze/blob/main/internal/core/network/rfc2385_md5_egress_integration_linux_test.go#L36) | unit/verify | mutant, verified |
 
 ### [`RFC2385-3.0-1`](#rfc2385-3.0-1)
 
@@ -248,8 +248,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2385MalformedWireSignaturesAreDropped`](https://github.com/ze-software/ze/blob/main/internal/core/network/rfc2385_md5_egress_integration_linux_test.go#L343) | unit/verify | revert, verified |
-| positive | [`TestRFC2385CapturedSegmentsHaveIndependentDigests`](https://github.com/ze-software/ze/blob/main/internal/core/network/rfc2385_md5_egress_integration_linux_test.go#L37) | unit/verify | revert, verified |
+| negative | [`TestRFC2385MalformedWireSignaturesAreDropped`](https://github.com/ze-software/ze/blob/main/internal/core/network/rfc2385_md5_egress_integration_linux_test.go#L343) | unit/verify | mutant, verified |
+| positive | [`TestRFC2385CapturedSegmentsHaveIndependentDigests`](https://github.com/ze-software/ze/blob/main/internal/core/network/rfc2385_md5_egress_integration_linux_test.go#L37) | unit/verify | mutant, verified |
 
 ### [`RFC2385-4.3-2`](#rfc2385-4.3-2)
 

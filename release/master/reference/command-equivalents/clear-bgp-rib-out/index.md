@@ -23,7 +23,7 @@ Vendor map last reviewed 21 December 2026.
 - Command pipes: none
 - Pipe aliases: none
 
-Triggers a full Adj\-RIB\-Out replay to the selected peers\. Useful after a policy change to push updated attributes without tearing down the session\. The selector is mandatory\: clear bgp rib out alone is refused\, and \* is the explicit form for every peer\. A family typed after its keyword\, as family ipv4\/unicast\, limits the replay to that family\.
+Triggers a full Adj\-RIB\-Out replay to the selected peers\. Useful after a policy change to push updated attributes without tearing down the session\. The selector is mandatory\: clear bgp rib out alone is refused\, and \* is the explicit form for every peer\. A family typed after its keyword\, as family ipv4\/unicast\, limits the replay to that family\. A route that export policy withdrew earlier is offered again\, and is sent if policy now permits it\. The answer lists a family under postponed\, with the reason and what ends the wait\, when its End\-of\-RIB is not sent yet on the session \(RFC 7313 Section 4\)\, when Ze has not recorded all the routes that it sent before\, when a route election has not decided one of its routes\, or while clear bgp rib out\-excluding\-owner sends it\. For a peer whose routes bgp\-rib selects\, the command only queues the refresh and lists nothing\, and the refresh waits in the same way\. When the refresh of a family fails\, the other peers and families are served\, and the command then answers an error that names the peer\, the family and the reason\.
 
 ## Arguments
 

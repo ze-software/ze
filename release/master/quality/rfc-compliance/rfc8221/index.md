@@ -188,8 +188,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestManualKeyingRefusesCounterModeCiphers`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_manual_counter_mode_test.go#L45) | unit/verify | revert, verified |
-| positive | [`TestManualKeyingRefusesCounterModeCiphers`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_manual_counter_mode_test.go#L64) | unit/verify | revert, verified |
+| negative | [`TestManualKeyingRefusesCounterModeCiphers`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_manual_counter_mode_test.go#L45) | unit/verify | mutant, verified |
+| positive | [`TestManualKeyingRefusesCounterModeCiphers`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_manual_counter_mode_test.go#L64) | unit/verify | mutant, verified |
 
 ### [`RFC8221-4-1`](#rfc8221-4-1)
 
@@ -199,8 +199,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8221ESPEncryptionIsAuthenticated`](https://github.com/ze-software/ze/blob/main/internal/component/ike/ipsec/rfc8221_esp_auth_none_test.go#L35) | unit/verify | revert, verified |
-| positive | [`TestRFC8221ESPEncryptionIsAuthenticated`](https://github.com/ze-software/ze/blob/main/internal/component/ike/ipsec/rfc8221_esp_auth_none_test.go#L48) | unit/verify | revert, verified |
+| negative | [`TestRFC8221ESPEncryptionIsAuthenticated`](https://github.com/ze-software/ze/blob/main/internal/component/ike/ipsec/rfc8221_esp_auth_none_test.go#L35) | unit/verify | mutant, verified |
+| positive | [`TestRFC8221ESPEncryptionIsAuthenticated`](https://github.com/ze-software/ze/blob/main/internal/component/ike/ipsec/rfc8221_esp_auth_none_test.go#L48) | unit/verify | mutant, verified |
 
 ### [`RFC8221-5-1`](#rfc8221-5-1)
 
@@ -221,8 +221,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8221ESPRefusesForbiddenCiphers`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L98) | unit/verify | revert, verified |
-| positive | [`TestRFC8221ESPRefusesForbiddenCiphers`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L126) | unit/verify | revert, verified |
+| negative | [`TestRFC8221ESPRefusesForbiddenCiphers`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L98) | unit/verify | mutant, verified |
+| positive | [`TestRFC8221ESPRefusesForbiddenCiphers`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L126) | unit/verify | mutant, verified |
 
 ### [`RFC8221-5-3`](#rfc8221-5-3)
 
@@ -232,8 +232,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8221ESPRefusesForbiddenCiphers`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L104) | unit/verify | revert, verified |
-| positive | [`TestRFC8221ESPRefusesForbiddenCiphers`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L128) | unit/verify | revert, verified |
+| negative | [`TestRFC8221ESPRefusesForbiddenCiphers`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L104) | unit/verify | mutant, verified |
+| positive | [`TestRFC8221ESPRefusesForbiddenCiphers`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L128) | unit/verify | mutant, verified |
 
 ### [`RFC8221-5-4`](#rfc8221-5-4)
 
@@ -243,8 +243,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8221ESPRefusesForbiddenCiphers`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L114) | unit/verify | revert, verified |
-| positive | [`TestRFC8221ESPRefusesForbiddenCiphers`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L130) | unit/verify | revert, verified |
+| negative | [`TestRFC8221ESPRefusesForbiddenCiphers`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L114) | unit/verify | mutant, verified |
+| positive | [`TestRFC8221ESPRefusesForbiddenCiphers`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L130) | unit/verify | mutant, verified |
 
 ### [`RFC8221-5-5`](#rfc8221-5-5)
 
@@ -254,8 +254,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8221ESPRefusesForbiddenCiphers`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L121) | unit/verify | revert, verified |
-| positive | [`TestRFC8221ESPRefusesForbiddenCiphers`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L132) | unit/verify | revert, verified |
+| negative | [`TestRFC8221ESPRefusesForbiddenCiphers`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L121) | unit/verify | mutant, verified |
+| positive | [`TestRFC8221ESPRefusesForbiddenCiphers`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L132) | unit/verify | mutant, verified |
 
 ### [`RFC8221-5-6`](#rfc8221-5-6)
 
@@ -265,8 +265,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8221ESPMandatoryCiphersInstall`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc8221_esp_install_linux_test.go#L102) | unit/verify | revert, verified |
-| positive | [`TestRFC8221ESPMandatoryCiphersInstall`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc8221_esp_install_linux_test.go#L92) | unit/verify | revert, verified |
+| negative | [`TestRFC8221ESPMandatoryCiphersInstall`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc8221_esp_install_linux_test.go#L102) | unit/verify | mutant, verified |
+| positive | [`TestRFC8221ESPMandatoryCiphersInstall`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc8221_esp_install_linux_test.go#L92) | unit/verify | mutant, verified |
 
 ### [`RFC8221-5-7`](#rfc8221-5-7)
 
@@ -276,8 +276,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8221ESPMandatoryCiphersInstall`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc8221_esp_install_linux_test.go#L104) | unit/verify | revert, verified |
-| positive | [`TestRFC8221ESPMandatoryCiphersInstall`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc8221_esp_install_linux_test.go#L72) | unit/verify | revert, verified |
+| negative | [`TestRFC8221ESPMandatoryCiphersInstall`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc8221_esp_install_linux_test.go#L104) | unit/verify | mutant, verified |
+| positive | [`TestRFC8221ESPMandatoryCiphersInstall`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc8221_esp_install_linux_test.go#L72) | unit/verify | mutant, verified |
 
 ### [`RFC8221-5-8`](#rfc8221-5-8)
 
@@ -287,8 +287,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8221ESPMandatoryCiphersInstall`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc8221_esp_install_linux_test.go#L106) | unit/verify | revert, verified |
-| positive | [`TestRFC8221ESPMandatoryCiphersInstall`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc8221_esp_install_linux_test.go#L82) | unit/verify | revert, verified |
+| negative | [`TestRFC8221ESPMandatoryCiphersInstall`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc8221_esp_install_linux_test.go#L106) | unit/verify | mutant, verified |
+| positive | [`TestRFC8221ESPMandatoryCiphersInstall`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc8221_esp_install_linux_test.go#L82) | unit/verify | mutant, verified |
 
 ### [`RFC8221-6-1`](#rfc8221-6-1)
 
@@ -298,8 +298,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8221ESPEncryptionIsAuthenticated`](https://github.com/ze-software/ze/blob/main/internal/component/ike/ipsec/rfc8221_esp_auth_none_test.go#L37) | unit/verify | revert, verified |
-| positive | [`TestRFC8221ESPEncryptionIsAuthenticated`](https://github.com/ze-software/ze/blob/main/internal/component/ike/ipsec/rfc8221_esp_auth_none_test.go#L50) | unit/verify | revert, verified |
+| negative | [`TestRFC8221ESPEncryptionIsAuthenticated`](https://github.com/ze-software/ze/blob/main/internal/component/ike/ipsec/rfc8221_esp_auth_none_test.go#L37) | unit/verify | mutant, verified |
+| positive | [`TestRFC8221ESPEncryptionIsAuthenticated`](https://github.com/ze-software/ze/blob/main/internal/component/ike/ipsec/rfc8221_esp_auth_none_test.go#L50) | unit/verify | mutant, verified |
 
 ### [`RFC8221-6-2`](#rfc8221-6-2)
 
@@ -309,8 +309,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8221ESPEncryptionIsAuthenticated`](https://github.com/ze-software/ze/blob/main/internal/component/ike/ipsec/rfc8221_esp_auth_none_test.go#L39) | unit/verify | revert, verified |
-| positive | [`TestRFC8221ESPEncryptionIsAuthenticated`](https://github.com/ze-software/ze/blob/main/internal/component/ike/ipsec/rfc8221_esp_auth_none_test.go#L52) | unit/verify | revert, verified |
+| negative | [`TestRFC8221ESPEncryptionIsAuthenticated`](https://github.com/ze-software/ze/blob/main/internal/component/ike/ipsec/rfc8221_esp_auth_none_test.go#L39) | unit/verify | mutant, verified |
+| positive | [`TestRFC8221ESPEncryptionIsAuthenticated`](https://github.com/ze-software/ze/blob/main/internal/component/ike/ipsec/rfc8221_esp_auth_none_test.go#L52) | unit/verify | mutant, verified |
 
 ### [`RFC8221-6-3`](#rfc8221-6-3)
 
@@ -320,8 +320,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8221ESPRefusesMD5AndDESMACIntegrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L168) | unit/verify | revert, verified |
-| positive | [`TestRFC8221ESPRefusesMD5AndDESMACIntegrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L177) | unit/verify | revert, verified |
+| negative | [`TestRFC8221ESPRefusesMD5AndDESMACIntegrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L168) | unit/verify | mutant, verified |
+| positive | [`TestRFC8221ESPRefusesMD5AndDESMACIntegrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L177) | unit/verify | mutant, verified |
 
 ### [`RFC8221-6-4`](#rfc8221-6-4)
 
@@ -331,8 +331,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8221ESPMandatoryIntegrityInstall`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc8221_esp_install_linux_test.go#L142) | unit/verify | revert, verified |
-| positive | [`TestRFC8221ESPMandatoryIntegrityInstall`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc8221_esp_install_linux_test.go#L130) | unit/verify | revert, verified |
+| negative | [`TestRFC8221ESPMandatoryIntegrityInstall`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc8221_esp_install_linux_test.go#L142) | unit/verify | mutant, verified |
+| positive | [`TestRFC8221ESPMandatoryIntegrityInstall`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc8221_esp_install_linux_test.go#L130) | unit/verify | mutant, verified |
 
 ### [`RFC8221-6-5`](#rfc8221-6-5)
 
@@ -342,8 +342,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8221ESPRefusesMD5AndDESMACIntegrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L173) | unit/verify | revert, verified |
-| positive | [`TestRFC8221ESPRefusesMD5AndDESMACIntegrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L180) | unit/verify | revert, verified |
+| negative | [`TestRFC8221ESPRefusesMD5AndDESMACIntegrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L173) | unit/verify | mutant, verified |
+| positive | [`TestRFC8221ESPRefusesMD5AndDESMACIntegrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8221_esp_algorithms_test.go#L180) | unit/verify | mutant, verified |
 
 ### [`RFC8221-6-6`](#rfc8221-6-6)
 
@@ -353,8 +353,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8221ESPMandatoryIntegrityInstall`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc8221_esp_install_linux_test.go#L144) | unit/verify | revert, verified |
-| positive | [`TestRFC8221ESPMandatoryIntegrityInstall`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc8221_esp_install_linux_test.go#L136) | unit/verify | revert, verified |
+| negative | [`TestRFC8221ESPMandatoryIntegrityInstall`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc8221_esp_install_linux_test.go#L144) | unit/verify | mutant, verified |
+| positive | [`TestRFC8221ESPMandatoryIntegrityInstall`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc8221_esp_install_linux_test.go#L136) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

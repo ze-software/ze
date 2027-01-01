@@ -443,12 +443,20 @@ sudo nft delete table inet flowspec
 <td>Bytes per second passed during mitigation.</td>
 </tr>
 <tr>
-<td><code>hold-down</code></td>
-<td><code>300</code></td>
-<td>Wait before first leak probe.</td>
+<td><code>max-mitigation-duration</code></td>
+<td><code>3600</code></td>
+<td>Seconds until Ze withdraws the rule. This is what normally ends it. With <code>0</code>, a rule that works upstream stays with no time limit.</td>
+</tr>
+<tr>
+<td><code>hold-down</code>, <code>probe-interval</code>, <code>probe-window</code>, <code>probe-rate</code>, <code>backoff-cap</code></td>
+<td>see above</td>
+<td>Timing and rate of the leak-probe. It runs only while Ze still sees the attack, and it does not change the announced rule.</td>
 </tr>
 </tbody>
 </table>
+<p>Ze cannot see an attack that the upstream drops, so it cannot tell when the attack
+ends. To lift a rule before the time limit, commit <code>ddos flowspec response-level alert</code>, then commit <code>enforce</code> again. <a href="../ddos-mitigation/">DDoS mitigation</a> explains
+each setting.</p>
 <p>Under <code>ddos detect policy</code>, an <code>allow</code> rule with <code>match destination</code> applies
 to attacks against the named prefix. The default scope, <code>mitigation</code>, keeps
 incident reporting active while suppressing automatic mitigation.</p>
@@ -503,7 +511,7 @@ the configuration, import it, and reload.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

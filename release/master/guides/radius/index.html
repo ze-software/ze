@@ -172,6 +172,12 @@ Accounting-Request carries.</p>
 <td>Local IPv4 source address for outbound RADIUS UDP to this server, or <code>auto</code> to let the OS choose. An explicit address is sent as <code>NAS-IP-Address</code>; <code>auto</code> sends <code>NAS-Identifier</code> alone. Unspecified (<code>0.0.0.0</code>), IPv6, and <code>listener</code> are refused</td>
 </tr>
 <tr>
+<td><code>radius.server &lt;ip&gt;.network-instance</code></td>
+<td>string</td>
+<td><code>default</code></td>
+<td>Network instance whose VRF device sends packets to this server (<code>SO_BINDTODEVICE</code> without falling back to <code>default</code>). Determines which instance owns <code>source-address</code></td>
+</tr>
+<tr>
 <td><code>radius.timeout</code></td>
 <td>uint16 (1-60)</td>
 <td>3</td>
@@ -318,11 +324,17 @@ with its cause. When the server returns, it writes <code>AAA server is up: it an
 columns.</p>
 <h2 id="shared-udp-transport">Shared UDP transport</h2>
 <p>Admin and subscriber RADIUS use the same IPv4 UDP client, which opens one
-<code>udp4</code> socket per distinct server <code>source-address</code> and keys pending requests by
-socket, server address, and Identifier so an answer matches only the socket that
-sent its request. A server entry whose <code>source-address</code> is missing or unusable
+<code>udp4</code> socket per distinct <code>(network-instance, source-address)</code> pair and keys
+pending requests by socket, server address, and Identifier so an answer matches
+only the socket that sent its request. Admin <code>system.authentication.radius</code>
+server entries default to <code>"default"</code>, or name a <code>network-instance</code> whose VRF
+device binds the socket via <code>SO_BINDTODEVICE</code> without falling back to
+<code>default</code> when the device is absent; <code>source-address</code> is validated against that
+same instance. A server entry whose <code>source-address</code> is missing or unusable
 stays in the configured list at startup without opening a socket, is never
-contacted, and is never checked in the background as silent.
+contacted, and is never checked in the background as silent; a server whose
+named VRF device is absent counts as unreachable and fails over to the next
+configured server, including servers in other network instances.
 <code>Client.Exchange</code> retries one server, and <code>Client.SendToServers</code> tries the
 servers in the <a href="#server-order">server order</a> until one gives a usable response.
 The request context controls hostname resolution and response waits.
@@ -345,12 +357,22 @@ response wait and retry timer remain active.</p>
 writes. Each write has a finite deadline, bounded by the configured timeout
 or an earlier context deadline. The client clears that deadline before it
 releases the lock, so another request cannot inherit it.</p>
+<p>A temporary send failure uses one of the configured tries. For example, if
+the router has no route to the server and the socket accepts no bytes, Ze
+waits for the usual retry interval. With the defaults, Ze tries the same
+server again after 3 seconds, then after another 6 seconds. If all three
+sends fail, Ze moves on immediately and reports the last send error for
+that server. A local send failure alone never marks the server down.</p>
+<p>If the operating system denies permission to send, Ze tries the next
+eligible server immediately. Ze also stops trying that server if the
+socket accepts only part of the packet or Ze cannot clear its write deadline.</p>
 <p>For callers that need the first write outcome,
 <code>Client.SendToServersObserved</code> calls its observer once across retries and
 server failover, after the first actual UDP write attempt. A request that
 never attempts a write calls no observer. The observer runs synchronously
 outside the socket lock and must return promptly because the request waits
-for it.</p>
+for it. If the first write fails and a retry succeeds, the observer still
+reports the first failure.</p>
 <p><code>RequestWrite.Server()</code> identifies the resolved destination.
 <code>Bytes()</code> reports the bytes the local socket accepted, and <code>Err()</code> reports
 the write failure. Those values do not confirm server receipt or successful
@@ -850,7 +872,7 @@ Local summary: <code>standards/rfc/short/rfc2865.md</code>.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

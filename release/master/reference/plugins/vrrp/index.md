@@ -29,7 +29,7 @@ Virtual Router Redundancy Protocol (RFC 9568 / RFC 3768): first-hop gateway redu
 
 Order only when both plugins are selected; never auto-loads a plugin.
 
-- Start after: [`firewall`](../firewall/index.md)
+- Start after: [`firewall`](../firewall/index.md), [`vpp`](../vpp/index.md)
 - Starts before: None
 
 ## Repository artifacts

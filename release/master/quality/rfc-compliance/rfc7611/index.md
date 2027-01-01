@@ -177,8 +177,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7611OwnRouteNeverReacceptedIntoSource`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_rfc7611_ingress_test.go#L180) | unit/verify | revert, verified |
-| positive | [`TestRFC7611OwnRouteNeverReacceptedIntoSource`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_rfc7611_ingress_test.go#L184) | unit/verify | revert, verified |
+| negative | [`TestRFC7611OwnRouteNeverReacceptedIntoSource`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_rfc7611_ingress_test.go#L180) | unit/verify | mutant, verified |
+| positive | [`TestRFC7611OwnRouteNeverReacceptedIntoSource`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_rfc7611_ingress_test.go#L184) | unit/verify | mutant, verified |
 
 ### [`RFC7611-2.2-1`](#rfc7611-2.2-1)
 
@@ -188,9 +188,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7611AcceptOwnDiscardedForEveryNonRDFamilyInMPReach`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7611_reactor_b_test.go#L72) | unit/verify | revert, verified |
+| negative | [`TestRFC7611AcceptOwnDiscardedForEveryNonRDFamilyInMPReach`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7611_reactor_b_test.go#L72) | unit/verify | mutant, verified |
 | negative | [`TestACCEPTOwnFamilyBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7611_receive_test.go#L18) | unit/verify | not verified |
-| positive | [`TestRFC7611AcceptOwnDiscardedForEveryNonRDFamilyInMPReach`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7611_reactor_b_test.go#L71) | unit/verify | revert, verified |
+| positive | [`TestRFC7611AcceptOwnDiscardedForEveryNonRDFamilyInMPReach`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7611_reactor_b_test.go#L71) | unit/verify | mutant, verified |
 | positive | [`TestACCEPTOwnFamilyBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7611_receive_test.go#L17) | unit/verify | not verified |
 
 ### [`RFC7611-2.3-1`](#rfc7611-2.3-1)
@@ -201,8 +201,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7611AcceptOwnConfigDefaultsDisabled`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L81) | unit/verify | revert, verified |
-| positive | [`TestRFC7611AcceptOwnConfigDefaultsDisabled`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L80) | unit/verify | revert, verified |
+| negative | [`TestRFC7611AcceptOwnConfigDefaultsDisabled`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L81) | unit/verify | mutant, verified |
+| positive | [`TestRFC7611AcceptOwnConfigDefaultsDisabled`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L80) | unit/verify | mutant, verified |
 
 ### [`RFC7611-2.3-2`](#rfc7611-2.3-2)
 
@@ -212,8 +212,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestACCEPTOwnDoesNotEnableAcceptanceImplicitly`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7611_receive_test.go#L58) | unit/verify | revert, verified |
-| positive | [`TestACCEPTOwnDoesNotEnableAcceptanceImplicitly`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7611_receive_test.go#L57) | unit/verify | revert, verified |
+| negative | [`TestACCEPTOwnDoesNotEnableAcceptanceImplicitly`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7611_receive_test.go#L58) | unit/verify | mutant, verified |
+| positive | [`TestACCEPTOwnDoesNotEnableAcceptanceImplicitly`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7611_receive_test.go#L57) | unit/verify | mutant, verified |
 
 ### [`RFC7611-3-1`](#rfc7611-3-1)
 
@@ -223,8 +223,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7611DecisionStepOnlyForVPNIPRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L163) | unit/verify | revert, verified |
-| positive | [`TestRFC7611DecisionStepOnlyForVPNIPRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L162) | unit/verify | revert, verified |
+| negative | [`TestRFC7611DecisionStepOnlyForVPNIPRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L163) | unit/verify | mutant, verified |
+| positive | [`TestRFC7611DecisionStepOnlyForVPNIPRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7611_accept_own_test.go#L162) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

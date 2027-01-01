@@ -160,7 +160,7 @@ commands expose decoded values, never the tree's framing bytes.
 | `ze data restore <file> full` | Offline, replace the whole tree with the artifact's keys, keeping the previous tree as `database.replaced-<stamp>` and the artifact unchanged. While a daemon owns the selected store, request verified recovery through that owner; replacement follows clean teardown. |
 | `request data backup path <absolute-file> [spare <n>] [force]` | Live backup of the daemon's store, written on the daemon's host |
 | `request data restore path <absolute-file> config [name <source-name>]` | Live config restore through the daemon: stages the artifact's config and saved IRR or firewall DNS filter inputs as the candidate, active only when the reload accepts it. Refused while a `commit confirmed` window is open. |
-| `request data restore path <absolute-file> config [name <source-name>] client <name>` | On a hub: restore the config it serves to managed client `<name>`; the hub pushes `config-changed` and does not reload |
+| `request data restore path <absolute-file> config [name <source-name>] client <name>` | The hub restores the named client's configuration and sends `config-changed` without reloading. If the configuration needs saved filter inputs, the hub refuses before staging because it can send only configuration text. See [Fleet configuration](../fleet-config/index.md) for recovery on the client. |
 | `request data restore path <absolute-file> full` | Accept a verified complete copy for recovery after clean shutdown and successful store close; response delivery triggers the existing restart, and acceptance is distinct from completion |
 | `delete data key <key>` | Live removal of one runtime-state key (under `meta/` outside `meta/config/`) through the daemon's own store; a configuration key, a key whose granted plugin runs, and an absent key are refused |
 | `update data key <key> content <base64>` | Live write of one runtime-state key, created or replaced with the decoded bytes; `content` is at most 261,120 base64 characters (195,840 bytes, one SSH packet with the command); refused as `delete data key` refuses, and recorded with `<redacted>` for the content |
@@ -171,7 +171,7 @@ commands expose decoded values, never the tree's framing bytes.
 
 <!-- source: internal/component/config/storage/cli/main.go -- subcommandHandlers, removeKeysThroughDaemon, writeKeyThroughDaemon -->
 <!-- source: internal/component/config/storage/cli/cmd_restore.go -- cmdRestoreConfig, restoreConfig, ReadSelectedRestoreSource -->
-<!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataKeyDelete, handleDataRestore -->
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataKeyDelete, handleDataRestore, restoreSelectedConfigFromSource -->
 <!-- source: internal/component/config/storage/cli/data_rpc_repair.go -- handleDataRepair -->
 <!-- source: internal/component/config/storage/cli/storage_data.go -- dataCheck -->
 <!-- source: internal/component/config/storage/cli/data_rpc_full_restore.go -- acceptFullRestore, fullRestoreLifecycleUnavailable -->
@@ -373,21 +373,32 @@ Each routing protocol enables stop drain with its own `drain-on-shutdown` leaf
 (all default to `0` seconds, so stops stay fast until configured, and commit
 verification refuses values above the 60 s daemon drain ceiling):
 
-- `bgp drain-on-shutdown <seconds>`: tags covered routes with RFC 8326
+- `bgp drain-on-shutdown <seconds>`: configured on top-level `bgp`; tags covered routes with RFC 8326
   `GRACEFUL_SHUTDOWN` (`65535:0`, plus `LOCAL_PREF 0` on iBGP copies) and
   replays `bgp-rib` before Cease 6/2; stays silent on `request restart`,
   `ze signal restart`, `request reboot`, and `ze signal reboot`.
-- `ospf drain-on-shutdown <seconds>`: advertises RFC 6987 `MaxLinkMetric`
+- `ospf drain-on-shutdown <seconds>`: configured per instance (top-level or inside `network instance`); advertises RFC 6987 `MaxLinkMetric`
   (`0xffff`) across OSPFv2/OSPFv3 plus raised external (`0xfffffe` E2,
   `0x7fffff` E1) and stub (`0xffff`) metrics across the default instance and
   every configured named network instance concurrently within the shared stop
   deadline; on `restart`/`reboot` with the restarter role enabled, originates
   RFC 3623/5187 Grace-LSAs (reason 1 `in-place`, reason 2 `reboot`) and waits
   for neighbor acknowledgments.
-- `isis drain-on-shutdown <seconds>`: sets RFC 3787 overload in LSP 0 plus
+- `isis drain-on-shutdown <seconds>`: configured per instance (top-level or inside `network instance`); sets RFC 3787 overload in LSP 0 plus
   raised IP reachability metrics (`0x7f000000` wide, `63` narrow) on both
   `stop` and `restart`, draining the default instance and every configured
   named network instance concurrently within the shared stop deadline.
+
+These same per-protocol `drain-on-shutdown` timers also drive **scoped pre-teardown
+drains** when a live configuration reload (`commit` or `ze signal reload`) deletes a
+non-default network instance or changes its `table` ID. Only the deleted or renumbered
+instances are drained, closed, and withdrawn before dataplane VRF teardown; `default` and
+all surviving instances remain untagged and online, and scoped live drains do not prevent
+later instance reloads or the final whole-daemon stop drain on `SIGTERM` or `ze signal stop`.
+<!-- source: cmd/ze/hub/main_reload.go -- runReloadContext -->
+<!-- source: internal/component/plugin/server/drain.go -- Server.BeginInstanceDrain -->
+<!-- source: pkg/plugin/sdk/sdk_drain.go -- drainWorker.admit -->
+<!-- source: internal/component/bgp/reactor/drain.go -- Reactor.RunInstanceDrain -->
 
 `systemctl stop ze` and `systemctl restart ze` both send `SIGTERM` and therefore
 run the stop drain before stopping the daemon; use `request restart` or
@@ -841,7 +852,7 @@ sudo -u ze env ZE_CONFIG_DIR=/etc/ze XDG_RUNTIME_DIR=/run/ze ze cli
 ```
 <!-- source: internal/plugins/systemd/unit.go -- BuildUnitFile -->
 <!-- source: internal/component/cli/sshclient/client.go -- readCredentials -->
-<!-- source: internal/component/cli/client/main.go -- runInteractiveSession -->
+<!-- source: internal/component/cli/client/main.go -- runInteractiveCLI, runLocalInteractiveSession -->
 
 Other users can supply `--user`, `ze.ssh.password`, and an explicit remote
 address instead of reading the service account's credentials. Offline
@@ -1066,8 +1077,11 @@ stderr and, when the crash directory is available, a pending file. Ze recovers
 the file on its next start and makes it available under `show crashes`.
 When Ze handles the panic itself, its report includes up to 64 recent log
 entries, and it sends a summary to syslog if a destination is configured.
+A report names the options that Ze was started with, without their values, because a
+value can be a secret. `<hidden>` stands for a word that can be one. When an option
+before the command is written without `=`, the command is hidden too.
 <!-- source: internal/core/crashlog/crashout.go -- armCrashOutput, harvestPendingCrashes -->
-<!-- source: internal/core/crashlog/crashlog.go -- HandlePanic, buildCrashReport -->
+<!-- source: internal/core/crashlog/crashlog.go -- HandlePanic, buildCrashReport, appendCommand -->
 
 **Configuration (environment variables):**
 
@@ -1164,6 +1178,14 @@ and the [startup log](#daemon-wont-start). If the process exited, collect
 - [Shutdown Drain overview and evidence](https://ze-software.net/release/master/features/#feature-drain)
 - [BGP shutdown](https://ze-software.net/release/master/guides/configuration-model/#stop-drain-bgp-drain-on-shutdown)
 - [Check runtime health](https://ze-software.net/release/master/guides/system-readiness/#runtime-show-health)
+
+
+### Configuration Rescue
+
+- [Jump to Configuration Rescue](https://ze-software.net/release/master/guides/operations/#daemon-wont-start)
+- [Configuration Rescue overview and evidence](https://ze-software.net/release/master/features/#feature-config-rescue)
+- [Roll back a change](https://ze-software.net/release/master/guides/config-editor/#rollback)
+- [Reload configuration](https://ze-software.net/release/master/guides/config-reload/)
 
 
 ## Browse

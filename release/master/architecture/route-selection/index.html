@@ -548,7 +548,9 @@ for <code>default</code>, tables <code>1000..1999</code> for named VRFs), never 
 tables. A forked RIB asks the engine through <code>route-metrics</code> with a mandatory
 <code>table-id</code> matching its instance table; its bounded cache includes the
 candidate destination and path fields and is cleared when the routing revision
-changes.</p>
+changes. Prefixes share one answer when a single route decided it and none of them
+covers the next hop
+(<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/forked-route-install.md#one-bgp-event-sends-its-routes-together" target="_blank" rel="noopener">one BGP event</a>).</p>
 <p>Each engine metric request has a five-second response bound. A failed lookup
 leaves its candidate ineligible (<code>Resolved: false</code>) and is not cached. Both
 <code>remoteRIB.prospectiveDistance</code> and <code>RIBManager.igpDistance</code> coalesce
@@ -557,8 +559,66 @@ so an engine outage does not flood logs while keeping fail-closed lookups
 uncached. The remote-metric worker also coalesces lookup failures into one
 <code>doctor-bgp-next-hop-metrics</code> warning through the SDK report bus and clears it
 after a successful retry; report calls run outside peer admission and the
-remote cache lock. A revision-feed failure raises a bounded error report before
-closing the plugin, retaining the feed's mandatory-dependency behavior.</p>
+remote cache lock. When a reload removes a network instance, the plugin clears a
+warning that it raised for that instance, because the next RIB of the instance does not
+know of it.</p>
+<p>The one-second revision poll, the feed, has the same bound. How it fails decides what
+follows:</p>
+<table>
+<thead>
+<tr>
+<th>The poll</th>
+<th>What follows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>was sent whole, and no answer came in time, or was never sent, because other messages held the connection until its time was over</td>
+<td>The plugin keeps running and polls again. It raises the same warning, and logs it when the warning begins: a lookup that is answered meanwhile ends the warning, and the next late poll begins it again</td>
+</tr>
+<tr>
+<td>is the latest of the polls of an instance, and the engine answered none in time for 60 seconds (<code>metricSilenceMax</code>)</td>
+<td>The feed fails as a refused one does, and the cause says how long the engine was silent</td>
+</tr>
+<tr>
+<td>was refused, or its write timed out or stopped part-way</td>
+<td>The feed is fatal. The plugin raises an error report, closes its connection, and ends with status 1. Its log names the feed, the network instance and the cause. When the feeds of several instances fail, the first cause stands. After a failed write the report cannot arrive, because that write closed the connection</td>
+</tr>
+<tr>
+<td>met a connection that had ended</td>
+<td>The feed ends and the plugin with it. This alone does not make the status 1, because a daemon stop closes the connection in the same way. The log has one line at level info, and nothing asks for a restart</td>
+</tr>
+</tbody>
+</table>
+<p>A poll whose write timed out or stopped part-way is fatal, because the engine cannot read
+what follows a part of a message, and the sender then closes the connection. A poll that
+was never sent leaves the connection as it was
+(<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/api/ipc_protocol.md#rpc-response-either-direction" target="_blank" rel="noopener">one caller's expiry</a>).</p>
+<p>An answered poll clears the warning. It clears the cached distances only when the
+routing revision changed. It selects the retained paths again when the revision changed,
+or when a next-hop lookup failed since the last answered poll. That lookup is then asked
+again, and the distances in the cache are not.</p>
+<p>During an outage the distances already in the cache stay in use, because dropping them
+would withdraw routes that still forward. The price is that a cached distance can be out
+of date until a poll is answered. An engine that answers late still applies what the
+plugin installs, so a route can meanwhile stay on a next hop that is gone. A next hop
+that is not in the cache stays unresolved until the engine answers.</p>
+<p>An UPDATE whose next hop is not in the cache waits up to five seconds for each lookup,
+inside the handler of its delivery. A route request that gets no answer holds that handler
+for 60 seconds, and one that waits behind other messages can hold it longer
+(<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/forked-route-install.md#a-sink-per-installer-not-a-remote-loc-rib" target="_blank" rel="noopener">a sink per installer</a>).
+The engine waits five seconds for a delivery, and one that failed stays
+failed until the plugin restarts
+(<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/forked-route-install.md#one-bgp-event-sends-its-routes-together" target="_blank" rel="noopener">one BGP event</a>). So
+after a long outage <code>ze show doctor</code> can report that <code>bgp-rib</code> failed to apply an event
+(<code>doctor-plugin-panic</code>) although it runs, and the engine refuses work that needs every
+event applied, such as a source policy change, until <code>bgp-rib</code> restarts.</p>
+<p>A long outage with many instances can end the plugin sooner. When the engine answers at
+last, more than 100 late answers in a row, with no other line between them, close the
+connection. The plugin can then end with status 0, because it reads the closed connection
+as a stop.</p>
+<!-- test: internal/component/bgp/plugins/rib/rib_remote_issue_test.go TestRemoteMetricLateAnswerKeepsTheFeed, TestRemoteMetricPollThatWasNotSentKeepsTheFeed, TestRemoteMetricFailedLookupIsRetried, TestRemoteMetricOutageEndsWithAChangedRevision, TestRemoteMetricSilentEngineEndsTheFeed, TestRemoteMetricHalfWrittenPollIsFatal, TestMetricFeedKeepsNoCauseForAnEndedConnection, TestRIBPluginExitNamesTheFailedMetricFeed, TestFirstFailedMetricFeedNamesTheCause, TestRemovedInstanceClearsItsMetricWarning, TestEndedConnectionAsksForNoRestart -->
+<!-- test: internal/component/plugin/doctor/checks_delivery_test.go TestDoctorClassChecks -->
 <p>Excluded routes remain visible to operators rather than disappearing silently:</p>
 <ul>
 <li><strong>Received and candidate rows:</strong> When serializing stored received routes
@@ -703,7 +763,7 @@ later loses too.</p>
 <td><code>lost-ebgp-over-ibgp</code></td>
 <td>eBGP preferred over iBGP</td>
 <td>4271</td>
-<td>eBGP = PeerASN != LocalASN</td>
+<td>eBGP = PeerASN != LocalASN; an unknown local AS (<code>LocalASN == 0</code>) ranks after both eBGP and iBGP rather than skipping the step</td>
 </tr>
 <tr>
 <td>15</td>
@@ -717,7 +777,7 @@ later loses too.</p>
 <td><code>lost-router-id</code></td>
 <td>Lowest Router ID / ORIGINATOR_ID wins</td>
 <td>4271/4456</td>
-<td>Numeric IP comparison</td>
+<td>Numeric IP comparison; a missing Router ID / ORIGINATOR_ID ranks after every known value rather than skipping the step</td>
 </tr>
 <tr>
 <td>17</td>
@@ -788,7 +848,8 @@ A same-best decision acquires no new peer reference.</p>
 <p>Same-best also requires the same attribute set. The record keeps the winner's
 <code>AttrFingerprint</code>, so a re-announcement that changes only an attribute (a
 COMMUNITY, a LOCAL_PREF) publishes a best change, and BMP's Loc-RIB follows it.
-A zero fingerprint is unknown and never compares equal. A published change
+A zero fingerprint is unknown and never compares equal. Attaching a community to
+a stored route changes its fingerprint once, so it publishes one change. A published change
 carries the winner's attribute set as an owned copy (<code>storedAttributes</code>), read
 before the candidates are released; a handle that no longer resolves publishes
 the change without it and logs a warning, and a consumer that needs the set
@@ -875,6 +936,8 @@ with the route's own next hop. A negotiated 16- or 32-octet IPv6 next hop remain
 in MP_REACH during reconstruction, including recovery after a cost withdrawal.
 Withdrawals, replacements and disconnects invalidate retained generations; queued
 replays check the generation and destination session again before writing.
+An invalidation does not wait for a replay whose export filter is slow
+(<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/bgp/structural-forwarding.md#a-slow-export-filter" target="_blank" rel="noopener">a slow export filter</a>).
 A replay already queued for a record with the same outcome is not queued again,
 so one batch never writes the same UPDATE twice. The forward worker releases
 that claim when its batch ends, whether the write emitted the UPDATE or nothing
@@ -899,15 +962,18 @@ runs one election per route, keyed by the prefix for a CIDR family and by the
 route key otherwise, never by the path identifier: one election already
 gathers the path of every peer holding the prefix.</p>
 <p>The RIB reads interior distances from the engine's registered <code>route-metrics</code>
-RPC when it runs in a subprocess. A one-second revision poll invalidates its
-next-hop cache and reruns selection, including recursive BGP metric changes.
+RPC when it runs in a subprocess. When the routing revision changed, a
+one-second revision poll invalidates its next-hop cache and reruns selection, including
+recursive BGP metric changes. After a failed lookup it reruns selection alone.
 The metric response preserves whether resolution was recursive, so the forked
 cache also distinguishes a computed recursive zero from a direct zero.
 Selected paths and withdrawals return through <code>route-install</code> and <code>route-remove</code>.
 The subprocess remembers the last path it sent for each route. It skips a path
 the engine Loc-RIB would treat as unchanged, so an UPDATE that keeps the same
 best path sends no RPC.
-Failure of the mandatory metric feed terminates the subprocess connection.
+The metric feed is mandatory: a refused or half-written poll, or an engine that answered
+none in time for 60 seconds, ends the subprocess with status 1. One late answer does not
+(Phase 2 above).
 Derived bindings are deleted. With nothing written, <code>bgp-rib</code> receives
 <code>bgp:update</code> and <code>bgp:state</code> from every peer by its registered participant
 defaults. Only an explicitly written <code>aigp</code> configuration activates the
@@ -1119,7 +1185,7 @@ updated after.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

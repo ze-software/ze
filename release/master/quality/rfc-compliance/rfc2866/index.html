@@ -133,7 +133,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 16 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 16 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 16 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>48</strong><b>48 of 50 tests linked to requirements, 2 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>50</strong><b>50 of 52 tests linked to requirements, 2 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -246,16 +246,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>50</td>
+<td>52</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>50</td>
+<td>52</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>12</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>48</td>
+<td>50</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc2866.md</code></td>
@@ -428,9 +428,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3 - Packet Format</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2866-3-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_accounting_test.go#L84" title="internal/component/radius/rfc2866_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRequestAuthFormula</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_accounting_test.go#L85" title="internal/component/radius/rfc2866_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRequestAuthFormula</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_sent_request_test.go#L75" title="internal/component/radius/rfc2866_sent_request_test.go" target="_blank" rel="noopener"><code>TestRFC2866SentAccountingRequestCarriesTheSection3Authenticator</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_accounting_test.go#L127" title="internal/component/radius/rfc2866_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRequestAuthRejectsTampering</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_accounting_test.go#L128" title="internal/component/radius/rfc2866_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRequestAuthRejectsTampering</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2866-5.5-1">RFC2866-5.5-1</code></td><td colspan="3"><span class="rfc-subject">This attribute is a unique Accounting ID to make it easy to match start and stop records in a log file. (§5.5)</span></td></tr>
@@ -486,10 +486,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>4.1 - Accounting-Request</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2866-3-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_accounting_test.go#L167" title="internal/component/radius/rfc2866_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRetransmitTakesANewIdentifier</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_accounting_test.go#L168" title="internal/component/radius/rfc2866_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRetransmitTakesANewIdentifier</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_sent_request_test.go#L109" title="internal/component/radius/rfc2866_sent_request_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_acct_delay_time_omit_test.go#L120" title="internal/component/radius/rfc2866_acct_delay_time_omit_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRetransmitWithoutDelayTimeKeepsIdentifier</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_accounting_test.go#L225" title="internal/component/radius/rfc2866_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingDistinctRequestsDifferIdentifier</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_accounting_test.go#L237" title="internal/component/radius/rfc2866_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingDistinctRequestsDifferIdentifier</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_sent_request_test.go#L114" title="internal/component/radius/rfc2866_sent_request_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2866-3-4">RFC2866-3-4</code></td><td colspan="3"><span class="rfc-subject">Octets outside the range of the Length field MUST be treated as padding and ignored on reception (§3)</span></td></tr>
@@ -533,9 +534,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>4.1 - Accounting-Request</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2866-4.1-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_sent_request_test.go#L114" title="internal/component/radius/rfc2866_sent_request_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_sent_request_test.go#L148" title="internal/component/radius/rfc2866_sent_request_test.go" target="_blank" rel="noopener"><code>TestRFC2866IdentifierChangesAfterAValidReplyWithUnchangedAttributes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_sent_request_test.go#L117" title="internal/component/radius/rfc2866_sent_request_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_sent_request_test.go#L154" title="internal/component/radius/rfc2866_sent_request_test.go" target="_blank" rel="noopener"><code>TestRFC2866IdentifierChangesAfterAValidReplyWithUnchangedAttributes</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_packet_test.go#L216" title="internal/component/radius/rfc2866_packet_test.go" target="_blank" rel="noopener"><code>TestRFC2866IdentifierChangesForANewRequest</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_acct_delay_time_omit_test.go#L129" title="internal/component/radius/rfc2866_acct_delay_time_omit_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRetransmitWithoutDelayTimeKeepsIdentifier</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_packet_test.go#L257" title="internal/component/radius/rfc2866_packet_test.go" target="_blank" rel="noopener"><code>TestRFC2866IdentifierCounterCoversTheWholeSpace</code></a></span></div>
 </div></td>
 </tr>
@@ -611,19 +613,19 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_accounting_test.go#L127" title="internal/component/radius/rfc2866_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRequestAuthRejectsTampering</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_accounting_test.go#L128" title="internal/component/radius/rfc2866_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRequestAuthRejectsTampering</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_accounting_test.go#L84" title="internal/component/radius/rfc2866_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRequestAuthFormula</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_accounting_test.go#L85" title="internal/component/radius/rfc2866_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRequestAuthFormula</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_sent_request_test.go#L75" title="internal/component/radius/rfc2866_sent_request_test.go" target="_blank" rel="noopener"><code>TestRFC2866SentAccountingRequestCarriesTheSection3Authenticator</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -648,12 +650,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2866_accounting_test.go#L352" title="internal/component/l2tp/plugins/authradius/rfc2866_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC2866AcctSessionIDUniqueAcrossRestart</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2866_accounting_test.go#L375" title="internal/component/l2tp/plugins/authradius/rfc2866_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC2866AcctSessionIDUniqueWhenClockRepeats</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -668,37 +670,37 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2866_acct_address_test.go#L59" title="internal/component/l2tp/plugins/authradius/rfc2866_acct_address_test.go" target="_blank" rel="noopener"><code>TestAcctFramedIPAddressIsSubscriberNotNAS</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2866_acct_address_test.go#L82" title="internal/component/l2tp/plugins/authradius/rfc2866_acct_address_test.go" target="_blank" rel="noopener"><code>TestAcctFramedIPAddressOmittedWhenNotIPv4</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2866_special_framed_ip_test.go#L82" title="internal/component/l2tp/plugins/authradius/rfc2866_special_framed_ip_test.go" target="_blank" rel="noopener"><code>TestRFC2866SpecialFramedIPValueIsNeverTheSubscriberAddress</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2866_acct_address_test.go#L35" title="internal/component/l2tp/plugins/authradius/rfc2866_acct_address_test.go" target="_blank" rel="noopener"><code>TestAcctFramedIPAddressPresent</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2866_acct_address_test.go#L124" title="internal/component/l2tp/plugins/authradius/rfc2866_acct_address_test.go" target="_blank" rel="noopener"><code>TestSessionEventDrivesAddressAndPortID</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2866_acct_lifetime_test.go#L18" title="internal/component/l2tp/plugins/authradius/rfc2866_acct_lifetime_test.go" target="_blank" rel="noopener"><code>TestAccountingAddressFamiliesShareLifetime</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2866_special_framed_ip_test.go#L39" title="internal/component/l2tp/plugins/authradius/rfc2866_special_framed_ip_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingReportsTheAddressTheNASAssigned</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/l2tp/radius-acct-wire.ci#L40" title="test/l2tp/radius-acct-wire.ci" target="_blank" rel="noopener"><code>radius-acct-wire.ci</code></a></td>
@@ -718,22 +720,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2866_accounting_test.go#L92" title="internal/component/l2tp/plugins/authradius/rfc2866_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC2866AcctStatusTypeNeverOmitted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2866_attribute_table_test.go#L119" title="internal/component/l2tp/plugins/authradius/rfc2866_attribute_table_test.go" target="_blank" rel="noopener"><code>TestRFC2866ExclusionsCannotRemoveAOneMarkedAttribute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2866_accounting_test.go#L61" title="internal/component/l2tp/plugins/authradius/rfc2866_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC2866AcctStatusTypePresent</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2866_attribute_table_test.go#L92" title="internal/component/l2tp/plugins/authradius/rfc2866_attribute_table_test.go" target="_blank" rel="noopener"><code>TestRFC2866EveryRecordCarriesOneOfEachOneMarkedAttribute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -748,52 +750,57 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2866_attribute_table_test.go#L196" title="internal/component/l2tp/plugins/authradius/rfc2866_attribute_table_test.go" target="_blank" rel="noopener"><code>TestRFC2866SubscriberTextNeverBecomesAZeroMarkedAttribute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2866_zero_marked_login_test.go#L269" title="internal/component/l2tp/plugins/authradius/rfc2866_zero_marked_login_test.go" target="_blank" rel="noopener"><code>TestRFC2866LoginCredentialsAndAcceptStateNeverReachAccounting</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2866_attribute_table_test.go#L160" title="internal/component/l2tp/plugins/authradius/rfc2866_attribute_table_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRequestOnTheWireCarriesNoZeroMarkedAttribute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2866_zero_marked_login_test.go#L240" title="internal/component/l2tp/plugins/authradius/rfc2866_zero_marked_login_test.go" target="_blank" rel="noopener"><code>TestRFC2866LoggedInSessionAccountsWithoutZeroMarkedAttributes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc2866-3-3"><code>RFC2866-3-3</code></a></h3>
 <p>For retransmissions where the contents are identical, the Identifier MUST remain unchanged. Note that if Acct-Delay-Time is included in the attributes of an Accounting-Request then the Acct-Delay-Time value will be updated when the packet is retransmitted, changing the content of the Attributes field and requiring a new Identifier and Request Authenticator. (§4.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudge against RFC 2866 Section 4.1 (&#34;For retransmissions where the contents are identical, the Identifier MUST remain unchanged. Note that if Acct-Delay-Time is included in the attributes of an Accounting-Request then the Acct-Delay-Time value will be updated when the packet is retransmitted, changing the content of the Attributes field and requiring a new Identifier and Request Authenticator.&#34;). TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator changed only a comment (Exchange-&gt;exchange in 69f3e72365); with 1100ms timeout it verifies Acct-Delay-Time actually changes, Identifier changes, Request Authenticator changes, and both authenticators match independent Section 3 MD5. TestRFC2866AccountingRetransmitWithoutDelayTimeKeepsIdentifier proves identical-contents retransmission (OmitAcctDelayTime=true) keeps the exact Identifier and byte-identical datagram via exchange/stampsAcctDelayTime. TestRFC2866AccountingRetransmitTakesANewIdentifier (150ms sub-second timeout) and TestRFC2866AccountingDistinctRequestsDifferIdentifier remain unchanged. Verdict enforced stands.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-30 by reading, after 92057e5bab; no break was observed by this judge. The row has two halves with opposite answers, and each is now read off the wire. Identical contents: TestRFC2866AccountingRetransmitWithoutDelayTimeKeepsIdentifier drops the first datagram and requires the retransmission to be byte-identical, Identifier included. Changed contents: TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator (positive and negative) and TestRFC2866AccountingRetransmitTakesANewIdentifier wait 1.1 s, require the two Acct-Delay-Time values to differ, then require a new Identifier; the first also requires a new Request Authenticator equal to an independent Section 3 MD5 of its own datagram. A client that always keeps the Identifier fails the second group, and one that always changes it fails the first, so the pair is the omitted-delay test against the changed-delay tests, not the two tags on one function. Both defects of the earlier weak verdict are closed: the 150 ms retransmission that demanded a new Identifier for identical contents is gone, and a changed-attributes negative exists. Limitation: the negative tag on TestRFC2866AccountingDistinctRequestsDifferIdentifier sends two answered requests and no retransmission, so it proves nothing about this row. The verdict does not rest on it. Producer read: client.go exchange re-stamps the delay and draws NextID only when attempt &gt; 0 and the client stamps Acct-Delay-Time; both configuration schemas hold the timeout at 1 second or more, so a stamped retransmission always changes its contents.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_accounting_test.go#L225" title="internal/component/radius/rfc2866_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingDistinctRequestsDifferIdentifier</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_accounting_test.go#L237" title="internal/component/radius/rfc2866_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingDistinctRequestsDifferIdentifier</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_sent_request_test.go#L114" title="internal/component/radius/rfc2866_sent_request_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_accounting_test.go#L167" title="internal/component/radius/rfc2866_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRetransmitTakesANewIdentifier</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_accounting_test.go#L168" title="internal/component/radius/rfc2866_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRetransmitTakesANewIdentifier</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_acct_delay_time_omit_test.go#L120" title="internal/component/radius/rfc2866_acct_delay_time_omit_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRetransmitWithoutDelayTimeKeepsIdentifier</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_sent_request_test.go#L109" title="internal/component/radius/rfc2866_sent_request_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -880,30 +887,35 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc2866-4.1-4"><code>RFC2866-4.1-4</code></a></h3>
 <p>The Identifier field MUST be changed whenever the content of the Attributes field changes, and whenever a valid reply has been received for a previous request. (§4.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudge against RFC 2866 Section 4.1 (&#34;The Identifier field MUST be changed whenever the content of the Attributes field changes, and whenever a valid reply has been received for a previous request.&#34;). TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator changed only a comment (Exchange-&gt;exchange in 69f3e72365); it isolates the attribute-change trigger (no reply received, Acct-Delay-Time moves, new Identifier). TestRFC2866IdentifierChangesAfterAValidReplyWithUnchangedAttributes isolates the valid-reply trigger (byte-identical attributes after reply, new Identifier). TestRFC2866IdentifierChangesForANewRequest and TestRFC2866IdentifierCounterCoversTheWholeSpace remain unchanged. Verdict enforced stands.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-30 by reading, after 92057e5bab; no break was observed by this judge. Each trigger is proven alone on the wire. Attributes change, no reply received: TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator. Valid reply received, attributes byte-identical: TestRFC2866IdentifierChangesAfterAValidReplyWithUnchangedAttributes. The negative the earlier weak verdict found missing now exists: TestRFC2866AccountingRetransmitWithoutDelayTimeKeepsIdentifier takes the case just outside both triggers (no reply, attributes unchanged) and requires the Identifier to stay, which is what Section 4.1 says for it: &#34;For retransmissions where the contents are identical, the Identifier MUST remain unchanged.&#34; A client that changes the Identifier on every send passes both positives and fails there. Limitation: the negative tag on TestRFC2866IdentifierCounterCoversTheWholeSpace is the positive property again on the NextID helper, with no request sent; the verdict does not rest on it. TestRFC2866IdentifierChangesForANewRequest holds both triggers at once and isolates neither. Producers read: client.go askChosen (NextID per request) and exchange (NextID per re-stamped retransmission).</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_acct_delay_time_omit_test.go#L129" title="internal/component/radius/rfc2866_acct_delay_time_omit_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRetransmitWithoutDelayTimeKeepsIdentifier</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_packet_test.go#L257" title="internal/component/radius/rfc2866_packet_test.go" target="_blank" rel="noopener"><code>TestRFC2866IdentifierCounterCoversTheWholeSpace</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_packet_test.go#L216" title="internal/component/radius/rfc2866_packet_test.go" target="_blank" rel="noopener"><code>TestRFC2866IdentifierChangesForANewRequest</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_sent_request_test.go#L114" title="internal/component/radius/rfc2866_sent_request_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_sent_request_test.go#L117" title="internal/component/radius/rfc2866_sent_request_test.go" target="_blank" rel="noopener"><code>TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_sent_request_test.go#L148" title="internal/component/radius/rfc2866_sent_request_test.go" target="_blank" rel="noopener"><code>TestRFC2866IdentifierChangesAfterAValidReplyWithUnchangedAttributes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_sent_request_test.go#L154" title="internal/component/radius/rfc2866_sent_request_test.go" target="_blank" rel="noopener"><code>TestRFC2866IdentifierChangesAfterAValidReplyWithUnchangedAttributes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -963,7 +975,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2866_acct_lifetime_test.go#L16" title="internal/component/l2tp/plugins/authradius/rfc2866_acct_lifetime_test.go" target="_blank" rel="noopener"><code>TestAccountingAddressFamiliesShareLifetime</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2866_request_contents_test.go#L181" title="internal/component/l2tp/plugins/authradius/rfc2866_request_contents_test.go" target="_blank" rel="noopener"><code>TestRFC2866AcctSessionIDSameAcrossRecords</code></a></td>
@@ -1345,7 +1357,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

@@ -8,8 +8,8 @@
   "must": {
     "total": 47,
     "kept": 47,
-    "ze-proven": 40,
-    "os-verified": 2,
+    "ze-proven": 39,
+    "os-verified": 3,
     "os-gap": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
@@ -31,8 +31,8 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "os": 2,
-    "unit": 40
+    "os": 3,
+    "unit": 39
   },
   "unmet": [
     "RFC5216-2.4-5",

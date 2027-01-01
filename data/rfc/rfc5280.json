@@ -8,8 +8,8 @@
   "must": {
     "total": 102,
     "kept": 102,
-    "ze-proven": 37,
-    "os-verified": 46,
+    "ze-proven": 36,
+    "os-verified": 47,
     "os-gap": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
@@ -31,8 +31,8 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "os": 46,
-    "unit": 37
+    "os": 47,
+    "unit": 36
   },
   "unmet": [
     "RFC5280-4.1.2.4-1",

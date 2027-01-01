@@ -23,7 +23,7 @@ what Ze owes
 |---|---:|---|---|
 | Partial test coverage | 4 | of 91 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 50 | of 91 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Audit verdicts | 40 | of 91 mandatory requirements reviewed | 13 weak, wrong or unimplemented, 3 no longer current. Each is named below under its own requirement id |
+| Audit verdicts | 40 | of 91 mandatory requirements reviewed | 13 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -166,7 +166,7 @@ Source: [data/rfc/rfc7950.json](../../../../../data/rfc/rfc7950.json).
 |---|---|---|---|---|
 | `RFC7950-9.6-1` | The enumeration built-in type represents values from a set of assigned names. (§9.6) | MUST | 9.6 | **positive:** `unit/verify` [`TestISISAuthAlgorithmEnumAcceptsAll`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_isis_auth_algorithm_enum_test.go#L64). **positive:** `unit/verify` [`TestRadiusAuthMethodEnum`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_radius_auth_method_enum_test.go#L53). **positive:** `unit/verify` [`TestValidateTree_AddPathDirectionEnum`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L616). **positive:** `unit/verify` [`TestValidateTree_FamilyModeEnum`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L550). **negative:** `unit/verify` [`TestISISAuthAlgorithmEnumAcceptsAll`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_isis_auth_algorithm_enum_test.go#L81). **negative:** `unit/verify` [`TestRadiusAuthMethodEnum`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_radius_auth_method_enum_test.go#L64). **negative:** `unit/verify` [`TestValidateTree_AddPathDirectionEnum`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L617). **negative:** `unit/verify` [`TestValidateTree_FamilyModeEnum`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L551) |
 | `RFC7950-9.12-1` | The union built-in type represents a value that corresponds to one of its member types. (§9.12) | MUST | 9.12 | **positive:** `unit/verify` [`TestRFC7950UnionAcceptsEveryMemberType`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_union_test.go#L32). **positive:** `unit/verify` [`TestValidateTree_ValidConfig`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L44). **negative:** `unit/verify` [`TestValidateTree_UnionViolation`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L364) |
-| `RFC7950-7.6.5-1` | If "mandatory" is "true", the behavior of the constraint depends on the type of the leaf's closest ancestor node in the schema tree that is not a non-presence container (see Section 7.5.1): o If no such ancestor exists in the schema tree, the leaf MUST exist. (§7.6.5) | MUST | 7.6.5 | **positive:** `unit/verify` [`TestRFC7950MandatoryRefusesBGPConfig`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_mandatory_bgp_test.go#L32). **positive:** `unit/verify` [`TestRFC7950MandatoryWithNoQualifyingAncestor`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L70). **positive:** `unit/verify` [`TestValidator_MandatoryField`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L940). **negative:** `unit/verify` [`TestRFC7950MandatoryRefusesBGPConfig`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_mandatory_bgp_test.go#L31). **negative:** `unit/verify` [`TestRFC7950MandatoryWithNoQualifyingAncestor`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L69). **negative:** `unit/verify` [`TestValidateTree_MandatoryMissing`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L336). **negative:** `unit/verify` [`TestValidator_MandatoryField`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L941). **{partial}:** tested "the leaf MUST exist"; gap "If no such ancestor exists in the schema tree"; internal/component/config/validate_sections.go::ValidateCustomSections is the boundary: Tested covers a mandatory leaf whose ancestors are all non-presence containers, required whenever its top-level section is present in the config (bgp/router-id, bgp/session/asn/local, once the bgp section holds a peer or a group); Gap is the same leaf when the whole top-level section is absent, which Ze does not require, because its top-level sections are non-presence containers that stand for an enabled feature and requiring their leaves would refuse every config that omits bgp; owner-approved deviation, OWNER RULING 6 of 2026-10-12 (Thomas, "Like FRR/libyang (Recommended)"): mandatory leaves are checked only in sections present in the config, as libyang's LYD_VALIDATE_PRESENT ("Validate only modules whose data actually exist") does when FRR sets it in nb_candidate_validate_yang (lib/northbound.c) and yang_parse_data (lib/yang.c); Gap also holds bgp/router-id and bgp/session/asn/local absent at the bgp level while every BGP session carries the value itself or from its group, which bgpMandatoryFailures counts as present through EverySessionCarries: a second owner-approved deviation, ruling of 2026-10-12 (Thomas, "yes enforce", spec AC-2); that ruling binds only once a session exists: a bgp section with no peer and no group is accepted and does nothing, so EverySessionCarries counts both leaves as present there (Thomas, 2026-10-16, spec AC-2 RULING 7); a deviation is never counted conformant; plan/release/fixes/spec-config-yang-when-unique-choice.md. **Partial test coverage:** Tests and fault test records cover only the part marked Tested; they do not verify the whole requirement. partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), stale-unit: internal/component/config/validate_mandatory_bgp.go::bgpMandatoryFailures, internal/component/config/validate_sections.go::validateCustomSectionsSchema moved. Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 7950 Section 7.6.5 and the changed producers at HEAD. ValidateCustomSections now calls validateCustomSectionsSchema(tree, nil); that walk reads each validated section through sectionData (the fields of a container, or the entries of a top-level list such as routing-table) instead of GetContainer, adds `routing` to validatedSections, hands the plugin-map snapshot to referenceFailures with a left-out hook, and on a clean walk runs ValidateProjections for queried external plugins. mandatoryFailures walks a top-level list entry by entry, the entry being the ancestor node. Tested scope unchanged: a mandatory leaf under non-presence containers is required whenever its top-level section is written, and bgpMandatoryFailures and EverySessionCarries are unchanged. Gap unchanged: sectionData answers written=false for an absent section and the walk skips it, so the leaf is still not required when no ancestor exists in the data tree. Partial stands and earns no whole-requirement credit. Earlier judgement follows. Rejudged against RFC 7950 Section 7.6.5. Tested "the leaf MUST exist". Gap "If no such ancestor exists in the schema tree". Producer internal/component/config/validate_sections.go::ValidateCustomSections. It delegates to validateCustomSectionsSchema, which still walks present sections, checks mandatory leaves and calls bgpMandatoryFailures. The direct validator asserts the exact missing path below an absent non-presence container and clears the refusal when the leaf is supplied. The paired LoadConfig cases isolate missing local ASN or router ID with a real peer present and accept the otherwise identical complete input. The absent top-level section and BGP session inheritance exceptions remain the declared deviations. Partial evidence earns no whole-requirement credit. |
+| `RFC7950-7.6.5-1` | If "mandatory" is "true", the behavior of the constraint depends on the type of the leaf's closest ancestor node in the schema tree that is not a non-presence container (see Section 7.5.1): o If no such ancestor exists in the schema tree, the leaf MUST exist. (§7.6.5) | MUST | 7.6.5 | **positive:** `unit/verify` [`TestRFC7950MandatoryRefusesBGPConfig`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_mandatory_bgp_test.go#L32). **positive:** `unit/verify` [`TestRFC7950MandatoryWithNoQualifyingAncestor`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L70). **positive:** `unit/verify` [`TestValidator_MandatoryField`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L940). **negative:** `unit/verify` [`TestRFC7950MandatoryRefusesBGPConfig`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_mandatory_bgp_test.go#L31). **negative:** `unit/verify` [`TestRFC7950MandatoryWithNoQualifyingAncestor`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L69). **negative:** `unit/verify` [`TestValidateTree_MandatoryMissing`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L336). **negative:** `unit/verify` [`TestValidator_MandatoryField`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L941). **{partial}:** tested "the leaf MUST exist"; gap "If no such ancestor exists in the schema tree"; internal/component/config/validate_sections.go::ValidateCustomSections is the boundary: Tested covers a mandatory leaf whose ancestors are all non-presence containers, required whenever its top-level section is present in the config (bgp/router-id, bgp/session/asn/local, once the bgp section holds a peer or a group); Gap is the same leaf when the whole top-level section is absent, which Ze does not require, because its top-level sections are non-presence containers that stand for an enabled feature and requiring their leaves would refuse every config that omits bgp; owner-approved deviation, OWNER RULING 6 of 2026-10-12 (Thomas, "Like FRR/libyang (Recommended)"): mandatory leaves are checked only in sections present in the config, as libyang's LYD_VALIDATE_PRESENT ("Validate only modules whose data actually exist") does when FRR sets it in nb_candidate_validate_yang (lib/northbound.c) and yang_parse_data (lib/yang.c); Gap also holds bgp/router-id and bgp/session/asn/local absent at the bgp level while every BGP session carries the value itself or from its group, which bgpMandatoryFailures counts as present through EverySessionCarries: a second owner-approved deviation, ruling of 2026-10-12 (Thomas, "yes enforce", spec AC-2); that ruling binds only once a session exists: a bgp section with no peer and no group is accepted and does nothing, so EverySessionCarries counts both leaves as present there (Thomas, 2026-10-16, spec AC-2 RULING 7); a deviation is never counted conformant; plan/release/fixes/spec-config-yang-when-unique-choice.md. **Partial test coverage:** Tests and fault test records cover only the part marked Tested; they do not verify the whole requirement. partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Re-judged 2026-12-30 (independent auditor, authored none of the change). Re-read RFC 7950 Section 7.6.5, all seven tagged covers, and all cited producers at HEAD. Tested "the leaf MUST exist". Gap "If no such ancestor exists in the schema tree". Producer internal/component/config/validate_sections.go::ValidateCustomSections. Since the prior audit, validateCustomSectionsSchema added network to validatedSections and skips ErrTypeMissing under isInstanceBGPMandatoryPath so bgpMandatoryFailures owns named-instance BGP mandatory checks without duplicates, and bgpMandatoryFailures now iterates BGPBlocks(tree) across top-level bgp and named network instances (requiring an explicit router-id on each named instance bgp block while keeping top-level bgp identical via ValidateTreeAllModules and EverySessionCarries). ValidateCustomSections and EverySessionCarries are unchanged. Tested scope holds: all four audit questions pass within Tested across TestRFC7950MandatoryWithNoQualifyingAncestor, TestRFC7950MandatoryRefusesBGPConfig, TestValidator_MandatoryField, and TestValidateTree_MandatoryMissing, asserting exact missing paths and set-command fixes in both polarities with verified mutant discrimination records. Gap stands: an absent top-level section is skipped (sectionData returns written=false and BGPBlocks yields no top-level block), and EverySessionCarries still excuses top-level bgp/router-id and bgp/session/asn/local when every session carries them or when bgp holds no peer and no group. Partial stands and earns zero whole-requirement credit. |
 | `RFC7950-7.6.5-2` | Otherwise, if this ancestor is a case node, the leaf MUST exist if any node from the case exists in the data tree. (§7.6.5) | MUST | 7.6.5 | **positive:** `unit/verify` [`TestRFC7950MandatoryNotRequiredForAbsentCase`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_case_test.go#L111). **negative:** `unit/verify` [`TestRFC7950MandatoryRequiredWhenCaseExists`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_case_test.go#L69). **negative:** `functional/verify` [`iface-tunnel-invalid-gre-no-remote.ci`](https://github.com/ze-software/ze/blob/main/test/parse/iface-tunnel-invalid-gre-no-remote.ci#L16) |
 | `RFC7950-7.6.5-3` | Otherwise, the leaf MUST exist if the ancestor node exists in the data tree. (§7.6.5) | MUST | 7.6.5 | **positive:** `unit/verify` [`TestRFC7950MandatoryOutsideValidatedSections`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_mandatory_sections_test.go#L34). **positive:** `unit/verify` [`TestRFC7950MandatoryRequiredWhenAncestorExists`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L105). **negative:** `unit/verify` [`TestRFC7950MandatoryOutsideValidatedSections`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_mandatory_sections_test.go#L33). **negative:** `unit/verify` [`TestRFC7950MandatoryRequiredWhenAncestorExists`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L104) |
 | `RFC7950-7.5.3-1` | All such constraints MUST evaluate to "true" for the data to be valid. (§7.5.3) | MUST | 7.5.3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze evaluates no must statement: goyang parses it and evaluates no XPath, and ze checks cross-field constraints with Go ze:validate functions (internal/component/config/yang/validator_registry.go) instead; ze's own modules carry none, but a plugin may register a YANG module of its own (SetSchema in pkg/plugin) and nothing refuses or enforces a must statement in it; full YANG coverage runs after the first release |
@@ -328,11 +328,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestISISAuthAlgorithmEnumAcceptsAll`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_isis_auth_algorithm_enum_test.go#L81) | unit/verify | not verified |
-| negative | [`TestRadiusAuthMethodEnum`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_radius_auth_method_enum_test.go#L64) | unit/verify | revert, verified |
+| negative | [`TestRadiusAuthMethodEnum`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_radius_auth_method_enum_test.go#L64) | unit/verify | mutant, verified |
 | negative | [`TestValidateTree_AddPathDirectionEnum`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L617) | unit/verify | not verified |
 | negative | [`TestValidateTree_FamilyModeEnum`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L551) | unit/verify | not verified |
 | positive | [`TestISISAuthAlgorithmEnumAcceptsAll`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_isis_auth_algorithm_enum_test.go#L64) | unit/verify | not verified |
-| positive | [`TestRadiusAuthMethodEnum`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_radius_auth_method_enum_test.go#L53) | unit/verify | revert, verified |
+| positive | [`TestRadiusAuthMethodEnum`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_radius_auth_method_enum_test.go#L53) | unit/verify | mutant, verified |
 | positive | [`TestValidateTree_AddPathDirectionEnum`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L616) | unit/verify | not verified |
 | positive | [`TestValidateTree_FamilyModeEnum`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L550) | unit/verify | not verified |
 
@@ -344,9 +344,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestValidateTree_UnionViolation`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L364) | unit/verify | revert, verified |
-| positive | [`TestRFC7950UnionAcceptsEveryMemberType`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_union_test.go#L32) | unit/verify | revert, verified |
-| positive | [`TestValidateTree_ValidConfig`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L44) | unit/verify | revert, verified |
+| negative | [`TestValidateTree_UnionViolation`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L364) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950UnionAcceptsEveryMemberType`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_union_test.go#L32) | unit/verify | mutant, verified |
+| positive | [`TestValidateTree_ValidConfig`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L44) | unit/verify | mutant, verified |
 
 ### [`RFC7950-7.6.5-1`](#rfc7950-7.6.5-1)
 
@@ -354,17 +354,17 @@ If "mandatory" is "true", the behavior of the constraint depends on the type of 
 
 Records cover only part of this requirement: tested "the leaf MUST exist"; gap "If no such ancestor exists in the schema tree"; internal/component/config/validate_sections.go::ValidateCustomSections is the boundary: Tested covers a mandatory leaf whose ancestors are all non-presence containers, required whenever its top-level section is present in the config (bgp/router-id, bgp/session/asn/local, once the bgp section holds a peer or a group); Gap is the same leaf when the whole top-level section is absent, which Ze does not require, because its top-level sections are non-presence containers that stand for an enabled feature and requiring their leaves would refuse every config that omits bgp; owner-approved deviation, OWNER RULING 6 of 2026-10-12 (Thomas, "Like FRR/libyang (Recommended)"): mandatory leaves are checked only in sections present in the config, as libyang's LYD_VALIDATE_PRESENT ("Validate only modules whose data actually exist") does when FRR sets it in nb_candidate_validate_yang (lib/northbound.c) and yang_parse_data (lib/yang.c); Gap also holds bgp/router-id and bgp/session/asn/local absent at the bgp level while every BGP session carries the value itself or from its group, which bgpMandatoryFailures counts as present through EverySessionCarries: a second owner-approved deviation, ruling of 2026-10-12 (Thomas, "yes enforce", spec AC-2); that ruling binds only once a session exists: a bgp section with no peer and no group is accepted and does nothing, so EverySessionCarries counts both leaves as present there (Thomas, 2026-10-16, spec AC-2 RULING 7); a deviation is never counted conformant; plan/release/fixes/spec-config-yang-when-unique-choice.md; they do not verify the whole requirement.
 
-Audit verdict: partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), stale-unit: internal/component/config/validate_mandatory_bgp.go::bgpMandatoryFailures, internal/component/config/validate_sections.go::validateCustomSectionsSchema moved. Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 7950 Section 7.6.5 and the changed producers at HEAD. ValidateCustomSections now calls validateCustomSectionsSchema(tree, nil); that walk reads each validated section through sectionData (the fields of a container, or the entries of a top-level list such as routing-table) instead of GetContainer, adds `routing` to validatedSections, hands the plugin-map snapshot to referenceFailures with a left-out hook, and on a clean walk runs ValidateProjections for queried external plugins. mandatoryFailures walks a top-level list entry by entry, the entry being the ancestor node. Tested scope unchanged: a mandatory leaf under non-presence containers is required whenever its top-level section is written, and bgpMandatoryFailures and EverySessionCarries are unchanged. Gap unchanged: sectionData answers written=false for an absent section and the walk skips it, so the leaf is still not required when no ancestor exists in the data tree. Partial stands and earns no whole-requirement credit. Earlier judgement follows. Rejudged against RFC 7950 Section 7.6.5. Tested "the leaf MUST exist". Gap "If no such ancestor exists in the schema tree". Producer internal/component/config/validate_sections.go::ValidateCustomSections. It delegates to validateCustomSectionsSchema, which still walks present sections, checks mandatory leaves and calls bgpMandatoryFailures. The direct validator asserts the exact missing path below an absent non-presence container and clears the refusal when the leaf is supplied. The paired LoadConfig cases isolate missing local ASN or router ID with a real peer present and accept the otherwise identical complete input. The absent top-level section and BGP session inheritance exceptions remain the declared deviations. Partial evidence earns no whole-requirement credit.
+Audit verdict: partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Re-judged 2026-12-30 (independent auditor, authored none of the change). Re-read RFC 7950 Section 7.6.5, all seven tagged covers, and all cited producers at HEAD. Tested "the leaf MUST exist". Gap "If no such ancestor exists in the schema tree". Producer internal/component/config/validate_sections.go::ValidateCustomSections. Since the prior audit, validateCustomSectionsSchema added network to validatedSections and skips ErrTypeMissing under isInstanceBGPMandatoryPath so bgpMandatoryFailures owns named-instance BGP mandatory checks without duplicates, and bgpMandatoryFailures now iterates BGPBlocks(tree) across top-level bgp and named network instances (requiring an explicit router-id on each named instance bgp block while keeping top-level bgp identical via ValidateTreeAllModules and EverySessionCarries). ValidateCustomSections and EverySessionCarries are unchanged. Tested scope holds: all four audit questions pass within Tested across TestRFC7950MandatoryWithNoQualifyingAncestor, TestRFC7950MandatoryRefusesBGPConfig, TestValidator_MandatoryField, and TestValidateTree_MandatoryMissing, asserting exact missing paths and set-command fixes in both polarities with verified mutant discrimination records. Gap stands: an absent top-level section is skipped (sectionData returns written=false and BGPBlocks yields no top-level block), and EverySessionCarries still excuses top-level bgp/router-id and bgp/session/asn/local when every session carries them or when bgp holds no peer and no group. Partial stands and earns zero whole-requirement credit.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7950MandatoryRefusesBGPConfig`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_mandatory_bgp_test.go#L31) | unit/verify | revert, verified |
-| negative | [`TestValidateTree_MandatoryMissing`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L336) | unit/verify | revert, verified |
-| negative | [`TestValidator_MandatoryField`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L941) | unit/verify | revert, verified |
-| negative | [`TestRFC7950MandatoryWithNoQualifyingAncestor`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L69) | unit/verify | revert, verified |
-| positive | [`TestRFC7950MandatoryRefusesBGPConfig`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_mandatory_bgp_test.go#L32) | unit/verify | revert, verified |
-| positive | [`TestValidator_MandatoryField`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L940) | unit/verify | revert, verified |
-| positive | [`TestRFC7950MandatoryWithNoQualifyingAncestor`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L70) | unit/verify | revert, verified |
+| negative | [`TestRFC7950MandatoryRefusesBGPConfig`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_mandatory_bgp_test.go#L31) | unit/verify | mutant, verified |
+| negative | [`TestValidateTree_MandatoryMissing`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L336) | unit/verify | mutant, verified |
+| negative | [`TestValidator_MandatoryField`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L941) | unit/verify | mutant, verified |
+| negative | [`TestRFC7950MandatoryWithNoQualifyingAncestor`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L69) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950MandatoryRefusesBGPConfig`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_mandatory_bgp_test.go#L32) | unit/verify | mutant, verified |
+| positive | [`TestValidator_MandatoryField`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L940) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950MandatoryWithNoQualifyingAncestor`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L70) | unit/verify | mutant, verified |
 
 ### [`RFC7950-7.6.5-2`](#rfc7950-7.6.5-2)
 
@@ -374,9 +374,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7950MandatoryRequiredWhenCaseExists`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_case_test.go#L69) | unit/verify | revert, verified |
+| negative | [`TestRFC7950MandatoryRequiredWhenCaseExists`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_case_test.go#L69) | unit/verify | mutant, verified |
 | negative | [`iface-tunnel-invalid-gre-no-remote.ci`](https://github.com/ze-software/ze/blob/main/test/parse/iface-tunnel-invalid-gre-no-remote.ci#L16) | functional/verify | mutant, verified |
-| positive | [`TestRFC7950MandatoryNotRequiredForAbsentCase`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_case_test.go#L111) | unit/verify | revert, verified |
+| positive | [`TestRFC7950MandatoryNotRequiredForAbsentCase`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_case_test.go#L111) | unit/verify | mutant, verified |
 
 ### [`RFC7950-7.6.5-3`](#rfc7950-7.6.5-3)
 
@@ -386,10 +386,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7950MandatoryOutsideValidatedSections`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_mandatory_sections_test.go#L33) | unit/verify | revert, verified |
-| negative | [`TestRFC7950MandatoryRequiredWhenAncestorExists`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L104) | unit/verify | revert, verified |
-| positive | [`TestRFC7950MandatoryOutsideValidatedSections`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_mandatory_sections_test.go#L34) | unit/verify | revert, verified |
-| positive | [`TestRFC7950MandatoryRequiredWhenAncestorExists`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L105) | unit/verify | revert, verified |
+| negative | [`TestRFC7950MandatoryOutsideValidatedSections`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_mandatory_sections_test.go#L33) | unit/verify | mutant, verified |
+| negative | [`TestRFC7950MandatoryRequiredWhenAncestorExists`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L104) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950MandatoryOutsideValidatedSections`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_mandatory_sections_test.go#L34) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950MandatoryRequiredWhenAncestorExists`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L105) | unit/verify | mutant, verified |
 
 ### [`RFC7950-7.5.3-1`](#rfc7950-7.5.3-1)
 
@@ -551,22 +551,22 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. all 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7950DerivedTypeMustReplaceAnInvalidatedDefault`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go#L60) | unit/verify | revert, verified |
-| negative | [`TestRFC7950DefaultInvalidForType`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_test.go#L48) | unit/verify | revert, verified |
-| positive | [`TestRFC7950DerivedTypeInheritsOrReplacesTheDefault`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go#L41) | unit/verify | revert, verified |
-| positive | [`TestRFC7950DefaultValidForType`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_test.go#L33) | unit/verify | revert, verified |
+| negative | [`TestRFC7950DerivedTypeMustReplaceAnInvalidatedDefault`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go#L60) | unit/verify | mutant, verified |
+| negative | [`TestRFC7950DefaultInvalidForType`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_test.go#L48) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950DerivedTypeInheritsOrReplacesTheDefault`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go#L41) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950DefaultValidForType`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_test.go#L33) | unit/verify | mutant, verified |
 
 ### [`RFC7950-7.6.1-1`](#rfc7950-7.6.1-1)
 
 The usage of the default value depends on the leaf's closest ancestor node in the schema tree that is not a non-presence container (see Section 7.5.1): o If no such ancestor exists in the schema tree, the default value MUST be used. (§7.6.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/config/rfc7950_schema_defaults_test.go::TestApplyDefaults_NonPresenceContainer moved. Both halves of the no-ancestor branch are now tagged: TestRFC7950LeafDefaultUsedWhenAbsent (top-level leaf gets its default) and TestApplyDefaults_NonPresenceContainer (a leaf whose only ancestor is a non-presence container absent from the data: ApplyDefaults creates the container and fills 90/120, both values asserted). Negative TestRFC7950LeafDefaultNotUsedWhenSet (a set value keeps its value) is valid. Observed-red records: applyChildDefault for both RFC units, applyContainerDefault for the non-presence unit.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Both halves of the no-ancestor branch are now tagged: TestRFC7950LeafDefaultUsedWhenAbsent (top-level leaf gets its default) and TestApplyDefaults_NonPresenceContainer (a leaf whose only ancestor is a non-presence container absent from the data: ApplyDefaults creates the container and fills 90/120, both values asserted). Negative TestRFC7950LeafDefaultNotUsedWhenSet (a set value keeps its value) is valid. Observed-red records: applyChildDefault for both RFC units, applyContainerDefault for the non-presence unit.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7950LeafDefaultNotUsedWhenSet`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_leaf_default_test.go#L42) | unit/verify | revert, verified |
-| positive | [`TestRFC7950LeafDefaultUsedWhenAbsent`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_leaf_default_test.go#L14) | unit/verify | revert, verified |
-| positive | [`TestApplyDefaults_NonPresenceContainer`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_schema_defaults_test.go#L38) | unit/verify | revert, verified |
+| negative | [`TestRFC7950LeafDefaultNotUsedWhenSet`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_leaf_default_test.go#L42) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950LeafDefaultUsedWhenAbsent`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_leaf_default_test.go#L14) | unit/verify | mutant, verified |
+| positive | [`TestApplyDefaults_NonPresenceContainer`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_schema_defaults_test.go#L38) | unit/verify | mutant, verified |
 
 ### [`RFC7950-7.6.1-2`](#rfc7950-7.6.1-2)
 
@@ -588,7 +588,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. §7.
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC7950LeafDefaultFollowsItsAncestor`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_leaf_default_test.go#L70) | unit/verify | mutant, verified |
-| positive | [`TestRFC7950LeafDefaultFollowsItsAncestor`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_leaf_default_test.go#L69) | unit/verify | revert, verified |
+| positive | [`TestRFC7950LeafDefaultFollowsItsAncestor`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_leaf_default_test.go#L69) | unit/verify | mutant, verified |
 
 ### [`RFC7950-7.6.1-4`](#rfc7950-7.6.1-4)
 
@@ -619,12 +619,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. all 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7950DefaultNotAnIfFeatureEnum`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go#L75) | unit/verify | revert, verified |
-| negative | [`TestRFC7950DefaultNotAnIfFeatureMemberBitOrTypedef`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go#L93) | unit/verify | revert, verified |
-| negative | [`TestRFC7950DefaultInvalidForType`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_test.go#L49) | unit/verify | revert, verified |
-| positive | [`TestRFC7950DefaultNotAnIfFeatureEnum`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go#L76) | unit/verify | revert, verified |
-| positive | [`TestRFC7950DefaultNotAnIfFeatureMemberBitOrTypedef`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go#L94) | unit/verify | revert, verified |
-| positive | [`TestRFC7950DefaultValidForType`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_test.go#L34) | unit/verify | revert, verified |
+| negative | [`TestRFC7950DefaultNotAnIfFeatureEnum`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go#L75) | unit/verify | mutant, verified |
+| negative | [`TestRFC7950DefaultNotAnIfFeatureMemberBitOrTypedef`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go#L93) | unit/verify | mutant, verified |
+| negative | [`TestRFC7950DefaultInvalidForType`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_test.go#L49) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950DefaultNotAnIfFeatureEnum`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go#L76) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950DefaultNotAnIfFeatureMemberBitOrTypedef`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go#L94) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950DefaultValidForType`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_test.go#L34) | unit/verify | mutant, verified |
 
 ### [`RFC7950-7.7-1`](#rfc7950-7.7-1)
 
@@ -650,8 +650,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7950DefaultInvalidForType`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_test.go#L50) | unit/verify | revert, verified |
-| positive | [`TestRFC7950DefaultValidForType`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_test.go#L35) | unit/verify | revert, verified |
+| negative | [`TestRFC7950DefaultInvalidForType`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_test.go#L50) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950DefaultValidForType`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_test.go#L35) | unit/verify | mutant, verified |
 
 ### [`RFC7950-7.7.5-1`](#rfc7950-7.7.5-1)
 
@@ -661,8 +661,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7950MinElementsViolated`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_test.go#L67) | unit/verify | revert, verified |
-| positive | [`TestRFC7950MinElementsMet`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_test.go#L48) | unit/verify | revert, verified |
+| negative | [`TestRFC7950MinElementsViolated`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_test.go#L67) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950MinElementsMet`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_test.go#L48) | unit/verify | mutant, verified |
 
 ### [`RFC7950-7.8.2-1`](#rfc7950-7.8.2-1)
 
@@ -706,8 +706,8 @@ Audit verdict: partial (the tests enforce only the declared tested scope; the wh
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMandatoryChoiceSatisfiedByACaseNode`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L150) | unit/verify | revert, verified |
-| positive | [`TestMandatoryChoiceSatisfiedByACaseNode`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L151) | unit/verify | revert, verified |
+| negative | [`TestMandatoryChoiceSatisfiedByACaseNode`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L150) | unit/verify | mutant, verified |
+| positive | [`TestMandatoryChoiceSatisfiedByACaseNode`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L151) | unit/verify | mutant, verified |
 
 ### [`RFC7950-7.12-1`](#rfc7950-7.12-1)
 
@@ -843,7 +843,7 @@ No test carries RFC7950-7.21.5-1, so there is no linked test.
 
 These constraints are enforced in different ways, depending on what type of data the statement defines. o If the constraint is defined on configuration data, it MUST be true in a valid configuration data tree. o If the constraint is defined on state data, it MUST be true in a valid state data tree. o If the constraint is defined on notification content, it MUST be true in any notification data tree. o If the constraint is defined on RPC or action input parameters, it MUST be true in an invocation of the RPC or action operation. o If the constraint is defined on RPC or action output parameters, it MUST be true in the RPC or action reply. (§8.1)
 
-Audit verdict: unimplemented (no code path enforces the requirement), fresh. Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 7950 Section 8.1 and walkTree at HEAD. The list branch of walkTree moved into walkList (the same per-entry key validation, recursive walk and max-elements cardinality, an entry now reported by its written key), and ValidateTreeAllModules can start that walk at a top-level list. A search of validator*.go, validate_sections.go, cli/validator.go and cli/editor_commit.go finds no evaluation of when, unique or choice exclusivity, so the walk still cannot ensure every applicable constraint holds. Unimplemented stands. Earlier judgement follows. RFC 7950 Section 8.1 requires valid data trees to satisfy the constraints applicable to them. The compiled walk uses DataChild and checks values, keys, mandatory children and cardinality. A whole-config walk also checks instance references. The walk does not evaluate when, unique or choice exclusivity, so config validation cannot ensure every applicable constraint holds. The missing coverage and behavior remain with spec-config-yang-when-unique-choice.
+Audit verdict: unimplemented (no code path enforces the requirement), fresh. Re-judged 2026-12-30 (independent auditor, authored none of the change). Re-read RFC 7950 Section 8.1 and internal/component/config/yang/validator.go::walkTree at HEAD. Commit f8b66d9f3b only updated the unknown-key skip comment in walkTree (and removed ValidateContainer). Searching validator*.go, validate_sections.go, cli/validator.go, and cli/editor_commit.go confirms walkTree still evaluates no when, unique, must, if-feature, or choice exclusivity constraints, so valid data trees are not checked against every applicable YANG constraint. No tests are tagged. The gap stays with plan/release/fixes/spec-config-yang-when-unique-choice.md. Unimplemented stands.
 
 No test carries RFC7950-8.1-1, so there is no linked test.
 
@@ -855,19 +855,19 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestValidateTree_LengthViolation`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L415) | unit/verify | revert, verified |
-| negative | [`TestValidateTree_PatternViolation`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L314) | unit/verify | revert, verified |
-| negative | [`TestValidateTree_RangeViolation`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L173) | unit/verify | revert, verified |
-| negative | [`TestValidator_HoldTimeRange`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L898) | unit/verify | revert, verified |
-| negative | [`TestValidator_ValidatePattern`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L849) | unit/verify | revert, verified |
-| positive | [`TestValidator_HoldTimeRange`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L897) | unit/verify | revert, verified |
-| positive | [`TestValidator_ValidatePattern`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L848) | unit/verify | revert, verified |
+| negative | [`TestValidateTree_LengthViolation`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L415) | unit/verify | mutant, verified |
+| negative | [`TestValidateTree_PatternViolation`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L314) | unit/verify | mutant, verified |
+| negative | [`TestValidateTree_RangeViolation`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L173) | unit/verify | mutant, verified |
+| negative | [`TestValidator_HoldTimeRange`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L898) | unit/verify | mutant, verified |
+| negative | [`TestValidator_ValidatePattern`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L849) | unit/verify | mutant, verified |
+| positive | [`TestValidator_HoldTimeRange`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L897) | unit/verify | mutant, verified |
+| positive | [`TestValidator_ValidatePattern`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L848) | unit/verify | mutant, verified |
 
 ### [`RFC7950-8.1-4`](#rfc7950-8.1-4)
 
 All key leafs MUST be present for all list entries. o Nodes MUST be present for at most one case branch in all choices. o There MUST be no nodes tagged with "if-feature" present if the "if-feature" expression evaluates to "false" in the server. o There MUST be no nodes tagged with "when" present if the "when" condition evaluates to "false" in the data tree. The following properties are true in a valid data tree: o All "must" constraints MUST evaluate to "true". o All referential integrity constraints defined via the "path" statement MUST be satisfied. o All "unique" constraints on lists MUST be satisfied. o The "mandatory" constraint is enforced for leafs and choices, unless the node or any of its ancestors has a "when" condition or "if-feature" expression that evaluates to "false". (§8.1)
 
-Audit verdict: unimplemented (no code path enforces the requirement), fresh. Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 7950 Section 8.1 and walkTree at HEAD. The only change is that list entries are walked by the new walkList, which validates each entry's key and children and counts entries for max-elements; neither it nor walkTree counts populated cases of a choice or refuses a second one, and requireMandatoryInPresentCases is unchanged. Unimplemented stands. Earlier judgement follows. RFC 7950 Section 8.1 permits data nodes from at most one branch of a choice. The compiled validator traverses every provided data key and checks mandatory children of each populated case without counting populated cases or refusing the second case. CaseInEffect suppresses defaults with multiple populated cases but does not return a validation error. Link-time rejection of duplicate schema children checks ownership of the schema and does not reject distinct data nodes belonging to two cases of one choice. The behavior remains with spec-config-yang-when-unique-choice.
+Audit verdict: unimplemented (no code path enforces the requirement), fresh. Re-judged 2026-12-30 (independent auditor, authored none of the change). Re-read RFC 7950 Section 8.1, internal/component/config/yang/validator.go::walkTree, and internal/component/config/yang/validator_mandatory.go::requireMandatoryInPresentCases at HEAD. Only the unknown-key skip comment in walkTree changed (commit f8b66d9f3b), and requireMandatoryInPresentCases is unchanged. Neither function counts populated cases of a choice or rejects data nodes from multiple cases of one choice (CaseInEffect only suppresses defaults without error), and neither evaluates when, unique, must, or if-feature. No tests are tagged. The gap stays with plan/release/fixes/spec-config-yang-when-unique-choice.md. Unimplemented stands.
 
 No test carries RFC7950-8.1-4, so there is no linked test.
 
@@ -879,11 +879,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7950ReloadRefusesAConstraintViolation`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc7950_reload_validation_test.go#L94) | unit/verify | revert, verified |
+| negative | [`TestRFC7950ReloadRefusesAConstraintViolation`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc7950_reload_validation_test.go#L94) | unit/verify | mutant, verified |
 | negative | [`TestRFC7950WebCommitRefusesAConstraintViolation`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc7950_web_commit_validation_test.go#L82) | unit/verify | revert, verified |
-| negative | [`TestRFC7950RunningDatastoreRefusesAViolationAfterParse`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_datastore_test.go#L77) | unit/verify | revert, verified |
-| positive | [`TestRFC7950ReloadInstallsAValidConfig`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc7950_reload_validation_test.go#L76) | unit/verify | revert, verified |
-| positive | [`TestRFC7950RunningDatastoreAcceptsAValidConfig`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_datastore_test.go#L33) | unit/verify | revert, verified |
+| negative | [`TestRFC7950RunningDatastoreRefusesAViolationAfterParse`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_datastore_test.go#L77) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950ReloadInstallsAValidConfig`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc7950_reload_validation_test.go#L76) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950RunningDatastoreAcceptsAValidConfig`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_datastore_test.go#L33) | unit/verify | mutant, verified |
 
 ### [`RFC7950-8.3-1`](#rfc7950-8.3-1)
 
@@ -893,11 +893,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7950WebCommitRefusesAConstraintViolation`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc7950_web_commit_validation_test.go#L81) | unit/verify | revert, verified |
-| negative | [`TestRFC7950RunningDatastoreRefusesAViolationAfterParse`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_datastore_test.go#L78) | unit/verify | revert, verified |
-| negative | [`TestRFC7950RunningDatastoreRefusesAViolationAtParse`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_datastore_test.go#L53) | unit/verify | revert, verified |
-| positive | [`TestRFC7950WebCommitWritesAValidEdit`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc7950_web_commit_validation_test.go#L58) | unit/verify | revert, verified |
-| positive | [`TestRFC7950RunningDatastoreAcceptsAValidConfig`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_datastore_test.go#L34) | unit/verify | revert, verified |
+| negative | [`TestRFC7950WebCommitRefusesAConstraintViolation`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc7950_web_commit_validation_test.go#L81) | unit/verify | mutant, verified |
+| negative | [`TestRFC7950RunningDatastoreRefusesAViolationAfterParse`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_datastore_test.go#L78) | unit/verify | mutant, verified |
+| negative | [`TestRFC7950RunningDatastoreRefusesAViolationAtParse`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_datastore_test.go#L53) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950WebCommitWritesAValidEdit`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc7950_web_commit_validation_test.go#L58) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950RunningDatastoreAcceptsAValidConfig`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_datastore_test.go#L34) | unit/verify | mutant, verified |
 
 ### [`RFC7950-8.3.1-2`](#rfc7950-8.3.1-2)
 
@@ -923,14 +923,14 @@ Audit verdict: weak (the tests pass over code that does not enforce the requirem
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7950RunningDatastoreRefusesAViolationAfterParse`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_datastore_test.go#L79) | unit/verify | revert, verified |
-| positive | [`TestRFC7950RunningDatastoreAcceptsAValidConfig`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_datastore_test.go#L35) | unit/verify | revert, verified |
+| negative | [`TestRFC7950RunningDatastoreRefusesAViolationAfterParse`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_datastore_test.go#L79) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950RunningDatastoreAcceptsAValidConfig`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_datastore_test.go#L35) | unit/verify | mutant, verified |
 
 ### [`RFC7950-8.3.3-2`](#rfc7950-8.3.3-2)
 
 If the datastore is "running" or "startup", these constraints MUST be enforced at the end of the <edit-config> or <copy-config> operation. (§8.3.3)
 
-Audit verdict: unimplemented (no code path enforces the requirement), stale-unit: internal/component/cli/validator.go::sectionErrors, internal/component/config/validate_sections.go::validateCustomSectionsSchema moved. Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 7950 Section 8.3.3 and the changed producers at HEAD. ValidateCustomSections passes a nil left-out hook; validateCustomSectionsSchema walks container and top-level list sections through sectionData and, on a clean walk, checks external plugin projections; referenceFailures takes the snapshot and the left-out hook and still runs only require-instance checks. None of them, validateStagedTree or sectionErrors evaluates when, unique or choice exclusivity at the end of a commit. The gap stays with spec-config-yang-when-unique-choice. Unimplemented stands. Earlier judgement follows. Independent re-judgment against RFC 7950 Section 8.3.3 ("If the datastore is "running" or "startup", these constraints MUST be enforced at the end of the <edit-config> or <copy-config> operation."). Re-read standards/rfc/full/rfc7950.txt Section 8.3.3, internal/component/cli/validator.go::sectionErrors, and internal/component/config/validate_sections.go::ValidateCustomSections and validateCustomSectionsSchema. Recent diffs in validator.go and validate_sections.go cover pruned activeConfig/candidateKeys addressing, coded GNMI/LG errors, and secret redaction only. None of LoadConfig, validateStagedTree, sectionErrors, or ValidateCustomSections evaluates YANG when, unique, or choice exclusivity constraints, while shipped modules declare unique. The gap under plan/release/fixes/spec-config-yang-when-unique-choice.md stands. All five guard keys retained. Verdict unchanged: unimplemented.
+Audit verdict: unimplemented (no code path enforces the requirement), fresh. Re-judged 2026-12-30 (independent auditor, authored none of the change). Re-read RFC 7950 Section 8.3.3 and all five cited producers at HEAD. validateStagedTree, ValidateCustomSections, and referenceFailures are unchanged in body; sectionErrors extracted LG diagnostic formatting into findingText (commit dc637b4cbf); validateCustomSectionsSchema added network to validatedSections and skips isInstanceBGPMandatoryPath mandatory errors so bgpMandatoryFailures owns them without duplicates (commits 211ef27576, 0e10f94624). None of LoadConfig, validateStagedTree, sectionErrors, ValidateCustomSections, validateCustomSectionsSchema, or referenceFailures evaluates when, unique, or choice exclusivity, while shipped modules (ze-iface-conf.yang, ze-bgp-conf.yang, ze-healthcheck-conf.yang) declare unique. No tests are tagged. The gap stays with plan/release/fixes/spec-config-yang-when-unique-choice.md. Unimplemented stands.
 
 No test carries RFC7950-8.3.3-2, so there is no linked test.
 
@@ -942,20 +942,20 @@ Audit verdict: weak (the tests pass over code that does not enforce the requirem
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7950IntegerModuleDefaultMalformedNotation`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_integer_default_test.go#L88) | unit/verify | revert, verified |
-| negative | [`TestRFC7950LeafrefLexical`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L146) | unit/verify | revert, verified |
-| negative | [`TestRFC7950InstanceIdentifierLeafListPredicateAbsent`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L450) | unit/verify | revert, verified |
-| negative | [`TestRFC7950Decimal64Refused`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_decimal64_test.go#L57) | unit/verify | revert, verified |
-| negative | [`TestRFC7950BinaryRefused`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_lexical_test.go#L65) | unit/verify | revert, verified |
-| negative | [`TestRFC7950BitsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_lexical_test.go#L91) | unit/verify | revert, verified |
-| positive | [`TestRFC7950IntegerModuleDefaultHexAndOctal`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_integer_default_test.go#L39) | unit/verify | revert, verified |
-| positive | [`TestRFC7950ReferenceTypesLoad`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L77) | unit/verify | revert, verified |
-| positive | [`TestRFC7950InstanceIdentifierLeafListPredicate`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L438) | unit/verify | revert, verified |
-| positive | [`TestRFC7950UnionDefaultLeafrefMember`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L157) | unit/verify | revert, verified |
-| positive | [`TestRFC7950Decimal64Accepted`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_decimal64_test.go#L42) | unit/verify | revert, verified |
-| positive | [`TestRFC7950IntegerSignedLexicalForms`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_integer_test.go#L15) | unit/verify | revert, verified |
-| positive | [`TestRFC7950BinaryAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_lexical_test.go#L51) | unit/verify | revert, verified |
-| positive | [`TestRFC7950BitsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_lexical_test.go#L78) | unit/verify | revert, verified |
+| negative | [`TestRFC7950IntegerModuleDefaultMalformedNotation`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_integer_default_test.go#L88) | unit/verify | mutant, verified |
+| negative | [`TestRFC7950LeafrefLexical`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L146) | unit/verify | mutant, verified |
+| negative | [`TestRFC7950InstanceIdentifierLeafListPredicateAbsent`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L450) | unit/verify | mutant, verified |
+| negative | [`TestRFC7950Decimal64Refused`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_decimal64_test.go#L57) | unit/verify | mutant, verified |
+| negative | [`TestRFC7950BinaryRefused`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_lexical_test.go#L65) | unit/verify | mutant, verified |
+| negative | [`TestRFC7950BitsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_lexical_test.go#L91) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950IntegerModuleDefaultHexAndOctal`](https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_integer_default_test.go#L39) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950ReferenceTypesLoad`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L77) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950InstanceIdentifierLeafListPredicate`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L438) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950UnionDefaultLeafrefMember`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L157) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950Decimal64Accepted`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_decimal64_test.go#L42) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950IntegerSignedLexicalForms`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_integer_test.go#L15) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950BinaryAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_lexical_test.go#L51) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950BitsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_lexical_test.go#L78) | unit/verify | mutant, verified |
 
 ### [`RFC7950-9.2.4-2`](#rfc7950-9.2.4-2)
 
@@ -973,8 +973,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7950Decimal64Refused`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_decimal64_test.go#L58) | unit/verify | revert, verified |
-| positive | [`TestRFC7950Decimal64Accepted`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_decimal64_test.go#L43) | unit/verify | revert, verified |
+| negative | [`TestRFC7950Decimal64Refused`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_decimal64_test.go#L58) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950Decimal64Accepted`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_decimal64_test.go#L43) | unit/verify | mutant, verified |
 
 ### [`RFC7950-9.3.4-1`](#rfc7950-9.3.4-1)
 
@@ -1010,8 +1010,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7950BooleanNotLowercaseRefused`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_test.go#L104) | unit/verify | revert, verified |
-| positive | [`TestRFC7950BooleanLowercaseAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_test.go#L93) | unit/verify | revert, verified |
+| negative | [`TestRFC7950BooleanNotLowercaseRefused`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_test.go#L104) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950BooleanLowercaseAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_test.go#L93) | unit/verify | mutant, verified |
 
 ### [`RFC7950-9.6.4-1`](#rfc7950-9.6.4-1)
 
@@ -1083,13 +1083,13 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7950LeafrefConfigAndLoop`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L190) | unit/verify | revert, verified |
-| negative | [`TestRFC7950LeafrefInstanceRefused`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L100) | unit/verify | revert, verified |
-| negative | [`TestRFC7950LeafrefDefaultNotInUse`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L77) | unit/verify | revert, verified |
-| negative | [`TestRFC7950LeafrefUnionLoop`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L183) | unit/verify | revert, verified |
-| positive | [`TestRFC7950LeafrefPredicateCanonicalValue`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_canonical_test.go#L98) | unit/verify | revert, verified |
-| positive | [`TestRFC7950LeafrefValueAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L85) | unit/verify | revert, verified |
-| positive | [`TestRFC7950LeafrefDefaultInUse`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L64) | unit/verify | revert, verified |
+| negative | [`TestRFC7950LeafrefConfigAndLoop`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L190) | unit/verify | mutant, verified |
+| negative | [`TestRFC7950LeafrefInstanceRefused`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L100) | unit/verify | mutant, verified |
+| negative | [`TestRFC7950LeafrefDefaultNotInUse`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L77) | unit/verify | mutant, verified |
+| negative | [`TestRFC7950LeafrefUnionLoop`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L183) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950LeafrefPredicateCanonicalValue`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_canonical_test.go#L98) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950LeafrefValueAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L85) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950LeafrefDefaultInUse`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L64) | unit/verify | mutant, verified |
 
 ### [`RFC7950-9.9.2-1`](#rfc7950-9.9.2-1)
 
@@ -1110,8 +1110,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7950LeafrefRequireInstanceMissing`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L122) | unit/verify | revert, verified |
-| positive | [`TestRFC7950LeafrefRequireInstance`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L112) | unit/verify | revert, verified |
+| negative | [`TestRFC7950LeafrefRequireInstanceMissing`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L122) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950LeafrefRequireInstance`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L112) | unit/verify | mutant, verified |
 
 ### [`RFC7950-9.10.2-1`](#rfc7950-9.10.2-1)
 
@@ -1123,8 +1123,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7950IdentityrefRefused`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L216) | unit/verify | revert, verified |
-| positive | [`TestRFC7950IdentityrefAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L205) | unit/verify | revert, verified |
+| negative | [`TestRFC7950IdentityrefRefused`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L216) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950IdentityrefAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L205) | unit/verify | mutant, verified |
 
 ### [`RFC7950-9.10.3-1`](#rfc7950-9.10.3-1)
 
@@ -1153,10 +1153,10 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7950InstanceIdentifierKeys`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L267) | unit/verify | revert, verified |
-| positive | [`TestRFC7950InstanceIdentifierCanonicalValue`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_canonical_test.go#L73) | unit/verify | revert, verified |
-| positive | [`TestRFC7950InstanceIdentifierExists`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L278) | unit/verify | revert, verified |
-| positive | [`TestRFC7950InstanceIdentifierDefaultInUse`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L88) | unit/verify | revert, verified |
+| negative | [`TestRFC7950InstanceIdentifierKeys`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L267) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950InstanceIdentifierCanonicalValue`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_canonical_test.go#L73) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950InstanceIdentifierExists`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L278) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950InstanceIdentifierDefaultInUse`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L88) | unit/verify | mutant, verified |
 
 ### [`RFC7950-11-1`](#rfc7950-11-1)
 
@@ -1201,8 +1201,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. A ty
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7950TypedefTypeMustBePresent`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_loader_clauses_test.go#L54) | unit/verify | revert, verified |
-| positive | [`TestRFC7950TypedefTypeMustBePresent`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_loader_clauses_test.go#L55) | unit/verify | revert, verified |
+| negative | [`TestRFC7950TypedefTypeMustBePresent`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_loader_clauses_test.go#L54) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950TypedefTypeMustBePresent`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_loader_clauses_test.go#L55) | unit/verify | mutant, verified |
 
 ### [`RFC7950-7.9.2-2`](#rfc7950-7.9.2-2)
 
@@ -1219,7 +1219,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. nega
 
 If the XPath expression references any node that also has associated "when" statements, those "when" expressions MUST be evaluated first. There MUST NOT be any circular dependencies among "when" expressions. (§7.21.5)
 
-Audit verdict: unimplemented (no code path enforces the requirement), fresh. Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 7950 Section 7.21.5 and walkTree at HEAD. The change moves list-entry walking into walkList; no when expression is evaluated and no when-dependency order or cycle check exists anywhere on the walk. Unimplemented stands. Earlier judgement follows. RFC 7950 Section 7.21.5 requires evaluating a referenced node's when expression first and forbids circular when dependencies. The compiled node representation can retain when argument strings, but the validator's walkTree consumes neither a when dependency ordering nor a when expression evaluator. The build-time compiler migration did not supply this behavior. The gap remains with spec-config-yang-when-unique-choice.
+Audit verdict: unimplemented (no code path enforces the requirement), fresh. Re-judged 2026-12-30 (independent auditor, authored none of the change). Re-read RFC 7950 Section 7.21.5 and internal/component/config/yang/validator.go::walkTree at HEAD. Commit f8b66d9f3b removed ValidateContainer and expanded the unknown-key skip comment in walkTree; no when expression evaluation, dependency ordering, or circular-dependency check exists in walkTree or anywhere else in the validator or compiler (model.Node.When is never consumed). No tests are tagged. The gap stays with plan/release/fixes/spec-config-yang-when-unique-choice.md. Unimplemented stands.
 
 No test carries RFC7950-7.21.5-2, so there is no linked test.
 
@@ -1231,9 +1231,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Iden
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7950IdentityrefFormat`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L289) | unit/verify | revert, verified |
-| negative | [`TestRFC7950InstanceIdentifierKeyPrefix`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L127) | unit/verify | revert, verified |
-| positive | [`TestRFC7950InstanceIdentifierLexical`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L249) | unit/verify | revert, verified |
+| negative | [`TestRFC7950IdentityrefFormat`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L289) | unit/verify | mutant, verified |
+| negative | [`TestRFC7950InstanceIdentifierKeyPrefix`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L127) | unit/verify | mutant, verified |
+| positive | [`TestRFC7950InstanceIdentifierLexical`](https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L249) | unit/verify | mutant, verified |
 
 ### [`RFC7950-9.4.4-2`](#rfc7950-9.4.4-2)
 

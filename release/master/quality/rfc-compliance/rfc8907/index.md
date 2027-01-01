@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 3 | of 56 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 56 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 56 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 117 | 117 of 152 tests linked to requirements, 35 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
+| Tests shown to detect a fault | 117 | 117 of 151 tests linked to requirements, 34 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
 
 ### Negative
 
@@ -77,8 +77,8 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Declared gaps a test demonstrates | 0 |
 | Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 152 |
-| Tests linked to requirements | 152 |
+| Test tags | 151 |
+| Tests linked to requirements | 151 |
 | Recorded audit verdicts | 48 |
 | Fault test records | 117 |
 | Summary | `standards/rfc/short/rfc8907.md` |
@@ -199,7 +199,7 @@ Source: [data/rfc/rfc8907.json](../../../../../data/rfc/rfc8907.json).
 | `RFC8907-5.4.2.6-2` | It MUST NOT be set to this value when requesting any other operation. (§5.4.2.6, Enable Requests) | MUST NOT | 5.4.2.6 | **positive:** `unit/verify` [`TestRFC8907LoginStartCarriesLoginService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L97). **positive:** `unit/verify` [`TestRFC8907PAPLoginOnWireCarriesLoginService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L453). **negative:** `unit/verify` [`TestRFC8907LoginStartNeverCarriesEnableService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L105). **negative:** `unit/verify` [`TestRFC8907NoRequestCarriesEnableService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L458) |
 | `RFC8907-5.4.3-1` | If a client does not implement the TAC_PLUS_AUTHEN_STATUS_RESTART option, then it MUST process the response as if the status was TAC_PLUS_AUTHEN_STATUS_FAIL. (§5.4.3, Aborting an Authentication Session) | MUST | 5.4.3 | **positive:** `unit/verify` [`TestRFC8907RestartIsProcessedAsFail`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L75). **negative:** `unit/verify` [`TestRFC8907ErrorIsNotProcessedAsFail`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L84) |
 | `RFC8907-6.1-1` | The user_len MUST indicate the length of the user field, in bytes. (§6.1, The Authorization REQUEST Packet Body) | MUST | 6.1 | **positive:** `unit/verify` [`TestRFC8907AuthorRequestUserLenMatchesUser`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L114). **positive:** `unit/verify` [`TestRFC8907AuthorUserLenCountsBytes`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L179). **negative:** `unit/verify` [`TestRFC8907AuthorRequestRefusesUserItCannotMeasure`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L125). **negative:** `unit/verify` [`TestRFC8907AuthorUserLenRefusesRuneCount`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L190) |
-| `RFC8907-6.1-2` | An argument name MUST NOT contain either of the separators. (§6.1, The Authorization REQUEST Packet Body) | MUST NOT | 6.1 | **positive:** `unit/verify` [`TestRFC8907ArgumentNamesCarryNoSeparator`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L141). **negative:** `unit/verify` [`TestRFC8907ArgumentValueKeepsSeparatorOutOfName`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L151) |
+| `RFC8907-6.1-2` | An argument name MUST NOT contain either of the separators. (§6.1, The Authorization REQUEST Packet Body) | MUST NOT | 6.1 | **positive:** `unit/verify` [`TestRFC8907ArgumentNamesCarryNoSeparator`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L141). **negative:** `unit/verify` [`TestRFC8907ArgumentValueKeepsSeparatorOutOfName`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L153) |
 | `RFC8907-6.2-1` | If the status equals TAC_PLUS_AUTHOR_STATUS_PASS_ADD, then the arguments specified in the request are authorized and the arguments in the response MUST be applied according to the rules described above. (§6.2, The Authorization REPLY Packet Body) | MUST | 6.2 | **positive:** `unit/verify` [`TestRFC8907PassAddRetainsCommand`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_authorization_test.go#L90). **positive:** `unit/verify` [`TestRFC8907SessionPrivilegeApplied`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_authorization_test.go#L170). **negative:** `unit/verify` [`TestRFC8907PassAddCannotIgnoreCommandExtension`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_authorization_test.go#L98) |
 | `RFC8907-6.2-2` | If the status equals TAC_PLUS_AUTHOR_STATUS_PASS_REPL, then the client MUST use the authorization argument-value pairs (if any) in the response instead of the authorization argument- value pairs from the request. (§6.2, The Authorization REPLY Packet Body) | MUST | 6.2 | **positive:** `unit/verify` [`TestRFC8907PassReplPreservesExactCommand`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_authorization_test.go#L109). **positive:** `unit/verify` [`TestRFC8907SessionReplacementMapsZero`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_authorization_test.go#L201). **negative:** `unit/verify` [`TestRFC8907IncompleteSessionReplacementDenied`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_authorization_test.go#L224). **negative:** `unit/verify` [`TestRFC8907PassReplCannotAuthorizeOriginalCommand`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_authorization_test.go#L119) |
 | `RFC8907-6.2-3` | If the status equals TAC_PLUS_AUTHOR_STATUS_FAIL, then the requested authorization MUST be denied. (§6.2, The Authorization REPLY Packet Body) | MUST | 6.2 | **positive:** `unit/verify` [`TestRFC8907AuthorizationFailDenies`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L113). **negative:** `unit/verify` [`TestRFC8907AuthorizationPassAddIsNotDenied`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L121) |
@@ -207,16 +207,16 @@ Source: [data/rfc/rfc8907.json](../../../../../data/rfc/rfc8907.json).
 | `RFC8907-8-1` | Clients MUST use these arguments when supporting the corresponding use cases. (§8, Argument-Value Pairs) | MUST | 8 | **positive:** `unit/verify` [`TestRFC8907AuthorizationRequestsUseDictionaryArguments`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L278). **positive:** `unit/verify` [`TestRFC8907CommandRecordsUseDictionaryArguments`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L87). **negative:** `unit/verify` [`TestRFC8907AuthorizationRequestsCarryNoForeignArgument`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L285). **negative:** `unit/verify` [`TestRFC8907CommandRecordsCarryNoForeignArgument`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L103) |
 | `RFC8907-8.1-1` | TACACS+ implementations MUST verify that they can accommodate the lengths of numeric arguments before attempting to process them. If the length cannot be accommodated, then the argument MUST be regarded as not handled and the logic in "Authorization" (Section 6.1) regarding the processing of arguments MUST be applied. (§8.1) | MUST | 8.1 | **positive:** `unit/verify` [`TestRFC8907OverlongOptionalPrivilegeCannotElevate`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_authorization_test.go#L192). **positive:** `unit/verify` [`TestRFC8907SessionPrivilegeApplied`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_authorization_test.go#L169). **negative:** `unit/verify` [`TestRFC8907InvalidMandatoryPrivilegeDenied`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_authorization_test.go#L179) |
 | `RFC8907-8.1-2` | Absolute date/times are specified in seconds since the epoch, 12:00am, January 1, 1970. The time zone MUST be UTC unless a time zone argument is specified. (§8.1) | MUST | 8.1 | **positive:** `unit/verify` [`TestRFC8907StartTimeIsEpochSeconds`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L116). **positive:** `unit/verify` [`TestRFC8907StopTimeIsEpochSeconds`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L344). **negative:** `unit/verify` [`TestRFC8907StartTimeIgnoresLocalZone`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L132). **negative:** `unit/verify` [`TestRFC8907StopTimeIgnoresLocalZone`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L358) |
-| `RFC8907-8.2-1` | Specifying a service argument indicates that this is a request for authorization or accounting of that service. For example: "shell", "tty-server", "connection", "system" and "firewall"; others may be chosen for the required application. This argument MUST always be included. (§8.2) | MUST | 8.2 | **positive:** `unit/verify` [`TestRFC8907EveryRequestKindLeadsWithService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L293). **positive:** `unit/verify` [`TestRFC8907ServiceArgumentAlwaysFirst`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L161). **negative:** `unit/verify` [`TestRFC8907NoRequestKindOmitsService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L306). **negative:** `unit/verify` [`TestRFC8907ServiceArgumentPresentForEmptyCommand`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L167) |
-| `RFC8907-8.2-2` | The "cmd" argument MUST be specified if service equals "shell". (§8.2, Authorization Arguments) | MUST | 8.2 | **positive:** `unit/verify` [`TestRFC8907CmdArgumentFollowsShellService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L173). **positive:** `unit/verify` [`TestRFC8907EveryShellRequestCarriesCmd`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L321). **negative:** `unit/verify` [`TestRFC8907CmdArgumentPresentForEmptyCommand`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L180). **negative:** `unit/verify` [`TestRFC8907ShellRequestNeverLacksCmd`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L334) |
+| `RFC8907-8.2-1` | Specifying a service argument indicates that this is a request for authorization or accounting of that service. For example: "shell", "tty-server", "connection", "system" and "firewall"; others may be chosen for the required application. This argument MUST always be included. (§8.2) | MUST | 8.2 | **positive:** `unit/verify` [`TestRFC8907EveryRequestKindLeadsWithService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L293). **positive:** `unit/verify` [`TestRFC8907ServiceArgumentAlwaysFirst`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L163). **negative:** `unit/verify` [`TestRFC8907NoRequestKindOmitsService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L306). **negative:** `unit/verify` [`TestRFC8907ServiceArgumentPresentForEmptyCommand`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L169) |
+| `RFC8907-8.2-2` | The "cmd" argument MUST be specified if service equals "shell". (§8.2, Authorization Arguments) | MUST | 8.2 | **positive:** `unit/verify` [`TestRFC8907CmdArgumentFollowsShellService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L175). **positive:** `unit/verify` [`TestRFC8907EveryShellRequestCarriesCmd`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L321). **negative:** `unit/verify` [`TestRFC8907CmdArgumentPresentForEmptyCommand`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L182). **negative:** `unit/verify` [`TestRFC8907ShellRequestNeverLacksCmd`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L334) |
 | `RFC8907-8.3-1` | The following arguments are defined for TACACS+ accounting only. They MUST precede any argument-value pairs that are defined in "Authorization" (Section 6). (§8.3) | MUST | 8.3 | **positive:** `unit/verify` [`TestRFC8907AccountingArgumentsPrecedeAuthorizationOnes`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L155). **negative:** `unit/verify` [`TestRFC8907NoAuthorizationArgumentPrecedesAccountingOne`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L174) |
 | `RFC8907-8.3-2` | Start and stop records for the same event MUST have matching task_id argument values. (§8.3, Accounting Arguments) | MUST | 8.3 | **positive:** `unit/verify` [`TestRFC8907StartAndStopShareTaskID`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L191). **negative:** `unit/verify` [`TestRFC8907SecondCommandCarriesOtherTaskID`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L207) |
 | `RFC8907-8.3-3` | The client MUST ensure that active task_ids are not duplicated; a client MUST NOT reuse a task_id in a start record until it has sent a stop record for that task_id. (§8.3, Accounting Arguments) | MUST NOT | 8.3 | **positive:** `unit/verify` [`TestRFC8907ActiveTaskIDsAreDistinct`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L221). **negative:** `unit/verify` [`TestRFC8907TaskIDNeverReappears`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L236) |
-| `RFC8907-8.3-4` | To support this mode of operation, TACACS+ client devices MUST be configured to send an accounting start packet for every command entered, irrespective of how the commands were authorized. (§8.3, Accounting Arguments) | MUST | 8.3 | **positive:** `unit/verify` [`TestAPIStreamSourceRunsStreamingHandler`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_api_test.go#L390). **positive:** `unit/verify` [`TestDispatcherAccountingWithoutUsername`](https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_command_test.go#L1319). **positive:** `unit/verify` [`TestInstallNoBGPAAADispatchPairsAccountingAcrossSwap`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_aaa_lifecycle_test.go#L256). **positive:** `unit/verify` [`TestRFC8907AccountingSaturationRetainsEveryStart`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accountant_test.go#L46). **positive:** `unit/verify` [`TestRFC8907PluginDispatchAccountsCommand`](https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L118). **positive:** `unit/verify` [`TestRFC8907TrustedDispatchIdentitiesReachWire`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_dispatch_wire_test.go#L184). **positive:** `unit/verify` [`TestRFC8907TypedDispatchAccountsDeniedCommand`](https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L35). **negative:** `unit/verify` [`TestAPIStreamSourceAuthorizesReadOnly`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_api_test.go#L457). **negative:** `unit/verify` [`TestDispatcherAccountsRefusedCommands`](https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_command_test.go#L1383). **negative:** `unit/verify` [`TestRFC8907AccountingRequiresDestination`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L123). **negative:** `unit/verify` [`TestRFC8907AccountingStopDrainsAcceptedStarts`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accountant_test.go#L90). **negative:** `unit/verify` [`TestRFC8907BundleRetirementWaitsForAccountingPair`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_aaa_lifecycle_test.go#L350). **negative:** `unit/verify` [`TestRFC8907OversizedCommandAccountingStillReachesWire`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_dispatch_wire_test.go#L325) |
+| `RFC8907-8.3-4` | To support this mode of operation, TACACS+ client devices MUST be configured to send an accounting start packet for every command entered, irrespective of how the commands were authorized. (§8.3, Accounting Arguments) | MUST | 8.3 | **positive:** `unit/verify` [`TestAPIStreamSourceRunsStreamingHandler`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_api_test.go#L390). **positive:** `unit/verify` [`TestDispatcherAccountingWithoutUsername`](https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_command_test.go#L1319). **positive:** `unit/verify` [`TestInstallNoBGPAAADispatchPairsAccountingAcrossSwap`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_aaa_lifecycle_test.go#L258). **positive:** `unit/verify` [`TestRFC8907AccountingSaturationRetainsEveryStart`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accountant_test.go#L46). **positive:** `unit/verify` [`TestRFC8907PluginDispatchAccountsCommand`](https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L121). **positive:** `unit/verify` [`TestRFC8907TrustedDispatchIdentitiesReachWire`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_dispatch_wire_test.go#L184). **negative:** `unit/verify` [`TestAPIStreamSourceAuthorizesReadOnly`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_api_test.go#L457). **negative:** `unit/verify` [`TestDispatcherAccountsRefusedCommands`](https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_command_test.go#L1383). **negative:** `unit/verify` [`TestRFC8907AccountingRequiresDestination`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L123). **negative:** `unit/verify` [`TestRFC8907AccountingStopDrainsAcceptedStarts`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accountant_test.go#L90). **negative:** `unit/verify` [`TestRFC8907BundleRetirementWaitsForAccountingPair`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_aaa_lifecycle_test.go#L352). **negative:** `unit/verify` [`TestRFC8907OversizedCommandAccountingStillReachesWire`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_dispatch_wire_test.go#L333) |
 | `RFC8907-8.3-5` | These "Command Accounting" packets MUST include the "service" and "cmd" arguments, and if needed, the "cmd-arg" arguments detailed in Section 8.2. (§8.3, Accounting Arguments) | MUST | 8.3 | **positive:** `unit/verify` [`TestRFC8907CommandRecordsCarryServiceCmdAndArgs`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L254). **negative:** `unit/verify` [`TestRFC8907EmptyCommandRecordStillCarriesServiceAndCmd`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L270) |
 | `RFC8907-10.5-1` | New implementations, and upgrades of current implementations, MUST implement these recommendations. (§10.5, TACACS+ Best Practices) | MUST | 10.5 | **positive:** no positive test. **negative:** no negative test. **{rollup}:** RFC8907-10.5.1-1, RFC8907-10.5.1-2, RFC8907-10.5.2-1, RFC8907-10.5.4-1; Section 10.5 makes "these recommendations" of Sections 10.5.1 to 10.5.4 mandatory for new implementations, and those four rows carry the client-side recommendations the checklist gates; the MUSTs of Sections 10.5.3 and 10.5.5 bind TACACS+ servers, a role ze does not fill. **derived:** met |
-| `RFC8907-10.5.1-1` | TACACS+ servers and clients MUST treat shared secrets as sensitive data to be managed securely, as would be expected for other sensitive data such as identity credential information. (§10.5.1, Shared Secrets) | MUST | 10.5.1 | **positive:** `unit/verify` [`TestRFC8907SharedSecretConfigBuildAndDisplay`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L37). **negative:** `unit/verify` [`TestRFC8907AccountingRedactsConfigSecretWithoutChangingExecution`](https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L92). **negative:** `unit/verify` [`TestRFC8907SharedSecretCommandRedaction`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L149). **negative:** `unit/verify` [`TestRFC8907SharedSecretDiagnosticRedaction`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L87) |
-| `RFC8907-10.5.1-2` | * TACACS+ servers and clients MUST support shared keys that are at least 32 characters long. (§10.5.1, Shared Secrets) | MUST | 10.5.1 | **positive:** `unit/verify` [`TestRFC8907LongSharedKeysAuthenticate`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L407). **positive:** `unit/verify` [`TestRFC8907SharedSecretConfigBuildAndDisplay`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L38). **negative:** `unit/verify` [`TestRFC8907SharedKeyIsNotTruncated`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L187) |
+| `RFC8907-10.5.1-1` | TACACS+ servers and clients MUST treat shared secrets as sensitive data to be managed securely, as would be expected for other sensitive data such as identity credential information. (§10.5.1, Shared Secrets) | MUST | 10.5.1 | **positive:** `unit/verify` [`TestRFC8907SharedSecretConfigBuildAndDisplay`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L37). **negative:** `unit/verify` [`TestRFC8907AccountingRedactsConfigSecretWithoutChangingExecution`](https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L95). **negative:** `unit/verify` [`TestRFC8907SharedSecretCommandRedaction`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L149). **negative:** `unit/verify` [`TestRFC8907SharedSecretDiagnosticRedaction`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L87) |
+| `RFC8907-10.5.1-2` | * TACACS+ servers and clients MUST support shared keys that are at least 32 characters long. (§10.5.1, Shared Secrets) | MUST | 10.5.1 | **positive:** `unit/verify` [`TestRFC8907LongSharedKeysAuthenticate`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L407). **positive:** `unit/verify` [`TestRFC8907SharedSecretConfigBuildAndDisplay`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L38). **negative:** `unit/verify` [`TestRFC8907SharedKeyIsNotTruncated`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L189) |
 | `RFC8907-10.5.4-1` | The cost of the flexibility is that administrators and implementers MUST ensure that the argument and value pairs shared between the clients and servers have consistent interpretation. (§10.5.4, Authorization) | MUST | 10.5.4 | **positive:** `unit/verify` [`TestRFC8907MandatoryCommandPolicyAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_authorization_test.go#L52). **positive:** `unit/verify` [`TestRFC8907SharedArgumentsKeepDefinedMeaning`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L379). **negative:** `unit/verify` [`TestRFC8907MandatoryCommandPolicyDenied`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_authorization_test.go#L63). **negative:** `unit/verify` [`TestRFC8907MandatorySessionPolicyDenied`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_authorization_test.go#L211). **negative:** `unit/verify` [`TestRFC8907SharedArgumentsNeverReinterpreted`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L393) |
 | `RFC8907-4.6-2` | A request MUST be dropped if TAC_PLUS_UNENCRYPTED_FLAG is set to true. (§4.5, Data Obfuscation; stable historical ID) | MUST | 4.5 | **positive:** no positive test. **negative:** no negative test. **{not-applicable}:** this request-receiver obligation binds a TACACS+ server. Ze implements the management AAA client, not a TACACS+ server; the client's separate obfuscation and reply-validation obligations remain applicable |
 | `RFC8907-5.1-2` | The client documentation SHOULD define the values and their meanings for this field. (§5.1) | SHOULD | 5.1 | **positive:** no positive test. **negative:** no negative test |
@@ -250,10 +250,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestTacacsClientRejectsBadResponseHeader`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_client_test.go#L245) | unit/verify | revert, verified |
-| negative | [`TestRFC8907ReplyWithOtherMajorVersionRefused`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L75) | unit/verify | revert, verified |
-| positive | [`TestTacacsClientAuthenticatePass`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_client_test.go#L146) | unit/verify | revert, verified |
-| positive | [`TestRFC8907EveryRequestCarriesMajorVersion12`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L63) | unit/verify | revert, verified |
+| negative | [`TestTacacsClientRejectsBadResponseHeader`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_client_test.go#L245) | unit/verify | mutant, verified |
+| negative | [`TestRFC8907ReplyWithOtherMajorVersionRefused`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L75) | unit/verify | mutant, verified |
+| positive | [`TestTacacsClientAuthenticatePass`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_client_test.go#L146) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907EveryRequestCarriesMajorVersion12`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L63) | unit/verify | mutant, verified |
 
 ### [`RFC8907-4-2`](#rfc8907-4-2)
 
@@ -263,10 +263,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestTacacsClientRejectsBadResponseHeader`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_client_test.go#L254) | unit/verify | revert, verified |
-| negative | [`TestRFC8907ReplyWithOddSequenceNumberRefused`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L106) | unit/verify | revert, verified |
-| positive | [`TestTacacsClientAuthenticatePass`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_client_test.go#L147) | unit/verify | revert, verified |
-| positive | [`TestRFC8907ClientSendsOddSequenceNumbers`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L94) | unit/verify | revert, verified |
+| negative | [`TestTacacsClientRejectsBadResponseHeader`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_client_test.go#L254) | unit/verify | mutant, verified |
+| negative | [`TestRFC8907ReplyWithOddSequenceNumberRefused`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L106) | unit/verify | mutant, verified |
+| positive | [`TestTacacsClientAuthenticatePass`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_client_test.go#L147) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907ClientSendsOddSequenceNumbers`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L94) | unit/verify | mutant, verified |
 
 ### [`RFC8907-4-3`](#rfc8907-4-3)
 
@@ -288,8 +288,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8907ReplyChangingSessionIDRefused`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L134) | unit/verify | mutant, verified |
-| positive | [`TestTacacsClientAuthenticatePass`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_client_test.go#L148) | unit/verify | revert, verified |
-| positive | [`TestRFC8907ReplyKeepingSessionIDAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L122) | unit/verify | revert, verified |
+| positive | [`TestTacacsClientAuthenticatePass`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_client_test.go#L148) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907ReplyKeepingSessionIDAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L122) | unit/verify | mutant, verified |
 
 ### [`RFC8907-4-5`](#rfc8907-4-5)
 
@@ -299,8 +299,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC8907LengthsAreUnsignedNetworkOrder`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L150) | unit/verify | revert, verified |
-| positive | [`TestPacketHeaderMarshalRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_packet_test.go#L15) | unit/verify | revert, verified |
+| positive | [`TestRFC8907LengthsAreUnsignedNetworkOrder`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L150) | unit/verify | mutant, verified |
+| positive | [`TestPacketHeaderMarshalRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_packet_test.go#L15) | unit/verify | mutant, verified |
 
 ### [`RFC8907-4.6-1`](#rfc8907-4.6-1)
 
@@ -310,9 +310,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907OverlongReplyComponentsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L190) | unit/verify | revert, verified |
-| negative | [`TestRFC8907TrailingReplyBytesRejected`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_validation_test.go#L239) | unit/verify | revert, verified |
-| positive | [`TestRFC8907ExactReplyLengthsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_validation_test.go#L226) | unit/verify | revert, verified |
+| negative | [`TestRFC8907OverlongReplyComponentsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L190) | unit/verify | mutant, verified |
+| negative | [`TestRFC8907TrailingReplyBytesRejected`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_validation_test.go#L239) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907ExactReplyLengthsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_validation_test.go#L226) | unit/verify | mutant, verified |
 
 ### [`RFC8907-5-1`](#rfc8907-5-1)
 
@@ -330,10 +330,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907AccountingOtherFlagsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L210) | unit/verify | revert, verified |
-| negative | [`TestRFC8907AccountingMoreFlagRefused`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_validation_test.go#L277) | unit/verify | revert, verified |
-| positive | [`TestAcctRequestMarshalStartStop`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_acct_test.go#L13) | unit/verify | revert, verified |
-| positive | [`TestRFC8907AccountingValidFlagsWritten`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L201) | unit/verify | revert, verified |
+| negative | [`TestRFC8907AccountingOtherFlagsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L210) | unit/verify | mutant, verified |
+| negative | [`TestRFC8907AccountingMoreFlagRefused`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_validation_test.go#L277) | unit/verify | mutant, verified |
+| positive | [`TestAcctRequestMarshalStartStop`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_acct_test.go#L13) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907AccountingValidFlagsWritten`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L201) | unit/verify | mutant, verified |
 
 ### [`RFC8907-7-2`](#rfc8907-7-2)
 
@@ -356,7 +356,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 |---|---|---|---|
 | positive | [`TestRFC8907ClientNeverSendsUnobfuscatedBody`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_obfuscation_test.go#L137) | unit/verify | not verified |
 | positive | [`TestPacketMarshalRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_packet_test.go#L130) | unit/verify | not verified |
-| positive | [`TestRFC8907UnencryptedModeIsNotReachableFromConfiguration`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_unencrypted_config_test.go#L93) | unit/verify | revert, verified |
+| positive | [`TestRFC8907UnencryptedModeIsNotReachableFromConfiguration`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_unencrypted_config_test.go#L93) | unit/verify | mutant, verified |
 
 ### [`RFC8907-10-2`](#rfc8907-10-2)
 
@@ -368,7 +368,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 |---|---|---|---|
 | negative | [`TestPacketMarshalNoEncryption`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_packet_test.go#L169) | unit/verify | not verified |
 | negative | [`TestRFC8907BuildRejectsMissingSecret`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L111) | unit/verify | not verified |
-| positive | [`TestRFC8907ClientNeverSendsUnobfuscatedBody`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_obfuscation_test.go#L142) | unit/verify | revert, verified |
+| positive | [`TestRFC8907ClientNeverSendsUnobfuscatedBody`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_obfuscation_test.go#L142) | unit/verify | mutant, verified |
 
 ### [`RFC8907-10.5.2-1`](#rfc8907-10.5.2-1)
 
@@ -378,10 +378,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907ObfuscationMismatchClosesAndFails`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L435) | unit/verify | revert, verified |
-| negative | [`TestRFC8907ClientRefusesUnobfuscatedReply`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_obfuscation_test.go#L198) | unit/verify | revert, verified |
-| positive | [`TestRFC8907MatchingObfuscationKeepsStatusAndConnection`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L460) | unit/verify | revert, verified |
-| positive | [`TestRFC8907ClientAcceptsObfuscatedReply`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_obfuscation_test.go#L222) | unit/verify | revert, verified |
+| negative | [`TestRFC8907ObfuscationMismatchClosesAndFails`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L435) | unit/verify | mutant, verified |
+| negative | [`TestRFC8907ClientRefusesUnobfuscatedReply`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_obfuscation_test.go#L198) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907MatchingObfuscationKeepsStatusAndConnection`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L460) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907ClientAcceptsObfuscatedReply`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_obfuscation_test.go#L222) | unit/verify | mutant, verified |
 
 ### [`RFC8907-6-1`](#rfc8907-6-1)
 
@@ -411,15 +411,15 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 All other text fields in TACACS+ MUST be treated as printable byte arrays of US-ASCII as defined by [RFC0020]. The term "printable" used here means the fields MUST exclude the "Control Characters" defined in Section 5.2 of [RFC0020]. (§3.7, Treatment of Text Strings)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-27 after the plugin/dispatch package split (eee2280166) updated TestRFC8907TrustedDispatchIdentitiesReachWire to qualify plugindispatch.NewDispatcher, plugindispatch.CommandContext, and wireCommandText() returning plugindispatch.RegisterOptions (RFC-approved; mutant discrimination record refreshed on asciiCommandValue). Blind-read RFC 8907 Section 3.7: all non-username, non-arbitrary-data text fields MUST be printable US-ASCII (0x20-0x7E) excluding RFC 20 Section 5.2 control characters. Verified all 5 tagged units in full: TestRFC8907TrustedDispatchIdentitiesReachWire dispatches 'show café' through the real dispatcher, accountant, authorizer, and TCP wire server, verifying the handler receives 'café' while every wire packet carries reversible printable ASCII ('cmd-arg=caf\u00e9') passing validateText; TestRFC8907PrintableTextInEveryField carries all 95 printable US-ASCII bytes through outgoing AuthenStart/AuthorRequest/AcctRequest and incoming AuthorResponse/AcctReply text fields; TestRFC8907PrintableTextRoundTrip round-trips printable ASCII ServerMsg and PAP password punctuation over obfuscated TCP while keeping binary AuthenReply.Data intact; negatives TestRFC8907ControlCharactersRefusedInEveryField and TestRFC8907NonPrintableTextRejected reject NUL, 0x1F, LF, DEL (0x7F), and non-ASCII bytes in every outgoing and incoming text field with clean control replies proving isolation.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2026-12-31 of the working tree, by reading; no test was run. RFC 8907 Section 3.7: every text field other than the username is printable US-ASCII and excludes the control characters of RFC 20 Section 5.2, so 0x20 to 0x7e. The one changed unit, TestRFC8907TrustedDispatchIdentitiesReachWire, swapped the plugin identity for the fleet-relay one, because a plugin's command no longer goes to a server. What it proves of this row is unchanged: `show café` dispatched under two identities gives three packets each (authorization, START, STOP), each with the exact cmd-arg caf\u00e9 and every argument inside the printable range, while the handler receives café. TestRFC8907PrintableTextInEveryField carries all printable characters unchanged through the request and reply text fields. TestRFC8907PrintableTextRoundTrip does so for a login over an obfuscated TCP exchange and leaves the binary authentication data alone. The negatives TestRFC8907ControlCharactersRefusedInEveryField and TestRFC8907NonPrintableTextRejected refuse NUL, control characters, DEL and non-ASCII bytes in those fields, with a clean control reply beside them.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907ControlCharactersRefusedInEveryField`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L91) | unit/verify | revert, verified |
-| negative | [`TestRFC8907NonPrintableTextRejected`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_validation_test.go#L130) | unit/verify | revert, verified |
-| positive | [`TestRFC8907PrintableTextInEveryField`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L63) | unit/verify | revert, verified |
+| negative | [`TestRFC8907ControlCharactersRefusedInEveryField`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L91) | unit/verify | mutant, verified |
+| negative | [`TestRFC8907NonPrintableTextRejected`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_validation_test.go#L130) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907PrintableTextInEveryField`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L63) | unit/verify | mutant, verified |
 | positive | [`TestRFC8907TrustedDispatchIdentitiesReachWire`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_dispatch_wire_test.go#L185) | unit/verify | mutant, verified |
-| positive | [`TestRFC8907PrintableTextRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_validation_test.go#L108) | unit/verify | revert, verified |
+| positive | [`TestRFC8907PrintableTextRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_validation_test.go#L108) | unit/verify | mutant, verified |
 
 ### [`RFC8907-4.1-1`](#rfc8907-4.1-1)
 
@@ -429,10 +429,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907ZeroLengthFieldsAreNotPresent`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L230) | unit/verify | revert, verified |
-| negative | [`TestRFC8907PresentZeroByteIsNotReadAsAbsent`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L67) | unit/verify | revert, verified |
-| positive | [`TestRFC8907PresentFieldsFollowZeroLengthOnes`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L214) | unit/verify | revert, verified |
-| positive | [`TestRFC8907ZeroLengthDataIsReadAsAbsent`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L59) | unit/verify | revert, verified |
+| negative | [`TestRFC8907ZeroLengthFieldsAreNotPresent`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L230) | unit/verify | mutant, verified |
+| negative | [`TestRFC8907PresentZeroByteIsNotReadAsAbsent`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L67) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907PresentFieldsFollowZeroLengthOnes`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L214) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907ZeroLengthDataIsReadAsAbsent`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L59) | unit/verify | mutant, verified |
 
 ### [`RFC8907-4.1-2`](#rfc8907-4.1-2)
 
@@ -442,8 +442,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907ReplyReusingSequenceOneIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L210) | unit/verify | revert, verified |
-| positive | [`TestRFC8907FirstPacketCarriesSequenceOne`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L194) | unit/verify | revert, verified |
+| negative | [`TestRFC8907ReplyReusingSequenceOneIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L210) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907FirstPacketCarriesSequenceOne`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L194) | unit/verify | mutant, verified |
 
 ### [`RFC8907-4.1-3`](#rfc8907-4.1-3)
 
@@ -464,8 +464,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907NoSecondPacketWithoutSingleConnect`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L240) | unit/verify | revert, verified |
-| positive | [`TestRFC8907SecondSessionReusesEstablishedConnection`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L229) | unit/verify | revert, verified |
+| negative | [`TestRFC8907NoSecondPacketWithoutSingleConnect`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L240) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907SecondSessionReusesEstablishedConnection`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L229) | unit/verify | mutant, verified |
 
 ### [`RFC8907-4.3-2`](#rfc8907-4.3-2)
 
@@ -475,8 +475,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907ClientDoesNotResignalSingleConnect`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L266) | unit/verify | revert, verified |
-| positive | [`TestRFC8907FlagClearedOnLaterReplyIsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L254) | unit/verify | revert, verified |
+| negative | [`TestRFC8907ClientDoesNotResignalSingleConnect`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L266) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907FlagClearedOnLaterReplyIsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L254) | unit/verify | mutant, verified |
 
 ### [`RFC8907-4.3-3`](#rfc8907-4.3-3)
 
@@ -486,8 +486,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907ClosureMidSessionOnPooledConnectionIsAccommodated`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L324) | unit/verify | revert, verified |
-| positive | [`TestRFC8907ServerClosureOfPooledConnectionIsAccommodated`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L281) | unit/verify | revert, verified |
+| negative | [`TestRFC8907ClosureMidSessionOnPooledConnectionIsAccommodated`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L324) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907ServerClosureOfPooledConnectionIsAccommodated`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L281) | unit/verify | mutant, verified |
 
 ### [`RFC8907-4.4-1`](#rfc8907-4.4-1)
 
@@ -508,8 +508,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907HealthyPooledConnectionKeepsAcceptingSessions`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L328) | unit/verify | revert, verified |
-| positive | [`TestRFC8907NoNewSessionOnBrokenPooledConnection`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L313) | unit/verify | revert, verified |
+| negative | [`TestRFC8907HealthyPooledConnectionKeepsAcceptingSessions`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L328) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907NoNewSessionOnBrokenPooledConnection`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L313) | unit/verify | mutant, verified |
 
 ### [`RFC8907-4.4-3`](#rfc8907-4.4-3)
 
@@ -519,8 +519,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907HealthyPooledConnectionStaysOpen`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L351) | unit/verify | revert, verified |
-| positive | [`TestRFC8907BrokenPooledConnectionIsClosed`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L339) | unit/verify | revert, verified |
+| negative | [`TestRFC8907HealthyPooledConnectionStaysOpen`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L351) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907BrokenPooledConnectionIsClosed`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L339) | unit/verify | mutant, verified |
 
 ### [`RFC8907-5.1-1`](#rfc8907-5.1-1)
 
@@ -530,8 +530,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907AuthenStartPresentUserWritesItsLength`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L63) | unit/verify | revert, verified |
-| positive | [`TestRFC8907AuthenStartAbsentUserWritesZeroLength`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L47) | unit/verify | revert, verified |
+| negative | [`TestRFC8907AuthenStartPresentUserWritesItsLength`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L63) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907AuthenStartAbsentUserWritesZeroLength`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L47) | unit/verify | mutant, verified |
 
 ### [`RFC8907-5.4-1`](#rfc8907-5.4-1)
 
@@ -557,8 +557,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907PAPClientSendsNoContinue`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L394) | unit/verify | revert, verified |
-| positive | [`TestRFC8907PAPExchangeIsOneStartOneReply`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L382) | unit/verify | revert, verified |
+| negative | [`TestRFC8907PAPClientSendsNoContinue`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L394) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907PAPExchangeIsOneStartOneReply`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L382) | unit/verify | mutant, verified |
 
 ### [`RFC8907-5.4.2.2-2`](#rfc8907-5.4.2.2-2)
 
@@ -568,10 +568,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907PAPStartWithoutUsernameNeverSent`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L170) | unit/verify | revert, verified |
-| negative | [`TestRFC8907PAPStartRefusesPasswordItCannotCarry`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L89) | unit/verify | revert, verified |
-| positive | [`TestRFC8907PAPStartOnWireCarriesUserAndPassword`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L158) | unit/verify | revert, verified |
-| positive | [`TestRFC8907PAPStartCarriesUserAndPassword`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L75) | unit/verify | revert, verified |
+| negative | [`TestRFC8907PAPStartWithoutUsernameNeverSent`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L170) | unit/verify | mutant, verified |
+| negative | [`TestRFC8907PAPStartRefusesPasswordItCannotCarry`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L89) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907PAPStartOnWireCarriesUserAndPassword`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L158) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907PAPStartCarriesUserAndPassword`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L75) | unit/verify | mutant, verified |
 
 ### [`RFC8907-5.4.2.3-1`](#rfc8907-5.4.2.3-1)
 
@@ -613,10 +613,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907NoRequestCarriesEnableService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L458) | unit/verify | revert, verified |
-| negative | [`TestRFC8907LoginStartNeverCarriesEnableService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L105) | unit/verify | revert, verified |
-| positive | [`TestRFC8907PAPLoginOnWireCarriesLoginService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L453) | unit/verify | revert, verified |
-| positive | [`TestRFC8907LoginStartCarriesLoginService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L97) | unit/verify | revert, verified |
+| negative | [`TestRFC8907NoRequestCarriesEnableService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L458) | unit/verify | mutant, verified |
+| negative | [`TestRFC8907LoginStartNeverCarriesEnableService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L105) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907PAPLoginOnWireCarriesLoginService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L453) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907LoginStartCarriesLoginService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L97) | unit/verify | mutant, verified |
 
 ### [`RFC8907-5.4.3-1`](#rfc8907-5.4.3-1)
 
@@ -626,8 +626,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907ErrorIsNotProcessedAsFail`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L84) | unit/verify | revert, verified |
-| positive | [`TestRFC8907RestartIsProcessedAsFail`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L75) | unit/verify | revert, verified |
+| negative | [`TestRFC8907ErrorIsNotProcessedAsFail`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L84) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907RestartIsProcessedAsFail`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L75) | unit/verify | mutant, verified |
 
 ### [`RFC8907-6.1-1`](#rfc8907-6.1-1)
 
@@ -637,21 +637,21 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907AuthorUserLenRefusesRuneCount`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L190) | unit/verify | revert, verified |
-| negative | [`TestRFC8907AuthorRequestRefusesUserItCannotMeasure`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L125) | unit/verify | revert, verified |
-| positive | [`TestRFC8907AuthorUserLenCountsBytes`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L179) | unit/verify | revert, verified |
-| positive | [`TestRFC8907AuthorRequestUserLenMatchesUser`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L114) | unit/verify | revert, verified |
+| negative | [`TestRFC8907AuthorUserLenRefusesRuneCount`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L190) | unit/verify | mutant, verified |
+| negative | [`TestRFC8907AuthorRequestRefusesUserItCannotMeasure`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L125) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907AuthorUserLenCountsBytes`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L179) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907AuthorRequestUserLenMatchesUser`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L114) | unit/verify | mutant, verified |
 
 ### [`RFC8907-6.1-2`](#rfc8907-6.1-2)
 
 An argument name MUST NOT contain either of the separators. (§6.1, The Authorization REQUEST Packet Body)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) forbidden: an argument whose name contains = or *. (b) TestRFC8907ArgumentNamesCarryNoSeparator requires every built name to be service, cmd or cmd-arg; TestRFC8907ArgumentValueKeepsSeparatorOutOfName requires splitTacacsArgs("set key=a*b value=*") to equal exactly service=shell, cmd=set, cmd-arg=key=a*b, cmd-arg=value=*, so a token carried as a name goes red.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 8907 Section 6.1 ("An argument name MUST NOT contain either of the separators. An argument value MAY contain the separators."). TestRFC8907ArgumentNamesCarryNoSeparator (positive) now asserts exact slice equality ["service=shell", "cmd=show", "cmd-arg=bgp", "cmd-arg=neighbor", "cmd-arg=192.0.2.1"] from splitTacacsArgs, curing the prior tautology of argName alone so any separator inside a built argument name fails the test; TestRFC8907ArgumentValueKeepsSeparatorOutOfName (negative) asserts exact slice equality ["service=shell", "cmd=set", "cmd-arg=key=a*b", "cmd-arg=value=*"] so command tokens carrying '=' and '*' stay in the value after the first '=' rather than becoming argument names. Both carry verified mutant records against authorizer.go::splitTacacsTokens.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907ArgumentValueKeepsSeparatorOutOfName`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L151) | unit/verify | revert, verified |
-| positive | [`TestRFC8907ArgumentNamesCarryNoSeparator`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L141) | unit/verify | revert, verified |
+| negative | [`TestRFC8907ArgumentValueKeepsSeparatorOutOfName`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L153) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907ArgumentNamesCarryNoSeparator`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L141) | unit/verify | mutant, verified |
 
 ### [`RFC8907-6.2-1`](#rfc8907-6.2-1)
 
@@ -686,8 +686,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907AuthorizationPassAddIsNotDenied`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L121) | unit/verify | revert, verified |
-| positive | [`TestRFC8907AuthorizationFailDenies`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L113) | unit/verify | revert, verified |
+| negative | [`TestRFC8907AuthorizationPassAddIsNotDenied`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L121) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907AuthorizationFailDenies`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L113) | unit/verify | mutant, verified |
 
 ### [`RFC8907-7.2-1`](#rfc8907-7.2-1)
 
@@ -697,9 +697,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907StopRecordNeverCarriesWatchdog`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L71) | unit/verify | revert, verified |
+| negative | [`TestRFC8907StopRecordNeverCarriesWatchdog`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L71) | unit/verify | mutant, verified |
 | negative | [`TestRFC8907AccountingStopWatchdogCombinationRefused`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_validation_test.go#L299) | unit/verify | not verified |
-| positive | [`TestRFC8907StopRecordCarriesStopFlagOnly`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L63) | unit/verify | revert, verified |
+| positive | [`TestRFC8907StopRecordCarriesStopFlagOnly`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L63) | unit/verify | mutant, verified |
 
 ### [`RFC8907-8-1`](#rfc8907-8-1)
 
@@ -709,10 +709,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907CommandRecordsCarryNoForeignArgument`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L103) | unit/verify | revert, verified |
-| negative | [`TestRFC8907AuthorizationRequestsCarryNoForeignArgument`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L285) | unit/verify | revert, verified |
-| positive | [`TestRFC8907CommandRecordsUseDictionaryArguments`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L87) | unit/verify | revert, verified |
-| positive | [`TestRFC8907AuthorizationRequestsUseDictionaryArguments`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L278) | unit/verify | revert, verified |
+| negative | [`TestRFC8907CommandRecordsCarryNoForeignArgument`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L103) | unit/verify | mutant, verified |
+| negative | [`TestRFC8907AuthorizationRequestsCarryNoForeignArgument`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L285) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907CommandRecordsUseDictionaryArguments`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L87) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907AuthorizationRequestsUseDictionaryArguments`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L278) | unit/verify | mutant, verified |
 
 ### [`RFC8907-8.1-1`](#rfc8907-8.1-1)
 
@@ -734,10 +734,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907StartTimeIgnoresLocalZone`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L132) | unit/verify | revert, verified |
-| negative | [`TestRFC8907StopTimeIgnoresLocalZone`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L358) | unit/verify | revert, verified |
-| positive | [`TestRFC8907StartTimeIsEpochSeconds`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L116) | unit/verify | revert, verified |
-| positive | [`TestRFC8907StopTimeIsEpochSeconds`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L344) | unit/verify | revert, verified |
+| negative | [`TestRFC8907StartTimeIgnoresLocalZone`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L132) | unit/verify | mutant, verified |
+| negative | [`TestRFC8907StopTimeIgnoresLocalZone`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L358) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907StartTimeIsEpochSeconds`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L116) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907StopTimeIsEpochSeconds`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L344) | unit/verify | mutant, verified |
 
 ### [`RFC8907-8.2-1`](#rfc8907-8.2-1)
 
@@ -747,10 +747,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907NoRequestKindOmitsService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L306) | unit/verify | revert, verified |
-| negative | [`TestRFC8907ServiceArgumentPresentForEmptyCommand`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L167) | unit/verify | revert, verified |
-| positive | [`TestRFC8907EveryRequestKindLeadsWithService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L293) | unit/verify | revert, verified |
-| positive | [`TestRFC8907ServiceArgumentAlwaysFirst`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L161) | unit/verify | revert, verified |
+| negative | [`TestRFC8907NoRequestKindOmitsService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L306) | unit/verify | mutant, verified |
+| negative | [`TestRFC8907ServiceArgumentPresentForEmptyCommand`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L169) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907EveryRequestKindLeadsWithService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L293) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907ServiceArgumentAlwaysFirst`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L163) | unit/verify | mutant, verified |
 
 ### [`RFC8907-8.2-2`](#rfc8907-8.2-2)
 
@@ -760,10 +760,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907ShellRequestNeverLacksCmd`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L334) | unit/verify | revert, verified |
-| negative | [`TestRFC8907CmdArgumentPresentForEmptyCommand`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L180) | unit/verify | revert, verified |
-| positive | [`TestRFC8907EveryShellRequestCarriesCmd`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L321) | unit/verify | revert, verified |
-| positive | [`TestRFC8907CmdArgumentFollowsShellService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L173) | unit/verify | revert, verified |
+| negative | [`TestRFC8907ShellRequestNeverLacksCmd`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L334) | unit/verify | mutant, verified |
+| negative | [`TestRFC8907CmdArgumentPresentForEmptyCommand`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L182) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907EveryShellRequestCarriesCmd`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L321) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907CmdArgumentFollowsShellService`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L175) | unit/verify | mutant, verified |
 
 ### [`RFC8907-8.3-1`](#rfc8907-8.3-1)
 
@@ -773,8 +773,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907NoAuthorizationArgumentPrecedesAccountingOne`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L174) | unit/verify | revert, verified |
-| positive | [`TestRFC8907AccountingArgumentsPrecedeAuthorizationOnes`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L155) | unit/verify | revert, verified |
+| negative | [`TestRFC8907NoAuthorizationArgumentPrecedesAccountingOne`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L174) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907AccountingArgumentsPrecedeAuthorizationOnes`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L155) | unit/verify | mutant, verified |
 
 ### [`RFC8907-8.3-2`](#rfc8907-8.3-2)
 
@@ -784,8 +784,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907SecondCommandCarriesOtherTaskID`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L207) | unit/verify | revert, verified |
-| positive | [`TestRFC8907StartAndStopShareTaskID`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L191) | unit/verify | revert, verified |
+| negative | [`TestRFC8907SecondCommandCarriesOtherTaskID`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L207) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907StartAndStopShareTaskID`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L191) | unit/verify | mutant, verified |
 
 ### [`RFC8907-8.3-3`](#rfc8907-8.3-3)
 
@@ -795,27 +795,26 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907TaskIDNeverReappears`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L236) | unit/verify | revert, verified |
-| positive | [`TestRFC8907ActiveTaskIDsAreDistinct`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L221) | unit/verify | revert, verified |
+| negative | [`TestRFC8907TaskIDNeverReappears`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L236) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907ActiveTaskIDsAreDistinct`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L221) | unit/verify | mutant, verified |
 
 ### [`RFC8907-8.3-4`](#rfc8907-8.3-4)
 
 To support this mode of operation, TACACS+ client devices MUST be configured to send an accounting start packet for every command entered, irrespective of how the commands were authorized. (§8.3, Accounting Arguments)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-27 after the plugin/dispatch package split (eee2280166, 6485299145) updated package qualifiers from pluginserver/unqualified to plugindispatch/dispatch across 8 of the 13 tagged units (RFC-approved; mutant discrimination records refreshed on commandStop, accountingArguments, and commandStart). Blind-read RFC 8907 Section 8.3: TACACS+ client devices MUST be configured to send an accounting START packet for every command entered, irrespective of how the commands were authorized. Verified all 13 tagged units in full: inputs, assertions, and wire/hook checks are intact across builtin dispatch, plugin IPC dispatch (TestRFC8907PluginDispatchAccountsCommand), typed inter-plugin dispatch (TestRFC8907TypedDispatchAccountsDeniedCommand), API streaming (TestAPIStreamSourceRunsStreamingHandler, TestAPIStreamSourceAuthorizesReadOnly), anonymous/nil-context dispatch (TestDispatcherAccountingWithoutUsername), refused/unknown/malformed commands (TestDispatcherAccountsRefusedCommands), live AAA bundle swap and retirement (TestInstallNoBGPAAADispatchPairsAccountingAcrossSwap, TestRFC8907BundleRetirementWaitsForAccountingPair), real TCP wire accounting for trusted identities and oversized commands (TestRFC8907TrustedDispatchIdentitiesReachWire, TestRFC8907OversizedCommandAccountingStillReachesWire), queue saturation and shutdown drain (TestRFC8907AccountingSaturationRetainsEveryStart, TestRFC8907AccountingStopDrainsAcceptedStarts), and config validation refusing accounting without a destination (TestRFC8907AccountingRequiresDestination).
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2026-12-31 of the working tree, by reading; no test was run. RFC 8907 Section 8.3 asks for an accounting START "for every command entered, irrespective of how the commands were authorized", and Section 7 says accounting records "what a user is doing and/or has done". The obligation is bound to a command somebody entered into the device. A command that one plugin sends to another, or that Ze's internal caller runs, was entered by nobody, so sending no record for it (aaa.IsInternalCaller, plan/records/ruling-internal-commands-stay-off-tacacs.md) breaks no MUST. That holds only while no entered command runs under those identities. Read for it: Server.identifyCommand names the login for a plugin session that a person drives over SSH, accountRefusedCommand records what is refused before the dispatcher, the shared-API and fleet-relay identities answer false to IsInternalCaller, the sample source runs only the hub's own `show fleet source` commands, and nothing dispatches through Server.wrapHandler. When a plugin sends inner commands to answer an operator's command, the operator's own line is still accounted. Changed units: TestRFC8907TrustedDispatchIdentitiesReachWire now drives the fleet-relay and shared-API identities, which carry entered commands, and still requires on the socket the exact wire user, the cmd-arg, and a START and a STOP with one task_id. The former TestRFC8907TypedDispatchAccountsDeniedCommand lost its tag rightly: its caller is a managed plugin, so it proved nothing about an entered command. Its clause, a refused command is still accounted, stays tagged in TestDispatcherAccountsRefusedCommands and TestAPIStreamSourceAuthorizesReadOnly. The other tagged units prove plugin-served commands, commands with no username, oversized commands, a full queue, the drain at shutdown, the bundle swap, and the refusal of accounting with no server. Limit: the accounting of an operator-driven plugin session and the absence of records for internal callers are tested, in untagged units.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907BundleRetirementWaitsForAccountingPair`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_aaa_lifecycle_test.go#L350) | unit/verify | not verified |
+| negative | [`TestRFC8907BundleRetirementWaitsForAccountingPair`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_aaa_lifecycle_test.go#L352) | unit/verify | not verified |
 | negative | [`TestAPIStreamSourceAuthorizesReadOnly`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_api_test.go#L457) | unit/verify | not verified |
 | negative | [`TestDispatcherAccountsRefusedCommands`](https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_command_test.go#L1383) | unit/verify | not verified |
 | negative | [`TestRFC8907AccountingStopDrainsAcceptedStarts`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accountant_test.go#L90) | unit/verify | not verified |
-| negative | [`TestRFC8907OversizedCommandAccountingStillReachesWire`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_dispatch_wire_test.go#L325) | unit/verify | mutant, verified |
+| negative | [`TestRFC8907OversizedCommandAccountingStillReachesWire`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_dispatch_wire_test.go#L333) | unit/verify | mutant, verified |
 | negative | [`TestRFC8907AccountingRequiresDestination`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L123) | unit/verify | not verified |
-| positive | [`TestInstallNoBGPAAADispatchPairsAccountingAcrossSwap`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_aaa_lifecycle_test.go#L256) | unit/verify | mutant, verified |
+| positive | [`TestInstallNoBGPAAADispatchPairsAccountingAcrossSwap`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_aaa_lifecycle_test.go#L258) | unit/verify | mutant, verified |
 | positive | [`TestAPIStreamSourceRunsStreamingHandler`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_api_test.go#L390) | unit/verify | not verified |
-| positive | [`TestRFC8907PluginDispatchAccountsCommand`](https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L118) | unit/verify | not verified |
-| positive | [`TestRFC8907TypedDispatchAccountsDeniedCommand`](https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L35) | unit/verify | not verified |
+| positive | [`TestRFC8907PluginDispatchAccountsCommand`](https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L121) | unit/verify | not verified |
 | positive | [`TestDispatcherAccountingWithoutUsername`](https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_command_test.go#L1319) | unit/verify | not verified |
 | positive | [`TestRFC8907AccountingSaturationRetainsEveryStart`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accountant_test.go#L46) | unit/verify | not verified |
 | positive | [`TestRFC8907TrustedDispatchIdentitiesReachWire`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_dispatch_wire_test.go#L184) | unit/verify | mutant, verified |
@@ -828,8 +827,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907EmptyCommandRecordStillCarriesServiceAndCmd`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L270) | unit/verify | revert, verified |
-| positive | [`TestRFC8907CommandRecordsCarryServiceCmdAndArgs`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L254) | unit/verify | revert, verified |
+| negative | [`TestRFC8907EmptyCommandRecordStillCarriesServiceAndCmd`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L270) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907CommandRecordsCarryServiceCmdAndArgs`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L254) | unit/verify | mutant, verified |
 
 ### [`RFC8907-10.5-1`](#rfc8907-10.5-1)
 
@@ -847,10 +846,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907AccountingRedactsConfigSecretWithoutChangingExecution`](https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L92) | unit/verify | not verified |
+| negative | [`TestRFC8907AccountingRedactsConfigSecretWithoutChangingExecution`](https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L95) | unit/verify | not verified |
 | negative | [`TestRFC8907SharedSecretCommandRedaction`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L149) | unit/verify | not verified |
 | negative | [`TestRFC8907SharedSecretDiagnosticRedaction`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L87) | unit/verify | not verified |
-| positive | [`TestRFC8907SharedSecretConfigBuildAndDisplay`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L37) | unit/verify | revert, verified |
+| positive | [`TestRFC8907SharedSecretConfigBuildAndDisplay`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L37) | unit/verify | mutant, verified |
 
 ### [`RFC8907-10.5.1-2`](#rfc8907-10.5.1-2)
 
@@ -860,8 +859,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907SharedKeyIsNotTruncated`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L187) | unit/verify | revert, verified |
-| positive | [`TestRFC8907LongSharedKeysAuthenticate`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L407) | unit/verify | revert, verified |
+| negative | [`TestRFC8907SharedKeyIsNotTruncated`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L189) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907LongSharedKeysAuthenticate`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L407) | unit/verify | mutant, verified |
 | positive | [`TestRFC8907SharedSecretConfigBuildAndDisplay`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L38) | unit/verify | not verified |
 
 ### [`RFC8907-10.5.4-1`](#rfc8907-10.5.4-1)
@@ -872,11 +871,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907SharedArgumentsNeverReinterpreted`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L393) | unit/verify | revert, verified |
-| negative | [`TestRFC8907MandatoryCommandPolicyDenied`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_authorization_test.go#L63) | unit/verify | revert, verified |
-| negative | [`TestRFC8907MandatorySessionPolicyDenied`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_authorization_test.go#L211) | unit/verify | revert, verified |
-| positive | [`TestRFC8907SharedArgumentsKeepDefinedMeaning`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L379) | unit/verify | revert, verified |
-| positive | [`TestRFC8907MandatoryCommandPolicyAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_authorization_test.go#L52) | unit/verify | revert, verified |
+| negative | [`TestRFC8907SharedArgumentsNeverReinterpreted`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L393) | unit/verify | mutant, verified |
+| negative | [`TestRFC8907MandatoryCommandPolicyDenied`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_authorization_test.go#L63) | unit/verify | mutant, verified |
+| negative | [`TestRFC8907MandatorySessionPolicyDenied`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_authorization_test.go#L211) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907SharedArgumentsKeepDefinedMeaning`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L379) | unit/verify | mutant, verified |
+| positive | [`TestRFC8907MandatoryCommandPolicyAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_authorization_test.go#L52) | unit/verify | mutant, verified |
 
 ### [`RFC8907-4.6-2`](#rfc8907-4.6-2)
 
@@ -894,9 +893,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8907FollowTargetIsNeverContacted`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L143) | unit/verify | revert, verified |
+| negative | [`TestRFC8907FollowTargetIsNeverContacted`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L143) | unit/verify | mutant, verified |
 | positive | [`TestRFC8907AuthorizationFollowDeniesWithoutFallback`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L135) | unit/verify | not verified |
-| positive | [`TestRFC8907FollowIsNotAuthenticated`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L127) | unit/verify | revert, verified |
+| positive | [`TestRFC8907FollowIsNotAuthenticated`](https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L127) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

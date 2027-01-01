@@ -211,7 +211,7 @@ selection for forwarding is outside its role.</p>
 <td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for ExaBGP, Stale route demotion (GR or LLGR)"><span aria-hidden="true">i</span></summary><span class="comparison-note">ExaBGP runs no best-path selection. It hands every received route to its helper programs. <a href="https://github.com/Exa-Networks/exabgp/blob/c0ed0b135e07c03cb855da7b3b3516b3b7ef0726/doc/RFC_COMPLIANCE.md#L1180-L1182" target="_blank" rel="noopener">Source</a></span></details></td>
 <td class="cell-yes"><span role="img" aria-label="Yes">✓</span> (LLGR stale) <details class="comparison-evidence"><summary aria-label="Evidence for RustyBGP, Stale route demotion (GR or LLGR)"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/table/src/lib.rs#L519-L524" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
 <td class="cell-yes"><span role="img" aria-label="Yes">✓</span> (GR and LLGR) <details class="comparison-evidence"><summary aria-label="Evidence for rustbgpd, Stale route demotion (GR or LLGR)"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/lance0/rustbgpd/blob/f1264993a7b76b71b5ef4237f9b3955c984ae27d/crates/rib/src/best_path.rs#L46-L78" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a></span></details></td>
-<td class="cell-no"><span role="img" aria-label="No">✕</span> (route comparator) <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Stale route demotion (GR or LLGR)"><span aria-hidden="true">i</span></summary><span class="comparison-note">The route preference comparator does not test stale status when ranking otherwise eligible paths. This finding covers that comparator only. <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/tab/tabRouteAttr.java#L1418" target="_blank" rel="noopener">Source. Reviewed 2026-12-21</a> <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/src/org/freertr/rtr/rtrBgp.java#L1442" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> (no stale routes kept) <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Stale route demotion (GR or LLGR)"><span aria-hidden="true">i</span></summary><span class="comparison-note">It drops the routes of a closed session, so none becomes stale. A route map can match the LLGR_STALE community from a peer, but the comparator does not lower such a route by itself. <a href="https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/tab/tabRouteAttr.java#L1467-L1521" target="_blank" rel="noopener">Source. Reviewed 2026-12-28</a></span></details></td>
 </tr>
 <tr>
 <td><a href="https://bird.nic.cz/doc/bird-3.4.1.html" target="_blank" rel="noopener">Use AIGP in selection</a></td>
@@ -281,7 +281,7 @@ selection for forwarding is outside its role.</p>
 <td class="cell-na">N/A <details class="comparison-evidence"><summary aria-label="Evidence for ExaBGP, Weighted multipath from link bandwidth"><span aria-hidden="true">i</span></summary><span class="comparison-note">ExaBGP installs no routes, so it has no paths to share traffic across. <a href="https://github.com/Exa-Networks/exabgp/blob/c0ed0b135e07c03cb855da7b3b3516b3b7ef0726/README.md#L46-L52" target="_blank" rel="noopener">Source</a></span></details></td>
 <td>Not checked <details class="comparison-evidence"><summary aria-label="Evidence for RustyBGP, Weighted multipath from link bandwidth"><span aria-hidden="true">i</span></summary><span class="comparison-note">RustyBGP decodes the community. We did not confirm that it changes the weight of a next hop.</span></details></td>
 <td class="cell-yes"><span role="img" aria-label="Yes">✓</span> (off by default) <details class="comparison-evidence"><summary aria-label="Evidence for rustbgpd, Weighted multipath from link bandwidth"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/lance0/rustbgpd/blob/f1264993a7b76b71b5ef4237f9b3955c984ae27d/docs/reference/configuration.md#L208" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
-<td>Not checked <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Weighted multipath from link bandwidth"><span aria-hidden="true">i</span></summary><span class="comparison-note">A neighbor setting attaches the community. We did not confirm that it changes how traffic is shared.</span></details></td>
+<td class="cell-no"><span role="img" aria-label="No">✕</span> (sets the community only) <details class="comparison-evidence"><summary aria-label="Evidence for freeRtr, Weighted multipath from link bandwidth"><span aria-hidden="true">i</span></summary><span class="comparison-note">A neighbor setting attaches the community to received routes. Route maps have a separate bandwidth value. Traffic is shared by a hash over the equal routes, without weights. <a href="https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/src/org/freertr/tab/tabRouteEntry.java#L91-L94" target="_blank" rel="noopener">Source. Reviewed 2026-12-28</a></span></details></td>
 </tr>
 </tbody>
 </table>
@@ -293,7 +293,7 @@ the next hop is a separate criterion. <a href="https://github.com/osrg/gobgp/blo
 AIGP injection. <a href="https://github.com/osrg/rustybgp/blob/34925722b46ebc0a052fde81a356849410cc7ed8/README.md" target="_blank" rel="noopener">RustyBGP</a> documents Linux multipath installation.
 Selecting paths, advertising several with ADD-PATH and installing several
 next hops in the kernel are separate operations.</p>
-<p><strong>Last reviewed 26 December 2026.</strong> <a href="../../../../../data/comparisons/bgp.csv">Download CSV</a> · <a href="../../../../../data/comparisons/bgp.json">Download JSON</a></p>
+<p><strong>Last reviewed 31 December 2026.</strong> <a href="../../../../../data/comparisons/bgp.csv">Download CSV</a> · <a href="../../../../../data/comparisons/bgp.json">Download JSON</a></p>
 </div>
 
 <nav class="cmp-turn" aria-label="Previous and next section">
@@ -312,7 +312,7 @@ next hops in the kernel are separate operations.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:40 UTC</span>
+                    <span class="footer-published">Published 28 December 2026 00:22 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

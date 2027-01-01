@@ -179,47 +179,47 @@ A test reads not verified when no record shows it failing after a deliberate fau
 
 However, if the length of the Optional Parameters in the BGP OPEN message does exceed 255, the OPEN message MUST be encoded according to the procedure below. (S2)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/message/open_test.go::TestOpenPackExtendedParams moved. Re-judged 2026-10-21 by an independent judge after 375ccbf4f6 changed the negative unit, against rfc/full/rfc9072.txt Section 2: 'if the length of the Optional Parameters in the BGP OPEN message does exceed 255, the OPEN message MUST be encoded according to the procedure below' (Non-Ext OP Len 255, Non-Ext OP Type 255, two-octet Extended Opt. Parm. Length, and 'the Parameter Length field is extended to be a two-octet unsigned integer'). Negative message TestTheExtendedEnvelopeAndItsParametersAgree now packs through capability.PackOptionalParams and writes through Open.WriteTo, then reads the written octets as a receiver: at base forms 256, 257, 302 and two parameters 257 it requires the 255/255 envelope, an Extended Opt. Parm. Length equal to the octets that follow, and a two-octet walk that tiles them exactly with each packed type and value; at base form 255 it requires the RFC 4271 envelope. The prior weak finding (input already in two-octet framing, opaque round trip) is resolved: the parameters now come from the packer. The recorded discrimination break (PackOptionalParams body replaced by panic) proves only that the unit reaches the packer, so the judge ran overlay mutants of PackOptionalParams, tracked file untouched, against a green HEAD: M1 extended branch packing one-octet lengths fails 'parameter 0: two-octet Parameter Length 65184, want 254' on all four extended cases; M2 the off-by-two threshold (baseOctets <= 257, the original defect) writes the 255/255 envelope around one-octet parameters at 256 and 257 and fails the same walk; M3 a threshold one low fails '255/255 envelope written = true, want false' at 255. Positive carriers unchanged: reactor TestRFC9072OptionalParamsBoundary drives Session.buildOpen at capability totals 0..300 and asserts every octet of the procedure at 254 and above, message TestOpenPackExtendedParams the 300-octet envelope. Both polarities hold and the negative violates this requirement, not a neighbour.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against standards/rfc/full/rfc9072.txt Section 2 after commit 19522b471a reworded a sibling comment in TestOpenPackExtendedParams without changing any assertion. All four tags remain sound and carry mutant discrimination records: TestOpenPackExtendedParams checks the 300-octet 255/255 envelope and 2-octet Extended Opt. Parm. Length; TestTheExtendedEnvelopeAndItsParametersAgree packs via capability.PackOptionalParams and writes via Open.WriteTo across base forms 255, 256, 257, 302 and two-param 257, walking the emitted bytes as an independent receiver with 2-octet Parameter Lengths above 255 and classic framing at 255; TestRFC9072OptionalParamsBoundary drives Session.buildOpen across capability totals 0..300 and checks every wire octet of both classic (<=255) and extended (>255) framing.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestTheExtendedEnvelopeAndItsParametersAgree`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9072_extended_open_test.go#L40) | unit/verify | revert, verified |
-| negative | [`TestRFC9072OptionalParamsBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9072_optional_params_boundary_test.go#L67) | unit/verify | revert, verified |
-| positive | [`TestOpenPackExtendedParams`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/open_test.go#L428) | unit/verify | revert, verified |
-| positive | [`TestRFC9072OptionalParamsBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9072_optional_params_boundary_test.go#L64) | unit/verify | revert, verified |
+| negative | [`TestTheExtendedEnvelopeAndItsParametersAgree`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9072_extended_open_test.go#L40) | unit/verify | mutant, verified |
+| negative | [`TestRFC9072OptionalParamsBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9072_optional_params_boundary_test.go#L67) | unit/verify | mutant, verified |
+| positive | [`TestOpenPackExtendedParams`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/open_test.go#L428) | unit/verify | mutant, verified |
+| positive | [`TestRFC9072OptionalParamsBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9072_optional_params_boundary_test.go#L64) | unit/verify | mutant, verified |
 
 ### [`RFC9072-2-2`](#rfc9072-2-2)
 
 (In any case, an implementation MUST accept an OPEN message that uses the encoding of this specification even if the length of the Optional Parameters is 255 or less.) (S2)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/message/open_test.go::TestOpenUnpackExtendedParams, internal/component/bgp/message/open_test.go::TestOpenUnpackExtendedParams#2, internal/component/bgp/message/open_test.go::TestOpenUnpackExtendedParams#3 moved. Independent rejudgment 2026-11-24 against RFC 9072 Section 2 (rfc/full/rfc9072.txt): "(In any case, an implementation MUST accept an OPEN message that uses the encoding of this specification even if the length of the Optional Parameters is 255 or less.)" Verified commit 79815edae5: message/open.go UnpackOpen now detects extended framing via `optLen != 0 && len(data) > 10 && data[10] == 0xFF` per RFC 9072 Sections 2-3, accepting any Extended Optional Parameters Length including 0..255 with ExtendedParams=true. In TestOpenUnpackExtendedParams, the three tagged cases (classic 4-octet negative with type 0x02; extended 0-octet and 6-octet positives) are unchanged, and the updated untagged case additionally proves Non-Ext OP Len 4 + Non-Ext OP Type 0xFF + Extended Length 6 (<=255) decodes as extended. TestRFC9072ShortExtendedOpenIsAccepted (positive/negative) is unchanged and proves a 9-octet extended OPEN decodes with ExtendedParams=true all the way to ASN4 4200000001 while classic framing cannot recover it. Verdict stands: enforced.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against standards/rfc/full/rfc9072.txt Section 2 after commit 19522b471a modified TestOpenUnpackExtendedParams to narrow the negative tag comment and add assert.Equal(t, tt.wantExtended, msg.ExtendedParams) on every subtest. TestOpenUnpackExtendedParams now proves extended OPENs with Extended Opt. Parm. Length 0 and 6 (<=255) decode without error with ExtendedParams=true and exact parameter lengths, while the standard 4-octet OPEN decodes with ExtendedParams=false. TestRFC9072ShortExtendedOpenIsAccepted is unchanged (with verified UnpackOpen mutant discrimination records for both polarities) and proves a 9-octet extended OPEN decodes with ExtendedParams=true through capability.ParseFromOptionalParams to ASN4 4200000001 while classic framing cannot recover it and a classic OPEN of the same capability decodes with ExtendedParams=false.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestOpenUnpackExtendedParams`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/open_test.go#L195) | unit/verify | not verified |
-| negative | [`TestRFC9072ShortExtendedOpenIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9072_short_extended_open_test.go#L34) | unit/verify | revert, verified |
+| negative | [`TestRFC9072ShortExtendedOpenIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9072_short_extended_open_test.go#L34) | unit/verify | mutant, verified |
 | positive | [`TestOpenUnpackExtendedParams`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/open_test.go#L208) | unit/verify | not verified |
-| positive | [`TestRFC9072ShortExtendedOpenIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9072_short_extended_open_test.go#L32) | unit/verify | revert, verified |
+| positive | [`TestRFC9072ShortExtendedOpenIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9072_short_extended_open_test.go#L32) | unit/verify | mutant, verified |
 
 ### [`RFC9072-2-3`](#rfc9072-2-3)
 
 The Non-Extended Optional Parameters Length field (Non-Ext OP Len.) SHOULD be set to 255 on transmission and, in any event, MUST NOT be set to 0 (S2)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/message/open_test.go::TestOpenPackExtendedParams moved. {single-polarity: positive} on the row. TestOpenPackExtendedParams requires body[9]==0xFF and now the exact body length; writeToExtended writes the constant.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against standards/rfc/full/rfc9072.txt Section 2 after commit 19522b471a reworded a sibling comment in TestOpenPackExtendedParams without altering any assertion. TestOpenPackExtendedParams requires body[9]==0xFF and exact extended body length 13+len(largeParams), with a verified mutant discrimination record mutating writeToExtended line 177 to 0. The {single-polarity: positive} annotation remains accurate because internal/component/bgp/message/open.go::writeToExtended writes the constant ExtendedParamMarker (0xFF) and no code path can emit 0.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestOpenPackExtendedParams`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/open_test.go#L429) | unit/verify | revert, verified |
+| positive | [`TestOpenPackExtendedParams`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/open_test.go#L429) | unit/verify | mutant, verified |
 
 ### [`RFC9072-2-4`](#rfc9072-2-4)
 
 The subsequent one-octet field (which would be the first Optional Parameter Type field in the non-extended format and is called "Non- Ext OP Type" in the figure above) MUST be set to 255 on transmission. (S2)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/message/open_test.go::TestOpenPackExtendedParams moved. {single-polarity: positive} on the row. TestOpenPackExtendedParams requires body[10]==0xFF; writeToExtended writes the constant.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against standards/rfc/full/rfc9072.txt Section 2 after commit 19522b471a reworded a sibling comment in TestOpenPackExtendedParams without altering any assertion. TestOpenPackExtendedParams requires body[10]==0xFF at the Non-Ext OP Type offset on transmission, with a verified mutant discrimination record mutating writeToExtended line 178 to 2. The {single-polarity: positive} annotation remains accurate because internal/component/bgp/message/open.go::writeToExtended writes the constant ExtendedParamMarker (0xFF) and no code path emits any other value.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestOpenPackExtendedParams`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/open_test.go#L431) | unit/verify | revert, verified |
+| positive | [`TestOpenPackExtendedParams`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/open_test.go#L431) | unit/verify | mutant, verified |
 
 ### [`RFC9072-2-5`](#rfc9072-2-5)
 
@@ -229,8 +229,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9072ExtendedDetectionByNonExtOPType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9072_non255_len_test.go#L44) | unit/verify | revert, verified |
-| positive | [`TestRFC9072ExtendedDetectionByNonExtOPType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9072_non255_len_test.go#L40) | unit/verify | revert, verified |
+| negative | [`TestRFC9072ExtendedDetectionByNonExtOPType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9072_non255_len_test.go#L44) | unit/verify | mutant, verified |
+| positive | [`TestRFC9072ExtendedDetectionByNonExtOPType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9072_non255_len_test.go#L40) | unit/verify | mutant, verified |
 
 ### [`RFC9072-2-6`](#rfc9072-2-6)
 
@@ -240,8 +240,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9072ExtendedDetectionByNonExtOPType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9072_non255_len_test.go#L49) | unit/verify | revert, verified |
-| positive | [`TestRFC9072ExtendedDetectionByNonExtOPType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9072_non255_len_test.go#L46) | unit/verify | revert, verified |
+| negative | [`TestRFC9072ExtendedDetectionByNonExtOPType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9072_non255_len_test.go#L49) | unit/verify | mutant, verified |
+| positive | [`TestRFC9072ExtendedDetectionByNonExtOPType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9072_non255_len_test.go#L46) | unit/verify | mutant, verified |
 
 ### [`RFC9072-3-1`](#rfc9072-3-1)
 
@@ -251,20 +251,20 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9072ExtendedDetectionByNonExtOPType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9072_non255_len_test.go#L55) | unit/verify | revert, verified |
-| positive | [`TestRFC9072ExtendedDetectionByNonExtOPType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9072_non255_len_test.go#L52) | unit/verify | revert, verified |
+| negative | [`TestRFC9072ExtendedDetectionByNonExtOPType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9072_non255_len_test.go#L55) | unit/verify | mutant, verified |
+| positive | [`TestRFC9072ExtendedDetectionByNonExtOPType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9072_non255_len_test.go#L52) | unit/verify | mutant, verified |
 
 ### [`RFC9072-3-2`](#rfc9072-3-2)
 
 Although the Optional Parameter type code 255 is used in this specification as the indication that the extended encoding is in use, it is not a bona fide Optional Parameter type code in the usual sense and MUST NOT be used other than as described above. (S3)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/message/open_test.go::TestOpenPackExtendedParams moved. Re-judged 2026-10-14 (independent auditor). Unit changed only by the move to the one packer (capability.PackOptionalParams via packPeerOptionalParams). TestRFC9072ParameterType255OnlyAsTheExtendedMarker fills capability values with 0xFF octets, writes the OPEN and walks the framing the OPEN announces: below 256 octets no envelope and types [2]; above, the 255/255 envelope and every parameter type 2, framing ending exactly at the OPEN's end. TestOpenPackExtendedParams carries the positive marker position. A packer emitting 255 as a parameter type, or the marker on a short OPEN, goes red.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against standards/rfc/full/rfc9072.txt Section 3 after commit 19522b471a tightened the RFC9072-3-2 positive tag comment in TestOpenPackExtendedParams to state accurately that the encoder writes 255 in the Non-Ext OP Type position for 300 octets of Optional Parameters. TestRFC9072ParameterType255OnlyAsTheExtendedMarker is unchanged and fills capability values with 0xFF octets through capability.PackOptionalParams and Open.WriteTo, walking the announced wire framing: below 256 octets no 255/255 envelope is emitted and parameter types are [2]; above 255 octets the 255/255 envelope is emitted and every parameter behind it is type 2, tiling the OPEN exactly. All three tags carry verified mutant discrimination records against writeToExtended and packOptionalParamsWith, and all production OPEN builders construct parameters solely via capability.CapabilitiesParam (type 2).
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9072ParameterType255OnlyAsTheExtendedMarker`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9072_param_type_test.go#L59) | unit/verify | revert, verified |
-| positive | [`TestOpenPackExtendedParams`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/open_test.go#L432) | unit/verify | revert, verified |
-| positive | [`TestRFC9072ParameterType255OnlyAsTheExtendedMarker`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9072_param_type_test.go#L57) | unit/verify | revert, verified |
+| negative | [`TestRFC9072ParameterType255OnlyAsTheExtendedMarker`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9072_param_type_test.go#L59) | unit/verify | mutant, verified |
+| positive | [`TestOpenPackExtendedParams`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/open_test.go#L432) | unit/verify | mutant, verified |
+| positive | [`TestRFC9072ParameterType255OnlyAsTheExtendedMarker`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9072_param_type_test.go#L57) | unit/verify | mutant, verified |
 
 ### [`RFC9072-3-3`](#rfc9072-3-3)
 
@@ -274,8 +274,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9072Type255NonIndicatorRejected`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc9072_type255_test.go#L36) | unit/verify | revert, verified |
-| positive | [`TestRFC9072Type255NonIndicatorRejected`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc9072_type255_test.go#L33) | unit/verify | revert, verified |
+| negative | [`TestRFC9072Type255NonIndicatorRejected`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc9072_type255_test.go#L36) | unit/verify | mutant, verified |
+| positive | [`TestRFC9072Type255NonIndicatorRejected`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc9072_type255_test.go#L33) | unit/verify | mutant, verified |
 
 ### [`RFC9072-2-7`](#rfc9072-2-7)
 
@@ -285,7 +285,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9072OptionalParamsBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9072_optional_params_boundary_test.go#L72) | unit/verify | revert, verified |
+| positive | [`TestRFC9072OptionalParamsBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9072_optional_params_boundary_test.go#L72) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

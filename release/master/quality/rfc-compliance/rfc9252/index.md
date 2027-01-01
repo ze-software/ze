@@ -23,7 +23,7 @@ what Ze owes
 |---|---:|---|---|
 | Partial test coverage | 3 | of 25 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 2 | of 25 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Audit verdicts | 18 | of 25 mandatory requirements reviewed | 1 weak, wrong or unimplemented, 1 no longer current. Each is named below under its own requirement id |
+| Audit verdicts | 18 | of 25 mandatory requirements reviewed | 1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -164,11 +164,11 @@ Source: [data/rfc/rfc9252.json](../../../../../data/rfc/rfc9252.json).
 
 | Requirement | Text | Level | Section | Tests |
 |---|---|---|---|---|
-| `RFC9252-3.1-1` | This field is reserved; it MUST be set to 0 by the sender (§2) | MUST | 2 | **positive:** `unit/verify` [`TestEncodePrefixSIDSRv6_ReservedFieldsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/routeattr_test.go#L163). **negative:** no negative test. **{single-polarity}:** ParsePrefixSIDSRv6 hardcodes the Service TLV Reserved octet to 0 on encode and no code path emits a non-zero value, so there is no negative input to reject (internal/core/bgp/attribute/prefixsid.go) |
+| `RFC9252-3.1-1` | This field is reserved; it MUST be set to 0 by the sender (§2) | MUST | 2 | **positive:** `unit/verify` [`TestEncodePrefixSIDSRv6_ReservedFieldsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/routeattr_test.go#L163). **negative:** no negative test. **{single-polarity}:** EncodePrefixSIDSRv6 hardcodes the Service TLV Reserved octet to 0 on encode and no code path emits a non-zero value, so there is no negative input to reject (internal/core/bgp/attribute/prefixsid.go) |
 | `RFC9252-3.1-2` | This field is reserved; it MUST be set to 0 by the sender and ignored by the receiver. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestExtractSRv6SID_ServiceReservedZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_srv6sid_test.go#L257). **negative:** `unit/verify` [`TestExtractSRv6SID_ServiceReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_srv6sid_test.go#L271) |
-| `RFC9252-3.2-1` | RESERVED1 (1 octet): This field MUST be set to 0 by the sender (§3.1) | MUST | 3.1 | **positive:** `unit/verify` [`TestEncodePrefixSIDSRv6_ReservedFieldsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/routeattr_test.go#L164). **negative:** no negative test. **{single-polarity}:** ParsePrefixSIDSRv6 hardcodes RESERVED1 to 0 on encode with no non-zero path to reject (internal/core/bgp/attribute/prefixsid.go) |
-| `RFC9252-3.2-2` | This field encodes SRv6 Service SID Flags -- none are currently defined. It MUST be set to 0 by the sender (§3.1) | MUST | 3.1 | **positive:** `unit/verify` [`TestEncodePrefixSIDSRv6_ReservedFieldsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/routeattr_test.go#L165). **negative:** no negative test. **{single-polarity}:** ParsePrefixSIDSRv6 hardcodes the Service SID Flags octet to 0 on encode with no non-zero path to reject (internal/core/bgp/attribute/prefixsid.go) |
-| `RFC9252-3.2-3` | RESERVED2 (1 octet): This field MUST be set to 0 by the sender (§3.1) | MUST | 3.1 | **positive:** `unit/verify` [`TestEncodePrefixSIDSRv6_ReservedFieldsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/routeattr_test.go#L166). **negative:** no negative test. **{single-polarity}:** ParsePrefixSIDSRv6 hardcodes RESERVED2 to 0 on encode with no non-zero path to reject (internal/core/bgp/attribute/prefixsid.go) |
+| `RFC9252-3.2-1` | RESERVED1 (1 octet): This field MUST be set to 0 by the sender (§3.1) | MUST | 3.1 | **positive:** `unit/verify` [`TestEncodePrefixSIDSRv6_ReservedFieldsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/routeattr_test.go#L164). **negative:** no negative test. **{single-polarity}:** EncodePrefixSIDSRv6 hardcodes RESERVED1 to 0 on encode with no non-zero path to reject (internal/core/bgp/attribute/prefixsid.go) |
+| `RFC9252-3.2-2` | This field encodes SRv6 Service SID Flags -- none are currently defined. It MUST be set to 0 by the sender (§3.1) | MUST | 3.1 | **positive:** `unit/verify` [`TestEncodePrefixSIDSRv6_ReservedFieldsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/routeattr_test.go#L165). **negative:** no negative test. **{single-polarity}:** EncodePrefixSIDSRv6 hardcodes the Service SID Flags octet to 0 on encode with no non-zero path to reject (internal/core/bgp/attribute/prefixsid.go) |
+| `RFC9252-3.2-3` | RESERVED2 (1 octet): This field MUST be set to 0 by the sender (§3.1) | MUST | 3.1 | **positive:** `unit/verify` [`TestEncodePrefixSIDSRv6_ReservedFieldsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/routeattr_test.go#L166). **negative:** no negative test. **{single-polarity}:** EncodePrefixSIDSRv6 hardcodes RESERVED2 to 0 on encode with no non-zero path to reject (internal/core/bgp/attribute/prefixsid.go) |
 | `RFC9252-3.2.1-1` | In this case, the Transposition Offset MUST be set to 0. (S3.2.1) | MUST | 3.2.1 | **positive:** `unit/verify` [`TestExtractSRv6SIDFull_ZeroLengthNonZeroOffset`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_sid_structure_validity_test.go#L60). **negative:** `unit/verify` [`TestExtractSRv6SIDFull_ZeroLengthNonZeroOffset`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_sid_structure_validity_test.go#L59) |
 | `RFC9252-3.2.1-2` | The transposition offset and length MUST be 0 when the Sub-Sub-TLV is advertised along with routes where the Transposition Scheme is not applicable (e.g., for global IPv6 service [RFC2545] where there is no label field). (§7) | MUST | 7 | **positive:** `unit/verify` [`TestCheckSRv6TranspositionForFamily`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9252_prefixsid_origin_test.go#L23). **positive:** `unit/verify` [`TestSRv6TranspositionOnFamilyWithoutLabelIsIneligible`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go#L105). **positive:** `unit/verify` [`TestUpdateTextSRv6TranspositionNeedsALabelField`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/update/rfc9252_update_text_srv6_transposition_test.go#L26). **negative:** `unit/verify` [`TestCheckSRv6TranspositionForFamily`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9252_prefixsid_origin_test.go#L24). **negative:** `unit/verify` [`TestSRv6TranspositionOnFamilyWithoutLabelIsIneligible`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go#L104). **negative:** `unit/verify` [`TestUpdateTextSRv6TranspositionNeedsALabelField`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/update/rfc9252_update_text_srv6_transposition_test.go#L27). **negative:** `functional/verify` [`srv6-transposition-refused-unicast.ci`](https://github.com/ze-software/ze/blob/main/test/parse/srv6-transposition-refused-unicast.ci#L12) |
 | `RFC9252-3.2.1-3` | As defined in [RFC8986], the sum of the Locator Block Length (LBL), Locator Node Length (LNL), Function Length (FL), and Argument Length (AL) fields MUST be less than or equal to 128 and greater than or equal to the sum of Transposition Offset and Transposition Length. (S3.2.1, errata 7817) | MUST | 3.2.1 | **positive:** `unit/verify` [`TestExtractSRv6SIDFull_Sum128IsValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_sid_structure_validity_test.go#L104). **positive:** `unit/verify` [`TestExtractSRv6SIDFull_WithTransposition`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_srv6sid_test.go#L139). **negative:** `unit/verify` [`TestExtractSRv6SIDFull_InvalidSIDStructure`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_srv6sid_test.go#L217). **negative:** `unit/verify` [`TestExtractSRv6SIDFull_SIDStructureLengthNotSix`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_sid_structure_validity_test.go#L36). **negative:** `unit/verify` [`TestExtractSRv6SIDFull_SumBelowTransposition`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_srv6sid_test.go#L237) |
@@ -217,7 +217,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestEncodePrefixSIDSRv6_ReservedFieldsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/routeattr_test.go#L163) | unit/verify | revert, verified |
+| positive | [`TestEncodePrefixSIDSRv6_ReservedFieldsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/routeattr_test.go#L163) | unit/verify | mutant, verified |
 
 ### [`RFC9252-3.1-2`](#rfc9252-3.1-2)
 
@@ -238,7 +238,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestEncodePrefixSIDSRv6_ReservedFieldsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/routeattr_test.go#L164) | unit/verify | revert, verified |
+| positive | [`TestEncodePrefixSIDSRv6_ReservedFieldsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/routeattr_test.go#L164) | unit/verify | mutant, verified |
 
 ### [`RFC9252-3.2-2`](#rfc9252-3.2-2)
 
@@ -248,7 +248,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestEncodePrefixSIDSRv6_ReservedFieldsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/routeattr_test.go#L165) | unit/verify | revert, verified |
+| positive | [`TestEncodePrefixSIDSRv6_ReservedFieldsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/routeattr_test.go#L165) | unit/verify | mutant, verified |
 
 ### [`RFC9252-3.2-3`](#rfc9252-3.2-3)
 
@@ -258,7 +258,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. (a) 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestEncodePrefixSIDSRv6_ReservedFieldsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/routeattr_test.go#L166) | unit/verify | revert, verified |
+| positive | [`TestEncodePrefixSIDSRv6_ReservedFieldsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/routeattr_test.go#L166) | unit/verify | mutant, verified |
 
 ### [`RFC9252-3.2.1-1`](#rfc9252-3.2.1-1)
 
@@ -268,8 +268,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestExtractSRv6SIDFull_ZeroLengthNonZeroOffset`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_sid_structure_validity_test.go#L59) | unit/verify | revert, verified |
-| positive | [`TestExtractSRv6SIDFull_ZeroLengthNonZeroOffset`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_sid_structure_validity_test.go#L60) | unit/verify | revert, verified |
+| negative | [`TestExtractSRv6SIDFull_ZeroLengthNonZeroOffset`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_sid_structure_validity_test.go#L59) | unit/verify | mutant, verified |
+| positive | [`TestExtractSRv6SIDFull_ZeroLengthNonZeroOffset`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_sid_structure_validity_test.go#L60) | unit/verify | mutant, verified |
 
 ### [`RFC9252-3.2.1-2`](#rfc9252-3.2.1-2)
 
@@ -279,13 +279,13 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestUpdateTextSRv6TranspositionNeedsALabelField`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/update/rfc9252_update_text_srv6_transposition_test.go#L27) | unit/verify | revert, verified |
-| negative | [`TestSRv6TranspositionOnFamilyWithoutLabelIsIneligible`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go#L104) | unit/verify | revert, verified |
-| negative | [`TestCheckSRv6TranspositionForFamily`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9252_prefixsid_origin_test.go#L24) | unit/verify | revert, verified |
+| negative | [`TestUpdateTextSRv6TranspositionNeedsALabelField`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/update/rfc9252_update_text_srv6_transposition_test.go#L27) | unit/verify | mutant, verified |
+| negative | [`TestSRv6TranspositionOnFamilyWithoutLabelIsIneligible`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go#L104) | unit/verify | mutant, verified |
+| negative | [`TestCheckSRv6TranspositionForFamily`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9252_prefixsid_origin_test.go#L24) | unit/verify | mutant, verified |
 | negative | [`srv6-transposition-refused-unicast.ci`](https://github.com/ze-software/ze/blob/main/test/parse/srv6-transposition-refused-unicast.ci#L12) | functional/verify | revert, verified |
-| positive | [`TestUpdateTextSRv6TranspositionNeedsALabelField`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/update/rfc9252_update_text_srv6_transposition_test.go#L26) | unit/verify | revert, verified |
-| positive | [`TestSRv6TranspositionOnFamilyWithoutLabelIsIneligible`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go#L105) | unit/verify | revert, verified |
-| positive | [`TestCheckSRv6TranspositionForFamily`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9252_prefixsid_origin_test.go#L23) | unit/verify | revert, verified |
+| positive | [`TestUpdateTextSRv6TranspositionNeedsALabelField`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/update/rfc9252_update_text_srv6_transposition_test.go#L26) | unit/verify | mutant, verified |
+| positive | [`TestSRv6TranspositionOnFamilyWithoutLabelIsIneligible`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go#L105) | unit/verify | mutant, verified |
+| positive | [`TestCheckSRv6TranspositionForFamily`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9252_prefixsid_origin_test.go#L23) | unit/verify | mutant, verified |
 
 ### [`RFC9252-3.2.1-3`](#rfc9252-3.2.1-3)
 
@@ -295,10 +295,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestExtractSRv6SIDFull_SIDStructureLengthNotSix`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_sid_structure_validity_test.go#L36) | unit/verify | revert, verified |
-| negative | [`TestExtractSRv6SIDFull_InvalidSIDStructure`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_srv6sid_test.go#L217) | unit/verify | revert, verified |
-| negative | [`TestExtractSRv6SIDFull_SumBelowTransposition`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_srv6sid_test.go#L237) | unit/verify | revert, verified |
-| positive | [`TestExtractSRv6SIDFull_Sum128IsValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_sid_structure_validity_test.go#L104) | unit/verify | revert, verified |
+| negative | [`TestExtractSRv6SIDFull_SIDStructureLengthNotSix`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_sid_structure_validity_test.go#L36) | unit/verify | mutant, verified |
+| negative | [`TestExtractSRv6SIDFull_InvalidSIDStructure`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_srv6sid_test.go#L217) | unit/verify | mutant, verified |
+| negative | [`TestExtractSRv6SIDFull_SumBelowTransposition`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_srv6sid_test.go#L237) | unit/verify | mutant, verified |
+| positive | [`TestExtractSRv6SIDFull_Sum128IsValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_sid_structure_validity_test.go#L104) | unit/verify | mutant, verified |
 | positive | [`TestExtractSRv6SIDFull_WithTransposition`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_srv6sid_test.go#L139) | unit/verify | not verified |
 
 ### [`RFC9252-4.1-1`](#rfc9252-4.1-1)
@@ -311,8 +311,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestCheckSRv6TranspositionLabelWidth`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9252_prefixsid_origin_test.go#L79) | unit/verify | revert, verified |
-| positive | [`TestCheckSRv6TranspositionLabelWidth`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9252_prefixsid_origin_test.go#L78) | unit/verify | revert, verified |
+| negative | [`TestCheckSRv6TranspositionLabelWidth`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9252_prefixsid_origin_test.go#L79) | unit/verify | mutant, verified |
+| positive | [`TestCheckSRv6TranspositionLabelWidth`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9252_prefixsid_origin_test.go#L78) | unit/verify | mutant, verified |
 
 ### [`RFC9252-6.1-1`](#rfc9252-6.1-1)
 
@@ -332,8 +332,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestCheckSRv6TranspositionLabelWidth`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9252_prefixsid_origin_test.go#L81) | unit/verify | revert, verified |
-| positive | [`TestCheckSRv6TranspositionLabelWidth`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9252_prefixsid_origin_test.go#L80) | unit/verify | revert, verified |
+| negative | [`TestCheckSRv6TranspositionLabelWidth`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9252_prefixsid_origin_test.go#L81) | unit/verify | mutant, verified |
+| positive | [`TestCheckSRv6TranspositionLabelWidth`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc9252_prefixsid_origin_test.go#L80) | unit/verify | mutant, verified |
 
 ### [`RFC9252-3.2-4`](#rfc9252-3.2-4)
 
@@ -353,8 +353,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestExtractSRv6SIDFull_NonZeroArgumentLengthInvalid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_sid_structure_validity_test.go#L83) | unit/verify | revert, verified |
-| positive | [`TestExtractSRv6SIDFull_NonZeroArgumentLengthInvalid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_sid_structure_validity_test.go#L84) | unit/verify | revert, verified |
+| negative | [`TestExtractSRv6SIDFull_NonZeroArgumentLengthInvalid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_sid_structure_validity_test.go#L83) | unit/verify | mutant, verified |
+| positive | [`TestExtractSRv6SIDFull_NonZeroArgumentLengthInvalid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_sid_structure_validity_test.go#L84) | unit/verify | mutant, verified |
 
 ### [`RFC9252-3.2-6`](#rfc9252-3.2-6)
 
@@ -372,11 +372,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestIsSRv6Ineligible_InvalidSIDStructure`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go#L44) | unit/verify | revert, verified |
-| negative | [`TestSRv6TranspositionWiderThanLabelFieldIsIneligible`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_transposition_test.go#L205) | unit/verify | revert, verified |
+| negative | [`TestIsSRv6Ineligible_InvalidSIDStructure`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go#L44) | unit/verify | mutant, verified |
+| negative | [`TestSRv6TranspositionWiderThanLabelFieldIsIneligible`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_transposition_test.go#L205) | unit/verify | mutant, verified |
 | negative | [`srv6-invalid-sid-ineligible.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/srv6-invalid-sid-ineligible.ci#L4) | functional/verify | revert, verified |
-| positive | [`TestSRv6TranspositionAtLabelWidthIsEligible`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go#L75) | unit/verify | revert, verified |
-| positive | [`TestIsSRv6Ineligible_ValidSID`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_ineligible_test.go#L77) | unit/verify | revert, verified |
+| positive | [`TestSRv6TranspositionAtLabelWidthIsEligible`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_admission_test.go#L75) | unit/verify | mutant, verified |
+| positive | [`TestIsSRv6Ineligible_ValidSID`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_ineligible_test.go#L77) | unit/verify | mutant, verified |
 
 ### [`RFC9252-5-2`](#rfc9252-5-2)
 
@@ -386,15 +386,15 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestGatherCandidatesSkipsUnresolvableSRv6SID`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L214) | unit/verify | revert, verified |
-| negative | [`TestResolvabilityUsesMergedTransposedSID`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L521) | unit/verify | revert, verified |
-| negative | [`TestSRv6ResolvabilityProspectiveSelfCaptureAndCrossFamily`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L469) | unit/verify | revert, verified |
-| negative | [`TestSRv6ResolvabilityRecursionDepthAndDiscard`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L624) | unit/verify | revert, verified |
+| negative | [`TestGatherCandidatesSkipsUnresolvableSRv6SID`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L214) | unit/verify | mutant, verified |
+| negative | [`TestResolvabilityUsesMergedTransposedSID`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L521) | unit/verify | mutant, verified |
+| negative | [`TestSRv6ResolvabilityProspectiveSelfCaptureAndCrossFamily`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L469) | unit/verify | mutant, verified |
+| negative | [`TestSRv6ResolvabilityRecursionDepthAndDiscard`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L624) | unit/verify | mutant, verified |
 | negative | [`checkSRv6ResolvabilityFRR`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_srv6_resolvability.go#L59) | interop/nightly | not verified |
-| positive | [`TestGatherCandidatesAdmitsResolvableSRv6SID`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L261) | unit/verify | revert, verified |
-| positive | [`TestResolvabilityUsesMergedTransposedSID`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L522) | unit/verify | revert, verified |
-| positive | [`TestSRv6ResolvabilityProspectiveSelfCaptureAndCrossFamily`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L470) | unit/verify | revert, verified |
-| positive | [`TestSRv6ResolvabilityRecursionDepthAndDiscard`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L623) | unit/verify | revert, verified |
+| positive | [`TestGatherCandidatesAdmitsResolvableSRv6SID`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L261) | unit/verify | mutant, verified |
+| positive | [`TestResolvabilityUsesMergedTransposedSID`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L522) | unit/verify | mutant, verified |
+| positive | [`TestSRv6ResolvabilityProspectiveSelfCaptureAndCrossFamily`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L470) | unit/verify | mutant, verified |
+| positive | [`TestSRv6ResolvabilityRecursionDepthAndDiscard`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9252_srv6_resolvability_test.go#L623) | unit/verify | mutant, verified |
 | positive | [`checkSRv6ResolvabilityFRR`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_srv6_resolvability.go#L60) | interop/nightly | not verified |
 
 ### [`RFC9252-3.3-1`](#rfc9252-3.3-1)
@@ -405,11 +405,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9252EffectiveNextHopControlsServiceTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L35) | unit/verify | revert, verified |
-| negative | [`TestPrefixSIDPropagationNextHop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L343) | unit/verify | revert, verified |
-| positive | [`TestRFC9252EffectiveNextHopControlsServiceTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L34) | unit/verify | revert, verified |
-| positive | [`TestPrefixSIDPropagationNextHop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L342) | unit/verify | revert, verified |
-| positive | [`TestRFC9252ReservedFieldsPropagatedUnchanged`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_reserved_propagated_test.go#L57) | unit/verify | revert, verified |
+| negative | [`TestRFC9252EffectiveNextHopControlsServiceTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L35) | unit/verify | mutant, verified |
+| negative | [`TestPrefixSIDPropagationNextHop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L343) | unit/verify | mutant, verified |
+| positive | [`TestRFC9252EffectiveNextHopControlsServiceTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L34) | unit/verify | mutant, verified |
+| positive | [`TestPrefixSIDPropagationNextHop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L342) | unit/verify | mutant, verified |
+| positive | [`TestRFC9252ReservedFieldsPropagatedUnchanged`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_reserved_propagated_test.go#L57) | unit/verify | mutant, verified |
 
 ### [`RFC9252-3.3-2`](#rfc9252-3.3-2)
 
@@ -421,26 +421,26 @@ Audit verdict: partial (the tests enforce only the declared tested scope; the wh
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9252EffectiveNextHopControlsServiceTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L37) | unit/verify | revert, verified |
-| negative | [`TestPrefixSIDPropagationNextHop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L345) | unit/verify | revert, verified |
-| positive | [`TestRFC9252ServiceOnlyPrefixSIDDroppedOnANextHopChange`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go#L177) | unit/verify | revert, verified |
-| positive | [`TestRFC9252EffectiveNextHopControlsServiceTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L36) | unit/verify | revert, verified |
-| positive | [`TestPrefixSIDPropagationNextHop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L344) | unit/verify | revert, verified |
+| negative | [`TestRFC9252EffectiveNextHopControlsServiceTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L37) | unit/verify | mutant, verified |
+| negative | [`TestPrefixSIDPropagationNextHop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L345) | unit/verify | mutant, verified |
+| positive | [`TestRFC9252ServiceOnlyPrefixSIDDroppedOnANextHopChange`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go#L177) | unit/verify | mutant, verified |
+| positive | [`TestRFC9252EffectiveNextHopControlsServiceTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_effective_next_hop_test.go#L36) | unit/verify | mutant, verified |
+| positive | [`TestPrefixSIDPropagationNextHop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9252_peer_forward_facts_test.go#L344) | unit/verify | mutant, verified |
 
 ### [`RFC9252-3.4-1`](#rfc9252-3.4-1)
 
 The treat-as-withdraw action [RFC7606] MUST be performed when at least one malformed SRv6 Service TLV is present in the BGP Prefix-SID attribute. (§7)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/message/rfc7606_test.go::TestValidatePrefixSIDAttr_Valid, internal/component/bgp/message/rfc7606_test.go::TestValidateSRv6ServiceTLV_SIDInfoTooShort, internal/component/bgp/message/rfc7606_test.go::TestValidateSRv6ServiceTLV_TrailingBytes moved. Independent re-audit at HEAD against RFC 9252 Section 7: "The treat-as-withdraw action [RFC7606] MUST be performed when at least one malformed SRv6 Service TLV is present in the BGP Prefix-SID attribute." test/plugin/prefixsid-malformed-receive.ci migrated from plugin/attach to bus { endpoint ... } with rs-client true and linger=true (065e6e2d16). All wire frames and exact byte-for-byte assertions are unchanged: (b1) relays a valid SRv6 L3 Service TLV and (b2) sends an overrunning L3 Service TLV (len 39 > 34) and asserts an exact MP_UNREACH_NLRI withdrawal at seq=3. All seven unit tests in rfc7606_test.go and rfc9252_service_tlv_overrun_test.go remain intact. Verdict remains enforced.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-audit at HEAD against RFC 9252 Section 7: "The treat-as-withdraw action [RFC7606] MUST be performed when at least one malformed SRv6 Service TLV is present in the BGP Prefix-SID attribute." test/plugin/prefixsid-malformed-receive.ci migrated from plugin/attach to bus { endpoint ... } with rs-client true and linger=true (065e6e2d16). All wire frames and exact byte-for-byte assertions are unchanged: (b1) relays a valid SRv6 L3 Service TLV and (b2) sends an overrunning L3 Service TLV (len 39 > 34) and asserts an exact MP_UNREACH_NLRI withdrawal at seq=3. All seven unit tests in rfc7606_test.go and rfc9252_service_tlv_overrun_test.go remain intact. Verdict remains enforced.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestValidateSRv6ServiceTLV_SIDInfoTooShort`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L2480) | unit/verify | revert, verified |
-| negative | [`TestValidateSRv6ServiceTLV_TrailingBytes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L2440) | unit/verify | revert, verified |
-| negative | [`TestRFC7606PrefixSIDFramingErrorAfterServiceTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9252_service_tlv_overrun_test.go#L119) | unit/verify | revert, verified |
-| negative | [`TestRFC9252SIDInformationStrayOctetsTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9252_service_tlv_overrun_test.go#L98) | unit/verify | revert, verified |
-| negative | [`TestRFC9252ServiceTLVOverrunTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9252_service_tlv_overrun_test.go#L31) | unit/verify | revert, verified |
-| negative | [`TestRFC9252ZeroLengthServiceTLVTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9252_service_tlv_overrun_test.go#L60) | unit/verify | revert, verified |
+| negative | [`TestValidateSRv6ServiceTLV_SIDInfoTooShort`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L2480) | unit/verify | mutant, verified |
+| negative | [`TestValidateSRv6ServiceTLV_TrailingBytes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L2440) | unit/verify | mutant, verified |
+| negative | [`TestRFC7606PrefixSIDFramingErrorAfterServiceTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9252_service_tlv_overrun_test.go#L119) | unit/verify | mutant, verified |
+| negative | [`TestRFC9252SIDInformationStrayOctetsTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9252_service_tlv_overrun_test.go#L98) | unit/verify | mutant, verified |
+| negative | [`TestRFC9252ServiceTLVOverrunTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9252_service_tlv_overrun_test.go#L31) | unit/verify | mutant, verified |
+| negative | [`TestRFC9252ZeroLengthServiceTLVTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9252_service_tlv_overrun_test.go#L60) | unit/verify | mutant, verified |
 | negative | [`prefixsid-malformed-receive.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/prefixsid-malformed-receive.ci#L8) | functional/verify | revert, verified |
 | positive | [`TestValidatePrefixSIDAttr_Valid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc7606_test.go#L2411) | unit/verify | not verified |
 
@@ -485,11 +485,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRouteWithoutServiceSIDKeepsMPLSEncapsulation`](https://github.com/ze-software/ze/blob/main/internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go#L39) | unit/verify | revert, verified |
-| negative | [`TestSRv6KernelRejectsInvalidServiceSID`](https://github.com/ze-software/ze/blob/main/internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go#L63) | unit/verify | revert, verified |
-| negative | [`TestRFC9252VPPServiceRouteRefusesUnsetOrInvalidEncap`](https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc9252_srv6_encap_red_test.go#L301) | unit/verify | revert, verified |
+| negative | [`TestRouteWithoutServiceSIDKeepsMPLSEncapsulation`](https://github.com/ze-software/ze/blob/main/internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go#L39) | unit/verify | mutant, verified |
+| negative | [`TestSRv6KernelRejectsInvalidServiceSID`](https://github.com/ze-software/ze/blob/main/internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go#L63) | unit/verify | mutant, verified |
+| negative | [`TestRFC9252VPPServiceRouteRefusesUnsetOrInvalidEncap`](https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc9252_srv6_encap_red_test.go#L301) | unit/verify | mutant, verified |
 | positive | [`TestSRv6ServiceSIDSelectsIPv6Encapsulation`](https://github.com/ze-software/ze/blob/main/internal/plugins/fib/kernel/rfc9252_nexthop_srv6_linux_test.go#L15) | unit/verify | mutant, verified |
-| positive | [`TestRFC9252VPPServiceRouteEncapsulatesTowardTheSID`](https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc9252_srv6_encap_red_test.go#L257) | unit/verify | revert, verified |
+| positive | [`TestRFC9252VPPServiceRouteEncapsulatesTowardTheSID`](https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc9252_srv6_encap_red_test.go#L257) | unit/verify | mutant, verified |
 
 ### [`RFC9252-7-1`](#rfc9252-7-1)
 
@@ -499,9 +499,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9252FirstServiceTLVWins`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_first_service_tlv_test.go#L32) | unit/verify | revert, verified |
-| negative | [`TestRFC9252SecondL3ServiceTLVIgnoredWhenFirstHasNoSID`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_service_tlv_first_instance_test.go#L33) | unit/verify | revert, verified |
-| positive | [`TestRFC9252FirstServiceTLVWins`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_first_service_tlv_test.go#L31) | unit/verify | revert, verified |
+| negative | [`TestRFC9252FirstServiceTLVWins`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_first_service_tlv_test.go#L32) | unit/verify | mutant, verified |
+| negative | [`TestRFC9252SecondL3ServiceTLVIgnoredWhenFirstHasNoSID`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_service_tlv_first_instance_test.go#L33) | unit/verify | mutant, verified |
+| positive | [`TestRFC9252FirstServiceTLVWins`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_first_service_tlv_test.go#L31) | unit/verify | mutant, verified |
 
 ### [`RFC9252-7-2`](#rfc9252-7-2)
 
@@ -511,9 +511,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9252FirstServiceTLVWins`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_first_service_tlv_test.go#L34) | unit/verify | revert, verified |
-| negative | [`TestRFC9252SecondL2ServiceTLVIgnoredWhenFirstHasNoSID`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_service_tlv_first_instance_test.go#L50) | unit/verify | revert, verified |
-| positive | [`TestRFC9252FirstServiceTLVWins`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_first_service_tlv_test.go#L33) | unit/verify | revert, verified |
+| negative | [`TestRFC9252FirstServiceTLVWins`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_first_service_tlv_test.go#L34) | unit/verify | mutant, verified |
+| negative | [`TestRFC9252SecondL2ServiceTLVIgnoredWhenFirstHasNoSID`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_service_tlv_first_instance_test.go#L50) | unit/verify | mutant, verified |
+| positive | [`TestRFC9252FirstServiceTLVWins`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc9252_first_service_tlv_test.go#L33) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

@@ -210,8 +210,11 @@ A native artifact refusal retains its complete operator error and HTTP category
 through the command answer, including a singleton join created when cleanup
 succeeds. If the operation and an independent cleanup both fail, the answer
 keeps both causes and reports HTTP 500. Selecting the first refusal from that
-aggregate would hide the cleanup failure.
-<!-- source: internal/component/config/cli/artifact_rpc.go -- artifactOperationFailure, artifactSingleRefusal -->
+aggregate would hide the cleanup failure. An operator error that is not an
+artifact refusal, such as the one over an unreadable saved draft, is answered as
+it is too, with HTTP 500. Only a cause that has no fix of its own gets the
+general one, `ze show doctor`.
+<!-- source: internal/component/config/cli/artifact_rpc.go -- artifactOperationFailure, artifactSingleCause -->
 
 ### A parent command never swallows a registered child
 
@@ -324,12 +327,81 @@ solely by their plugin lifecycle `RequestContext`.
 
 If a timed handler ignores context cancellation past its deadline and a `100ms`
 grace window, `Dispatcher` returns a structured operator error naming the
-command, elapsed bound, `operation-id`, and `ze show system goroutines | limit mode blocked`,
+command, `operation-id`, and `ze show system goroutines | limit mode blocked`,
 records a `HungHandlerRecord` in `Server`'s 16-slot leaf-locked ring, raises
 `doctor-command-handler-hung` on the report bus, and invokes
 `flightrec.CaptureAuto("hung-command", cmdName)`. Cooperative caller
 cancellation before the handler timeout returns the cancellation error without
 raising `doctor-command-handler-hung`.
+
+When a handler returns generated rows (`plugin.Records`), its context lives
+until the consumer has read them or stopped, or until the deadline. A proxy
+hands on a plugin's streamed rows, and the plugin can still be writing them when
+the proxy returns.
+<!-- source: internal/component/plugin/dispatch/command_timeout.go -- cancelAfterWalk -->
+<!-- test: internal/component/plugin/dispatch/invocation_watch_test.go TestProxiedStreamedAnswerIsWhole -->
+
+**A handler that panics ends its own command.** The handler call stands under a
+panic boundary, with an execution deadline or without one. The caller gets an
+operator error, and Ze keeps running:
+
+```
+command failed inside Ze: show example (operation-id: op-7)
+an internal Ze defect ended the command, and changes it had begun can be partly made. Ze keeps running. This command may have left a lock held: ze show system goroutines | limit mode blocked shows what waits for a lock, and a restart of ze clears it
+fix: ze show crashes | limit name <crash record>
+```
+
+The answer never holds the panic's own text. Ze cannot know whether the handler
+left a lock held, so the text says that it may have. A goroutine that waits for
+a lock is in the blocked view in the state `sync.Mutex.Lock`,
+`sync.RWMutex.Lock` or `sync.RWMutex.RLock`, with the stack that names its
+command. With no crash record, the fix is
+`ze show log recent | limit level err`. The panic is counted as
+`ze_task_panics_total{component="command",task="handler"}`. A handler that was
+already recorded as hung leaves the hung count when it panics, as it does when
+it returns. Rows that a handler generates while its answer is read are produced
+after the call returned, on the reader's goroutine, so the boundary does not
+cover them.
+<!-- source: internal/component/plugin/dispatch/panic_guard.go -- commandPanics, handlerPanicRefusal -->
+
+**A caller can learn when the work really ended.** The dispatcher answers 100 ms
+after a cancellation or an expired deadline, whether or not the handler
+returned. A caller that must know more puts an `InvocationWatch` on its context
+with `WithInvocationWatch`. The watch counts what starts under that context,
+nested dispatches included:
+
+| Work | Counted until |
+|------|---------------|
+| A builtin handler, with a deadline or without one | It returned, or its panic was contained |
+| A command forwarded to a plugin, a document or a streamed answer | The plugin answered it, or its connection ended |
+| A command forwarded to a forked subsystem | The subsystem answered it, or its connection ended |
+
+`Idle` answers a channel that is closed when nothing is running, and `Running`
+the count. The caller reads both after its own dispatch returned and it has
+finished with a streamed answer. `ExpiredLimit` names the first execution limit
+that expired: the command, its duration, and the plugin when the plugin declared
+the limit. It is the limit that really ended the work: when the deadline of a
+builtin proxy passes while a plugin's rows are read, it is the proxy's and not
+the plugin's. The caller's own deadline is not such a limit.
+
+The count of a forwarded command ends early in one case. The connection of an
+external plugin gives up on an answer when it cannot read a line of it, or when
+the caller stopped taking rows without leaving and the rows that wait for it
+fill the answer's queue (`rpc.ErrAnswerQueueFull`). The answer ends there with
+an error, and the watch can read idle while the plugin still writes the rest,
+which Ze discards.
+<!-- source: pkg/plugin/rpc/mux.go -- ErrAnswerQueueFull, MuxConn.routeAnswerLine -->
+
+A command refused before its handler starts is not counted.
+
+With a watch, a forwarded command is no longer called off when its caller
+leaves: one goroutine for each call waits for the plugin and discards what it
+still sends. A request that was still waiting for room in the plugin's queue is
+therefore sent and run after its caller left. With no watch, a forwarded command
+starts no goroutine, and the call ends with its caller.
+<!-- source: internal/component/plugin/dispatch/invocation_watch.go -- InvocationWatch, WithInvocationWatch, InvocationLimit -->
+<!-- source: internal/component/plugin/dispatch/plugin_call_watch.go -- callPlugin, watchedAnswer, callSubsystem -->
+<!-- test: internal/component/plugin/dispatch/invocation_watch_test.go TestInvocationWatch -->
 
 <!-- source: internal/core/opid/opid.go -- New, With, Ensure, From -->
 <!-- source: internal/component/plugin/dispatch/command.go -- Dispatcher.Dispatch, Dispatcher.dispatchLine, HandlerTimeout -->
@@ -392,7 +464,8 @@ One that holds the answer in this process (`show host`, `show system kernel`, `s
 with code 0. `command.ServeOfflineDataWithOptions` then writes a note on stderr with the local source,
 the daemon error, and the fix. A local answer is therefore never read as the daemon's. One whose answer only the daemon holds (`show host trend`,
 registered because the `show host` fallback would otherwise take it as an inventory
-section) refuses with exit 1 (`command.LocalRefusal`), and its refusal names `Why`
+section, and `show system kernel log`, registered because the `show system kernel`
+fallback would otherwise take the line) refuses with exit 1 (`command.LocalRefusal`), and its refusal names `Why`
 and ends on `Fix`.
 
 `cmdutil.RunCommand` sends a path that has a
@@ -416,6 +489,7 @@ the fallback, which has no answer status to carry it, exits 1.
 <!-- source: internal/component/cli/sshclient/reach.go -- UnreachedWithoutCredentials, FixAskAsAccount, Unreached.Explain -->
 <!-- source: internal/plugins/host/trend_offline.go -- trendOfflineRefusal, the refusing kind -->
 <!-- source: internal/plugins/host/kernel_audit.go -- runShowSystemKernelOffline -->
+<!-- source: internal/plugins/host/kernel_log_offline.go -- runShowKernelLogOffline -->
 <!-- test: internal/component/cli/client/daemon_unanswered_test.go TestOfflineCauseNoListenerIsAStart, TestOfflineCauseCredentialsUnavailableFollowsTheListener, TestOfflineCauseFailedConnectionToAListenerIsNotAStart, TestFailedAskRefusedLoginRunsNoFallback, TestOfflineFallbackNeverStandsInForARemoteDaemon -->
 <!-- test: internal/component/command/offline_fallback_test.go TestOfflineFallbackReceivesTheCause, TestOfflineFallbackAnswerIsMarkedAsThisProcess, TestOfflineFallbackRefusalGetsNoNote -->
 <!-- source: internal/component/cli/sshclient/answer.go -- dialDaemon, which answers LoginRefused after an accepted host key -->
@@ -901,14 +975,17 @@ daemon's document, decoded strictly; when none answers, it reads the store and
 the server blocks of the hub's stored configuration (`servedClientNames`, the
 rule the hub's `doctor-managed-client-diverged` check uses). The show of one
 client answers the whole-tree diff of `infra.DiffConfigs`, secret-masked, and
-no configuration text; a configuration the hub cannot parse leaves the diff
-unavailable with the reason, and the rest of the answer holds. The list is a
-plain local-data command and registers no RPC. The show is also registered as
-the builtin `ze-managed:fleet-divergence-show` over the same handler
-(`pluginserver.AnswerLocalData`), as `show doctor` is, with the declared `limit`
-pipe operation (`Keys: []string{"name"}`); that RPC holds a
-`wire-methods.snapshot` row.
-<!-- source: internal/component/managed/cmd_divergence_show.go -- answerDivergenceListWith, answerDivergenceShowWith, divergenceShowLimitName, storeDivergence, storedServedClients, daemonServedClients, decodeDivergence, handleDivergenceShow -->
+no configuration text; an entry has `secret-changed` when a secret inside a
+template changed and the masked values do not show it. A configuration the hub
+cannot parse leaves the diff unavailable with the reason, and the rest of the
+answer holds. Both are also
+registered as builtins, `ze-managed:fleet-divergence-list` and
+`ze-managed:fleet-divergence-show`, over the same readers
+(`pluginserver.AnswerLocalData`), as `show doctor` is, and each holds a
+`wire-methods.snapshot` row. The builtin is what knows the caller, so the
+daemon answers for the devices `ResolveFleetDeviceScope` allows it. The show
+declares the `limit` pipe operation (`Keys: []string{"name"}`).
+<!-- source: internal/component/managed/cmd_divergence_show.go -- answerDivergenceListWith, answerDivergenceShowWith, divergenceShowLimitName, storeDivergence, storedServedClients, daemonServedClients, decodeDivergence, divergenceChanges, handleDivergenceList, handleDivergenceShow -->
 <!-- source: internal/component/managed/register.go -- show fleet divergence list and show fleet divergence registration -->
 
 `update fleet divergence name <client> adopt version <hash>` changes what the
@@ -922,6 +999,8 @@ checked to name the client; with the store free it refuses with `ze start` as
 the fix, because the audit action is recorded only by the running hub's
 dispatcher. The daemon runs one producer, `adoptHeld`, which holds the writer lock of `client-<name>.conf` across the
 hash check, `storage.CommitConfigWithGuard` and the removal of the record.
+Adopt and revert judge the client through `DivergenceTarget.servesVisible`, so
+a device the caller may not read is refused as an undeclared client.
 <!-- source: internal/component/managed/cmd_divergence.go -- handleDivergenceAdopt, adoptLocal, adoptThroughDaemon, adoptDaemonRefusal, adoptHeld -->
 <!-- source: internal/component/managed/register.go -- ze-managed:fleet-divergence-adopt registration -->
 
@@ -953,7 +1032,7 @@ registered itself. The two routes call one producer, so they cannot drift:
 | `show ping` | `pingResults` | `showPingLocal` prints it | `handleShowPing` |
 | `show traceroute` | `tracerouteResults` | `showTracerouteLocal` prints it | `handleTraceroute` |
 | `show interface` | `iface.ShowInterfaceQuery`: `NewShowInterfaceQuery` judges the pipe operations (`\| limit name`, `\| limit type`, the views `\| summary`, `\| status`, `\| errors`, `\| counters`, and `\| extensive` or `\| recursive`) and `Answer` reads `iface.ListInterfaces` or `iface.GetInterface` and projects the view | `showInterfaceLocal` takes the name from `\| limit name` and the view from its pipe, as the judgment hands them for a word typed after the command (`ze show interface eth0`, `ze show interface errors`); it answers the payload as data (`command.MustRegisterLocalAnswer`), which the route renders through the chain typed after the command (`ze show interface '\|' json`, or `ze show interface json`) and otherwise through `command.RenderLocalAnswer`. A flag the command does not declare is refused by name by the local route before the handler runs (`command.RefuseUndeclaredFlags`), with the command's help as the fix | `handleShowInterface` answers the same payload as data, and first loads the default interface backend when none is loaded, whatever the config says (`ensureShowBackend`), so both routes read the host |
-| `show version` | `showVersionPayload` (`internal/component/cmd/show/version.go`): the release line `zeversion.Short` under `version` and, when the declared view `\| extensive` is among the pipe operations, the build details `zeversion.BuildIdentity` as fields under `build` (`release`, `build-date`, `commit`, `modified`, `vcs-time`, `go`, `os`, `arch`, `cgo`, `image`, the keys `show system diagnostics` uses). The text drawing registered for the `{version, build}` answer (`drawShowVersionExtensive`, `command.MustRegisterEnvelopeTextRenderer`) prints the lines `zeversion.DrawExtended` writes for the payload it receives, laid out under the `version` label as before, so `\| text` reads as it did and `\| json` gives the fields | `showVersionLocal` answers that payload as data (`command.MustRegisterLocalAnswerMeta`), rendered through the chain typed after the command (`ze show version '\|' extensive`, or the one-word view `ze show version extensive`) and otherwise through `command.RenderLocalAnswer`. The local route refuses every flag but a help request before the handler runs (`command.RefuseUndeclaredFlags`): `show version` declares none, so a flag is refused with its help as the fix. The roots `ze version [--extended]` and `ze --version` print `zeversion.Answer` through `printVersion`: the same release line, and the build details through the same formatter (`zeversion.Extended` is `DrawExtended` over the running binary's `BuildIdentity`) | `handleShowVersion` answers the same payload; the dispatcher refuses a flag before it runs (`flagRefusal`) |
+| `show version` | `showVersionPayload` (`internal/component/cmd/show/version.go`): the release line `zeversion.Short` under `version` and, when the declared view `\| extensive` is among the pipe operations, the build details `zeversion.BuildIdentity` as fields under `build` (`release`, `build-date`, `commit`, `modified`, `vcs-time`, `go`, `os`, `arch`, `cgo`, `image`, the keys `show system diagnostics` uses, and `programs`, one line for each separate program its owner registered with `zeversion.RegisterProgram`, such as `vpp`). The text drawing registered for the `{version, build}` answer (`drawShowVersionExtensive`, `command.MustRegisterEnvelopeTextRenderer`) prints the lines `zeversion.DrawExtended` writes for the payload it receives, laid out under the `version` label as before, so `\| text` reads as it did and `\| json` gives the fields | `showVersionLocal` answers that payload as data (`command.MustRegisterLocalAnswerMeta`), rendered through the chain typed after the command (`ze show version '\|' extensive`, or the one-word view `ze show version extensive`) and otherwise through `command.RenderLocalAnswer`. The local route refuses every flag but a help request before the handler runs (`command.RefuseUndeclaredFlags`): `show version` declares none, so a flag is refused with its help as the fix. The roots `ze version [--extended]` and `ze --version` print `zeversion.Answer` through `printVersion`: the same release line, and the build details through the same formatter (`zeversion.Extended` is `DrawExtended` over the running binary's `BuildIdentity`) | `handleShowVersion` answers the same payload; the dispatcher refuses a flag before it runs (`flagRefusal`) |
 | `show version list` | `listInstalledVersions` (with appliance/fallback default in `internal/component/cmd/show/version_list.go`) | `showVersionListLocal` renders `plugin.Map{"versions": rows}` through `command.RenderLocalAnswer` (`ShapeTab`, columns `release`, `latest`, `selected`, `daemon-running`, `owner`, `path`) | `handleShowVersionList` (`ze-cmd:show-version-list`) returns the same `plugin.Map{"versions": rows}` payload so `\| json` and `\| table` match across local and daemon surfaces |
 | `create agent skill`, `show agent skill`, `delete agent skill` | `agentPlan`, the skills plugin's plan producer: per harness, the stub and, in its local form, the hook item, at the default paths relative to the home directory | `createAgentSkillLocal`, `showAgentSkillLocal`, `deleteAgentSkillLocal` (`localAnswer`): they resolve the caller's own harness directories and write, inspect or remove each item of the local form | `handleCreateAgentSkill`, `handleShowAgentSkill`, `handleDeleteAgentSkill` (`remoteAnswer`), the RPCs for `ze-skills:create-agent-skill` and its siblings: they call no file or environment function and answer the remote form, every row `not-inspected`, with the stub a remote agent places |
 | `request fleet disable`, `request fleet enable` | `storeManagedFlag`, the one writer of the managed flag for both commands, and for a rejoin `requireDeclaredHub`, which refuses a configuration that names no hub | `requestFleetDisableLocal`, `requestFleetEnableLocal` (`changeFleetLocal`): with the store free they open it as its writer and store the flag (`disableStopped`, `enableStopped`); while a daemon owns the store they send the same line to that daemon (`daemonroute.Send`) and print its answer | `handleFleetDisable`, `handleFleetEnable`, the RPCs for `ze-managed:fleet-disable` and `ze-managed:fleet-enable`, each recording the `data-key-change` audit action: they store the flag through the daemon's own store handle, then stop or start the daemon's hub client through `managed.FleetTarget` (`disableOnDaemon`, `enableOnDaemon`). A daemon that started unmanaged installs no target and changes the flag alone |
@@ -968,9 +1047,11 @@ traceroute` stay plain local commands, because `ze cli -c` answers a
 local-data command in its own process before it asks the daemon, and a ping
 asked through `ze cli` is sent from the router; `show interface` and `show
 version` stay plain local for the same reason, since each describes the
-daemon's host or binary. An interactive `ze cli` session never answers in the
-client's process: it is a shell on the daemon (`sshclient.RunInteractive`),
-where every typed line is dispatched. The agent setup commands are plain local
+daemon's host or binary. An interactive `ze cli` session never answers operational commands in the
+client's process: it connects over the `ze-cli` SSH subsystem
+(`localclient.RunLocalInteractiveSession`) and dispatches every typed line to the
+daemon (`cmd.exec` / `stream.open`), while `ze ssh` opens a server-hosted SSH
+PTY (`sshclient.RunInteractiveWithAI`). The agent setup commands are plain local
 because a person sets their agent up at a shell, where the handler reaches
 their home; `ze cli` is the router's CLI, so every form of it gets the
 daemon's answer. The two fleet commands are plain local for the same reason:
@@ -993,8 +1074,9 @@ daemon route like every other caller path (`command.CallerPath`).
 <!-- source: internal/plugins/skills/register.go -- agent setup registrations -->
 <!-- source: internal/component/managed/cmd_fleet.go -- changeFleetLocal, changeFleetThroughDaemon, handleFleetDisable, handleFleetEnable, storeManagedFlag -->
 <!-- source: internal/component/managed/register.go -- request fleet disable and enable registration -->
-<!-- source: internal/component/cli/sshclient/terminal.go -- RunInteractive -->
-<!-- source: internal/component/cli/client/main.go -- runInteractiveSession, execute -->
+<!-- source: internal/component/cli/sshclient/terminal.go -- RunInteractive, RunInteractiveWithAI -->
+<!-- source: internal/component/cli/localclient/local_session.go -- RunLocalInteractiveSession -->
+<!-- source: internal/component/cli/client/main.go -- runLocalInteractiveSession, runSSHInteractiveSession, execute -->
 <!-- source: internal/component/ping/cmd/monitor.go -- handleMonitorPing, streamMonitorPing -->
 <!-- source: internal/component/traceroute/cmd/monitor.go -- handleMonitorTraceroute, streamMonitorTraceroute -->
 
@@ -1446,14 +1528,18 @@ atomically validates the current, non-retired Session and credits only the
 sending process. Missing/stale receipts fail without releasing live forwards;
 looking up a fresh token to finish old work is forbidden. Explicit operator
 readiness is a no-op, not authority to release a named process's replay fence.
-Ze's own End-of-RIB does not wait for these reports.
+Ze's own End-of-RIB waits for the report of a process that declares the replay
+fence, and for no other
+([peer lifecycle](https://github.com/ze-software/ze/blob/main/docs/architecture/behavior/peer-lifecycle.md#what-the-end-of-rib-marker-orders-and-what-it-does-not)).
+<!-- source: internal/component/bgp/reactor/initial_sync_marker.go -- awaitFirstRoutes -->
 
 SDK producers send this complete YANG command with `DispatchCommand`, not
 `DispatchCommandArgs`: the latter accepts an exact plugin command registration,
 whereas this builtin is registered by its `ze-bgp:plugin-session-peer-ready` wire
-method. Completion means that the producer finished its replay attempts, not
-that every history entry was delivered. A rejected entry cannot strand the
-live-forward fence; independent entries are still attempted, and completion
+method. Completion means that every route the producer owed at the start of the
+session was answered, not that each one was delivered: a route the engine
+refused is answered too, and the other entries are still attempted. A replay in
+which a read failed, or a request got no answer, is not reported. Completion
 always retains the original token.
 <!-- source: internal/component/bgp/plugins/cmd/peer/session.go -- handlePeerSessionReady -->
 <!-- source: internal/component/bgp/reactor/peer.go -- SignalAPIReady, creditAPIReadyContext -->
@@ -1517,7 +1603,11 @@ selects by them, as the fix. A selector the grammar refuses (`!!192.0.2.1`,
 rebuilt on every config apply. A `request subscribe` typed at a running daemon
 is a live capability override bounded by the participant's registered
 receptions and compiled receive filter: it cannot widen the configured receive
-filter, and the next config apply discards it.
+filter, and the next config apply discards it. Both commands act on the plugin
+process that sends them, and are refused in the plugin debug session of a person
+(`ze bgp plugin cli`), which receives no event. The refusal names
+`ze cli -c "monitor event"`.
+<!-- source: internal/component/plugin/server/operator_session.go -- RefuseOperatorSubscription -->
 <!-- source: internal/component/plugin/server/delivery_graph.go -- (*Server).PeerScopedProcs, (*Server).DiscardRuntimeSubscriptions -->
 
 At plugin ready, and again after every apply, ze reports dormant receptions and
@@ -1772,7 +1862,10 @@ accounts and authorizes the line as read (`command.StreamLine.Text`), chain
 tokens included, as `Dispatch` does: `monitor interface rate eth0` is
 accounted and authorized as `monitor interface rate | limit name eth0`. A line for one
 network instance is accounted whole and authorized as the bare command ("A line for
-one network instance"). A
+one network instance"). Each stream surface (`serverStreamDispatcher`,
+`sshStreamingExecutorFactory`, `handlerMonitorSession.run`, and
+`apiStreamSource`) places the accepted caller authorizer on the handler's
+context via `plugin.WithCallerAuthorizer`. A
 line the read refuses is accounted as typed and refused before
 authorization, and no stream opens.
 `TestEveryPipeSplitGoesThroughThePartition` refuses a reader of the streaming
@@ -1957,6 +2050,62 @@ not audited: the dispatcher never picks the audited commands by their text.
 declaration: `pkg/plugin/sdk` carries none, so the audit log records no plugin
 command.
 
+A builtin that must also know which lines Ze refused declares `ObserveRefusal`
+beside it. Ze calls that observer once for each line that names the command and
+that nothing ran: no handler, streaming handler, protocol provider or interactive
+session started. A command that started and then failed or timed out is not
+reported. The observer gets the registered path, the values typed in the path,
+the authenticated caller, the surface, the operation identifier, the time of the
+refusal and one of four kinds:
+
+| Kind | The line was refused because |
+|------|------------------------------|
+| `authorization` | a policy, a scope or a bus permission does not allow it |
+| `line` | a word is missing, wrong or left over, or a flag or a pipe is not accepted |
+| `endpoint` | the place it was given to cannot run this kind of command, such as a monitor on a surface that answers once |
+| `unavailable` | the line has no fault, but Ze cannot run it now, such as when four handlers of the command hang |
+
+It never gets the typed line or a word of the argument. A path value that its leaf
+refuses is left out, and a credential reads as the placeholder. A line that names
+no builtin is reported to nobody, and Ze does not look it up a second time: that
+covers a misspelt word, an open quote and a plugin's command.
+<!-- source: internal/component/plugin/dispatch/refusal_observer.go -- RefusalObserver, RefusedCommand, RefusalKind, reportRefusal, refusedPathValues -->
+<!-- test: internal/component/plugin/dispatch/refusal_observer_test.go TestCommandRefusalObserver -->
+
+The dispatcher queues the report before it returns the refusal, and a goroutine of
+its own calls the observer afterwards. So the observer can neither delay nor change
+the answer, and the caller can read the refusal before the observer got the report.
+A record takes its time from the report (`RefusedAt`), not from the call. The
+observer must return at once, because it gets one report at a time and the others
+wait behind it.
+
+Some reports are lost, and the refusal itself never is:
+
+| What is lost | When | What the operator sees |
+|--------------|------|------------------------|
+| A new report | 256 reports wait, or 64 of the same account. Callers with no account name count as one account | A warning in the log at the first loss, with the command and the account of that report. A second one when the queue is empty, with the number lost. `ze show errors` lists one `doctor-internal-defect` event about `refusal-observer` in a minute at most |
+| One report | The observer panics on it | The crash record ([crash capture](https://github.com/ze-software/ze/blob/main/docs/architecture/diagnostics/crash-capture.md#recovered-panics)) |
+| Every report that still waits | Ze stops | Nothing |
+<!-- source: internal/component/plugin/dispatch/refusal_reporter.go -- refusalReporter, refusalQueueMax, refusalAccountMax, warnReportsLost -->
+<!-- source: internal/component/plugin/dispatch/refusal_observer.go -- RefusedCommand -->
+<!-- test: internal/component/plugin/dispatch/refusal_observer_test.go TestRefusalObserverNeverHoldsACommand -->
+<!-- test: internal/component/plugin/dispatch/refusal_observer_test.go TestRefusalQueueSharesItsRoomAndSaysWhatItDrops -->
+<!-- test: internal/component/plugin/dispatch/refusal_observer_test.go TestRefusalCarriesItsOwnTime -->
+
+`Dispatch` and the interactive session manager report what they refuse. A place
+that refuses a line before it hands it to either calls
+`Dispatcher.ReportRefusedLine`, once: the two forms in which a plugin runs a
+command, the wire call, the stream entry points, SSH exec, the interactive SSH
+session, the attached console, the AI assistant, the web pages, REST, gRPC, and
+MCP all report through the same rule. Every function that
+resolves a line to its command has a row in `lineCallers`, which says who reports
+for it, and a new one without a row fails `TestEveryLineCallerIsDeclared`.
+<!-- source: internal/component/plugin/dispatch/refusal_observer.go -- ReportRefusedLine -->
+<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandPeerResponseInInstance, dispatchCommandArgsResponseInInstance -->
+<!-- source: internal/component/plugin/server/server.go -- wrapHandler -->
+<!-- test: internal/component/plugin/dispatch/line_callers_test.go TestEveryLineCallerIsDeclared -->
+<!-- test: internal/component/plugin/server/refused_line_observer_test.go TestServerRefusedLineObserver -->
+
 A command that needs bytes held on the caller's side takes them base64-encoded
 in an argument named `content`, as `update data key <key> content <base64>`,
 `update data config name <name> content <base64>` and the
@@ -2136,8 +2285,10 @@ No partial configuration list is printed or published on those failures.
 <!-- source: internal/component/config/cli/config_inventory.go -- configListRows, configHistoryRows -->
 
 `show config validation file <file> pending` checks the saved `<file>.draft`
-source. The local `ze config validate --pending <file>` shares that source
-reader. The daemon confines the actual draft path, including symbolic links,
+source, applied to the committed `<file>`: what is judged is the configuration
+that a commit of every saved change would give. A committed file that does not
+exist yet counts as empty. The local `ze config validate --pending <file>` shares
+that source reader. The daemon confines the actual draft path, including symbolic links,
 before reading it; permission to read the committed file does not admit an
 outside draft. Standard input has no saved draft. `show config history file
 <file>` declares its source explicitly and retains the positional file form.
@@ -2337,8 +2488,10 @@ reload this command still shows the configuration in force, while the file
 already holds the text the daemon refused.
 
 Every secret leaf (`ze:sensitive` or `ze:bcrypt`) is replaced with
-`/* SECRET-DATA */`. The answer leaves the daemon over SSH, REST and gRPC, so it
-never carries the reversible `$9$` form that `show config dump` writes. A daemon
+`/* SECRET-DATA */`. So is each secret inside the text of a template
+(`ze:config-template`), and the rest of that text stays readable. A text that
+does not parse is replaced whole. The answer leaves the daemon over SSH, REST
+and gRPC, so it never carries the reversible `$9$` form that `show config dump` writes. A daemon
 that holds no running tree yet refuses the command and says so. It never
 answers an empty tree.
 
@@ -3071,16 +3224,90 @@ completion status without interpreting diagnostic-looking result bytes.
 <!-- source: internal/component/cli/client/main.go -- Execute, commandWithFormat -->
 <!-- source: internal/component/cli/client/answer.go -- daemonOutput, newDaemonOutput -->
 
-`clear bgp rib out` and `clear bgp rib advertised` act on the same table in opposite ways. `out` is bgp-rib's replay: it resends what each peer was sent, configured routes included, one family at a time, and brackets each family with a BoRR before and an EoRR after (RFC 7313 Section 4, a locally initiated refresh). The engine sends the two markers only to a peer that advertised Enhanced Route Refresh; a family with nothing in the Adj-RIB-Out gets no bracket. For peers whose compiled bus filter sets `rib from disable`, `bgp-rib` sends nothing; the command front (`forwardRibClearOut`) also asks the reactor (`ResendRIBFromDisabledPeers` / `ResendRIBFromDisabledPeersFamily`) to resend their configured and standing direct routes (bracketed with engine-owned BoRR/EoRR when negotiated) and sums `resent`, `refused`, and `peers` across both responses (returning the reactor's totals directly if `bgp-rib` is not running and matching `rib from disable` peers were resent). `advertised` is the engine's: it withdraws every route the session's Adj-RIB-Out holds, configured routes included, and forgets the peer's configured set, so a later reload sends it again. The withdrawals take the local withdraw rail, so bgp-rib drops each route from its own copy and a later `out` does not bring it back. A labeled route (RFC 8277, RFC 3107) is withdrawn with the Section 2.4 Compatibility field 0x800000, rebuilt from the table key, which holds no label stack. A family whose key cannot be written back as the withdrawn NLRI is refused by name rather than guessed. A selector that matches no peer is an error.
-<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- forwardRibClearOut, combineClearOutResults -->
-<!-- source: internal/component/bgp/reactor/reactor_rib_refresh.go -- Reactor.ResendRIBFromDisabledPeers, Reactor.ResendRIBFromDisabledPeersFamily -->
+`clear bgp rib out` and `clear bgp rib advertised` act on the same table in opposite ways. `out` is bgp-rib's replay: it resends what each peer was sent, configured routes included, one family at a time, and brackets each family with a BoRR before and an EoRR after (RFC 7313 Section 4, a locally initiated refresh). The engine sends the two markers only to a peer that advertised Enhanced Route Refresh; a family with nothing in the Adj-RIB-Out gets no bracket. For peers whose compiled bus filter sets `rib from disable`, `bgp-rib` sends nothing; the command front (`forwardRibClearOut`) also asks the reactor (`ResendRIBFromDisabledPeers` / `ResendRIBFromDisabledPeersFamily`) to resend their configured and standing direct routes (bracketed with engine-owned BoRR/EoRR when negotiated) and sums `resent`, `refused`, and `peers` across both responses (returning the reactor's totals directly if `bgp-rib` is not running and matching `rib from disable` peers were resent). Both act in the network instance of the command and read the selector as an address, a name or an AS. A selector that names no peer of that instance is refused, and the refusal names `show bgp peer` for that instance; one that names a peer with nothing to resend is not. `*` is never refused for that: in an instance that has no peer at this moment, such as one whose dynamic groups have no member yet, it answers zero counts. `advertised` is the engine's: it withdraws every route the session's Adj-RIB-Out holds, configured routes included, and forgets the peer's configured set, so a later reload sends it again. The withdrawals take the local withdraw rail, so bgp-rib drops each route from its own copy and a later `out` does not bring it back. A labeled route (RFC 8277, RFC 3107) is withdrawn with the Section 2.4 Compatibility field 0x800000, rebuilt from the table key, which holds no label stack. A family whose key cannot be written back as the withdrawn NLRI is refused by name rather than guessed. A selector that matches no peer is an error.
+<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- forwardRibClearOut, combineClearOutResults, clearOutNoPeer -->
+<!-- source: internal/component/bgp/reactor/reactor_rib_refresh.go -- Reactor.ResendRIBFromDisabledPeersInInstance -->
 <!-- source: internal/component/bgp/reactor/reactor_api_advertised.go -- WithdrawAdvertised, adjOutWithdrawalNLRI -->
 <!-- source: internal/component/bgp/plugins/cmd/peer/advertised.go -- handleRibClearAdvertised -->
+
+A family whose End-of-RIB Ze has not sent yet on that session cannot start with a
+BoRR (RFC 7313 Section 4), so `clear bgp rib out` postpones it. The command
+succeeds, and the answer has a `postponed` list beside the counts. Each row holds
+the `address`, the `family`, the `reason` and `answered-when`, which says what
+ends the wait. Its routes are in neither `resent` nor `refused`. The list is
+absent when nothing waits. bgp-rib lists the peers it feeds, and the reactor's
+rows for peers with `rib from disable` follow them. The whole refresh leaves once
+the End-of-RIB is sent.
+
+bgp-rib also postpones a family when it has not recorded all the routes that Ze sent at
+the start of the session. This applies to a peer with Enhanced Route Refresh. An EoRR
+would make that peer remove the routes that are missing from the answer. The refresh
+starts at once when the routes are recorded. When they are not, the routes that bgp-rib
+has leave within about 20 seconds, the wait after the BoRR (below) included. On a session
+with graceful restart it never starts before Ze has sent its End-of-RIB.
+The same row appears later in a session, when a route left just before the BoRR and bgp-rib
+has not recorded it yet. The BoRR is sent then, and the routes and the EoRR follow once it
+is recorded. After 10 seconds without it bgp-rib sends the routes that it has and no EoRR,
+and logs the failed family with the command that repeats the refresh.
+For a peer whose routes bgp-rib selects, the command only queues the refresh, so it has no
+`postponed` row. That refresh waits in the same way, and ends without an EoRR in the same case.
+`clear bgp rib out-excluding-owner` does not postpone. At the start of a session it fails
+such a family, sends nothing of it, and names `clear bgp rib out` for that peer and family as the repair.
+
+bgp-rib also lists a family as postponed when a route of it cannot be sent yet: a
+route election has not decided it, or a newer change replaced it. The other routes
+of the family are sent and counted. bgp-rib offers that route again every second
+and then sends the EoRR. A family that `clear bgp rib out-excluding-owner` is
+sending at that moment is postponed until that command ends. A family is postponed
+too when another refresh of it started meanwhile and the engine did not say whether
+the BoRR of that refresh left: bgp-rib then sends the whole family again.
+
+The command also offers each route that export policy withdrew from the peer earlier
+on this session, and sends it if policy now permits it. `resent` counts one that
+comes back. One that stays withdrawn is in neither count and does not fail the
+refresh: the peer does not hold it.
+
+When an export filter with `on-error reject` gives no answer about a route that the
+peer holds, or the engine refuses such a route, no EoRR leaves for that family and
+the command answers an error. The same follows when the BoRR or the EoRR did not
+leave, when the engine gave no answer in time, and when the recorded export input of
+a sent route cannot be read. That last route counts in `refused`. The other destinations and families are served first. The error names each
+peer and family with its reason, and the filter where one gave no answer. The command
+that repairs it names the network instance of the peer, as the log lines of a failed
+refresh do (`bgp.ResendCommand`). The peer
+keeps the routes it was not sent again, and Ze does not offer them again by itself.
+The peer-group soft reset gives such a peer the result `failed` with the same
+reason, and a postponed one the result `postponed`.
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- clearOutResult -->
+<!-- source: internal/component/bgp/reset_command.go -- ResendCommand -->
+<!-- source: internal/component/bgp/plugins/rib/rib_bound_replay.go -- replayBound -->
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- resendFamiliesBracketed -->
+<!-- source: internal/component/bgp/plugins/cmd/rib/rib.go -- appendPostponedRefreshes -->
+<!-- source: internal/core/bgp/ribevents/postponed_refresh.go -- PostponedRefresh -->
+<!-- source: internal/component/bgp/plugins/rib/rib_refresh_offers.go -- openExcludedRefresh -->
+<!-- test: internal/component/bgp/plugins/cmd/rib/clear_out_postponed_test.go TestClearRibOutListsPostponedRefreshes -->
+<!-- test: internal/component/bgp/plugins/rib/rib_selected_refresh_sent_event_test.go TestClearRIBOutWaitsForSentEvent -->
 
 Before `clear bgp rib out` starts replay, bgp-rib applies its queued events.
 The replay command then uses the same plugin process and connection.
 Both operations share the command deadline. A failed event, stopped owner or
 changed connection refuses the replay before the command is sent.
+
+Five of the hidden commands under `request bgp rib source` wait for the queued events
+too, because bgp-rib declares it for them (`after-queued-events`):
+
+| Command | Waits | Reason |
+|---------|-------|--------|
+| `retain-routes` | Yes | It begins the retention, and a route applied after it is not retained |
+| `purge-stale`, `release-routes`, `delete-with-community` | Yes | They remove routes that a waiting UPDATE can replace |
+| `readvertise` | Yes | A route that Ze sent just before has no row until its event is applied, and would stay unmarked at the client |
+| `mark-stale`, `attach-community` | No | They remove nothing |
+
+An event that failed earlier does not refuse them. The 30 seconds of the command and a
+stopped bgp-rib do. The commands an operator types, such as
+`request bgp rib purge-stale`, do not wait.
+<!-- source: internal/component/bgp/plugins/rib/rib_source_commands.go -- sourceCommandDecls -->
+<!-- test: internal/component/bgp/reactor/rfc4724_purge_queued_update_test.go TestEndOfRIBPurgeKeepsAQueuedResentRoute, TestPurgeAfterEarlierFailedEvent -->
 
 When bgp-rib has stopped and the reactor resent the routes of the peers with `rib
 from disable`, the answer is the reactor's counts and a warning that bgp-rib did
@@ -3106,10 +3333,18 @@ These commands are dispatched between plugins (bgp-gr to bgp-rib) and are not in
 request bgp rib retain-routes <peer> [on-down] [family ...]  # Retain all or selected families
 request bgp rib release-routes <peer>                   # Release retained routes
 request bgp rib mark-stale <peer> <restart-time> [level]  # Mark routes stale (level: 1=GR, 2=LLGR)
-request bgp rib purge-stale <peer> [family]             # Purge stale routes (optionally per-family)
+request bgp rib purge-stale <peer> [family [level]]     # Purge stale routes (optionally per-family, from a stale level up)
 request bgp rib attach-community <peer> <family> <hex>  # Attach community to stale routes in family
 request bgp rib delete-with-community <peer> <family> <hex>  # Delete routes carrying community in family
 ```
+
+`attach-community` puts the community on the stale routes and on their sent
+copies. Only LLGR_STALE (`ffff0006`) also raises them to stale level 2, where
+best path treats them as least preferred (RFC 9494 Section 4.3). Any other
+community leaves the stale level as it was.
+`request bgp rib source attach-community` follows the same rule.
+<!-- source: internal/component/bgp/plugins/rib/rib_commands_community.go -- attachCommunityCommand, isLLGRStaleCommunity -->
+<!-- source: internal/component/bgp/plugins/rib/rib_source_commands.go -- attachPhysicalSourceCommunityCommand -->
 
 To mark one connection for Long-Lived Graceful Restart, `bgp-gr` sends
 `request bgp rib source mark-stale owner <owner> connection <connection> restart-time 0 stale-level 2 long-lived-remaining <nanoseconds> family <family>`.
@@ -3120,10 +3355,23 @@ jumps cannot shorten or extend retention. The command accepts 1 through
 <!-- source: internal/component/bgp/plugins/gr/gr_consecutive.go -- markLLGRStale -->
 <!-- source: internal/component/bgp/plugins/rib/rib_source_commands.go -- markPhysicalSourceCommand -->
 
+When that period starts, `bgp-gr` sends the hidden
+`request bgp rib source readvertise owner <owner> connection <connection> family <family>`.
+It sends the marked routes of that connection again, once, to each neighbor whose routes
+`bgp-rib` does not choose, and no other route. The answer counts them under
+`readvertised`. A route that cannot be sent fails alone, and the error names the neighbor.
+<!-- source: internal/component/bgp/plugins/rib/rib_source_readvertise.go -- readvertisePhysicalSourceCommand -->
+
 The engine asks `bgp-rib` what these commands left with the hidden
 `request bgp rib query-retained <peer>`. It changes nothing and answers
 `{"stale-routes": N}`, the number of stale routes at that address. An empty
 restart cycle retains no route and does not keep a dynamic member.
+
+When the engine ends a retention, it sends the hidden
+`request bgp rib purge-retained <peer> [<family> [<level>]]`. It deletes the same
+routes as `purge-stale` and also ends the restart cycle `bgp-gr` opened, which
+`purge-stale` leaves to `bgp-gr`. With a family, the cycle goes on for the others.
+<!-- source: internal/component/bgp/plugins/rib/rib_purge_retained.go -- purgeRetainedCommand -->
 <!-- source: internal/core/bgp/ribevents/replay.go -- QueryRetainedCommand, RetainedAnswer -->
 
 `retain-routes` without `on-down` withdraws advertisements for families removed
@@ -4219,8 +4467,8 @@ name: `show network instance red` stays the command that shows one instance.
 |------|---------------|
 | Authorization | The bare command, chain included, decides. Then the user's local profiles are read on the full line and can only refuse (`docs/architecture/aaa-tacacs.md`, "Authorization arguments are enforced") |
 | Accounting and audit | The full line |
-| Refusals | After authorization, a command that does not declare the form is refused with the bare line as the fix, and so is an unknown name. A caller who can run `show network instance` gets the names of the instances and that command as the fix instead (`mayListInstances`). A stream never lists them, because its lookup does not know the caller |
-| Handler | The name in `CommandContext.Instance`, `ValidatedArgs.Instance` for a stream, or `InteractiveRequest.Instance`. A plugin gets the name and the table number in `execute-command` |
+| Refusals | After authorization, a command that does not declare the form is refused with the bare line as the fix, and so is an unknown name. A caller who can run `show network instance` gets the names of the instances and that command as the fix instead (`mayListInstances`). A stream never lists them, because its lookup does not know the caller. Before all of these, a plugin that the operator pinned to an instance (`bus endpoint <name> network-instance`) is refused every other name, with one text for a name that exists and one that does not (`pinnedInstanceRefusal`) |
+| Handler | The name in `CommandContext.Instance`, `ValidatedArgs.Instance` for a stream, or `InteractiveRequest.Instance`. A plugin gets the name and the table number in `execute-command`. For a bare line that a plugin sends, the name is the `network-instance` of its request, or else its pin, when the command declares the form (`RunningInstance`) |
 
 These rules hold on each route: a one-shot line, a stream, an interactive session, a
 command one plugin runs on another, argument completion, and an API or MCP call, which
@@ -4233,7 +4481,7 @@ A line is recognized as operational only when its command declares the form
 network instance red interface eth0` stays the editor's.
 <!-- source: internal/component/command/instance_line.go -- SplitInstance, WithInstance, BareLine, InstanceLine -->
 <!-- source: internal/component/command/dispatch_line.go -- readDispatchLine -->
-<!-- source: internal/component/plugin/dispatch/instance_command.go -- deniesInstance, instanceRefusal, instanceTableOf -->
+<!-- source: internal/component/plugin/dispatch/instance_command.go -- deniesInstance, InstanceRefusal, InstanceTableOf -->
 <!-- source: internal/component/plugin/dispatch/command.go -- isAuthorized, isAuthorizedExplicit, isAuthorizedCommandArgs, RecognizesCommand -->
 <!-- source: internal/component/plugin/dispatch/provider_forward.go -- providerAnswer -->
 <!-- source: internal/component/api/invocation.go -- prepareCommand -->
@@ -5160,7 +5408,7 @@ queries remain failures rather than empty successful inventories.
 - **The attached console** of `ze start --cli` asks the daemon for
   `system command list` at attach time. It filters the compiled RPC list against
   that answer, then injects each non-hidden plugin command
-  (`buildRuntimeTreeFromDispatch`, `injectPluginCommands`). Both help texts
+  (`runtimeTreeFromDispatch`, `injectPluginCommands`). Both help texts
   travel on that answer, so the tree carries the summary and the explanation. A
   plugin a later reload adds is absent until the operator attaches again.
 
@@ -5228,12 +5476,17 @@ the daemon.
 
 The `plugin-event-delivery` quiescer joins prior event application and each
 observer's declared deferred work. In the RIB this includes queued and in-flight
-selected output and pending final source releases. A stopped observer is skipped;
+selected output and pending final source releases. In `bgp-rr` it includes the
+output that it already handed to the engine, and no peer-up replay: a replay that it
+owes again starts when its settlement ends, and the barrier does not wait for it. It
+waits five seconds at most for validation changes that are queued for a client. A
+stopped observer is skipped;
 a live observer that cannot settle fails the barrier with its cause. Other
 observers continue on their own completion paths.
 <!-- source: internal/component/plugin/server/quiesce.go -- registerPluginEventQuiescer -->
 <!-- source: internal/component/plugin/process/manager.go -- DrainEventDelivery -->
 <!-- source: internal/component/bgp/plugins/rib/rib_event_settlement.go -- settleEvents -->
+<!-- source: internal/component/bgp/plugins/rr/source_cleanup.go -- settleEvents -->
 
 Invocation note: `request quiesce` and `request peer <sel> flush` are api-yang
 RPCs reached through **dispatch-command**, not as direct wire methods. A plugin
@@ -5270,24 +5523,40 @@ no route-decision debt for the captured session. Queued forwards still have
 their separate drain.
 <!-- source: internal/component/bgp/reactor/peer_sync_owed.go -- routeDecisionOwed -->
 
-The End-of-RIB waits for no route process (owner ruling, 2026-09-18), so a route
-server's, reflector's or RIB's peer-up replay can still be passing after the
-marker. The replay fence covers that replay: it is up on an Established peer
-until every process that declared it (`FencesLiveForwards`: bgp-rs, bgp-rr,
-bgp-rib) has sent `plugin session ready` for the session. The peer's forward
+While a route server's, reflector's or RIB's peer-up replay is passing, the peer
+owes that replay and its End-of-RIB, which follows it. The answer names the replay
+first, because the marker waits for it. The replay fence covers the replay: it is up
+on an Established peer until every process that declared it (`FencesLiveForwards`:
+bgp-rs, bgp-rr, bgp-rib) has sent `plugin session ready` for the session. The peer's forward
 queue (its overflow and its worker channel) covers what the replay, a live
 forward or a requested End-of-RIB enqueued: `bgp-forward-pool` runs beside
 `bgp-peer-sync` and can settle before the replay has enqueued anything, so the
-peer-level answer reads the same per-peer counts the forward rails read. No
-timer lowers the fence. A fence owner that never reports keeps the peer
-pending, and the quiesce then fails when its drain ends with an answer that
-names the peer, what it owes, and the process a replay waits for:
+peer-level answer reads the same per-peer counts the forward rails read. A fence
+owner that never reports keeps the peer pending until the fence falls, 150 seconds
+after the last progress. A quiesce whose drain ends before that fails with an answer
+that names the peer, what it owes, and the process a replay waits for:
 
 ```
 quiesce failed for: bgp-peer-sync
 a subsystem still had work pending when its drain ended, so stopping the daemon or reading the result now would miss that work: bgp-peer-sync: peer 192.0.2.1: a peer-up replay to it has not reported done (waiting for bgp-rs): context deadline exceeded
 fix: ze request quiesce
 ```
+
+After a start, Ze can hold the initial routes of every session until its neighbors
+sent their End-of-RIB ([the startup convergence hold](https://github.com/ze-software/ze/blob/main/docs/architecture/behavior/peer-lifecycle.md#the-startup-convergence-hold)).
+A quiesce fails during that hold too, because each held peer still owes its whole
+initial update. The answer then says that Ze waits on purpose, and shows the command
+that reports the hold, once for each network instance:
+
+```
+peer 192.0.2.1: its initial routes wait for the startup delay (ze show bgp update-delay shows it); peer 192.0.2.2: its initial routes wait for the startup delay
+```
+
+A peer of a named network instance is shown with its instance, as in `peer 192.0.2.1
+of network instance blue`.
+<!-- source: internal/component/bgp/reactor/peer_sync_owed.go -- peerSyncOwedError, peerSyncOwedStartupHold -->
+<!-- source: internal/component/bgp/reactor/update_delay.go -- initialRoutesHeld -->
+<!-- test: internal/component/bgp/reactor/replay_progress_test.go TestQuiesceNamesTheStartupDelay -->
 
 The answer has one fix. When a subsystem refuses with an operator error of its
 own, its problem and its reason stay in the answer, and its fix lines are left out.
@@ -5510,7 +5779,7 @@ name alone. The selected candidate's summary is on message line 2, whole
 <!-- source: internal/component/api/schema.go -- OpenAPISchema, commandRequestSchema -->
 <!-- source: cmd/ze/hub/command_meta.go -- commandMeta, buildCommandMeta -->
 
-<!-- source: internal/component/config/yang/command.go -- mergeYANGEntry, mergeHelpText, GetHelpExtension, PathToHelp -->
+<!-- source: internal/component/config/yang/command.go -- mergeYANGEntry, mergeHelpText, GetHelpExtension, BuildCommandMetadata -->
 <!-- source: internal/component/command/node.go -- Node, CommandEntry -->
 <!-- source: internal/component/plugin/dispatch/command_registry.go -- RegisteredCommand -->
 <!-- source: internal/plugins/meta/cmd/help.go -- commandHelp, commandHelpText -->
@@ -6780,7 +7049,7 @@ Two rules govern what such an entry carries.
   validating `<afi/safi>` through `family.LookupFamily` and returning
   `(MsgID, store sequence)`-ordered pages with an echoed `family` and separate
   `last-cursor` tuple. The hidden RIB commands `recovery`, `reconcile-export-local`,
-  `refeed-local`, `refresh-selected` and `query-retained`, the RIB commands `inject`,
+  `refeed-local`, `refresh-selected`, `query-retained` and `purge-retained`, the RIB commands `inject`,
   `withdraw peer`, `mark-stale`, `purge-stale`, `attach-community` and
   `delete-with-community`, and the hidden Adj-RIB-In commands
   `replay routes` and `replay path` retain the interface zone of a link-local
@@ -6970,7 +7239,7 @@ decision. That is what a built payload has always done, and a generator changes
 only how long the gap is. There is no per-row authorization, so a handler MUST
 NOT yield a row the caller was not already authorized to receive when the
 command was accepted.
-<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandArgsResponse -->
+<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandArgsResponseInInstance -->
 <!-- source: internal/component/plugin/server/system.go -- commandRows -->
 
 A chain the validator refuses answers one rejected row and pulls nothing, so an
@@ -6990,8 +7259,8 @@ RPCs on every command surface.
 |---------|-----|-------|
 | `show fleet devices` | `ze-managed:fleet-devices` | table |
 | `show fleet device \| limit name <name>` | `ze-managed:fleet-device` | document |
-| `show fleet device inventory \| limit name <name>` | `ze-managed:fleet-device-inventory` | document |
-| `show fleet device health \| limit name <name>` | `ze-managed:fleet-device-health` | document |
+| `show fleet device inventory`, or one device with `\| limit name <name>` | `ze-managed:fleet-device-inventory` | table |
+| `show fleet device health`, or one device with `\| limit name <name>` | `ze-managed:fleet-device-health` | table |
 | `show fleet health` | `ze-managed:fleet-health` | document |
 
 The three per-device commands offer `name` on Tab after `| limit `. A lone
@@ -7000,6 +7269,21 @@ device name supplies that key, so `show fleet device edge-01` runs as
 and `health` take precedence. The device table accepts
 `show fleet devices | limit label site=lon` or `show fleet devices site=lon`.
 Repeat `| limit label <key=value>` to require every pair.
+
+`show fleet device inventory` and `show fleet device health` each answer a list
+with one row for each device the caller may read, in the order of
+`show fleet devices`. A device the hub only remembers is listed with `removed`
+true. `| limit name <name>` narrows the list to the one row of that device, and
+the answer stays a list: in JSON the bare command answers the array itself, and
+the narrowed line answers an object that holds the array under `data` beside
+`pipe`. `show fleet device` needs the name.
+<!-- source: internal/component/managed/cmd_reports.go -- selectFleetDevices, handleFleetDeviceInventory, handleFleetDeviceHealth -->
+
+Each row of `show fleet devices`, and the document of `show fleet device`, carries
+`relay-grant` (`granted`, `not-granted` or `not-known`) and `relay-profile` (the
+name of the profile, `none` or `not-known`). They hold what the device last stated
+that its hub may run on it.
+<!-- source: internal/component/managed/cmd_devices.go -- fleetDeviceRow, relayColumns -->
 
 The per-device inventory and health commands return explicit `reported`,
 `status` (`reported` or `not-reported`, or the device's health status),
@@ -7012,7 +7296,7 @@ a read error when the registry or required device data is unavailable, and the
 per-device commands refuse unknown device names with `show fleet devices` as the
 fix.
 
-The table for the remaining six RPCs lists each
+The table for the remaining RPCs lists each
 command's registered pipe operations after the pipe character. Each keyed
 filter takes its own `| limit` stage. For example,
 `show fleet audit edge-01 | limit type config.fetch` uses the default
@@ -7023,11 +7307,14 @@ sample commands declare no positional arguments or YANG input leaves.
 | Command and RPC name | Shape | Command-specific pipes | Notes |
 |---------|-------|------------------------|-------|
 | `show fleet sample latest` (`ze-managed:show-fleet-sample-latest`) | table | `limit device <name>`, `limit label <key=value>`, `limit figure <name>`, `limit rank <figure>`, `reduce` | Authorized device scope is projected locally before filtering, ranking, or reducing. `limit rank` drops rows missing the named figure and sorts descending then by device name (combine with generic `first N` for top-N). Apply `limit device`, `limit label` and `limit rank` before `reduce`. |
-| `show fleet sample series` (`ze-managed:show-fleet-sample-series`) | table | `limit device <name>`, `limit label <key=value>`, `limit figure <name>`, `limit from <RFC3339>`, `limit until <RFC3339>`, `reduce`, `points <1..2112>` | Half-open UTC range `[from, until)` crossing 1m fine (1d) and 15m coarse (up to 7d) resolutions with explicit gaps (`gap: true`) and aligned coarse set maxima. Bounded to 4,096 rows and 4 MiB serialized output per answer. |
+| `show fleet sample series` (`ze-managed:show-fleet-sample-series`) | table | `limit declared <true\|false>`, `limit device <name>`, `limit label <key=value>`, `limit label-absent <key>`, `limit version <version>`, `limit figure <name>`, `limit from <RFC3339>`, `limit until <RFC3339>`, `reduce`, `points <1..2112>` | Half-open UTC range `[from, until)` crossing 1m fine (1d) and 15m coarse (up to 7d) resolutions with explicit gaps (`gap: true`) and aligned peaks (omitted on reduced set periods where any active minute lacks a contributor). Reduced set rows carry `whole-period` (present in at least `S-1` of `S` period sampling slots, including empty slots) and `part-period` counts alongside `contributors` and `missing`; `points` acts as a ceiling across whole sampling slots. Bounded to 4,096 rows and 4 MiB serialized output per answer, and subject to set-query concurrency limits. |
 | `show fleet sample storage` (`ze-managed:show-fleet-sample-storage`) | document | (generic pipes only) | Authorizes the exact storage path before exposing hub-wide capacity, retention, and checkpoint health; filters per-device `devices` rows through the caller's local device scope. |
 | `show fleet alarm` (`ze-managed:show-fleet-alarm`) | tab (`ShapeTab`) | `limit severity <level>`, `limit kind <kind>`, `limit device <name>`, `limit hidden <true\|false>`, `limit cursor <token>`, `first <1..1024>` | Authorizes caller device scope before deriving same-device `hidden-behind` causes, filtering, counting, sorting, or issuing a snapshot-bound continuation cursor. Unfiltered returns all open alarms with `hidden-behind` on hidden rows (omitted on shown rows); `limit hidden true` selects hidden rows, `limit hidden false` selects shown rows, and other values are refused. Returns bounded pages (up to 1,024 rows) plus complete authorized `total` and severity/visibility `counts` (`visible`, `hidden`) across all pages. |
 | `show fleet alarm history` (`ze-managed:show-fleet-alarm-history`) | tab (`ShapeTab`) | `limit name <name>`, `limit cursor <token>`, `first <1..512>` | Returns newest-first bounded pages (up to 512 events) of one authorized device's open and closed alarm episodes with derived cause-overlap fields (`hidden`, `hidden-behind`, `hidden-unknown`), `retained-since`, `truncated`, and snapshot-bound continuation cursor; refuses unauthorized or unknown devices uniformly. |
-| `show fleet audit` (`ze-managed:show-fleet-audit`) | named envelope (`ShapeTab`) | `limit device <name>`, `limit type <event-type>`, `limit since <RFC3339>`, `limit until <RFC3339>` | The `entries` array holds matching rows from one pinned published hub audit generation, newest first (`seq` descending). The hub authorizes each device through the caller's per-device scope (`show fleet device \| limit name <device>`) first, then applies exact `device`/`type` and inclusive `since`/`until` selectors. <!-- source: internal/component/managed/cmd_audit.go -- registerAuditCommands, handleFleetAudit --> |
+| `show fleet audit` (`ze-managed:show-fleet-audit`) | named envelope (`ShapeTab`) | `limit device <name>`, `limit type <event-type>`, `limit actor <name>`, `limit outcome <success\|error\|denied\|holding\|rejected>`, `limit since <RFC3339>`, `limit until <RFC3339>`, `limit task <task-id>`, `limit cursor <cursor>`, `first <1..1000>`, `count` | The `entries` array holds matching rows from one pinned published hub audit generation, newest first (`seq` descending). The hub authorizes each device through the caller's per-device scope (`show fleet device \| limit name <device>`) first, then applies exact `device`/`type`/`actor`/`outcome` and inclusive `since`/`until` selectors. One answer holds at most 1,000 rows. `has-more` is always present, and `cursor`, the `seq` of the last row, is present while older rows match. `limit cursor` answers the rows below it, with the filters repeated beside it. `count` answers every match, not the rows of one page. <!-- source: internal/component/managed/cmd_audit.go -- registerAuditCommands, handleFleetAudit, pageFleetAudit, countFleetAudit --> |
+| `show fleet task` (`ze-managed:show-fleet-task`) | tab (`ShapeTab`) | `limit id <task-id>`, `limit state <state>`, `limit kind <kind>`, `limit device <name>`, `limit actor <name>`, `limit cursor <token>` | Answers the `tasks` list, newest first, without results. With `limit id`, the default selector, it answers one task and its `results`, 128 devices a page. `limit cursor` needs `limit id`. The hub projects each task onto the devices the caller may read before it derives the state and the counts, and a task with no such device is refused as an unknown one. |
+| `request fleet task id <id> cancel` (`ze-managed:fleet-task-cancel`) | document | none | Cancels the pending and running targets the caller may read. A `config-push` or `divergence-resolution` task is refused. |
+| `request fleet task id <id> retry` (`ze-managed:fleet-task-retry`) | document | none | Opens a task over the failed and unknown targets, after a check of the caller's right to the original action on each device. Answers `id`, `retry-of`, `devices`, `left-out` and `covered-by`. The retry of a `relayed-command` task sends no command, so its targets stay `pending`. |
 
 On managed devices, each feature that contributes metric readings registers a
 hidden read-only command under `show fleet source <owner>` (`host`, `iface`,
@@ -7043,6 +7330,8 @@ forked plugin's `PluginConn`.
 <!-- source: internal/component/managed/cmd_reports.go -- handleFleetDeviceInventory, handleFleetDeviceHealth, handleFleetHealth -->
 <!-- source: internal/component/managed/cmd_history.go -- registerHistoryCommands, handleFleetSampleLatest, handleFleetSampleSeries, handleFleetSampleStorage -->
 <!-- source: internal/component/managed/cmd_alarms.go -- registerAlarmCommands, handleFleetAlarm, handleFleetAlarmHistory -->
+<!-- source: internal/component/managed/cmd_tasks.go -- registerTaskCommands, handleFleetTask -->
+<!-- source: internal/component/managed/cmd_tasks_actions.go -- registerTaskActionCommands, handleFleetTaskCancel, handleFleetTaskRetry -->
 <!-- source: internal/component/managed/hub/managed_history.go -- ManagedHistoryLatest, ManagedHistorySeries, ManagedHistoryStorage, ReduceLatestRows, RankLatestRows -->
 <!-- source: internal/component/managed/hub/managed_alarms.go -- ManagedAlarmStore, QueryOpen, QueryHistory -->
 <!-- source: internal/component/managed/hub/fleet_sample_sources.go -- FleetSampleSourcePrefix, FleetSampleCollector -->
@@ -7052,22 +7341,35 @@ over MuxConn after auth, separate from the plugin 5-stage protocol.
 
 | Verb | Direction | Payload | Response |
 |------|-----------|---------|----------|
-| `config-fetch` | Client to hub | `{"version":"<hash-or-empty>"}` | `{"version":"<hash>","config":"<base64>","sample-interval-seconds":<N>}` or `{"status":"current","sample-interval-seconds":<N>}` (`sample-interval-seconds` omitted when disabled) |
+| `config-fetch` | Client to hub | `{"version":"<hash-or-empty>","relay":{...}}` (`relay` optional) | `{"version":"<hash>","config":"<base64>","sample-interval-seconds":<N>}` or `{"status":"current","sample-interval-seconds":<N>}` (`sample-interval-seconds` omitted when disabled) |
 | `config-changed` | Hub to client | `{"version":"<hash>"}` | `{}` |
 | `config-ack` | Client to hub | `{"version":"<hash>","ok":true}` or `{"version":"<hash>","ok":false,"error":"..."}` | `{}` |
 | `config-held` | Client to hub | `{"version":"<hash>","config":"<base64>","edited-at":"<RFC 3339 time>"}` | `{}` |
 | `inventory-report` | Client to hub | Compact JSON `InventoryReport` (max 64 KiB, no SMART or drive serials) | `{}` |
 | `health-report` | Client to hub | Compact JSON `HealthReport` (max 64 KiB, matching `/health` JSON shape) | `{}` |
 | `sample-report` | Client to hub | Compact JSON `SampleReport` (max 8 KiB, `schema-version: 1`, up to 16 registered finite readings) | `{}` |
-| `ping` | Either direction | `{}` | `{}` |
+| `ping` | Either direction | `{}`, or `{"relay":{...}}` from a client | `{}` |
+| `relay-command` | Hub to client | `RelayCommandRequest`: identifier, kind, class, hub user, command line and time left | The records of the command, completion candidates, help rows, or the text of a failure or refusal, as an answer of several lines. A client serves `run`, `complete`, `help`, and `monitor`; the hub sends it for `request fleet command` and `monitor fleet command` |
+| `relay-cancel` | Hub to client | `{"id":<N>}` | `ok`, also for a command that already ended; sent when a finite command, completion, or monitor ends early or is cancelled |
+| `relay-event` | Client to hub | `RelayEvent`: a piece of the output of a monitor, or its end | `{}` after handing each chunk or terminal end event to the hub monitor reader |
 
-Version hash is truncated SHA-256 (16 hex characters) of config bytes.
+Version hash is truncated SHA-256 (16 hex characters) of config bytes. The `relay`
+field is what the client states of the command relay: its version, whether it
+grants the hub commands, and the profile. A client answers a verb it does not
+serve with `unknown method: <verb>`. The
+[fleet configuration page](https://github.com/ze-software/ze/blob/main/docs/architecture/fleet-config.md#rpcs) gives every field.
+<!-- source: pkg/fleet/relay.go -- RelayAdvertisement, RelayCommandRequest, RelayCancelRequest, RelayEvent -->
+<!-- source: internal/component/managed/client.go -- refuseUnknownMethod -->
+<!-- source: internal/component/managed/relay.go -- startRelaySession, execute, executeComplete, executeHelp -->
+<!-- source: internal/component/managed/relay_stream.go -- runMonitor -->
+<!-- source: internal/component/managed/hub/managed_relay.go -- ManagedServer.RelayExecute -->
+<!-- source: internal/component/managed/hub/managed_relay_monitor.go -- ManagedServer.RelayMonitor, handleInboundRelayEvent -->
 
 <!-- source: pkg/fleet/envelope.go -- RPC payload types -->
 <!-- source: pkg/fleet/report.go -- InventoryReport, HealthReport, ReportBodyMax -->
 <!-- source: pkg/fleet/sample.go -- SampleReport, SampleReportBodyMax, SourceSnapshot -->
 <!-- source: internal/component/managed/hub/managed.go -- hub-side handlers -->
-<!-- source: internal/component/managed/hub/fleet_report.go -- handleReport, ManagedFleetHealth -->
+<!-- source: internal/component/managed/hub/fleet_report.go -- handleReport -->
 <!-- source: internal/component/managed/client.go -- client-side handlers -->
 <!-- source: internal/component/managed/report.go -- startSessionReporter -->
 <!-- source: internal/component/managed/sample.go -- sessionSampler -->

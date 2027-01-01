@@ -175,7 +175,7 @@ Source: [data/rfc/rfc5881.json](../../../../../data/rfc/rfc5881.json).
 | `RFC5881-4-6` | The destination address MUST be chosen in such a way as to cause the remote system to forward the packet back to the local system. (§4) | MUST | 4 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the echo destination is the peer address (internal/component/bfd/engine/echo.go:96, To: PeerAddr), reflected by the peer's ze application (internal/component/bfd/engine/echo.go:203), not an address chosen so the peer's forwarding plane loops the packet back, so the RFC 5881 echo dest-addressing rule is unimplemented |
 | `RFC5881-4-7` | The source address MUST be chosen in such a way as to preclude the remote system from generating ICMP or Neighbor Discovery Redirect messages. (§4) | MUST | 4 | **positive:** no positive test. **negative:** no negative test. **{gap}:** sendEchoLocked (internal/component/bfd/engine/echo.go:83-101) sets no source address on the echo datagram (the kernel selects it) and applies no redirect-avoidance, because ze's echo is peer-addressed and application-reflected rather than looped by the peer's forwarding plane |
 | `RFC5881-4-8` | BFD Echo packets MUST be transmitted in such a way as to ensure that they are received by the remote system. On multiaccess media, for example, this requires that the destination datalink address corresponds to the remote system. (§4) | MUST | 4 | **positive:** `unit/verify` [`TestEchoRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_echo_test.go#L73). **positive:** `unit/verify` [`TestRFC5881EchoFrameAddressedToTheRemoteSystem`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_echo_link_linux_test.go#L103). **negative:** `unit/verify` [`TestRFC5881EchoNeverSentWhereTheRemoteCannotReceiveIt`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_echo_link_linux_test.go#L123) |
-| `RFC5881-5-1` | If BFD authentication is not in use on a session, all BFD Control packets for the session MUST be sent with a Time to Live (TTL) or Hop Limit value of 255. (§5) | MUST | 5 | **positive:** `unit/verify` [`TestRFC5881ControlLeavesWithTTL255OnTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_ttl_wire_linux_test.go#L76). **positive:** `unit/verify` [`TestUDPSetOutboundTTL255`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_udp_ttl_linux_test.go#L24). **negative:** `unit/verify` [`TestRFC5881UnauthenticatedControlBelow255IsDiscardedOffTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_ttl_wire_linux_test.go#L224) |
+| `RFC5881-5-1` | If BFD authentication is not in use on a session, all BFD Control packets for the session MUST be sent with a Time to Live (TTL) or Hop Limit value of 255. (§5) | MUST | 5 | **positive:** `unit/verify` [`TestRFC5881ControlLeavesWithTTL255OnTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_ttl_wire_linux_test.go#L76). **positive:** `unit/verify` [`TestUDPSetOutboundTTL255`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_udp_ttl_linux_test.go#L25). **negative:** `unit/verify` [`TestRFC5881UnauthenticatedControlBelow255IsDiscardedOffTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_ttl_wire_linux_test.go#L224) |
 | `RFC5881-5-2` | All received BFD Control packets that are demultiplexed to the session MUST be discarded if the received TTL or Hop Limit is not equal to 255. (§5) | MUST | 5 | **positive:** `unit/verify` [`TestRFC5881TTL255ReachesTheSessionOnBothDemuxPaths`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_ttl_demux_test.go#L24). **positive:** `unit/verify` [`TestTTLGateSingleHop`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_ttl_test.go#L16). **negative:** `unit/verify` [`TestRFC5881TTLNot255DiscardedOnBothDemuxPaths`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_ttl_demux_test.go#L46). **negative:** `unit/verify` [`TestTTLGateSingleHop`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_ttl_test.go#L20) |
 | `RFC5881-5-3` | If BFD authentication is in use on a session, all BFD Control packets MUST be sent with a TTL or Hop Limit value of 255. (§5) | MUST | 5 | **positive:** `unit/verify` [`TestRFC5881ControlLeavesWithTTL255OnTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_ttl_wire_linux_test.go#L79). **positive:** `unit/verify` [`TestUDPSetOutboundTTL255`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_udp_ttl_linux_test.go#L28). **negative:** `unit/verify` [`TestRFC5881AuthenticatedControlBelow255IsDiscardedOffTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_ttl_wire_linux_test.go#L238) |
 | `RFC5881-6-1` | Implementations MUST ensure that all BFD Control packets are transmitted over the one-hop path being protected by BFD. (§6) | MUST | 6 | **positive:** `unit/verify` [`TestRFC5881ControlLeavesOnTheProtectedLink`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_one_hop_path_linux_test.go#L181). **negative:** `unit/verify` [`TestRFC5881ControlNeverFollowsARouteOffTheProtectedLink`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_one_hop_path_linux_test.go#L196). **negative:** `unit/verify` [`TestRFC5881IPv6ControlNeverFollowsARouteOffTheSessionLink`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_one_hop_path_v6_linux_test.go#L99). **negative:** `unit/verify` [`TestRFC5881UnboundLoopControlLeavesOnTheSessionLink`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_one_hop_path_linux_test.go#L217) |
@@ -228,9 +228,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5881SamePeerCoalesces`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_test.go#L319) | unit/verify | revert, verified |
-| positive | [`TestRFC5881EachProtocolSessionEncapsulatedInItsProtocol`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_per_protocol_wire_linux_test.go#L66) | unit/verify | revert, verified |
-| positive | [`TestRFC5881PerProtocolSessions`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_test.go#L277) | unit/verify | revert, verified |
+| negative | [`TestRFC5881SamePeerCoalesces`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_test.go#L319) | unit/verify | mutant, verified |
+| positive | [`TestRFC5881EachProtocolSessionEncapsulatedInItsProtocol`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_per_protocol_wire_linux_test.go#L66) | unit/verify | mutant, verified |
+| positive | [`TestRFC5881PerProtocolSessions`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_test.go#L277) | unit/verify | mutant, verified |
 
 ### [`RFC5881-2-3`](#rfc5881-2-3)
 
@@ -256,11 +256,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RA-B
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5881ClientSingleHopPassiveProfileRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/enabled_test.go#L199) | unit/verify | revert, verified |
-| negative | [`TestRFC5881SingleHopPassiveProfileRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5881_test.go#L105) | unit/verify | revert, verified |
+| negative | [`TestRFC5881ClientSingleHopPassiveProfileRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/enabled_test.go#L199) | unit/verify | mutant, verified |
+| negative | [`TestRFC5881SingleHopPassiveProfileRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5881_test.go#L105) | unit/verify | mutant, verified |
 | negative | [`TestRFC5881NonActiveStaysSilent`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5881_test.go#L52) | unit/verify | not verified |
-| positive | [`TestRFC5881ClientMultiHopPassiveProfileAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/enabled_test.go#L214) | unit/verify | revert, verified |
-| positive | [`TestRFC5881SingleHopActiveProfileAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5881_test.go#L117) | unit/verify | revert, verified |
+| positive | [`TestRFC5881ClientMultiHopPassiveProfileAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/enabled_test.go#L214) | unit/verify | mutant, verified |
+| positive | [`TestRFC5881SingleHopActiveProfileAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5881_test.go#L117) | unit/verify | mutant, verified |
 | positive | [`TestRFC5881SingleHopTakesActiveRole`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/session/rfc5881_test.go#L37) | unit/verify | not verified |
 
 ### [`RFC5881-3-2`](#rfc5881-3-2)
@@ -271,13 +271,13 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5881FirstPacketBoundToRemoteInterfaceAndProtocol`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_first_packet_binding_test.go#L21) | unit/verify | revert, verified |
-| negative | [`TestRFC5881FirstPacketWrongSourceDropped`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_test.go#L152) | unit/verify | revert, verified |
-| positive | [`TestRFC5881FirstPacketBoundToRemoteInterfaceAndProtocol`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_first_packet_binding_test.go#L17) | unit/verify | revert, verified |
+| negative | [`TestRFC5881FirstPacketBoundToRemoteInterfaceAndProtocol`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_first_packet_binding_test.go#L21) | unit/verify | mutant, verified |
+| negative | [`TestRFC5881FirstPacketWrongSourceDropped`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_test.go#L152) | unit/verify | mutant, verified |
+| positive | [`TestRFC5881FirstPacketBoundToRemoteInterfaceAndProtocol`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_first_packet_binding_test.go#L17) | unit/verify | mutant, verified |
 | positive | [`TestFirstPacketSelectsALinkLocalPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_link_local_first_packet_test.go#L57) | unit/verify | mutant, verified |
 | positive | [`TestFirstPacketTakesTheLinkFromTheZone`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_link_local_first_packet_test.go#L79) | unit/verify | mutant, verified |
 | positive | [`TestTwoLinkLocalSessionsStayApart`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_link_local_first_packet_test.go#L103) | unit/verify | mutant, verified |
-| positive | [`TestRFC5881FirstPacketMatchesByTuple`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_test.go#L128) | unit/verify | revert, verified |
+| positive | [`TestRFC5881FirstPacketMatchesByTuple`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_test.go#L128) | unit/verify | mutant, verified |
 
 ### [`RFC5881-4-1`](#rfc5881-4-1)
 
@@ -287,8 +287,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5881EchoTransportNeverAddressesControlPort`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5881_wire_port_linux_test.go#L146) | unit/verify | revert, verified |
-| positive | [`TestRFC5881ControlSentToPort3784OnTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5881_wire_port_linux_test.go#L129) | unit/verify | revert, verified |
+| negative | [`TestRFC5881EchoTransportNeverAddressesControlPort`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5881_wire_port_linux_test.go#L146) | unit/verify | mutant, verified |
+| positive | [`TestRFC5881ControlSentToPort3784OnTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5881_wire_port_linux_test.go#L129) | unit/verify | mutant, verified |
 
 ### [`RFC5881-4-2`](#rfc5881-4-2)
 
@@ -306,7 +306,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5881ControlSourcePortFixedOnTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5881_wire_port_linux_test.go#L194) | unit/verify | revert, verified |
+| positive | [`TestRFC5881ControlSourcePortFixedOnTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5881_wire_port_linux_test.go#L194) | unit/verify | mutant, verified |
 
 ### [`RFC5881-4-4`](#rfc5881-4-4)
 
@@ -327,8 +327,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5881ControlTransportNeverAddressesEchoPort`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5881_wire_port_linux_test.go#L177) | unit/verify | revert, verified |
-| positive | [`TestRFC5881EchoSentToPort3785OnTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5881_wire_port_linux_test.go#L163) | unit/verify | revert, verified |
+| negative | [`TestRFC5881ControlTransportNeverAddressesEchoPort`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5881_wire_port_linux_test.go#L177) | unit/verify | mutant, verified |
+| positive | [`TestRFC5881EchoSentToPort3785OnTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5881_wire_port_linux_test.go#L163) | unit/verify | mutant, verified |
 
 ### [`RFC5881-4-6`](#rfc5881-4-6)
 
@@ -354,21 +354,21 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5881EchoNeverSentWhereTheRemoteCannotReceiveIt`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_echo_link_linux_test.go#L123) | unit/verify | revert, verified |
-| positive | [`TestEchoRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_echo_test.go#L73) | unit/verify | revert, verified |
-| positive | [`TestRFC5881EchoFrameAddressedToTheRemoteSystem`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_echo_link_linux_test.go#L103) | unit/verify | revert, verified |
+| negative | [`TestRFC5881EchoNeverSentWhereTheRemoteCannotReceiveIt`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_echo_link_linux_test.go#L123) | unit/verify | mutant, verified |
+| positive | [`TestEchoRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_echo_test.go#L73) | unit/verify | mutant, verified |
+| positive | [`TestRFC5881EchoFrameAddressedToTheRemoteSystem`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_echo_link_linux_test.go#L103) | unit/verify | mutant, verified |
 
 ### [`RFC5881-5-1`](#rfc5881-5-1)
 
 If BFD authentication is not in use on a session, all BFD Control packets for the session MUST be sent with a Time to Live (TTL) or Hop Limit value of 255. (§5)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Judge 2026-09-30 (rejudge, netns+pinning). §5 "If BFD authentication is not in use on a session, all BFD Control packets for the session MUST be sent with a Time to Live (TTL) or Hop Limit value of 255." + TestRFC5881ControlLeavesWithTTL255OnTheWire reads 255 off the received IP header (IPv4 and IPv6), now in a rootless netns. - (R1 a, receiving side) TestRFC5881UnauthenticatedControlBelow255IsDiscardedOffTheWire: a peer socket sends Control at TTL 254 / Hop Limit 254 to a started Loop on a real transport.UDP; session stays Down with RemoteDiscr 0, the same packet at 255 reaches Init. Old plain-kernel-socket negative tag removed. Revert records on loop.go::passesTTLGate (-) and udp_linux.go::applySocketOptionsV6 (+) observed red.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-29 (independent auditor) after 0cea65275a. RFC 5881 Section 5: without authentication, all Control packets MUST be sent with TTL or Hop Limit 255. TestUDPSetOutboundTTL255 used to read a socket option and send nothing; it now also sends a Control packet with the A bit clear through the single-hop IPv4 transport and requires TTL 255 in the IP_TTL control message of a separate plain UDP socket, over the exact octets sent. TestRFC5881ControlLeavesWithTTL255OnTheWire covers IPv4 and IPv6. Records: IP_TTL 254 in applySocketOptions turns both red. Negative, on reception: three packets at 254 leave the session Down with no RemoteDiscr in both families, and the same packet at 255 moves it to Init. Limit: both senders name no interface or source, so they leave through WriteToUDP; a session that names one leaves through WriteMsgUDP on the same socket, whose TTL is the same option.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5881UnauthenticatedControlBelow255IsDiscardedOffTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_ttl_wire_linux_test.go#L224) | unit/verify | revert, verified |
-| positive | [`TestRFC5881ControlLeavesWithTTL255OnTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_ttl_wire_linux_test.go#L76) | unit/verify | revert, verified |
-| positive | [`TestUDPSetOutboundTTL255`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_udp_ttl_linux_test.go#L24) | unit/verify | revert, verified |
+| negative | [`TestRFC5881UnauthenticatedControlBelow255IsDiscardedOffTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_ttl_wire_linux_test.go#L224) | unit/verify | mutant, verified |
+| positive | [`TestRFC5881ControlLeavesWithTTL255OnTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_ttl_wire_linux_test.go#L76) | unit/verify | mutant, verified |
+| positive | [`TestUDPSetOutboundTTL255`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_udp_ttl_linux_test.go#L25) | unit/verify | mutant, verified |
 
 ### [`RFC5881-5-2`](#rfc5881-5-2)
 
@@ -378,22 +378,22 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5881TTLNot255DiscardedOnBothDemuxPaths`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_ttl_demux_test.go#L46) | unit/verify | revert, verified |
-| negative | [`TestTTLGateSingleHop`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_ttl_test.go#L20) | unit/verify | revert, verified |
-| positive | [`TestRFC5881TTL255ReachesTheSessionOnBothDemuxPaths`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_ttl_demux_test.go#L24) | unit/verify | revert, verified |
-| positive | [`TestTTLGateSingleHop`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_ttl_test.go#L16) | unit/verify | revert, verified |
+| negative | [`TestRFC5881TTLNot255DiscardedOnBothDemuxPaths`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_ttl_demux_test.go#L46) | unit/verify | mutant, verified |
+| negative | [`TestTTLGateSingleHop`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_ttl_test.go#L20) | unit/verify | mutant, verified |
+| positive | [`TestRFC5881TTL255ReachesTheSessionOnBothDemuxPaths`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_ttl_demux_test.go#L24) | unit/verify | mutant, verified |
+| positive | [`TestTTLGateSingleHop`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_ttl_test.go#L16) | unit/verify | mutant, verified |
 
 ### [`RFC5881-5-3`](#rfc5881-5-3)
 
 If BFD authentication is in use on a session, all BFD Control packets MUST be sent with a TTL or Hop Limit value of 255. (§5)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Judge 2026-09-30 (rejudge, netns+pinning). §5 "If BFD authentication is in use on a session, all BFD Control packets MUST be sent with a TTL or Hop Limit value of 255." + same wire unit with an auth section, now in netns. - (R1 a) TestRFC5881AuthenticatedControlBelow255IsDiscardedOffTheWire: Keyed SHA1 session, signed packets at 254 dropped (Down, RemoteDiscr 0), at 255 accepted (Init). Revert records on passesTTLGate (-) and applySocketOptions (+) observed red.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-29 (independent auditor) after 0cea65275a. RFC 5881 Section 5: with authentication, all Control packets MUST be sent with TTL or Hop Limit 255. The old TestUDPSetOutboundTTL255 inferred this from a socket option; it now sends a Control packet with the A bit set and a Simple Password section and requires TTL 255 at a separate plain UDP socket. TestRFC5881ControlLeavesWithTTL255OnTheWire does so in IPv4 and IPv6. Both records break Send for packets with the A bit alone, so they show the authenticated case is judged apart from RFC5881-5-1. Negative, on reception: signed Keyed SHA1 packets at 254 leave the session Down with no RemoteDiscr, and the signed packet at 255 moves it to Init. The RFC permits that discard (MAY) and does not require it; the test asserts Ze's choice and does not claim an obligation.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5881AuthenticatedControlBelow255IsDiscardedOffTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_ttl_wire_linux_test.go#L238) | unit/verify | revert, verified |
-| positive | [`TestRFC5881ControlLeavesWithTTL255OnTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_ttl_wire_linux_test.go#L79) | unit/verify | revert, verified |
-| positive | [`TestUDPSetOutboundTTL255`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_udp_ttl_linux_test.go#L28) | unit/verify | revert, verified |
+| negative | [`TestRFC5881AuthenticatedControlBelow255IsDiscardedOffTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_ttl_wire_linux_test.go#L238) | unit/verify | mutant, verified |
+| positive | [`TestRFC5881ControlLeavesWithTTL255OnTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_ttl_wire_linux_test.go#L79) | unit/verify | mutant, verified |
+| positive | [`TestUDPSetOutboundTTL255`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_udp_ttl_linux_test.go#L28) | unit/verify | mutant, verified |
 
 ### [`RFC5881-6-1`](#rfc5881-6-1)
 
@@ -403,10 +403,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5881ControlNeverFollowsARouteOffTheProtectedLink`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_one_hop_path_linux_test.go#L196) | unit/verify | revert, verified |
-| negative | [`TestRFC5881UnboundLoopControlLeavesOnTheSessionLink`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_one_hop_path_linux_test.go#L217) | unit/verify | revert, verified |
-| negative | [`TestRFC5881IPv6ControlNeverFollowsARouteOffTheSessionLink`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_one_hop_path_v6_linux_test.go#L99) | unit/verify | revert, verified |
-| positive | [`TestRFC5881ControlLeavesOnTheProtectedLink`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_one_hop_path_linux_test.go#L181) | unit/verify | revert, verified |
+| negative | [`TestRFC5881ControlNeverFollowsARouteOffTheProtectedLink`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_one_hop_path_linux_test.go#L196) | unit/verify | mutant, verified |
+| negative | [`TestRFC5881UnboundLoopControlLeavesOnTheSessionLink`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_one_hop_path_linux_test.go#L217) | unit/verify | mutant, verified |
+| negative | [`TestRFC5881IPv6ControlNeverFollowsARouteOffTheSessionLink`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_one_hop_path_v6_linux_test.go#L99) | unit/verify | mutant, verified |
+| positive | [`TestRFC5881ControlLeavesOnTheProtectedLink`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_one_hop_path_linux_test.go#L181) | unit/verify | mutant, verified |
 
 ### [`RFC5881-6-2`](#rfc5881-6-2)
 
@@ -416,13 +416,13 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5881ControlNeverSourcedOffTheSubnet`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_echo_link_linux_test.go#L170) | unit/verify | revert, verified |
-| negative | [`TestRFC5881ControlNeverAddressedOffTheSubnet`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_subnet_destination_linux_test.go#L21) | unit/verify | revert, verified |
-| negative | [`TestRFC5881SubnetCheckRefusesIPv4LinkLocalOffTheSubnet`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_subnet_exemption_test.go#L57) | unit/verify | revert, verified |
-| negative | [`TestRFC5881ControlNeverAddressedToAnIPv4LinkLocalOffTheSubnet`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_subnet_link_local_v4_linux_test.go#L21) | unit/verify | revert, verified |
-| positive | [`TestRFC5881TransmitDestinationStable`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_test.go#L225) | unit/verify | revert, verified |
-| positive | [`TestRFC5881ControlAddressedFromAndToTheSubnet`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_echo_link_linux_test.go#L148) | unit/verify | revert, verified |
-| positive | [`TestRFC5881SubnetCheckAllowsOnSubnetAndExemptPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_subnet_exemption_test.go#L25) | unit/verify | revert, verified |
+| negative | [`TestRFC5881ControlNeverSourcedOffTheSubnet`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_echo_link_linux_test.go#L170) | unit/verify | mutant, verified |
+| negative | [`TestRFC5881ControlNeverAddressedOffTheSubnet`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_subnet_destination_linux_test.go#L21) | unit/verify | mutant, verified |
+| negative | [`TestRFC5881SubnetCheckRefusesIPv4LinkLocalOffTheSubnet`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_subnet_exemption_test.go#L57) | unit/verify | mutant, verified |
+| negative | [`TestRFC5881ControlNeverAddressedToAnIPv4LinkLocalOffTheSubnet`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_subnet_link_local_v4_linux_test.go#L21) | unit/verify | mutant, verified |
+| positive | [`TestRFC5881TransmitDestinationStable`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_test.go#L225) | unit/verify | mutant, verified |
+| positive | [`TestRFC5881ControlAddressedFromAndToTheSubnet`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_echo_link_linux_test.go#L148) | unit/verify | mutant, verified |
+| positive | [`TestRFC5881SubnetCheckAllowsOnSubnetAndExemptPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/transport/rfc5881_subnet_exemption_test.go#L25) | unit/verify | mutant, verified |
 
 ### [`RFC5881-6-3`](#rfc5881-6-3)
 
@@ -448,10 +448,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5881AddressingNeverOverridesTheDiscriminator`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_demux_solely_test.go#L51) | unit/verify | revert, verified |
-| negative | [`TestRFC5881DiscriminatorDemuxUnknownDropped`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_test.go#L201) | unit/verify | revert, verified |
-| positive | [`TestRFC5881DiscriminatorAloneSelectsTheSession`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_demux_solely_test.go#L34) | unit/verify | revert, verified |
-| positive | [`TestRFC5881DiscriminatorDemuxDelivers`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_test.go#L178) | unit/verify | revert, verified |
+| negative | [`TestRFC5881AddressingNeverOverridesTheDiscriminator`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_demux_solely_test.go#L51) | unit/verify | mutant, verified |
+| negative | [`TestRFC5881DiscriminatorDemuxUnknownDropped`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_test.go#L201) | unit/verify | mutant, verified |
+| positive | [`TestRFC5881DiscriminatorAloneSelectsTheSession`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_demux_solely_test.go#L34) | unit/verify | mutant, verified |
+| positive | [`TestRFC5881DiscriminatorDemuxDelivers`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5881_test.go#L178) | unit/verify | mutant, verified |
 
 ### [`RFC5881-6-6`](#rfc5881-6-6)
 

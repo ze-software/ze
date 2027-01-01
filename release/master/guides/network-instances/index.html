@@ -56,6 +56,7 @@ same addresses.</p>
 <nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
 <li><a href="#separate-two-networks">Separate two networks</a></li>
 <li><a href="#bgp-in-a-network-instance">BGP in a network instance</a></li>
+<li><a href="#l3vpn-pe-in-a-network-instance">L3VPN PE in a network instance</a></li>
 <li><a href="#see-the-instances">See the instances</a>
 <ol>
 <li><a href="#run-a-command-in-one-instance">Run a command in one instance</a></li>
@@ -63,8 +64,10 @@ same addresses.</p>
 <li><a href="#interfaces-and-state">Interfaces and state</a></li>
 </ol></li>
 <li><a href="#what-a-commit-that-moves-an-interface-does-to-its-traffic">What a commit that moves an interface does to its traffic</a></li>
+<li><a href="#live-add-change-and-deletion-of-an-instance">Live add, change, and deletion of an instance</a></li>
 <li><a href="#move-the-card-you-manage-the-router-through">Move the card you manage the router through</a></li>
 <li><a href="#what-works-in-an-instance">What works in an instance</a></li>
+<li><a href="#cross-instance-route-leaking">Cross-instance route leaking</a></li>
 <li><a href="#what-runs-in-the-default-instance-only">What runs in the default instance only</a></li>
 <li><a href="#what-ze-refuses">What Ze refuses</a></li>
 <li><a href="#a-vrf-device-that-you-made-by-hand">A VRF device that you made by hand</a></li>
@@ -72,11 +75,14 @@ same addresses.</p>
 </ol></details></nav><div class="doc-body">
 <p>Every router has the instance <code>default</code>. You do not configure it, and every interface that
 no instance lists is in it. All seven remote management services (SSH, web, looking glass,
-gRPC, gNMI, MCP, and Prometheus) can listen in named network instances, BFD can run
-sessions in another instance, and static routes, IS-IS, OSPF, and unicast BGP can run
-inside named instances. Default-only services (REST, bus hub, DNS, DHCP, TFTP) and
-outbound connections still run in <code>default</code>.</p>
-<p>Network instances need Linux with VRF support and the <code>kernel</code> backend.</p>
+gRPC, gNMI, MCP, and Prometheus) can listen in named network instances, outbound
+management clients (RADIUS, TACACS+, NTP, syslog, <code>system name-server</code>, <code>system irr</code>,
+<code>dns-resolver forward</code>, RPKI <code>cache-server</code>, and BMP sender <code>collector</code>) bind to named
+instances via <code>network-instance</code>, BFD can run sessions in another instance, and static
+routes, IS-IS, OSPF, and unicast BGP can run inside named instances. Default-only services
+(REST, <code>bus hub</code>, <code>as112</code>, <code>geodns</code>, <code>dns-resolver</code> listeners, <code>l2tp</code>, BMP receiver, DHCP,
+and TFTP) still run in <code>default</code>.</p>
+<p>Network instances run on Linux with the <code>kernel</code> backend, and on VPP with <code>interface backend vpp</code> (<code>ze_vpp</code>).</p>
 <h2 id="separate-two-networks">Separate two networks</h2>
 <p>This example puts one network card in each of two instances. Use cards that do not carry
 your own connection to the router.</p>
@@ -145,8 +151,20 @@ network {
 <td>Unicast <a href="#bgp-in-a-network-instance">BGP</a> (<code>ipv4/unicast</code> and <code>ipv6/unicast</code>, filters, AIGP, TCP-MD5, GTSM, CoPP, BFD, and Graceful Restart) inside the instance</td>
 </tr>
 <tr>
+<td><code>route-distinguisher</code></td>
+<td>Unique RFC 4364 <a href="#l3vpn-pe-in-a-network-instance">Route Distinguisher</a> for L3VPN PE VRFs (<code>ze_bgp</code> builds)</td>
+</tr>
+<tr>
+<td><code>route-target</code></td>
+<td>L3VPN <a href="#l3vpn-pe-in-a-network-instance">Route Target</a> policy (<code>import</code>, <code>export</code>, <code>both</code>, <code>allow-ce</code>) connecting this instance to backbone <code>ipv4/mpls-vpn</code> and <code>ipv6/mpls-vpn</code> (<code>ze_bgp</code> builds)</td>
+</tr>
+<tr>
 <td><code>redistribute</code></td>
-<td>The <a href="../redistribution/#rules-in-a-network-instance">redistribution rules</a> of the instance, such as <code>destination bgp { import static; }</code>, <code>destination ospf { import static; }</code>, or <code>destination isis { import static; }</code></td>
+<td>The <a href="../redistribution/#rules-in-a-network-instance">redistribution rules</a> of the instance, such as <code>destination bgp { import static; }</code>, <code>destination ospf { import kernel; }</code>, or <code>destination isis { import static; }</code></td>
+</tr>
+<tr>
+<td><code>import</code></td>
+<td>Cross-instance <a href="#cross-instance-route-leaking">route leaking</a>, such as <code>from default { ipv4 { filters [ ALLOW ]; final deny; } }</code></td>
 </tr>
 </tbody>
 </table>
@@ -263,6 +281,13 @@ and referenced by name.</p>
 <code>bgp-aigp</code>, and the capability plugins) serves all configured instances from one process.
 <code>bgp-rpki</code> shares one VRP/ASPA cache across VRFs and <code>bgp-filter-irr</code> shares one compiled
 dataset cache.</li>
+<li><strong>Route server and route reflector:</strong> <code>bgp-rs</code> and <code>bgp-rr</code> relay a route only to peers of
+the instance that received it. To name a peer or a group of <code>red</code> in a <code>bus</code> <code>to</code> or <code>from</code>
+list, write <code>/network/instance/red/bgp/peer/&lt;name&gt;</code> or <code>/network/instance/red/bgp/group/&lt;name&gt;</code>.
+The short form <code>/bgp/peer/&lt;name&gt;</code> names a peer of the default instance.</li>
+<li><strong>Long-lived stale routes:</strong> <code>session { advertise-llgr-stale enable; }</code> works on a peer or a
+group of an instance, and applies to that instance alone. See
+<a href="../graceful-restart/#stale-routes-toward-a-neighbor-without-llgr">Graceful Restart</a>.</li>
 <li><strong>Session protection and liveness:</strong> TCP-MD5, GTSM (<code>ze_gtsm</code> and per-table <code>RTAX_HOPLIMIT</code>
 host routes), CoPP (<code>ze_copp</code> per-VRF neighbor sets), and BFD (including strict mode)
 isolate each instance on its own VRF device.</li>
@@ -270,13 +295,167 @@ isolate each instance on its own VRF device.</li>
 rules accept <code>destination bgp</code> whenever that instance configures <code>bgp</code>, and <code>import connected</code>
 auto-loads <code>connected</code> without a separate <code>connected</code> block. Commits that delete a bound
 local address are refused naming the instance and peer, while runtime address loss holds
-only that instance's peer dormant. Planned restarts store per-table deadlines in the <code>ZGR2</code>
-restart marker so each instance advertises its own Restart and Forwarding State bits.</li>
-<li><strong>Default-only refusals:</strong> Non-unicast families (<code>l2vpn/evpn</code>, L3VPN, FlowSpec, and the
-other non-unicast families), default-only plugins (<code>bmp</code>, <code>ls-export</code>, <code>epe</code>, <code>healthcheck</code>,
-<code>watchdog</code>), router-global <code>as-notation</code>, and external plugins not pinned to the instance
-are refused by name with the exact <code>delete</code> command that fixes the configuration.</li>
+only that instance's peer dormant. Planned restarts store per-table deadlines in the <code>ZGR3</code>
+restart marker so each instance advertises its own Forwarding State bits. The Restart
+State bit is one fact of the router: every peer of every instance gets it after a restart.</li>
+<li><strong>Default-only refusals:</strong> Inside an instance <code>bgp</code> block, Ze refuses non-unicast families (<code>l2vpn/evpn</code>, <code>ipv4/mpls-vpn</code>, <code>ipv6/mpls-vpn</code>, FlowSpec, and others). It also refuses default-only plugins (<code>bmp</code>, <code>ls-export</code>, <code>epe</code>, <code>healthcheck</code>, <code>watchdog</code>), router-global <code>as-notation</code>, and unpinned external plugins. Each refusal names the exact <code>delete</code> command that fixes the configuration. Backbone <code>ipv4/mpls-vpn</code> and <code>ipv6/mpls-vpn</code> sessions run in <code>default</code> and connect to instances through <a href="#l3vpn-pe-in-a-network-instance">L3VPN PE configuration</a>.</li>
 </ul>
+<h2 id="l3vpn-pe-in-a-network-instance">L3VPN PE in a network instance</h2>
+<p>A named network instance acts as an RFC 4364 and RFC 4659 Layer 3 VPN Provider
+Edge (PE) when BGP is compiled in (<code>ze_bgp</code>). Configure <code>route-distinguisher</code>
+and <code>route-target</code> on the customer instance, configure <code>ipv4/mpls-vpn</code> and
+<code>ipv6/mpls-vpn</code> on backbone peers in <code>bgp</code>, and configure <code>ldp</code> (or labeled MPLS
+underlay routes) in <code>default</code>.</p>
+<pre><code class="language-ze">interface {
+    backend kernel
+    ethernet eth0 {
+        unit 0 {
+            mpls {
+                enabled true
+            }
+            ipv4 {
+                address [ 192.0.2.1/24 ]
+            }
+        }
+    }
+    ethernet eth1 {
+        unit 0 {
+            ipv4 {
+                address [ 10.10.0.1/24 ]
+            }
+            ipv6 {
+                address [ 2001:db8:10::1/64 ]
+            }
+        }
+    }
+}
+ldp {
+    lsr-id 192.0.2.1
+    transport-address 192.0.2.1
+    interfaces eth0
+}
+bgp {
+    router-id 192.0.2.1
+    session {
+        asn {
+            local 65000
+        }
+    }
+    peer remote-pe {
+        connection {
+            local { ip 192.0.2.1 }
+            remote { ip 192.0.2.2 }
+        }
+        session {
+            asn { remote 65000 }
+            family {
+                ipv4/mpls-vpn {
+                    prefix { maximum 1000 }
+                }
+                ipv6/mpls-vpn {
+                    prefix { maximum 1000 }
+                }
+            }
+        }
+        filter {
+            import { final accept }
+            export { final accept }
+        }
+    }
+}
+network {
+    instance cust-a {
+        table 1001
+        interface [ eth1 ]
+        route-distinguisher 65000:10
+        route-target {
+            both [ 65000:10 ]
+        }
+        bgp {
+            router-id 10.10.0.1
+            session {
+                asn {
+                    local 65000
+                }
+            }
+            peer ce-a {
+                connection {
+                    local { ip 10.10.0.1 }
+                    remote { ip 10.10.0.2 }
+                }
+                session {
+                    asn { remote 65010 }
+                    family {
+                        ipv4/unicast {
+                            prefix { maximum 1000 }
+                        }
+                        ipv6/unicast {
+                            prefix { maximum 1000 }
+                        }
+                    }
+                }
+                filter {
+                    import { final accept }
+                    export { final accept }
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<ul>
+<li><strong><code>route-distinguisher</code>:</strong> Accepts RFC 4364 Type 0, Type 1, and Type 2 formats
+(<code>&lt;asn&gt;:&lt;n&gt;</code>, <code>&lt;asdot&gt;:&lt;n&gt;</code>, or <code>&lt;ipv4&gt;:&lt;n&gt;</code>). Each exporting instance must
+configure a unique <code>route-distinguisher</code>.</li>
+<li><strong><code>route-target</code> (<code>import</code>, <code>export</code>, <code>both</code>, <code>allow-ce</code>):</strong> <code>both</code> expands
+into canonical <code>import</code> and <code>export</code> lists on load, <code>ze config fmt</code>, and
+commit so later single-direction edits preserve the other direction.</li>
+<li><strong>CE BGP versus non-BGP customer VRFs:</strong> An instance with a <code>bgp</code> block
+exchanges customer routes with CE peers. It shares <code>attrpool.Handle</code> values
+zero-copy across <code>default</code> VPN tables. By default, Ze strips all CE Route
+Targets before it attaches <code>export</code> Route Targets (RFC 4364 Section 4.3.1).
+List permitted targets under <code>allow-ce</code> to keep matching CE Route Targets and
+drop unauthorized routes. Customer instances without <code>bgp</code> export connected,
+static, OSPF, and IS-IS routes from the VRF Loc-RIB. They install imported
+VPN routes back into that table and block re-export loops.</li>
+<li><strong>Limit of a VRF with a <code>bgp</code> block:</strong> Ze exports only the routes that the BGP
+of the VRF selected. The subnet between the PE and the CE, and the static, OSPF,
+and IS-IS routes of the VRF, reach no other site or VRF unless the CE announces
+them, and a <code>redistribute</code> rule for <code>destination bgp</code> sends them to the BGP
+peers of the VRF only.</li>
+<li><strong>Same-PE and MPLS backbone forwarding:</strong> Matching <code>export</code> and <code>import</code> Route
+Targets between two local instances install direct cross-VRF routes
+(<code>NextHopTableID</code>). Local cross-VRF routes carry no MPLS label (RFC 4364
+Section 4.3.6). For remote PE routes, <code>bgp-rib</code> allocates one <code>OpPop</code> MPLS
+label per <code>(VRF, AF)</code> (<code>100000..1048575</code>, <code>mplsfib.SourceL3VPN</code>). It installs
+both pop routes through <code>ze-plugin:mpls-fib-apply</code> before it originates VPNv4
+or VPNv6 routes. It also unmaps RFC 4659 Section 3.2.1.2 <code>::ffff:a.b.c.d</code> next
+hops so <code>sysrib</code> stacks <code>[transport, vpn]</code> labels.</li>
+</ul>
+<p>Inspect configured RD and RT values, installed MPLS pop entries, and label
+allocation health with three commands:</p>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What to check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>show network instance</code></td>
+<td>Shows <code>route-distinguisher</code>, <code>route-target-import</code>, <code>route-target-export</code>, and <code>route-target-allow-ce</code> on each configured row</td>
+</tr>
+<tr>
+<td><code>show mpls forwarding</code></td>
+<td>Lists the active per-<code>(VRF, AF)</code> <code>pop</code> entries in Linux <code>l3mdev</code> or VPP MPLS table <code>0</code></td>
+</tr>
+<tr>
+<td><code>show doctor</code></td>
+<td>Reports <code>doctor-bgp-l3vpn-label</code> if <code>fib dummy</code> is active, labels are exhausted, or the dataplane rejects an <code>OpPop</code> install</td>
+</tr>
+</tbody>
+</table>
 <h2 id="see-the-instances">See the instances</h2>
 <table>
 <thead>
@@ -413,11 +592,14 @@ instance alone:</p>
 </tr>
 </tbody>
 </table>
-<p>The same command without the words answers as before. Each command says whether it can
+<p>The same command without the words answers as before. A command for one peer, such as
+<code>request peer 192.0.2.1 teardown</code>, then looks only at the peers of <code>default</code>, so a peer
+of <code>red</code> with the same address or another name does not count. Each command says whether it can
 answer for one instance, and Ze refuses the others with the command to use in place. Tab
 offers the instance names, and after a name only the commands that work there. To refuse
 an instance to a user, see
 <a href="../authorization/#commands-for-one-network-instance">Commands for one network instance</a>.</p>
+<!-- test: internal/component/plugin/server/resolve_peer_instance_test.go TestResolveSinglePeerStaysInTheCommandInstance -->
 <p><code>show network instance red route</code> also lists the default routes with metric 4278198272.
 Ze writes them so that a packet with no other route gets "unreachable".</p>
 <h3 id="see-the-routes-in-other-places">See the routes in other places</h3>
@@ -448,9 +630,7 @@ Ze writes them so that a packet with no other route gets "unreachable".</p>
 </tbody>
 </table>
 <h3 id="interfaces-and-state">Interfaces and state</h3>
-<p>The interfaces of a named instance come from the kernel, so an interface that did not join
-is not in the list. The state is <code>active</code>, or <code>failed</code> when the Linux device of the instance
-is missing or has another table.</p>
+<p>On <code>backend kernel</code>, the interfaces of a named instance come from the Linux kernel, so an interface that did not join is not in the list; the state is <code>active</code>, or <code>failed</code> when the Linux device of the instance is missing or has another table. On <code>backend vpp</code>, <code>show network instance</code> reads live VPP FIB tables (<code>ip_table_dump</code>) and interface table bindings (<code>sw_interface_get_table</code>) via <code>showOnVPP</code>: a named instance is <code>active</code> when VPP holds both its IPv4 and IPv6 FIB tables, and <code>failed</code> if either table is missing.</p>
 <p>If somebody deletes the Linux device of an instance, its interfaces fall back to the default
 instance. Ze makes the device again and puts the interfaces back in the next commit that changes
 something under <code>network</code> or <code>interface</code>, such as a new interface address. A commit that changes
@@ -479,6 +659,32 @@ or BFD session through that interface stops during the commit. ARP and IPv6 mult
 pass. Move such an interface when a short loss is acceptable.</p>
 <p><a href="../policy-routing/#a-commit-that-moves-an-interface">Policy routing</a> has the details, and the
 <code>ze show doctor</code> findings when a drop does not end.</p>
+<h2 id="live-add-change-and-deletion-of-an-instance">Live add, change, and deletion of an instance</h2>
+<p>You can add, modify, or delete a named network instance (and change its <code>table</code>) on a
+running router through <code>commit</code> or <code>ze signal reload</code> without restarting Ze.</p>
+<ul>
+<li><strong>Non-disruptive guarantee:</strong> Adding, modifying, or deleting a named instance leaves
+<code>default</code> and every surviving instance online—their BGP/IGP/BFD sessions, routes,
+management listeners, and unchanged top-level firewall tables (<code>ze_*</code>) stay intact with
+no table recreation or packet-counter reset.</li>
+<li><strong>Pre-teardown graceful drain:</strong> When a commit deletes a named instance or changes its
+<code>table</code>, Ze first validates the entire candidate configuration. Once validated, Ze runs
+an instance-scoped graceful drain (<code>drain-on-shutdown</code>) for the removed or renumbered
+instances only: BGP advertises <code>GRACEFUL_SHUTDOWN</code> (<code>65535:0</code>, plus <code>LOCAL_PREF 0</code> to
+iBGP peers) before closing with Cease <code>Administrative Shutdown</code>, OSPF floods <code>MaxLinkMetric</code>,
+IS-IS sets the Overload bit, and BFD sends <code>AdminDown</code>. Protocols with <code>drain-on-shutdown</code>
+left at <code>0</code> complete immediately without waiting.</li>
+<li><strong>Ordered teardown before dataplane delete:</strong> After the scoped drain, Ze closes any
+management or service listeners bound to the removed instance and withdraws its routes
+from <code>bgp-rib</code>, <code>connected</code>, <code>sysrib</code>, and the kernel or VPP FIB before deleting the
+Linux VRF device (restoring Linux local rule <code>0</code> when the last named instance leaves) or
+VPP IP table. Recreating the same instance name or <code>table</code> in a subsequent commit starts
+cleanly.</li>
+<li><strong>Repeatable scoped drain:</strong> Live instance drains do not prevent later instance-scoped
+drains or the final whole-daemon stop drain on <code>SIGTERM</code> or <code>ze signal stop</code>. An
+operating-system stop signal that arrives mid-instance-drain preempts the instance wait
+and proceeds straight into daemon shutdown.</li>
+</ul>
 <h2 id="move-the-card-you-manage-the-router-through">Move the card you manage the router through</h2>
 <p>SSH, the web interface, the looking glass, gRPC, gNMI, MCP, and Prometheus can each listen
 in a named network instance (REST stays in the default instance). When you put the card of
@@ -486,6 +692,7 @@ your own session in an instance, that session ends, because Linux moves the inte
 of the instance your connection came in on. You can log in through that card again if the
 management service you use has a listener in the target instance:</p>
 <pre><code class="language-ze">set network instance red table 1001
+set environment ssh enabled true
 set environment ssh server mgmt ip 0.0.0.0
 set environment ssh server mgmt port 22
 set environment ssh server mgmt network-instance red
@@ -493,8 +700,11 @@ set environment ssh server mgmt network-instance red
 <p>Keep the SSH listeners that you have in the default instance if you want local <code>ze</code> CLI
 commands on the router to reach the daemon. If your config has no <code>environment ssh server</code>
 entry, SSH listens on its default address, and the first entry that you write replaces it.
-Then also write an entry for the default instance. Also make sure that you have another
-way in: a second card in the default instance, or the console. See
+Then also write an entry for the default instance. On <code>interface backend vpp</code>, a listener in
+a named instance requires <code>vpp lcp enabled true</code>, an empty <code>vpp lcp netns</code> (host namespace),
+<code>fib kernel</code> enabled, and at least one enabled LCP-shadowed interface in that instance so LCP
+mirrors its TAP/TUN shadow into a matching Linux VRF device. Also make sure that you have
+another way in: a second card in the default instance, or the console. See
 <a href="../configuration-model/#network-instance-of-a-listener">Network instance of a listener</a>.</p>
 <p>Ze refuses a plain <code>commit now</code> that moves the interface of your own SSH, web, or API
 session, or that deletes, moves, or disables the management listener your session arrived
@@ -533,16 +743,32 @@ instance, with per-instance <code>redistribute</code> rules, <code>filter export
 <code>default-information originate</code>, single-hop BFD clients, and Graceful Restart.</li>
 <li><a href="#bgp-in-a-network-instance">BGP</a> (<code>ipv4/unicast</code> and <code>ipv6/unicast</code>), in a <code>bgp</code> block of
 the instance, with filters, AIGP, TCP-MD5, GTSM, CoPP, BFD, per-instance <code>redistribute</code>
-rules (including <code>import connected</code>), local-address lifecycle checks, <code>ZGR2</code> Graceful
+rules (including <code>import connected</code>), local-address lifecycle checks, <code>ZGR3</code> Graceful
 Restart, and single-process VRF-aware BGP plugins (<code>bgp-rib</code>, <code>bgp-adj-rib-in</code>, <code>bgp-rpki</code>,
 <code>bgp-filter-irr</code>, <code>bgp-rs</code>, <code>bgp-rr</code>, <code>bgp-gr</code>, <code>bgp-role</code>, <code>bgp-filter-community</code>,
 <code>bgp-filter-path-asn</code>, <code>bgp-filter-family</code>, <code>bgp-rpki-decorator</code>, <code>bgp-aigp</code>, and
 capability plugins).</li>
+<li><a href="#l3vpn-pe-in-a-network-instance">L3VPN PE</a> (<code>route-distinguisher</code> and
+<code>route-target { import; export; both; allow-ce; }</code>) for CE BGP VRFs and
+non-BGP customer VRFs. Customer routes exchange with <code>ipv4/mpls-vpn</code> and
+<code>ipv6/mpls-vpn</code> peers in <code>default</code> or with local VRFs.</li>
 <li><a href="../policy-routing/#interfaces-of-a-network-instance">Policy routing</a>. A policy names the
-interfaces, and its next hop is on a network of the same instance.</li>
-<li>A <a href="../configuration-model/#join-two-network-instances">cross-connect</a> to another instance.</li>
+interfaces, its next hop is on a network of the same instance, or its action steers into
+another instance with <code>then { network-instance &lt;name&gt;; accept|continue; }</code>.</li>
+<li><a href="../firewall/#network-instances-and-enslaved-interfaces">Firewall</a> rules in the single
+top-level <code>firewall { }</code> block matching <code>input-network-instance &lt;name&gt;</code>,
+<code>output-network-instance &lt;name&gt;</code>, or enslaved <code>input-interface</code>/<code>output-interface</code> (exact,
+<code>*</code> wildcard, and <code>@interface-group</code> via <code>meta sdifname</code> and positive-guard twin rules on
+Linux <code>kernel</code>, and stateless per-instance ACLs <code>ze/&lt;table&gt;/&lt;chain&gt;/&lt;inst&gt;</code> bound to
+member interfaces on <code>vpp</code>), plus automatic <code>ze_vrf_conntrack</code> zone isolation on <code>kernel</code>
+preserving stateful and LNS Surfprotect return paths across <code>policy route</code> and <code>next-table default</code>.</li>
+<li><a href="../static-routes/#next-table-routes">Static routes <code>next-table</code></a> pointing
+into another instance (<code>default</code> or a named instance).</li>
+<li>Cross-instance <a href="#cross-instance-route-leaking">route leaking</a> (<code>import { from &lt;instance&gt; ... }</code>),
+plus per-instance <code>redistribute</code> importing <code>kernel</code> routes from that instance's own table.</li>
+<li>A <a href="../configuration-model/#join-two-network-instances">cross-connect</a> to another instance (<code>veth</code> on <code>kernel</code>, dedicated internal <code>pipe</code> pairs per port and per <code>vlan-id</code> unit on <code>vpp</code>; ports from distinct <code>cross-connect</code>s may join a VPP <code>bridge</code> domain with MAC learning, and unbridged <code>cross-connect</code> ports/VLANs get BVI-wrapped LCP TAPs for BGP and host listeners).</li>
 <li>A tunnel or WireGuard interface. The packets inside the tunnel belong to the instance, and
-the tunnel itself runs over the default instance.</li>
+the tunnel itself runs over the default instance (<code>fib vpp table-id</code> on VPP, <code>0</code> by default).</li>
 <li>A <a href="../bfd/">BFD session</a> with <code>network-instance red</code> (pinned sessions and BGP, OSPF, and static route clients).</li>
 <li>Management service listeners (<code>ssh</code>, <code>web</code>, <code>looking-glass</code>, <code>api-server grpc</code>, <code>gnmi</code>,
 <code>mcp</code>, and <code>telemetry prometheus</code>) with <code>network-instance red</code>, including per-instance
@@ -550,11 +776,38 @@ self-signed web certificates (containing only the addresses of <code>red</code>)
 <code>allow-from</code>/<code>deny-from</code> source access lists, live move/close on reload, automatic VRF
 device recovery without a commit, and listen-variable instance preservation. See
 <a href="../configuration-model/#network-instance-of-a-listener">Network instance of a listener</a>.</li>
+<li>Named-instance listeners and BGP over unbridged <code>cross-connect</code> ports/VLANs (<code>backend vpp</code>):
+this requires <code>vpp lcp enabled true</code>, empty <code>vpp lcp netns</code>, <code>fib kernel</code>, and an LCP-shadowed
+interface (<code>ethernet</code>, <code>dummy</code>, <code>tunnel</code>, <code>wireguard</code>, <code>bond</code>, or unbridged <code>cross-connect</code>
+port/VLAN unit) in the instance.</li>
+<li>Outbound management clients (<code>system authentication radius server</code>,
+<code>system authentication tacacs server</code>, <code>environment ntp server</code>,
+<code>system log syslog host</code>, <code>system name-server</code>, <code>system irr</code>,
+<code>service dns-resolver forward server</code>, <code>bgp rpki cache-server</code>, and
+<code>bgp bmp sender collector</code>) with <code>network-instance red</code> (omitted or <code>default</code>
+uses the default instance): each binds its outbound socket to the VRF device
+of <code>red</code> via <code>SO_BINDTODEVICE</code> without falling back to <code>default</code> when that
+device is absent. Local <code>source-address</code> values, link-local <code>%&lt;iface&gt;</code> target
+zones, and (<code>dns-resolver forward</code> only) <code>source-address listener</code> /
+<code>source-listener</code> must belong to that same <code>network-instance</code>. When the VRF
+device is absent or recreated, <code>vrffollow</code> tears down active NTP, RPKI, and
+BMP sender sessions, raises <code>doctor-listener-instance-device</code> while waiting,
+and wakes immediately on device return; remote syslog collectors buffer log
+lines in chronological order in <code>LogRing</code> (<code>SyslogPendingDevice</code> /
+<code>doctor-log-syslog-pending</code>) and flush on <code>vrffollow</code> wake; and RADIUS and
+TACACS+ count an absent VRF device as an unreachable server so failover across
+servers and instances keeps working.</li>
 <li>An external plugin or ExaBGP script pinned to a declared instance through
 <code>bus { endpoint &lt;name&gt; { network-instance red; external { ... } } }</code>: the
 daemon delivers only <code>red</code> events (with <code>network-instance</code> omitted so
 unmodified scripts parse standard frames) and stamps inbound requests to
-<code>red</code>. Built-in <code>internal</code> endpoints refuse <code>network-instance</code> because each
+<code>red</code>. The commands that answer for one instance, such as <code>show route</code> and
+<code>show network instance</code>, answer the script for <code>red</code> alone. Write
+<code>network-instance default</code> to hold a script to the default instance; without
+the setting it is not held to any. The <code>system-rib/best-change</code> event mixes the routes
+of all instances, so no pinned script receives it. A command about the whole router, such as
+<code>show interface</code> or <code>show config</code>, is not limited by the pin, so grant it only
+to a script that may read it. Built-in <code>internal</code> endpoints refuse <code>network-instance</code> because each
 built-in plugin serves all configured instances from one process.</li>
 </ul>
 <pre><code class="language-ze">network {
@@ -572,23 +825,84 @@ bus {
     }
 }
 </code></pre>
+<h2 id="cross-instance-route-leaking">Cross-instance route leaking</h2>
+<p>Two instances stay isolated until you explicitly leak routes between them or steer traffic with
+<code>static ... next-table</code> or <code>policy route ... then { network-instance &lt;name&gt;; }</code>. Configure
+cross-instance imports under <code>network { instance &lt;name&gt; { import { ... } } }</code> to leak into a named
+instance, or under <code>network { import { ... } }</code> to leak into <code>default</code>:</p>
+<pre><code class="language-ze">policy {
+    statement FROM-RED {
+        rule red-range {
+            when { prefix 198.51.100.0/24; }
+            action accept;
+        }
+        default deny;
+    }
+    statement DEFAULT-V6 {
+        rule shared-range {
+            when { prefix 2001:db8:100::/48; }
+            action accept;
+        }
+        default deny;
+    }
+}
+
+network {
+    import {
+        from red {
+            ipv4 {
+                filters [ FROM-RED ];
+                final deny;
+            }
+        }
+    }
+    instance red {
+        table 1001;
+        import {
+            from default {
+                ipv4;
+                ipv6 {
+                    filters [ DEFAULT-V6 ];
+                    final deny;
+                }
+            }
+        }
+    }
+}
+</code></pre>
+<ul>
+<li>Routes in <code>default</code> and named instances carry per-family <code>ipv4</code> and <code>ipv6</code> import containers. An
+empty family container (<code>ipv4;</code>) imports all routes of that family without filtering; naming
+<code>filters</code> requires an explicit <code>final accept</code> or <code>final deny</code>.</li>
+<li>Cross-instance leaking is direct only (<code>source -&gt; target</code>). Routes already leaked from one
+instance are never re-leaked into a third instance (<code>default -&gt; red -&gt; blue</code> is blocked).</li>
+<li>When both source and target run BGP, BGP-to-BGP leaking shares pooled BGP path attributes
+zero-copy inside <code>bgp-rib</code> and stamps the source table on the target Loc-RIB path. Non-BGP
+protocols (and BGP into instances without BGP) leak through the <code>redistribute</code> orchestrator as
+non-redistributable <code>vrf-leak</code> entries preserving source administrative distance.</li>
+<li>Naming an unknown instance or self-importing (<code>from red</code> inside <code>red</code>) is refused at validation
+and commit time.</li>
+</ul>
 <h2 id="what-runs-in-the-default-instance-only">What runs in the default instance only</h2>
 <ul>
-<li>Non-unicast BGP families (<code>l2vpn/evpn</code>, VPNv4/VPNv6, FlowSpec, labeled-unicast, BGP-LS, MVPN, RTC, MUP, VPLS, SR Policy), default-only BGP plugins (<code>bmp</code>, <code>ls-export</code>, <code>epe</code>, <code>healthcheck</code>, <code>watchdog</code>), and router-global <code>bgp as-notation</code></li>
+<li>Non-unicast BGP families (<code>l2vpn/evpn</code>, FlowSpec, labeled-unicast, BGP-LS, MVPN, RTC, MUP, VPLS, SR Policy). Backbone <code>ipv4/mpls-vpn</code> and <code>ipv6/mpls-vpn</code> sessions run in <code>default</code> and connect to named instances through <code>route-distinguisher</code> and <code>route-target</code></li>
+<li>Default-only BGP plugins (<code>bmp</code>, <code>ls-export</code>, <code>epe</code>, <code>healthcheck</code>, <code>watchdog</code>) and router-global <code>bgp as-notation</code></li>
 <li>LDP, RSVP-TE and VRRP</li>
 <li>IS-IS <code>filter import</code>, SRv6 locator publication (<code>locator-origin</code>), and BGP-LS export</li>
 <li>OSPF <code>filter import</code>, Segment Routing (<code>segment-routing</code> and <code>fast-reroute mode ti-lfa</code>), opaque consumers (<code>opaque</code>, <code>extended-prefix</code>, <code>extended-link</code>, <code>router-address</code>, <code>router-information</code>, <code>traffic-engineering</code>), <code>ldp-sync</code>, and OSPFv3 <code>ipsec</code></li>
-<li>default-only services: the REST API, <code>bus hub</code>, <code>as112</code>, <code>geodns</code>, <code>dns-resolver</code>, <code>l2tp</code>,
-the BMP receiver, DHCP, and TFTP (and loopback-bound listeners — <code>127.0.0.1</code>, <code>::1</code>,
-<code>web insecure true</code>, or <code>mcp</code> without <code>bind-remote true</code> — because Ze gives a VRF device
-no loopback address)</li>
-<li>the connections that the router makes itself, such as those to RADIUS, TACACS+, NTP,
-syslog, RPKI cache servers (the shared VRP/ASPA cache still validates peers in every named
-instance), BMP and flow collectors</li>
+<li>default-only services: the REST API, <code>bus hub</code>, <code>as112</code>, <code>geodns</code>, <code>dns-resolver</code> listeners
+(outbound <code>forward server</code> queries can bind a named instance), <code>l2tp</code>, the BMP receiver,
+DHCP, and TFTP (and loopback-bound listeners — <code>127.0.0.1</code>, <code>::1</code>, <code>web insecure true</code>, or
+<code>mcp</code> without <code>bind-remote true</code> — because Ze gives a VRF device no loopback address)</li>
+<li>other outbound clients without <code>network-instance</code>, such as <code>flow-export</code> collectors,
+<code>system peeringdb</code>, <code>system rir delegation-source</code>, <code>system update-check</code>, <code>system archive</code>,
+<code>policy address-group</code> URLs, <code>ddos flowtriq</code>, <code>container registry</code>, and <code>environment mcp oauth</code></li>
 <li>IPsec, and the outer packets of a tunnel</li>
 <li>your own <a href="../policy-routing/#standalone-routing-rules-routing-rule"><code>routing rule</code></a> entries.
 Use a policy route for an interface of an instance</li>
-<li>firewall rules that name an interface of the instance</li>
+<li><code>firewall</code> <code>flowtable device</code>, <code>tproxy to-address</code>, and <code>firewall irr interface</code> bindings
+that name an interface or address of a named instance, plus kernel-only <code>system conntrack</code>
+under <code>firewall backend vpp</code> (VPP NAT44-ED supports both <code>default</code> and named instances)</li>
 <li><code>show ping</code> and <code>show traceroute</code>: both send from the default instance and have no setting
 to choose another. Test from a host on the network of the instance</li>
 </ul>
@@ -604,15 +918,35 @@ to choose another. Test from a host on the network of the instance</li>
 <tbody>
 <tr>
 <td>An instance on a system that is not Linux</td>
-<td>Ze makes an instance with a Linux VRF device</td>
+<td>Ze makes kernel or VPP instances on Linux only</td>
 </tr>
 <tr>
-<td>An instance on a kernel without <code>CONFIG_NET_VRF</code></td>
-<td>The kernel cannot make the device. The kernel of Ze has it. On a Linux distribution it can be the module <code>vrf</code></td>
+<td>An instance on a kernel without <code>CONFIG_NET_VRF</code> (with <code>backend kernel</code>, or VPP LCP VRF mirroring)</td>
+<td>The kernel cannot make the Linux VRF device. The kernel of Ze has it. On a Linux distribution it can be the module <code>vrf</code></td>
 </tr>
 <tr>
-<td>An instance with <code>backend vpp</code></td>
-<td>Ze makes instances in the Linux kernel only</td>
+<td>A commit that both introduces/holds a named instance and switches <code>interface backend</code> (<code>kernel</code> &lt;-&gt; <code>vpp</code>)</td>
+<td><code>place-interfaces</code> runs before the new backend loads; switch <code>interface backend</code> in its own commit first</td>
+</tr>
+<tr>
+<td>A named-instance listener on <code>backend vpp</code> when <code>vpp lcp enabled</code> is false, <code>vpp lcp netns</code> is set, <code>fib kernel</code> is absent, or the instance has no LCP-shadowed interface (or its IP is only on a bridged <code>cross-connect</code> port)</td>
+<td>Host sockets bind inside a mirrored Linux VRF device in Ze's host namespace (<code>delete &lt;entry&gt; network-instance</code>, or satisfy the missing prerequisite)</td>
+</tr>
+<tr>
+<td>A <code>cross-connect</code> VLAN <code>qos-map</code>, a <code>bridge</code> containing both ends of one <code>cross-connect</code>, or BGP/host listeners over bridged or non-LCP <code>cross-connect</code> ports under <code>backend vpp</code></td>
+<td><code>qos-map</code> on VPP <code>pipe</code> VLANs is unproven, bridging both ends of one <code>cross-connect</code> creates an L2 forwarding loop, and bridged/non-LCP ports have no host TAP shadow</td>
+</tr>
+<tr>
+<td>Non-zero WireGuard <code>fwmark</code> under <code>backend vpp</code></td>
+<td>VPP selects the outer underlay table via <code>WireguardPeer.TableID</code> (<code>fib vpp table-id</code>) rather than Linux packet marks (<code>ze:backend "kernel"</code>)</td>
+</tr>
+<tr>
+<td><code>interface bridge ... stp true</code> under <code>backend vpp</code></td>
+<td>VPP bridge domains do not run IEEE 802.1D STP (<code>list bridge</code> supports <code>kernel</code> and <code>vpp</code>, refusing <code>stp true</code> on VPP)</td>
+</tr>
+<tr>
+<td><code>system conntrack</code>, <code>ct zone</code>, <code>connection-state</code>, or wrong-direction <code>network-instance</code> hooks (<code>input-network-instance</code> on <code>output</code>, <code>output-network-instance</code> on <code>forward</code>/<code>input</code>) under <code>firewall backend vpp</code></td>
+<td>VPP ACLs are stateless (<code>ACL_ACTION_API_PERMIT</code>/<code>DENY</code>) and <code>system conntrack</code> carries <code>ze:backend "kernel"</code></td>
 </tr>
 <tr>
 <td>A table outside 1000 to 1999</td>
@@ -631,8 +965,16 @@ to choose another. Test from a host on the network of the instance</li>
 <td>It works in the default instance only, so nobody would reach it. Configure the peer inside <code>network { instance &lt;name&gt; { bgp { ... } } }</code> instead</td>
 </tr>
 <tr>
-<td>A non-unicast family (<code>l2vpn/evpn</code>, FlowSpec, VPNv4/VPNv6, and others), a default-only plugin (<code>bmp</code>, <code>ls-export</code>, <code>epe</code>, <code>healthcheck</code>, <code>watchdog</code>), router-global <code>as-notation</code>, or a missing <code>router-id</code> inside <code>network { instance &lt;name&gt; { bgp { ... } } }</code></td>
-<td>Named-instance BGP supports <code>ipv4/unicast</code>, <code>ipv6/unicast</code>, filters, AIGP, and VRF-capable plugins (plus external endpoints pinned to that instance), and requires its own <code>router-id</code>. Each refusal prints the exact <code>delete</code> or <code>set</code> fix</td>
+<td>An outbound management client (<code>RADIUS</code>, <code>TACACS+</code>, <code>NTP</code>, <code>syslog</code>, <code>system name-server</code>, <code>system irr</code>, <code>dns-resolver forward</code>, <code>RPKI cache-server</code>, or <code>BMP sender collector</code>) whose <code>source-address</code>, <code>%&lt;iface&gt;</code> link-local target zone, or <code>source-listener</code> belongs to a different <code>network-instance</code></td>
+<td>Every outbound connection must originate from and target interfaces within its own configured <code>network-instance</code></td>
+</tr>
+<tr>
+<td>A duplicate <code>route-distinguisher</code> across two instances, <code>route-target export</code> without <code>route-distinguisher</code>, malformed RD/RT syntax, or L3VPN settings on an instance missing <code>table</code></td>
+<td>Each exporting L3VPN VRF needs a unique <code>route-distinguisher</code>, a routing <code>table</code> in <code>1000..1999</code>, and valid RFC 4364 or RFC 4360 values. Each refusal prints the exact <code>set</code> fix</td>
+</tr>
+<tr>
+<td>A non-unicast family (<code>l2vpn/evpn</code>, FlowSpec, <code>ipv4/mpls-vpn</code>, <code>ipv6/mpls-vpn</code>, and others), a default-only plugin (<code>bmp</code>, <code>ls-export</code>, <code>epe</code>, <code>healthcheck</code>, <code>watchdog</code>), router-global <code>as-notation</code>, or a missing <code>router-id</code> inside <code>network { instance &lt;name&gt; { bgp { ... } } }</code></td>
+<td>Named-instance BGP supports <code>ipv4/unicast</code>, <code>ipv6/unicast</code>, filters, AIGP, and VRF-capable plugins. It also requires its own <code>router-id</code>. Put <code>ipv4/mpls-vpn</code> and <code>ipv6/mpls-vpn</code> in top-level <code>bgp</code>, with <code>route-distinguisher</code> and <code>route-target</code> on the instance. Each refusal prints the exact <code>delete</code> or <code>set</code> fix</td>
 </tr>
 <tr>
 <td>A commit that deletes an interface address bound by a BGP peer in that instance</td>
@@ -652,14 +994,14 @@ to choose another. Test from a host on the network of the instance</li>
 </tr>
 <tr>
 <td>A static route that names an instance as its interface, such as <code>next interface blue</code></td>
-<td>It would send packets into that instance. Join the two instances with a <a href="../configuration-model/#join-two-network-instances">cross-connect</a>. A route of <code>blue</code> itself would send them back to its own routes</td>
+<td>It would send packets into that instance without <code>next-table</code> handling. Use <code>next-table blue</code> to redirect the lookup cleanly (requires Ze's kernel on Linux), or join two instances with a <a href="../configuration-model/#join-two-network-instances">cross-connect</a></td>
 </tr>
 <tr>
 <td>A <code>redistribute</code> rule of an instance whose destination has no block in that instance</td>
 <td>A rule gives routes only to a protocol that runs in the same instance. See <a href="../redistribution/#rules-in-a-network-instance">Rules in a network instance</a></td>
 </tr>
 <tr>
-<td>A <code>redistribute</code> rule of an instance that imports another source than <code>connected</code>, <code>static</code>, <code>isis</code>, <code>ospf</code>, <code>bgp</code>, <code>ebgp</code>, or <code>ibgp</code></td>
+<td>A <code>redistribute</code> rule of an instance that imports another source than <code>connected</code>, <code>static</code>, <code>kernel</code>, <code>isis</code>, <code>ospf</code>, <code>bgp</code>, <code>ebgp</code>, or <code>ibgp</code></td>
 <td>The other sources have routes in the default instance only</td>
 </tr>
 <tr>
@@ -726,16 +1068,36 @@ and not about the file.</p>
                 <p class="page-sidebar-eyebrow">Guide</p>
                 <nav class="page-sidebar-nav" aria-label="Related links">
                 <section class="page-sidebar-group">
-                    <h2>Feature overview</h2>
-                    <a class="page-sidebar-link" href="../../features/#feature-policy-routing">
-                        <span class="page-sidebar-link-label">Policy Routing</span>
-                        <small>Choose a next hop or routing table based on packet fields.</small>
+                    <h2>Related tasks</h2>
+                    <a class="page-sidebar-link" href="../static-routes/">
+                        <span class="page-sidebar-link-label">Add a static route</span>
+                        <small>Set a destination and next hop.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../policy-routing/">
+                        <span class="page-sidebar-link-label">Steer traffic</span>
+                        <small>Select a routing table from packet fields.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../firewall/">
+                        <span class="page-sidebar-link-label">Apply firewall rules</span>
+                        <small>Match traffic and choose the action.</small>
+                    </a>
+                    <a class="page-sidebar-link" href="../configuration-model/#named-listeners">
+                        <span class="page-sidebar-link-label">Bind a listener</span>
+                        <small>Choose the addresses and ports Ze listens on.</small>
                     </a>
                 </section>
                 <section class="page-sidebar-group">
-                    <h2>Main guide</h2>
-                    <a class="page-sidebar-link" href="../policy-routing/">
-                        <span class="page-sidebar-link-label">Policy Routing guide</span>
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-network-instances">
+                        <span class="page-sidebar-link-label">Network Instances (VRF)</span>
+                        <small>Keep several networks apart on one router, even when they use the same addresses.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Implementation evidence</h2>
+                    <a class="page-sidebar-link" href="../../reference/feature-status/#feature-network-instance">
+                        <span class="page-sidebar-link-label">Network instances</span>
+                        <small>Check support, known limits and tests.</small>
                     </a>
                 </section>
                 <section class="page-sidebar-group">
@@ -756,7 +1118,7 @@ and not about the file.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:03 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 13:47 UTC</span>
                 </div>
             </div>
         </footer>

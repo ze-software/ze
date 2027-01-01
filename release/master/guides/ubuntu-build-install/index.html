@@ -142,7 +142,11 @@ commands, which install the default build.</p>
 <p>Build an installable archive from the checkout, then extract it at <code>/</code>. It holds
 the launcher <code>/usr/local/bin/ze</code> and this version's directory under
 <code>/usr/local/lib/ze/</code>. The output directory must not exist yet. The command
-builds both architectures, and the second command picks yours.</p>
+builds both architectures, and the second command picks yours. Each one carries
+Ze's own VPP, which the first run downloads (about 55 MB with its sources).
+VPP needs Linux 6.9 or later. The first kernel of Ubuntu 24.04 is 6.8, so there Ze
+forwards with the Linux kernel only until you install a newer one
+(<a href="../vpp/#system-prerequisites">VPP prerequisites</a>).</p>
 <pre><code class="language-bash">./le build preview run output tmp/ze-preview &amp;&amp;
 sudo tar -C / -xzf tmp/ze-preview/ze-nightly-*-linux-"$(dpkg --print-architecture)".tar.gz
 </code></pre>
@@ -430,7 +434,7 @@ as <a href="../ze-install/#upgrading">Upgrading</a> describes. To roll back conf
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:15 UTC</span>
                 </div>
             </div>
         </footer>

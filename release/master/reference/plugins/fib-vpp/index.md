@@ -25,6 +25,13 @@ FIB VPP: programs VPP FIB entries from system RIB via GoVPP binary API
 - Required dependency for: None
 - Optional dependency for: None
 
+## Startup ordering
+
+Order only when both plugins are selected; never auto-loads a plugin.
+
+- Start after: [`bgp-rib`](../bgp-rib/index.md), [`network-instance`](../network-instance/index.md)
+- Starts before: None
+
 ## Repository artifacts
 
 Package: `internal/plugins/fib/vpp`

@@ -63,11 +63,11 @@
 <div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive, where, match, exclude, sort, count, first, last, select, hide, fill</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
-<div><dt>Command pipes</dt><dd><code>limit &lt;device|since|type|until&gt; &lt;value&gt;</code>: Narrow fleet audit entries by device, since, type, or until</dd></div>
+<div><dt>Command pipes</dt><dd><code>count</code>: Count every matching fleet audit entry, not one page of them<br><code>first &lt;value&gt;</code>: Limit fleet audit entries returned per page (1 to 1000)<br><code>limit &lt;actor|cursor|device|outcome|since|task|type|until&gt; &lt;value&gt;</code>: Narrow fleet audit entries by actor, cursor, device, outcome, since, type, or until</dd></div>
 <div><dt>Answer shape</dt><dd>tab</dd></div>
-<div><dt>Column order</dt><dd>seq, event-time, receipt-time, type, device, actor, surface, outcome, version, previous-version, diagnostic-code, summary, metadata</dd></div>
+<div><dt>Column order</dt><dd>has-more, cursor, entries; seq, event-time, receipt-time, type, device, actor, surface, outcome, version, previous-version, diagnostic-code, summary, metadata</dd></div>
 </dl>
-<h3>Description</h3><p>Show centralized hub-side fleet audit entries newest first across authorized managed devices. Narrow entries with | limit device/type/since/until.</p>
+<h3>Description</h3><p>Show centralized hub-side fleet audit entries newest first across authorized managed devices. Narrow entries with | limit actor/device/outcome/since/task/type/until, page with | first &lt;N&gt; and | limit cursor &lt;cursor&gt;, and count every match with | count.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </details>
@@ -134,7 +134,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:41 UTC</span>
+                    <span class="footer-published">Published 28 December 2026 00:22 UTC · Updated 31 December 2026 21:09 UTC</span>
                 </div>
             </div>
         </footer>

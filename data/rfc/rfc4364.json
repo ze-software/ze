@@ -8,13 +8,13 @@
   "must": {
     "total": 8,
     "kept": 8,
-    "ze-proven": 0,
+    "ze-proven": 4,
     "os-verified": 0,
     "os-gap": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
-    "not-built": 8,
+    "not-built": 4,
     "not-owed": 0,
     "not-owed-by-kind": {}
   },
@@ -30,14 +30,12 @@
     "not-built": 0,
     "not-owed-by-kind": {}
   },
-  "proven-by-kind": {},
+  "proven-by-kind": {
+    "unit": 4
+  },
   "unmet": [
     "RFC4364-13.1-1",
     "RFC4364-13.1-2",
-    "RFC4364-4.3.1-1",
-    "RFC4364-4.3.1-2",
-    "RFC4364-4.3.2-1",
-    "RFC4364-4.3.2-2",
     "RFC4364-4.3.2-3",
     "RFC4364-6-1"
   ]

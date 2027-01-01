@@ -353,7 +353,7 @@ is logged at Info.</p>
 <td><code>doctor-internal-defect</code></td>
 <td><code>&lt;component&gt;</code></td>
 <td>error</td>
-<td>A network-input task boundary (<code>taskguard</code>) recovered a panic. The affected unit ends while Ze keeps running. The fix names <code>ze show crashes | limit name &lt;record&gt;</code> (or <code>ze show log recent | limit level err</code> if Ze failed to write a crash file).</td>
+<td>A task boundary (<code>taskguard</code>), around network input or a command handler, recovered a panic. The affected unit ends while Ze keeps running. The fix names <code>ze show crashes | limit name &lt;record&gt;</code> (or <code>ze show log recent | limit level err</code> if Ze failed to write a crash file).</td>
 </tr>
 <tr>
 <td><code>doctor-daemon-stall-detected</code></td>
@@ -548,7 +548,7 @@ same connection. A failed socket write that retires the stream leaves a
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

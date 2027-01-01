@@ -161,30 +161,30 @@ Source: [data/rfc/rfc3748.json](../../../../../data/rfc/rfc3748.json).
 
 | Requirement | Text | Level | Section | Tests |
 |---|---|---|---|---|
-| `RFC3748-4-1` | A message with the Length field set to a value larger than the number of received octets MUST be silently discarded. (S4) | MUST | 4 | **positive:** `unit/verify` [`TestRFC3748AuthenticatorDiscardsAnOverlongEAPLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_eap_length_test.go#L113). **positive:** `unit/verify` [`TestRFC3748PacketLengthDiscard`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L73). **positive:** `unit/verify` [`TestRFC3748PeerDiscardsAnOverlongEAPLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_eap_length_test.go#L160). **negative:** `unit/verify` [`TestRFC3748AuthenticatorDiscardsAnOverlongEAPLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_eap_length_test.go#L112). **negative:** `unit/verify` [`TestRFC3748PacketLengthDiscard`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L80). **negative:** `unit/verify` [`TestRFC3748PeerDiscardsAnOverlongEAPLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_eap_length_test.go#L159) |
-| `RFC3748-4-2` | The Length field is two octets and indicates the length, in octets, of the EAP packet including the Code, Identifier, Length, and Data fields. (§4) | MUST | 4 | **positive:** `unit/verify` [`TestRFC3748LengthCountsTheWholePacket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L357). **positive:** `unit/verify` [`TestRFC3748MinimumPacketLength`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L89). **negative:** `unit/verify` [`TestRFC3748LengthCountsTheWholePacket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L375). **negative:** `unit/verify` [`TestRFC3748MinimumPacketLength`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L99) |
-| `RFC3748-2-1` | EAP is a 'lock step' protocol, so that other than the initial Request, a new Request cannot be sent prior to receiving a valid Response. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestRFC3748AuthenticatorLockStep`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L168). **positive:** `unit/verify` [`TestRFC3748NoNewRequestBeforeAValidResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L123). **negative:** no negative test. **{single-polarity}:** the authenticator Session emits one packet per call -- Begin returns a single Request (internal/core/eap/eap.go:164) and each Process returns a single *Packet (eap.go:176), so a new Request cannot precede its Response and no path leaves two outstanding, giving no negative case |
-| `RFC3748-2-2` | other than the initial Request, a new Request cannot be sent prior to receiving a valid Response. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestRFC3748AuthenticatorRequiresValidResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L209). **positive:** `unit/verify` [`TestRFC3748NoNewRequestBeforeAValidResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L128). **negative:** `unit/verify` [`TestRFC3748NoNewRequestBeforeAValidResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L109) |
-| `RFC3748-2.1-1` | the peer and authenticator MUST utilize only one authentication method (Type 4 or greater) within an EAP conversation (§2.1) | MUST | 2.1 | **positive:** `unit/verify` [`TestRFC3748OneMethodPerConversation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L223). **positive:** `unit/verify` [`TestRFC3748ThePeerKeepsToOneMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L238). **negative:** `unit/verify` [`TestRFC3748OneMethodPerConversation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L230). **negative:** `unit/verify` [`TestRFC3748ThePeerKeepsToOneMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L229) |
-| `RFC3748-2.1-2` | However, the peer and authenticator MUST utilize only one authentication method (Type 4 or greater) within an EAP conversation, after which the authenticator MUST send a Success or Failure packet. (§2.1) | MUST | 2.1 | **positive:** `unit/verify` [`TestRFC3748MethodCompletionSendsResult`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L255). **positive:** `unit/verify` [`TestRFC3748OneMethodThenTheResult`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L195). **negative:** `unit/verify` [`TestRFC3748MethodCompletionSendsResult`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L265). **negative:** `unit/verify` [`TestRFC3748OneMethodThenTheResult`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L210) |
+| `RFC3748-4-1` | A message with the Length field set to a value larger than the number of received octets MUST be silently discarded. (S4) | MUST | 4 | **positive:** `unit/verify` [`TestRFC3748AuthenticatorDiscardsAnOverlongEAPLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_eap_length_test.go#L113). **positive:** `unit/verify` [`TestRFC3748PacketLengthDiscard`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L76). **positive:** `unit/verify` [`TestRFC3748PeerDiscardsAnOverlongEAPLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_eap_length_test.go#L160). **negative:** `unit/verify` [`TestRFC3748AuthenticatorDiscardsAnOverlongEAPLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_eap_length_test.go#L112). **negative:** `unit/verify` [`TestRFC3748PacketLengthDiscard`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L83). **negative:** `unit/verify` [`TestRFC3748PeerDiscardsAnOverlongEAPLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_eap_length_test.go#L159) |
+| `RFC3748-4-2` | The Length field is two octets and indicates the length, in octets, of the EAP packet including the Code, Identifier, Length, and Data fields. (§4) | MUST | 4 | **positive:** `unit/verify` [`TestRFC3748LengthCountsTheWholePacket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L357). **positive:** `unit/verify` [`TestRFC3748MinimumPacketLength`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L92). **negative:** `unit/verify` [`TestRFC3748LengthCountsTheWholePacket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L375). **negative:** `unit/verify` [`TestRFC3748MinimumPacketLength`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L102) |
+| `RFC3748-2-1` | EAP is a 'lock step' protocol, so that other than the initial Request, a new Request cannot be sent prior to receiving a valid Response. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestRFC3748AuthenticatorLockStep`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L171). **positive:** `unit/verify` [`TestRFC3748NoNewRequestBeforeAValidResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L123). **negative:** no negative test. **{single-polarity}:** the authenticator Session emits one packet per call -- Begin returns a single Request (internal/core/eap/eap.go:164) and each Process returns a single *Packet (eap.go:176), so a new Request cannot precede its Response and no path leaves two outstanding, giving no negative case |
+| `RFC3748-2-2` | other than the initial Request, a new Request cannot be sent prior to receiving a valid Response. (§2) | MUST | 2 | **positive:** `unit/verify` [`TestRFC3748AuthenticatorRequiresValidResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L212). **positive:** `unit/verify` [`TestRFC3748NoNewRequestBeforeAValidResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L128). **negative:** `unit/verify` [`TestRFC3748NoNewRequestBeforeAValidResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L109) |
+| `RFC3748-2.1-1` | the peer and authenticator MUST utilize only one authentication method (Type 4 or greater) within an EAP conversation (§2.1) | MUST | 2.1 | **positive:** `unit/verify` [`TestRFC3748OneMethodPerConversation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L226). **positive:** `unit/verify` [`TestRFC3748ThePeerKeepsToOneMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L238). **negative:** `unit/verify` [`TestRFC3748OneMethodPerConversation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L233). **negative:** `unit/verify` [`TestRFC3748ThePeerKeepsToOneMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L229) |
+| `RFC3748-2.1-2` | However, the peer and authenticator MUST utilize only one authentication method (Type 4 or greater) within an EAP conversation, after which the authenticator MUST send a Success or Failure packet. (§2.1) | MUST | 2.1 | **positive:** `unit/verify` [`TestRFC3748MethodCompletionSendsResult`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L258). **positive:** `unit/verify` [`TestRFC3748OneMethodThenTheResult`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L195). **negative:** `unit/verify` [`TestRFC3748MethodCompletionSendsResult`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L268). **negative:** `unit/verify` [`TestRFC3748OneMethodThenTheResult`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L210) |
 | `RFC3748-2.1-3` | A peer MUST NOT send a Nak (legacy or expanded) in reply to a Request after an initial non-Nak Response has been sent. (§2.1) | MUST | 2.1 | **positive:** `unit/verify` [`TestRFC3748PeerNaksBeforeItCommitsToAMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L372). **negative:** `unit/verify` [`TestRFC3748PeerNaksBeforeItCommitsToAMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L385) |
-| `RFC3748-4.1-1` | Responses MUST only be sent in reply to a valid Request and never be retransmitted on a timer. (§4.1) | MUST | 4.1 | **positive:** `unit/verify` [`TestRFC3748PeerHasNoRetransmitTimer`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L277). **positive:** `unit/verify` [`TestRFC3748PeerNeverRetransmitsOnATimer`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_peer_timer_test.go#L29). **negative:** `unit/verify` [`TestRFC3748PeerAnswersNoInvalidRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_remaining_clause_test.go#L201) |
+| `RFC3748-4.1-1` | Responses MUST only be sent in reply to a valid Request and never be retransmitted on a timer. (§4.1) | MUST | 4.1 | **positive:** `unit/verify` [`TestRFC3748PeerHasNoRetransmitTimer`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L280). **positive:** `unit/verify` [`TestRFC3748PeerNeverRetransmitsOnATimer`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_peer_timer_test.go#L29). **negative:** `unit/verify` [`TestRFC3748PeerAnswersNoInvalidRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_remaining_clause_test.go#L201) |
 | `RFC3748-4.1-2` | If a peer receives a valid duplicate Request for which it has already sent a Response, it MUST resend its original Response without reprocessing the Request. (S4.1) | MUST | 4.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** a gap in proof. ze as the EAP peer is the IKE initiator, and its IKEv2 carrier stands in for this: a retransmitted IKE response is recognised by message ID and not re-processed, and on timeout the initiator resends the stored message holding its last EAP Response (sa.LastSentMsg, set in internal/component/ike/engine/fsm.go and multiple_auth.go), so the EAP peer never reprocesses a Request; no test shows a duplicate Request draws the original Response |
-| `RFC3748-4.2-1` | Because the Success and Failure packets are not acknowledged, they are not retransmitted by the authenticator (§4.2) | MUST | 4.2 | **positive:** `unit/verify` [`TestRFC3748SuccessFailureNotRetransmitted`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L141). **negative:** no negative test. **{single-polarity}:** the authenticator Session emits Success or Failure once and then enters a terminal state where Process returns nil (internal/core/eap/eap.go:186), so the EAP layer never retransmits them; there is no negative case |
-| `RFC3748-4.2-2` | Success and Failure packets MUST NOT contain additional data. (§4.2) | MUST | 4.2 | **positive:** `unit/verify` [`TestRFC3748SuccessAndFailureCarryNoData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L332). **positive:** `unit/verify` [`TestRFC3748SuccessFailureFormat`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L110). **negative:** `unit/verify` [`TestRFC3748SuccessAndFailureCarryNoData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L341) |
+| `RFC3748-4.2-1` | Because the Success and Failure packets are not acknowledged, they are not retransmitted by the authenticator (§4.2) | MUST | 4.2 | **positive:** `unit/verify` [`TestRFC3748SuccessFailureNotRetransmitted`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L144). **negative:** no negative test. **{single-polarity}:** the authenticator Session emits Success or Failure once and then enters a terminal state where Process returns nil (internal/core/eap/eap.go:186), so the EAP layer never retransmits them; there is no negative case |
+| `RFC3748-4.2-2` | Success and Failure packets MUST NOT contain additional data. (§4.2) | MUST | 4.2 | **positive:** `unit/verify` [`TestRFC3748SuccessAndFailureCarryNoData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L332). **positive:** `unit/verify` [`TestRFC3748SuccessFailureFormat`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L113). **negative:** `unit/verify` [`TestRFC3748SuccessAndFailureCarryNoData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L341) |
 | `RFC3748-4.2-4` | The Identifier field MUST match the Identifier field of the Response packet that it is sent in response to. (S4.2) | MUST | 4.2 | **positive:** `unit/verify` [`TestFailureIdentifierMatchesResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_identifier_test.go#L24). **positive:** `unit/verify` [`TestFailureIdentifierMatchesResponseOnNAK`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_identifier_test.go#L59). **positive:** `unit/verify` [`TestIdentityFailureIdentifierMatchesResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_identifier_test.go#L94). **positive:** `unit/verify` [`TestSuccessIdentifierMatchesResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_identifier_test.go#L163). **negative:** no negative test. **{single-polarity}:** this obligation is on the SENDER. The authenticator's terminal packets are produced by Session.failure and the result.Done arm of Session.handleMethod (internal/core/eap/eap.go), and both now stamp the answered Response's Identifier. A negative case would need a RECEIVER that discards a mismatched Success or Failure, which Section 4.2 does not require of a sender and which ze's PeerSession.Process (internal/core/eap/peer.go) does not do: it switches on request.Code alone |
 | `RFC3748-2.3-1` | Compliant pass- through authenticator implementations MUST by default forward EAP packets of any Type. (S2.3) | MUST | 2.3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** a gap in proof. ze never fills the pass-through role. The IKE engine's authenticator terminates the method itself (internal/component/ike/engine/eap_auth.go builds an eap.Session, internal/core/eap/eap.go) and holds no AAA back end to forward to. The RADIUS EAP path, internal/component/radius/authenticator_eap.go::authenticateEAPWith, runs internal/core/eap's PeerSession in process as the EAP peer, so every EAP packet it sends to the RADIUS server came out of that peer, and it forwards none from another node. The exclusion would be binds-another-role, which the gate presumes wrong (internal/le/rfc/artifact.go::ExclusionPresumedWrong), so the row stays a gap in proof until a test shows ze never forwards an EAP packet it did not produce |
 | `RFC3748-3.1-1` | Lower layer transports for EAP MUST preserve ordering between a source and destination at a given priority level (the ordering guarantee provided by [IEEE-802]). (S3.1) | MUST | 3.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** a gap in proof. ze's own IKEv2 carrier is the lower layer here, so ze fills the role: each EAP packet rides in an IKE_AUTH exchange, and the message ID sequencing in internal/component/ike/engine/msgid.go (SA.advanceMsgID, SA.advanceExpectedMsgID) delivers them in order, but no test ties that ordering to EAP |
 | `RFC3748-3.1-2` | While EAP does not assume that the lower layer is reliable, it does rely on lower layer error detection (e.g., CRC, Checksum, MIC, etc.). (§3.1) | MUST | 3.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** a gap in proof. ze's own IKEv2 carrier is the lower layer here, so ze fills the role: an EAP packet travels inside the IKEv2 Encrypted payload, whose integrity check in internal/component/ike/engine/auth.go::decryptSKPayload rejects a corrupted message before EAP sees it, but no test ties that check to EAP |
 | `RFC3748-3.1-3` | EAP is capable of functioning on lower layers that provide an EAP MTU size of 1020 octets or greater. (§3.1) | MUST | 3.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** a gap in proof. ze's own IKEv2 carrier is the lower layer here, so ze fills the role: it carries EAP packets inside IKEv2 messages over UDP, and EAP-TLS fragments its method data in 1024-octet pieces (internal/core/eap/eap_tls.go, eapTLSFragmentSize), so an EAP MTU of 1020 octets or more is expected, but no test shows the carrier passes an EAP packet of that size |
 | `RFC3748-5.7-1` | An implementation that supports the Expanded attribute MUST treat EAP Types that are less than 256 equivalently, whether they appear as a single octet or as the 32-bit Vendor-Type within an Expanded Type where Vendor-Id is 0. (§5.7) | MUST | 5.7 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the condition is an optional feature ze does not implement, and no owner decision declines it. ze offers MD5-Challenge (4), EAP-TLS (13) and EAP-MSCHAPv2 (26), NewSession (internal/core/eap/eap.go) rejects every other type, and the codec never encodes or parses an Expanded Type (254) packet or its Vendor-Id; the peer only answers a Type 254 Request with the legacy Nak (PeerSession.naks, internal/core/eap/peer.go). The row stays a gap until ze supports Expanded Types or Thomas declines the feature |
-| `RFC3748-7.10-2` | an EAP method supporting key derivation MUST export a Master Session Key (MSK) of at least 64 octets, and an Extended Master Session Key (EMSK) of at least 64 octets. (§7.10) | MUST | 7.10 | **positive:** `unit/verify` [`TestRFC3748EAPTLSExportsASixtyFourOctetEMSK`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_emsk_test.go#L110). **positive:** `unit/verify` [`TestRFC3748MSCHAPv2ExportsASixtyFourOctetEMSK`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_mschapv2_emsk_test.go#L92). **positive:** `unit/verify` [`TestRFC3748MSCHAPv2MSKIsTheRFC3079Derivation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_remaining_clause_test.go#L91). **positive:** `unit/verify` [`TestRFC3748MSKSize`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L312). **negative:** `unit/verify` [`TestRFC3748NoEMSKWithoutACompletedExport`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_emsk_test.go#L194). **negative:** `unit/verify` [`TestRFC3748NoMSCHAPv2EMSKWithoutASuccessfulExchange`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_mschapv2_emsk_test.go#L154) |
-| `RFC3748-4-4` | Octets outside the range of the Length field should be treated as Data Link Layer padding and MUST be ignored upon reception. (S4, S4.1) | MUST | 4 | **positive:** `unit/verify` [`TestRFC3748LengthBoundsTypeData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L106). **positive:** `unit/verify` [`TestRFC3748PaddingPastLengthIsNotData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L393). **negative:** `unit/verify` [`TestRFC3748LengthBoundsTypeData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L118). **negative:** `unit/verify` [`TestRFC3748PaddingPastLengthIsNotData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L414) |
-| `RFC3748-4.1-3` | The Identifier field MUST be the same if a Request packet is retransmitted due to a timeout while waiting for a Response. Any new (non-retransmission) Requests MUST modify the Identifier field. (§4.1) | MUST | 4.1 | **positive:** `unit/verify` [`TestEapRtxResponderReplaysCachedResponseMidEAP`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L99). **positive:** `unit/verify` [`TestRFC3748NewRequestChangesIdentifier`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L136). **negative:** `unit/verify` [`TestRFC3748NewRequestChangesIdentifier`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L147) |
-| `RFC3748-4.1-4` | The Identifier field of the Response MUST match that of the currently outstanding Request. (S4.1) | MUST | 4.1 | **positive:** `unit/verify` [`TestRFC3748ResponseEchoesRequestIdentifier`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L168). **negative:** `unit/verify` [`TestRFC3748ResponseEchoesRequestIdentifier`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L179) |
-| `RFC3748-4.1-5` | The Type field of a Response MUST either match that of the Request, or correspond to a legacy or Expanded Nak (see Section 5.3) indicating that a Request Type is unacceptable to the peer. (S4.1) | MUST | 4.1 | **positive:** `unit/verify` [`TestRFC3748ResponseTypeMatchesRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L205). **negative:** `unit/verify` [`TestRFC3748ResponseTypeMatchesRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L216) |
-| `RFC3748-4.2-5` | On the peer, once the method completes unsuccessfully (that is, either the authenticator sends a failure result indication, or the peer decides that it does not want to continue the conversation, possibly after sending a failure result indication), the peer MUST terminate the conversation and indicate failure to the lower layer. (§4.2) | MUST | 4.2 | **positive:** `unit/verify` [`TestRFC3748PeerEndsAConversationItRefuses`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L286). **positive:** `unit/verify` [`TestRFC3748PeerEndsAnUnsuccessfulConversation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L250). **negative:** `unit/verify` [`TestRFC3748PeerEndsAConversationItRefuses`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L315). **negative:** `unit/verify` [`TestRFC3748PeerEndsAnUnsuccessfulConversation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L265) |
-| `RFC3748-4.2-6` | If the authenticator has not sent a result indication, and the peer is willing to continue the conversation, the peer waits for a Success or Failure packet once the method completes, and MUST NOT silently discard either of them. (S4.2) | MUST NOT | 4.2 | **positive:** `unit/verify` [`TestRFC3748PeerActsOnTheTerminalPacket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L284). **negative:** `unit/verify` [`TestRFC3748PeerActsOnTheTerminalPacket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L296) |
+| `RFC3748-7.10-2` | an EAP method supporting key derivation MUST export a Master Session Key (MSK) of at least 64 octets, and an Extended Master Session Key (EMSK) of at least 64 octets. (§7.10) | MUST | 7.10 | **positive:** `unit/verify` [`TestRFC3748EAPTLSExportsASixtyFourOctetEMSK`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_emsk_test.go#L110). **positive:** `unit/verify` [`TestRFC3748MSCHAPv2ExportsASixtyFourOctetEMSK`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_mschapv2_emsk_test.go#L92). **positive:** `unit/verify` [`TestRFC3748MSCHAPv2MSKIsTheRFC3079Derivation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_remaining_clause_test.go#L91). **positive:** `unit/verify` [`TestRFC3748MSKSize`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L328). **negative:** `unit/verify` [`TestRFC3748NoEMSKWithoutACompletedExport`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_emsk_test.go#L194). **negative:** `unit/verify` [`TestRFC3748NoMSCHAPv2EMSKWithoutASuccessfulExchange`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_mschapv2_emsk_test.go#L154) |
+| `RFC3748-4-4` | Octets outside the range of the Length field should be treated as Data Link Layer padding and MUST be ignored upon reception. (S4, S4.1) | MUST | 4 | **positive:** `unit/verify` [`TestRFC3748LengthBoundsTypeData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L107). **positive:** `unit/verify` [`TestRFC3748PaddingPastLengthIsNotData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L393). **negative:** `unit/verify` [`TestRFC3748LengthBoundsTypeData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L119). **negative:** `unit/verify` [`TestRFC3748PaddingPastLengthIsNotData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L414) |
+| `RFC3748-4.1-3` | The Identifier field MUST be the same if a Request packet is retransmitted due to a timeout while waiting for a Response. Any new (non-retransmission) Requests MUST modify the Identifier field. (§4.1) | MUST | 4.1 | **positive:** `unit/verify` [`TestEapRtxResponderReplaysCachedResponseMidEAP`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L99). **positive:** `unit/verify` [`TestRFC3748NewRequestChangesIdentifier`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L137). **negative:** `unit/verify` [`TestRFC3748NewRequestChangesIdentifier`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L148) |
+| `RFC3748-4.1-4` | The Identifier field of the Response MUST match that of the currently outstanding Request. (S4.1) | MUST | 4.1 | **positive:** `unit/verify` [`TestRFC3748ResponseEchoesRequestIdentifier`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L169). **negative:** `unit/verify` [`TestRFC3748ResponseEchoesRequestIdentifier`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L180) |
+| `RFC3748-4.1-5` | The Type field of a Response MUST either match that of the Request, or correspond to a legacy or Expanded Nak (see Section 5.3) indicating that a Request Type is unacceptable to the peer. (S4.1) | MUST | 4.1 | **positive:** `unit/verify` [`TestRFC3748ResponseTypeMatchesRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L206). **negative:** `unit/verify` [`TestRFC3748ResponseTypeMatchesRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L217) |
+| `RFC3748-4.2-5` | On the peer, once the method completes unsuccessfully (that is, either the authenticator sends a failure result indication, or the peer decides that it does not want to continue the conversation, possibly after sending a failure result indication), the peer MUST terminate the conversation and indicate failure to the lower layer. (§4.2) | MUST | 4.2 | **positive:** `unit/verify` [`TestRFC3748PeerEndsAConversationItRefuses`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L286). **positive:** `unit/verify` [`TestRFC3748PeerEndsAnUnsuccessfulConversation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L251). **negative:** `unit/verify` [`TestRFC3748PeerEndsAConversationItRefuses`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L315). **negative:** `unit/verify` [`TestRFC3748PeerEndsAnUnsuccessfulConversation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L266) |
+| `RFC3748-4.2-6` | If the authenticator has not sent a result indication, and the peer is willing to continue the conversation, the peer waits for a Success or Failure packet once the method completes, and MUST NOT silently discard either of them. (S4.2) | MUST NOT | 4.2 | **positive:** `unit/verify` [`TestRFC3748PeerActsOnTheTerminalPacket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L285). **negative:** `unit/verify` [`TestRFC3748PeerActsOnTheTerminalPacket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L297) |
 | `RFC3748-4-5` | Since EAP only defines Codes 1-4, EAP packets with other codes MUST be silently discarded by both authenticators and peers. (S4) | MUST | 4 | **positive:** `unit/verify` [`TestEngineDiscardedEAPCodesPreserveExchange`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_eap_discard_admission_test.go#L22). **positive:** `unit/verify` [`TestRFC3748DiscardedCodesPreserveExchange`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_role_budget_test.go#L12). **positive:** `unit/verify` [`TestRFC3748UndefinedCodesAreSilentlyDiscarded`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L223). **negative:** `unit/verify` [`TestEngineDiscardedEAPCodesPreserveExchange`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_eap_discard_admission_test.go#L25). **negative:** `unit/verify` [`TestRFC3748DiscardedCodesPreserveExchange`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_role_budget_test.go#L13). **negative:** `unit/verify` [`TestRFC3748UndefinedCodesAreSilentlyDiscarded`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L263) |
 | `RFC3748-4.2-7` | By default, an EAP peer MUST silently discard a "canned" Success packet (a Success packet sent immediately upon connection). (S4.2) | MUST | 4.2 | **positive:** `unit/verify` [`TestRFC3748PeerDiscardsACannedSuccess`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L82). **negative:** `unit/verify` [`TestRFC3748PeerDiscardsACannedSuccess`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L103) |
 | `RFC3748-4.2-8` | A peer EAP implementation receiving a Success or Failure packet where sending one is not explicitly permitted MUST silently discard it. (S4.2) | MUST | 4.2 | **positive:** `unit/verify` [`TestRFC3748PeerDiscardsAFailureWhereNoneIsPermitted`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L258). **positive:** `unit/verify` [`TestRFC3748PeerDiscardsASuccessTheMethodDoesNotPermitYet`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L132). **negative:** `unit/verify` [`TestRFC3748PeerDiscardsAFailureWhereNoneIsPermitted`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L270). **negative:** `unit/verify` [`TestRFC3748PeerDiscardsASuccessTheMethodDoesNotPermitYet`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L145) |
@@ -207,7 +207,7 @@ Source: [data/rfc/rfc3748.json](../../../../../data/rfc/rfc3748.json).
 | `RFC3748-7.10-5` | The MSK and EMSK MUST NOT be used directly to protect data (S7.10) | MUST NOT | 7.10 | **positive:** `unit/verify` [`TestRFC3748TheEAPMSKNeverKeysTheDataItProtects`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_msk_test.go#L114). **negative:** `unit/verify` [`TestRFC3748TheEAPMSKNeverKeysTheDataItProtects`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_msk_test.go#L148) |
 | `RFC3748-7.10-6` | The EMSK is reserved for future use and MUST remain on the EAP peer and EAP server where it is derived; it MUST NOT be transported to, or shared with, additional parties, or used to derive any other keys. (S7.10) | MUST | 7.10 | **positive:** `unit/verify` [`TestRFC3748EAPTLSExportsASixtyFourOctetEMSK`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_emsk_test.go#L160). **positive:** `unit/verify` [`TestRFC3748MSCHAPv2MSKIsTheRFC3079Derivation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_remaining_clause_test.go#L96). **positive:** `unit/verify` [`TestRFC3748TheEMSKStaysOnBothEndsThatDerivedIt`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_emsk_test.go#L248). **positive:** `unit/verify` [`TestRFC3748TheMSCHAPv2EMSKStaysWhereItWasDerived`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_mschapv2_emsk_test.go#L207). **negative:** `unit/verify` [`TestRFC3748TheEMSKIsNeverHandedOutward`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_emsk_test.go#L286). **negative:** `unit/verify` [`TestRFC3748TheMSCHAPv2EMSKIsNeverHandedOutward`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_mschapv2_emsk_test.go#L245) |
 | `RFC3748-7.10-7` | Since EAP does not provide for explicit key lifetime negotiation, EAP peers, authenticators, and authentication servers MUST be prepared for situations in which one of the parties discards the key state, which remains valid on another party. (§7.10) | MUST | 7.10 | **positive:** `unit/verify` [`TestRFC3748AnExchangeOutlivesDiscardedKeyState`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_key_state_test.go#L54). **negative:** `unit/verify` [`TestRFC3748AnExchangeOutlivesDiscardedKeyState`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_key_state_test.go#L40) |
-| `RFC3748-5-1` | Nak (Type 3) or Expanded Nak (Type 254) are valid only for Response packets, they MUST NOT be sent in a Request. (S5) | MUST NOT | 5 | **positive:** `unit/verify` [`TestRFC3748NoNAKInARequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L313). **negative:** `unit/verify` [`TestRFC3748NoNAKInARequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L323) |
+| `RFC3748-5-1` | Nak (Type 3) or Expanded Nak (Type 254) are valid only for Response packets, they MUST NOT be sent in a Request. (S5) | MUST NOT | 5 | **positive:** `unit/verify` [`TestRFC3748NoNAKInARequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L314). **negative:** `unit/verify` [`TestRFC3748NoNAKInARequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L324) |
 | `RFC3748-5-2` | All EAP implementations MUST support Types 1-4, which are defined in this document (S5) | MUST | 5 | **positive:** `unit/verify` [`TestRFC3748PeerSupportsTypesOneToFour`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_md5challenge_test.go#L320). **negative:** `unit/verify` [`TestRFC3748PeerRefusesATypeOutsideOneToFour`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_md5challenge_test.go#L391) |
 | `RFC3748-5.2-1` | The peer MUST respond to a Notification Request with a Notification Response unless the EAP authentication method specification prohibits the use of Notification messages. (S5.2) | MUST | 5.2 | **positive:** `unit/verify` [`TestPeerAnswersANotificationRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_notification_test.go#L89). **negative:** `unit/verify` [`TestPeerNeverNaksANotificationRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_notification_test.go#L147) |
 | `RFC3748-5.2-2` | In any case, a Nak Response MUST NOT be sent in response to a Notification Request. (S5.2) | MUST NOT | 5.2 | **positive:** `unit/verify` [`TestPeerNeverNaksANotificationRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_notification_test.go#L153). **negative:** `unit/verify` [`TestPeerNaksAnAuthenticationTypeButNotANotification`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_notification_test.go#L179) |
@@ -217,9 +217,9 @@ Source: [data/rfc/rfc3748.json](../../../../../data/rfc/rfc3748.json).
 | `RFC3748-5.3.1-4` | Since the legacy Nak Type is valid only in Responses and has very limited functionality, it MUST NOT be used as a general purpose error indication, such as for communication of error messages, or negotiation of parameters specific to a particular EAP method. (S5.3.1) | MUST NOT | 5.3.1 | **positive:** `unit/verify` [`TestPeerDoesNotNakAMethodError`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L324). **negative:** `unit/verify` [`TestPeerDoesNotNakAMethodError`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L347) |
 | `RFC3748-5.4-1` | The Request contains a "challenge" message to the peer. A Response MUST be sent in reply to the Request. (§5.4) | MUST | 5.4 | **positive:** `unit/verify` [`TestRFC3748MD5ChallengeAnswersOnlyARequestThatCarriesOne`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L431). **positive:** `unit/verify` [`TestRFC3748MD5ChallengeRequestDrawsAResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_md5challenge_test.go#L117). **negative:** `unit/verify` [`TestRFC3748MD5ChallengeAnswersOnlyARequestThatCarriesOne`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L454) |
 | `RFC3748-5.4-2` | EAP peer and EAP server implementations MUST support the MD5- Challenge mechanism. (S5.4) | MUST | 5.4 | **positive:** `unit/verify` [`TestRFC3748MD5ChallengeServerRefusesAWrongValue`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L472). **positive:** `unit/verify` [`TestRFC3748MD5ChallengeSupportedByBothRoles`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_md5challenge_test.go#L239). **negative:** `unit/verify` [`TestRFC3748MD5ChallengeServerRefusesAWrongValue`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L490) |
-| `RFC3748-5.1-2` | The Identity Response field MUST NOT be null terminated (S5.1) | MUST NOT | 5.1 | **positive:** `unit/verify` [`TestRFC3748IdentityResponseIsNotNullTerminated`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L366). **negative:** `unit/verify` [`TestRFC3748IdentityResponseIsNotNullTerminated`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L374) |
-| `RFC3748-7.5-1` | If a per- packet MIC is employed within an EAP method, then peers, authentication servers, and authenticators not operating in pass- through mode MUST validate the MIC. (S7.5) | MUST | 7.5 | **positive:** `unit/verify` [`TestRFC3748EAPTLSValidatesItsPerPacketMIC`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L474). **positive:** `unit/verify` [`TestRFC3748TheServerValidatesThePeersMIC`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L572). **negative:** `unit/verify` [`TestRFC3748EAPTLSValidatesItsPerPacketMIC`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L487). **negative:** `unit/verify` [`TestRFC3748TheServerValidatesThePeersMIC`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L582) |
-| `RFC3748-7.10-4` | EAP Methods deriving keys MUST provide for mutual authentication between the EAP peer and the EAP Server. (S7.10) | MUST | 7.10 | **positive:** `unit/verify` [`TestRFC3748KeyDerivingMethodAuthenticatesBothEnds`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L507). **positive:** `unit/verify` [`TestRFC3748KeyDerivingMethodsAuthenticateThePeerToo`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L596). **negative:** `unit/verify` [`TestRFC3748KeyDerivingMethodAuthenticatesBothEnds`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L522). **negative:** `unit/verify` [`TestRFC3748KeyDerivingMethodsAuthenticateThePeerToo`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L609) |
+| `RFC3748-5.1-2` | The Identity Response field MUST NOT be null terminated (S5.1) | MUST NOT | 5.1 | **positive:** `unit/verify` [`TestRFC3748IdentityResponseIsNotNullTerminated`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L367). **negative:** `unit/verify` [`TestRFC3748IdentityResponseIsNotNullTerminated`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L375) |
+| `RFC3748-7.5-1` | If a per- packet MIC is employed within an EAP method, then peers, authentication servers, and authenticators not operating in pass- through mode MUST validate the MIC. (S7.5) | MUST | 7.5 | **positive:** `unit/verify` [`TestRFC3748EAPTLSValidatesItsPerPacketMIC`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L475). **positive:** `unit/verify` [`TestRFC3748TheServerValidatesThePeersMIC`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L572). **negative:** `unit/verify` [`TestRFC3748EAPTLSValidatesItsPerPacketMIC`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L488). **negative:** `unit/verify` [`TestRFC3748TheServerValidatesThePeersMIC`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L582) |
+| `RFC3748-7.10-4` | EAP Methods deriving keys MUST provide for mutual authentication between the EAP peer and the EAP Server. (S7.10) | MUST | 7.10 | **positive:** `unit/verify` [`TestRFC3748KeyDerivingMethodAuthenticatesBothEnds`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L508). **positive:** `unit/verify` [`TestRFC3748KeyDerivingMethodsAuthenticateThePeerToo`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L596). **negative:** `unit/verify` [`TestRFC3748KeyDerivingMethodAuthenticatesBothEnds`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L523). **negative:** `unit/verify` [`TestRFC3748KeyDerivingMethodsAuthenticateThePeerToo`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L609) |
 | `RFC3748-5.1-1` | EAP Methods SHOULD include a method-specific mechanism for obtaining the identity, so that they do not have to rely on the Identity Response. Identity Requests and Responses are sent in cleartext, so an attacker may snoop on the identity, or even modify or spoof identity exchanges. (§5.1) | SHOULD | 5.1 | **positive:** no positive test. **negative:** no negative test |
 | `RFC3748-7.4-1` | This attack may be mitigated by the following measures: [a] Requiring mutual authentication within EAP tunneling mechanisms. (§7.4) | SHOULD | 7.4 | **positive:** no positive test. **negative:** no negative test |
 | `RFC3748-4.2-3` | To improve reliability, if a peer receives a lower layer success indication as defined in Section 7.2, it MAY conclude that a Success packet has been lost, and behave as if it had actually received a Success packet. (§3.4) | MAY | 3.4 | **positive:** no positive test. **negative:** no negative test |
@@ -248,12 +248,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Clau
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748AuthenticatorDiscardsAnOverlongEAPLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_eap_length_test.go#L112) | unit/verify | revert, verified |
-| negative | [`TestRFC3748PeerDiscardsAnOverlongEAPLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_eap_length_test.go#L159) | unit/verify | revert, verified |
-| negative | [`TestRFC3748PacketLengthDiscard`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L80) | unit/verify | revert, verified |
-| positive | [`TestRFC3748AuthenticatorDiscardsAnOverlongEAPLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_eap_length_test.go#L113) | unit/verify | revert, verified |
-| positive | [`TestRFC3748PeerDiscardsAnOverlongEAPLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_eap_length_test.go#L160) | unit/verify | revert, verified |
-| positive | [`TestRFC3748PacketLengthDiscard`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L73) | unit/verify | revert, verified |
+| negative | [`TestRFC3748AuthenticatorDiscardsAnOverlongEAPLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_eap_length_test.go#L112) | unit/verify | mutant, verified |
+| negative | [`TestRFC3748PeerDiscardsAnOverlongEAPLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_eap_length_test.go#L159) | unit/verify | mutant, verified |
+| negative | [`TestRFC3748PacketLengthDiscard`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L83) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748AuthenticatorDiscardsAnOverlongEAPLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_eap_length_test.go#L113) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748PeerDiscardsAnOverlongEAPLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_eap_length_test.go#L160) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748PacketLengthDiscard`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L76) | unit/verify | mutant, verified |
 
 ### [`RFC3748-4-2`](#rfc3748-4-2)
 
@@ -263,10 +263,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Posi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748LengthCountsTheWholePacket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L375) | unit/verify | revert, verified |
-| negative | [`TestRFC3748MinimumPacketLength`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L99) | unit/verify | revert, verified |
-| positive | [`TestRFC3748LengthCountsTheWholePacket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L357) | unit/verify | revert, verified |
-| positive | [`TestRFC3748MinimumPacketLength`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L89) | unit/verify | revert, verified |
+| negative | [`TestRFC3748LengthCountsTheWholePacket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L375) | unit/verify | mutant, verified |
+| negative | [`TestRFC3748MinimumPacketLength`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L102) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748LengthCountsTheWholePacket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L357) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748MinimumPacketLength`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L92) | unit/verify | mutant, verified |
 
 ### [`RFC3748-2-1`](#rfc3748-2-1)
 
@@ -276,8 +276,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC3748NoNewRequestBeforeAValidResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L123) | unit/verify | revert, verified |
-| positive | [`TestRFC3748AuthenticatorLockStep`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L168) | unit/verify | revert, verified |
+| positive | [`TestRFC3748NoNewRequestBeforeAValidResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L123) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748AuthenticatorLockStep`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L171) | unit/verify | mutant, verified |
 
 ### [`RFC3748-2-2`](#rfc3748-2-2)
 
@@ -287,9 +287,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748NoNewRequestBeforeAValidResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L109) | unit/verify | revert, verified |
-| positive | [`TestRFC3748NoNewRequestBeforeAValidResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L128) | unit/verify | revert, verified |
-| positive | [`TestRFC3748AuthenticatorRequiresValidResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L209) | unit/verify | revert, verified |
+| negative | [`TestRFC3748NoNewRequestBeforeAValidResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L109) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748NoNewRequestBeforeAValidResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L128) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748AuthenticatorRequiresValidResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L212) | unit/verify | mutant, verified |
 
 ### [`RFC3748-2.1-1`](#rfc3748-2.1-1)
 
@@ -299,10 +299,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Auth
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748ThePeerKeepsToOneMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L229) | unit/verify | revert, verified |
-| negative | [`TestRFC3748OneMethodPerConversation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L230) | unit/verify | revert, verified |
-| positive | [`TestRFC3748ThePeerKeepsToOneMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L238) | unit/verify | revert, verified |
-| positive | [`TestRFC3748OneMethodPerConversation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L223) | unit/verify | revert, verified |
+| negative | [`TestRFC3748ThePeerKeepsToOneMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L229) | unit/verify | mutant, verified |
+| negative | [`TestRFC3748OneMethodPerConversation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L233) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748ThePeerKeepsToOneMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L238) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748OneMethodPerConversation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L226) | unit/verify | mutant, verified |
 
 ### [`RFC3748-2.1-2`](#rfc3748-2.1-2)
 
@@ -312,10 +312,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Both
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748OneMethodThenTheResult`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L210) | unit/verify | revert, verified |
-| negative | [`TestRFC3748MethodCompletionSendsResult`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L265) | unit/verify | revert, verified |
-| positive | [`TestRFC3748OneMethodThenTheResult`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L195) | unit/verify | revert, verified |
-| positive | [`TestRFC3748MethodCompletionSendsResult`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L255) | unit/verify | revert, verified |
+| negative | [`TestRFC3748OneMethodThenTheResult`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L210) | unit/verify | mutant, verified |
+| negative | [`TestRFC3748MethodCompletionSendsResult`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L268) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748OneMethodThenTheResult`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L195) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748MethodCompletionSendsResult`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L258) | unit/verify | mutant, verified |
 
 ### [`RFC3748-2.1-3`](#rfc3748-2.1-3)
 
@@ -325,20 +325,20 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748PeerNaksBeforeItCommitsToAMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L385) | unit/verify | revert, verified |
-| positive | [`TestRFC3748PeerNaksBeforeItCommitsToAMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L372) | unit/verify | revert, verified |
+| negative | [`TestRFC3748PeerNaksBeforeItCommitsToAMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L385) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748PeerNaksBeforeItCommitsToAMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L372) | unit/verify | mutant, verified |
 
 ### [`RFC3748-4.1-1`](#rfc3748-4.1-1)
 
 Responses MUST only be sent in reply to a valid Request and never be retransmitted on a timer. (§4.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. 'Only in reply to a valid Request': TestRFC3748PeerAnswersNoInvalidRequest (a Request of another method mid-method and a method Request after Success each discarded, a valid Request answered). 'Never retransmitted on a timer': TestRFC3748PeerNeverRetransmitsOnATimer walks PeerSession for a time.Timer, time.Ticker or chan time.Time (none), checks Process is the only method returning *Packet or PeerResult, and shows an answered peer handed an early EAP-Success returns no Response and marks it Discarded. PeerSession has no transport, so Process is its only send path. Limit: the reflection does not look for a func-typed send callback; adding one would also add a send path the method-set check misses. All units recorded.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 3748 Section 4.1 ("Responses MUST only be sent in reply to a valid Request and never be retransmitted on a timer."). Never retransmitted on a timer: TestRFC3748PeerNeverRetransmitsOnATimer and TestRFC3748PeerHasNoRetransmitTimer reflect on PeerSession (and package-local field types) for time.Timer, time.Ticker, or chan time.Time (none), verify Process is the only method returning *Packet or PeerResult, and confirm an early non-Request CodeSuccess after answering a Request draws Response==nil with Discarded==true. Only in reply to a valid Request: TestRFC3748PeerHasNoRetransmitTimer verifies valid Requests yield one Response per round, and TestRFC3748PeerAnswersNoInvalidRequest verifies invalid Requests (wrong method mid-method, method Request post-Success) draw Response==nil, Err==nil, Discarded==true while the valid Request in between draws a Response. All three carry verified mutant discrimination records on peer.go::Process and peer.go::handleRequest. Note: timerField does not walk func-typed callbacks (none exist on PeerSession).
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748PeerAnswersNoInvalidRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_remaining_clause_test.go#L201) | unit/verify | revert, verified |
-| positive | [`TestRFC3748PeerNeverRetransmitsOnATimer`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_peer_timer_test.go#L29) | unit/verify | revert, verified |
-| positive | [`TestRFC3748PeerHasNoRetransmitTimer`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L277) | unit/verify | revert, verified |
+| negative | [`TestRFC3748PeerAnswersNoInvalidRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_remaining_clause_test.go#L201) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748PeerNeverRetransmitsOnATimer`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_peer_timer_test.go#L29) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748PeerHasNoRetransmitTimer`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L280) | unit/verify | mutant, verified |
 
 ### [`RFC3748-4.1-2`](#rfc3748-4.1-2)
 
@@ -356,7 +356,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. {sin
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC3748SuccessFailureNotRetransmitted`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L141) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748SuccessFailureNotRetransmitted`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L144) | unit/verify | mutant, verified |
 
 ### [`RFC3748-4.2-2`](#rfc3748-4.2-2)
 
@@ -366,9 +366,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Posi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748SuccessAndFailureCarryNoData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L341) | unit/verify | revert, verified |
-| positive | [`TestRFC3748SuccessAndFailureCarryNoData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L332) | unit/verify | revert, verified |
-| positive | [`TestRFC3748SuccessFailureFormat`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L110) | unit/verify | revert, verified |
+| negative | [`TestRFC3748SuccessAndFailureCarryNoData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L341) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748SuccessAndFailureCarryNoData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L332) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748SuccessFailureFormat`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L113) | unit/verify | mutant, verified |
 
 ### [`RFC3748-4.2-4`](#rfc3748-4.2-4)
 
@@ -431,12 +431,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748NoEMSKWithoutACompletedExport`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_emsk_test.go#L194) | unit/verify | revert, verified |
-| negative | [`TestRFC3748NoMSCHAPv2EMSKWithoutASuccessfulExchange`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_mschapv2_emsk_test.go#L154) | unit/verify | revert, verified |
-| positive | [`TestRFC3748EAPTLSExportsASixtyFourOctetEMSK`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_emsk_test.go#L110) | unit/verify | revert, verified |
-| positive | [`TestRFC3748MSCHAPv2ExportsASixtyFourOctetEMSK`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_mschapv2_emsk_test.go#L92) | unit/verify | revert, verified |
-| positive | [`TestRFC3748MSCHAPv2MSKIsTheRFC3079Derivation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_remaining_clause_test.go#L91) | unit/verify | revert, verified |
-| positive | [`TestRFC3748MSKSize`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L312) | unit/verify | revert, verified |
+| negative | [`TestRFC3748NoEMSKWithoutACompletedExport`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_emsk_test.go#L194) | unit/verify | mutant, verified |
+| negative | [`TestRFC3748NoMSCHAPv2EMSKWithoutASuccessfulExchange`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_mschapv2_emsk_test.go#L154) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748EAPTLSExportsASixtyFourOctetEMSK`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_emsk_test.go#L110) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748MSCHAPv2ExportsASixtyFourOctetEMSK`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_mschapv2_emsk_test.go#L92) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748MSCHAPv2MSKIsTheRFC3079Derivation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_remaining_clause_test.go#L91) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748MSKSize`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_test.go#L328) | unit/verify | mutant, verified |
 
 ### [`RFC3748-4-4`](#rfc3748-4-4)
 
@@ -446,10 +446,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Posi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748PaddingPastLengthIsNotData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L414) | unit/verify | revert, verified |
-| negative | [`TestRFC3748LengthBoundsTypeData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L118) | unit/verify | revert, verified |
-| positive | [`TestRFC3748PaddingPastLengthIsNotData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L393) | unit/verify | revert, verified |
-| positive | [`TestRFC3748LengthBoundsTypeData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L106) | unit/verify | revert, verified |
+| negative | [`TestRFC3748PaddingPastLengthIsNotData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L414) | unit/verify | mutant, verified |
+| negative | [`TestRFC3748LengthBoundsTypeData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L119) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748PaddingPastLengthIsNotData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L393) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748LengthBoundsTypeData`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L107) | unit/verify | mutant, verified |
 
 ### [`RFC3748-4.1-3`](#rfc3748-4.1-3)
 
@@ -459,9 +459,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Clau
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748NewRequestChangesIdentifier`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L147) | unit/verify | revert, verified |
-| positive | [`TestEapRtxResponderReplaysCachedResponseMidEAP`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L99) | unit/verify | revert, verified |
-| positive | [`TestRFC3748NewRequestChangesIdentifier`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L136) | unit/verify | revert, verified |
+| negative | [`TestRFC3748NewRequestChangesIdentifier`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L148) | unit/verify | mutant, verified |
+| positive | [`TestEapRtxResponderReplaysCachedResponseMidEAP`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L99) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748NewRequestChangesIdentifier`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L137) | unit/verify | mutant, verified |
 
 ### [`RFC3748-4.1-4`](#rfc3748-4.1-4)
 
@@ -471,8 +471,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748ResponseEchoesRequestIdentifier`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L179) | unit/verify | mutant, verified |
-| positive | [`TestRFC3748ResponseEchoesRequestIdentifier`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L168) | unit/verify | not verified |
+| negative | [`TestRFC3748ResponseEchoesRequestIdentifier`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L180) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748ResponseEchoesRequestIdentifier`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L169) | unit/verify | not verified |
 
 ### [`RFC3748-4.1-5`](#rfc3748-4.1-5)
 
@@ -482,8 +482,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Clau
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748ResponseTypeMatchesRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L216) | unit/verify | revert, verified |
-| positive | [`TestRFC3748ResponseTypeMatchesRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L205) | unit/verify | revert, verified |
+| negative | [`TestRFC3748ResponseTypeMatchesRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L217) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748ResponseTypeMatchesRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L206) | unit/verify | mutant, verified |
 
 ### [`RFC3748-4.2-5`](#rfc3748-4.2-5)
 
@@ -493,10 +493,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Both
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748PeerEndsAConversationItRefuses`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L315) | unit/verify | revert, verified |
-| negative | [`TestRFC3748PeerEndsAnUnsuccessfulConversation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L265) | unit/verify | revert, verified |
-| positive | [`TestRFC3748PeerEndsAConversationItRefuses`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L286) | unit/verify | revert, verified |
-| positive | [`TestRFC3748PeerEndsAnUnsuccessfulConversation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L250) | unit/verify | revert, verified |
+| negative | [`TestRFC3748PeerEndsAConversationItRefuses`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L315) | unit/verify | mutant, verified |
+| negative | [`TestRFC3748PeerEndsAnUnsuccessfulConversation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L266) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748PeerEndsAConversationItRefuses`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L286) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748PeerEndsAnUnsuccessfulConversation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L251) | unit/verify | mutant, verified |
 
 ### [`RFC3748-4.2-6`](#rfc3748-4.2-6)
 
@@ -506,8 +506,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748PeerActsOnTheTerminalPacket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L296) | unit/verify | not verified |
-| positive | [`TestRFC3748PeerActsOnTheTerminalPacket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L284) | unit/verify | mutant, verified |
+| negative | [`TestRFC3748PeerActsOnTheTerminalPacket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L297) | unit/verify | not verified |
+| positive | [`TestRFC3748PeerActsOnTheTerminalPacket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L285) | unit/verify | mutant, verified |
 
 ### [`RFC3748-4-5`](#rfc3748-4-5)
 
@@ -517,12 +517,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEngineDiscardedEAPCodesPreserveExchange`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_eap_discard_admission_test.go#L25) | unit/verify | revert, verified |
-| negative | [`TestRFC3748UndefinedCodesAreSilentlyDiscarded`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L263) | unit/verify | revert, verified |
-| negative | [`TestRFC3748DiscardedCodesPreserveExchange`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_role_budget_test.go#L13) | unit/verify | revert, verified |
-| positive | [`TestEngineDiscardedEAPCodesPreserveExchange`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_eap_discard_admission_test.go#L22) | unit/verify | revert, verified |
-| positive | [`TestRFC3748UndefinedCodesAreSilentlyDiscarded`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L223) | unit/verify | revert, verified |
-| positive | [`TestRFC3748DiscardedCodesPreserveExchange`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_role_budget_test.go#L12) | unit/verify | revert, verified |
+| negative | [`TestEngineDiscardedEAPCodesPreserveExchange`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_eap_discard_admission_test.go#L25) | unit/verify | mutant, verified |
+| negative | [`TestRFC3748UndefinedCodesAreSilentlyDiscarded`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L263) | unit/verify | mutant, verified |
+| negative | [`TestRFC3748DiscardedCodesPreserveExchange`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_role_budget_test.go#L13) | unit/verify | mutant, verified |
+| positive | [`TestEngineDiscardedEAPCodesPreserveExchange`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_eap_discard_admission_test.go#L22) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748UndefinedCodesAreSilentlyDiscarded`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L223) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748DiscardedCodesPreserveExchange`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_role_budget_test.go#L12) | unit/verify | mutant, verified |
 
 ### [`RFC3748-4.2-7`](#rfc3748-4.2-7)
 
@@ -532,8 +532,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748PeerDiscardsACannedSuccess`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L103) | unit/verify | revert, verified |
-| positive | [`TestRFC3748PeerDiscardsACannedSuccess`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L82) | unit/verify | revert, verified |
+| negative | [`TestRFC3748PeerDiscardsACannedSuccess`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L103) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748PeerDiscardsACannedSuccess`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L82) | unit/verify | mutant, verified |
 
 ### [`RFC3748-4.2-8`](#rfc3748-4.2-8)
 
@@ -543,10 +543,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Both
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748PeerDiscardsAFailureWhereNoneIsPermitted`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L270) | unit/verify | revert, verified |
-| negative | [`TestRFC3748PeerDiscardsASuccessTheMethodDoesNotPermitYet`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L145) | unit/verify | revert, verified |
-| positive | [`TestRFC3748PeerDiscardsAFailureWhereNoneIsPermitted`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L258) | unit/verify | revert, verified |
-| positive | [`TestRFC3748PeerDiscardsASuccessTheMethodDoesNotPermitYet`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L132) | unit/verify | revert, verified |
+| negative | [`TestRFC3748PeerDiscardsAFailureWhereNoneIsPermitted`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L270) | unit/verify | mutant, verified |
+| negative | [`TestRFC3748PeerDiscardsASuccessTheMethodDoesNotPermitYet`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L145) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748PeerDiscardsAFailureWhereNoneIsPermitted`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L258) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748PeerDiscardsASuccessTheMethodDoesNotPermitYet`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L132) | unit/verify | mutant, verified |
 
 ### [`RFC3748-4.2-9`](#rfc3748-4.2-9)
 
@@ -556,8 +556,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748PeerDiscardsAFailureAfterMutualSuccess`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L199) | unit/verify | revert, verified |
-| positive | [`TestRFC3748PeerDiscardsAFailureAfterMutualSuccess`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L178) | unit/verify | revert, verified |
+| negative | [`TestRFC3748PeerDiscardsAFailureAfterMutualSuccess`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L199) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748PeerDiscardsAFailureAfterMutualSuccess`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L178) | unit/verify | mutant, verified |
 
 ### [`RFC3748-2-3`](#rfc3748-2-3)
 
@@ -567,8 +567,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748NoTerminalPacketWhileTheRequestStands`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_retransmission_test.go#L86) | unit/verify | revert, verified |
-| positive | [`TestRFC3748NoTerminalPacketWhileTheRequestStands`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_retransmission_test.go#L33) | unit/verify | revert, verified |
+| negative | [`TestRFC3748NoTerminalPacketWhileTheRequestStands`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_retransmission_test.go#L86) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748NoTerminalPacketWhileTheRequestStands`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_retransmission_test.go#L33) | unit/verify | mutant, verified |
 
 ### [`RFC3748-2.2-1`](#rfc3748-2.2-1)
 
@@ -578,12 +578,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. All 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748FrameworkMessagesReachNoMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_lockstep_test.go#L330) | unit/verify | revert, verified |
-| negative | [`TestRFC3748NoFrameworkMessageReachesAnEAPMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_ordering_test.go#L214) | unit/verify | revert, verified |
-| negative | [`TestRFC3748ANotificationRequestCarriesNothingToTheMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_remaining_clause_test.go#L303) | unit/verify | revert, verified |
-| positive | [`TestRFC3748FrameworkMessagesReachNoMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_lockstep_test.go#L292) | unit/verify | revert, verified |
-| positive | [`TestRFC3748NoFrameworkMessageReachesAnEAPMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_ordering_test.go#L181) | unit/verify | revert, verified |
-| positive | [`TestRFC3748TheAuthenticatorSendsNoNotificationRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_remaining_clause_test.go#L281) | unit/verify | revert, verified |
+| negative | [`TestRFC3748FrameworkMessagesReachNoMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_lockstep_test.go#L330) | unit/verify | mutant, verified |
+| negative | [`TestRFC3748NoFrameworkMessageReachesAnEAPMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_ordering_test.go#L214) | unit/verify | mutant, verified |
+| negative | [`TestRFC3748ANotificationRequestCarriesNothingToTheMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_remaining_clause_test.go#L303) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748FrameworkMessagesReachNoMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_lockstep_test.go#L292) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748NoFrameworkMessageReachesAnEAPMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_ordering_test.go#L181) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748TheAuthenticatorSendsNoNotificationRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_remaining_clause_test.go#L281) | unit/verify | mutant, verified |
 
 ### [`RFC3748-4.1-6`](#rfc3748-4.1-6)
 
@@ -654,9 +654,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Both
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAuthenticatorProcessesAResponseOfTheMethodType`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L305) | unit/verify | revert, verified |
-| positive | [`TestAuthenticatorDiscardsAResponseOfAnotherType`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L278) | unit/verify | revert, verified |
-| positive | [`TestRFC3748AuthenticatorDiscardsANakAfterTheInitialNonNakResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_remaining_clause_test.go#L169) | unit/verify | revert, verified |
+| negative | [`TestAuthenticatorProcessesAResponseOfTheMethodType`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L305) | unit/verify | mutant, verified |
+| positive | [`TestAuthenticatorDiscardsAResponseOfAnotherType`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L278) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748AuthenticatorDiscardsANakAfterTheInitialNonNakResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_remaining_clause_test.go#L169) | unit/verify | mutant, verified |
 
 ### [`RFC3748-2.1-4`](#rfc3748-2.1-4)
 
@@ -666,10 +666,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Auth
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748TheAuthenticatorSendsNoRequestOfAnotherType`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L165) | unit/verify | revert, verified |
-| negative | [`TestPeerProcessesARequestOfTheMethodType`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L368) | unit/verify | revert, verified |
-| positive | [`TestRFC3748TheAuthenticatorSendsNoRequestOfAnotherType`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L147) | unit/verify | revert, verified |
-| positive | [`TestPeerDiscardsARequestOfAnotherType`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L328) | unit/verify | revert, verified |
+| negative | [`TestRFC3748TheAuthenticatorSendsNoRequestOfAnotherType`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L165) | unit/verify | mutant, verified |
+| negative | [`TestPeerProcessesARequestOfTheMethodType`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L368) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748TheAuthenticatorSendsNoRequestOfAnotherType`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L147) | unit/verify | mutant, verified |
+| positive | [`TestPeerDiscardsARequestOfAnotherType`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_discard_test.go#L328) | unit/verify | mutant, verified |
 
 ### [`RFC3748-4.2-15`](#rfc3748-4.2-15)
 
@@ -679,8 +679,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Clau
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748PeerDiscardsASuccessAfterItEndedTheSession`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L341) | unit/verify | revert, verified |
-| positive | [`TestRFC3748PeerDiscardsASuccessAfterItEndedTheSession`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L316) | unit/verify | revert, verified |
+| negative | [`TestRFC3748PeerDiscardsASuccessAfterItEndedTheSession`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L341) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748PeerDiscardsASuccessAfterItEndedTheSession`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L316) | unit/verify | mutant, verified |
 
 ### [`RFC3748-4.2-10`](#rfc3748-4.2-10)
 
@@ -690,8 +690,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748NoTerminalPacketLeavesMidMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L110) | unit/verify | revert, verified |
-| positive | [`TestRFC3748NoTerminalPacketLeavesMidMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L94) | unit/verify | revert, verified |
+| negative | [`TestRFC3748NoTerminalPacketLeavesMidMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L110) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748NoTerminalPacketLeavesMidMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L94) | unit/verify | mutant, verified |
 
 ### [`RFC3748-4.2-11`](#rfc3748-4.2-11)
 
@@ -701,9 +701,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Both
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748PeerOutlivesALostTerminalPacket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L255) | unit/verify | revert, verified |
-| positive | [`TestRFC3748PeerConcludesFailureWithoutTheFailurePacket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_remaining_clause_test.go#L238) | unit/verify | revert, verified |
-| positive | [`TestRFC3748PeerOutlivesALostTerminalPacket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L284) | unit/verify | revert, verified |
+| negative | [`TestRFC3748PeerOutlivesALostTerminalPacket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L255) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748PeerConcludesFailureWithoutTheFailurePacket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_remaining_clause_test.go#L238) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748PeerOutlivesALostTerminalPacket`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L284) | unit/verify | mutant, verified |
 
 ### [`RFC3748-4.2-12`](#rfc3748-4.2-12)
 
@@ -713,8 +713,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748FailureFollowsTheFailureIndication`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L155) | unit/verify | revert, verified |
-| positive | [`TestRFC3748FailureFollowsTheFailureIndication`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L129) | unit/verify | revert, verified |
+| negative | [`TestRFC3748FailureFollowsTheFailureIndication`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L155) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748FailureFollowsTheFailureIndication`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L129) | unit/verify | mutant, verified |
 
 ### [`RFC3748-4.2-13`](#rfc3748-4.2-13)
 
@@ -724,8 +724,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748SuccessFollowsBothSuccessIndications`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L196) | unit/verify | revert, verified |
-| positive | [`TestRFC3748SuccessFollowsBothSuccessIndications`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L177) | unit/verify | revert, verified |
+| negative | [`TestRFC3748SuccessFollowsBothSuccessIndications`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L196) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748SuccessFollowsBothSuccessIndications`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L177) | unit/verify | mutant, verified |
 
 ### [`RFC3748-4.2-14`](#rfc3748-4.2-14)
 
@@ -735,8 +735,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748FailedAuthenticationIsRefusedNotGranted`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L231) | unit/verify | revert, verified |
-| positive | [`TestRFC3748FailedAuthenticationIsRefusedNotGranted`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L215) | unit/verify | revert, verified |
+| negative | [`TestRFC3748FailedAuthenticationIsRefusedNotGranted`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L231) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748FailedAuthenticationIsRefusedNotGranted`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_result_indication_test.go#L215) | unit/verify | mutant, verified |
 
 ### [`RFC3748-7.10-5`](#rfc3748-7.10-5)
 
@@ -746,7 +746,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748TheEAPMSKNeverKeysTheDataItProtects`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_msk_test.go#L148) | unit/verify | revert, verified |
+| negative | [`TestRFC3748TheEAPMSKNeverKeysTheDataItProtects`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_msk_test.go#L148) | unit/verify | mutant, verified |
 | positive | [`TestRFC3748TheEAPMSKNeverKeysTheDataItProtects`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc3748_msk_test.go#L114) | unit/verify | mutant, verified |
 
 ### [`RFC3748-7.10-6`](#rfc3748-7.10-6)
@@ -757,12 +757,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. EAP-
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748TheEMSKIsNeverHandedOutward`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_emsk_test.go#L286) | unit/verify | revert, verified |
-| negative | [`TestRFC3748TheMSCHAPv2EMSKIsNeverHandedOutward`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_mschapv2_emsk_test.go#L245) | unit/verify | revert, verified |
-| positive | [`TestRFC3748EAPTLSExportsASixtyFourOctetEMSK`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_emsk_test.go#L160) | unit/verify | revert, verified |
-| positive | [`TestRFC3748TheEMSKStaysOnBothEndsThatDerivedIt`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_emsk_test.go#L248) | unit/verify | revert, verified |
-| positive | [`TestRFC3748TheMSCHAPv2EMSKStaysWhereItWasDerived`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_mschapv2_emsk_test.go#L207) | unit/verify | revert, verified |
-| positive | [`TestRFC3748MSCHAPv2MSKIsTheRFC3079Derivation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_remaining_clause_test.go#L96) | unit/verify | revert, verified |
+| negative | [`TestRFC3748TheEMSKIsNeverHandedOutward`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_emsk_test.go#L286) | unit/verify | mutant, verified |
+| negative | [`TestRFC3748TheMSCHAPv2EMSKIsNeverHandedOutward`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_mschapv2_emsk_test.go#L245) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748EAPTLSExportsASixtyFourOctetEMSK`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_emsk_test.go#L160) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748TheEMSKStaysOnBothEndsThatDerivedIt`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_emsk_test.go#L248) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748TheMSCHAPv2EMSKStaysWhereItWasDerived`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_mschapv2_emsk_test.go#L207) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748MSCHAPv2MSKIsTheRFC3079Derivation`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_remaining_clause_test.go#L96) | unit/verify | mutant, verified |
 
 ### [`RFC3748-7.10-7`](#rfc3748-7.10-7)
 
@@ -772,8 +772,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748AnExchangeOutlivesDiscardedKeyState`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_key_state_test.go#L40) | unit/verify | revert, verified |
-| positive | [`TestRFC3748AnExchangeOutlivesDiscardedKeyState`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_key_state_test.go#L54) | unit/verify | revert, verified |
+| negative | [`TestRFC3748AnExchangeOutlivesDiscardedKeyState`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_key_state_test.go#L40) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748AnExchangeOutlivesDiscardedKeyState`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_key_state_test.go#L54) | unit/verify | mutant, verified |
 
 ### [`RFC3748-5-1`](#rfc3748-5-1)
 
@@ -783,8 +783,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. The 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748NoNAKInARequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L323) | unit/verify | mutant, verified |
-| positive | [`TestRFC3748NoNAKInARequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L313) | unit/verify | not verified |
+| negative | [`TestRFC3748NoNAKInARequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L324) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748NoNAKInARequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L314) | unit/verify | not verified |
 
 ### [`RFC3748-5-2`](#rfc3748-5-2)
 
@@ -794,8 +794,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748PeerRefusesATypeOutsideOneToFour`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_md5challenge_test.go#L391) | unit/verify | revert, verified |
-| positive | [`TestRFC3748PeerSupportsTypesOneToFour`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_md5challenge_test.go#L320) | unit/verify | revert, verified |
+| negative | [`TestRFC3748PeerRefusesATypeOutsideOneToFour`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_md5challenge_test.go#L391) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748PeerSupportsTypesOneToFour`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_md5challenge_test.go#L320) | unit/verify | mutant, verified |
 
 ### [`RFC3748-5.2-1`](#rfc3748-5.2-1)
 
@@ -805,8 +805,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestPeerNeverNaksANotificationRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_notification_test.go#L147) | unit/verify | revert, verified |
-| positive | [`TestPeerAnswersANotificationRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_notification_test.go#L89) | unit/verify | revert, verified |
+| negative | [`TestPeerNeverNaksANotificationRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_notification_test.go#L147) | unit/verify | mutant, verified |
+| positive | [`TestPeerAnswersANotificationRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_notification_test.go#L89) | unit/verify | mutant, verified |
 
 ### [`RFC3748-5.2-2`](#rfc3748-5.2-2)
 
@@ -816,8 +816,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestPeerNaksAnAuthenticationTypeButNotANotification`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_notification_test.go#L179) | unit/verify | revert, verified |
-| positive | [`TestPeerNeverNaksANotificationRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_notification_test.go#L153) | unit/verify | revert, verified |
+| negative | [`TestPeerNaksAnAuthenticationTypeButNotANotification`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_notification_test.go#L179) | unit/verify | mutant, verified |
+| positive | [`TestPeerNeverNaksANotificationRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_notification_test.go#L153) | unit/verify | mutant, verified |
 
 ### [`RFC3748-5.3.1-1`](#rfc3748-5.3.1-1)
 
@@ -827,9 +827,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestPeerDoesNotNakATypeItHandles`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L179) | unit/verify | revert, verified |
-| positive | [`TestPeerNaksAnExpandedTypeRequestWithALegacyNak`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L259) | unit/verify | revert, verified |
-| positive | [`TestPeerNaksAnUnacceptableAuthenticationType`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L140) | unit/verify | revert, verified |
+| negative | [`TestPeerDoesNotNakATypeItHandles`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L179) | unit/verify | mutant, verified |
+| positive | [`TestPeerNaksAnExpandedTypeRequestWithALegacyNak`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L259) | unit/verify | mutant, verified |
+| positive | [`TestPeerNaksAnUnacceptableAuthenticationType`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L140) | unit/verify | mutant, verified |
 
 ### [`RFC3748-5.3.1-2`](#rfc3748-5.3.1-2)
 
@@ -839,8 +839,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestNakNamesTheConfiguredMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L230) | unit/verify | revert, verified |
-| positive | [`TestPeerNaksAnUnacceptableAuthenticationType`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L147) | unit/verify | revert, verified |
+| negative | [`TestNakNamesTheConfiguredMethod`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L230) | unit/verify | mutant, verified |
+| positive | [`TestPeerNaksAnUnacceptableAuthenticationType`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L147) | unit/verify | mutant, verified |
 
 ### [`RFC3748-5.3.1-3`](#rfc3748-5.3.1-3)
 
@@ -850,8 +850,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestNakIdentifierMatchesTheRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L304) | unit/verify | revert, verified |
-| positive | [`TestNakIdentifierMatchesTheRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L289) | unit/verify | revert, verified |
+| negative | [`TestNakIdentifierMatchesTheRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L304) | unit/verify | mutant, verified |
+| positive | [`TestNakIdentifierMatchesTheRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L289) | unit/verify | mutant, verified |
 
 ### [`RFC3748-5.3.1-4`](#rfc3748-5.3.1-4)
 
@@ -861,8 +861,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestPeerDoesNotNakAMethodError`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L347) | unit/verify | revert, verified |
-| positive | [`TestPeerDoesNotNakAMethodError`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L324) | unit/verify | revert, verified |
+| negative | [`TestPeerDoesNotNakAMethodError`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L347) | unit/verify | mutant, verified |
+| positive | [`TestPeerDoesNotNakAMethodError`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_nak_test.go#L324) | unit/verify | mutant, verified |
 
 ### [`RFC3748-5.4-1`](#rfc3748-5.4-1)
 
@@ -872,9 +872,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Posi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748MD5ChallengeAnswersOnlyARequestThatCarriesOne`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L454) | unit/verify | revert, verified |
-| positive | [`TestRFC3748MD5ChallengeAnswersOnlyARequestThatCarriesOne`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L431) | unit/verify | revert, verified |
-| positive | [`TestRFC3748MD5ChallengeRequestDrawsAResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_md5challenge_test.go#L117) | unit/verify | revert, verified |
+| negative | [`TestRFC3748MD5ChallengeAnswersOnlyARequestThatCarriesOne`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L454) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748MD5ChallengeAnswersOnlyARequestThatCarriesOne`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L431) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748MD5ChallengeRequestDrawsAResponse`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_md5challenge_test.go#L117) | unit/verify | mutant, verified |
 
 ### [`RFC3748-5.4-2`](#rfc3748-5.4-2)
 
@@ -884,9 +884,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Posi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748MD5ChallengeServerRefusesAWrongValue`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L490) | unit/verify | revert, verified |
-| positive | [`TestRFC3748MD5ChallengeServerRefusesAWrongValue`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L472) | unit/verify | revert, verified |
-| positive | [`TestRFC3748MD5ChallengeSupportedByBothRoles`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_md5challenge_test.go#L239) | unit/verify | revert, verified |
+| negative | [`TestRFC3748MD5ChallengeServerRefusesAWrongValue`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L490) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748MD5ChallengeServerRefusesAWrongValue`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L472) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748MD5ChallengeSupportedByBothRoles`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_md5challenge_test.go#L239) | unit/verify | mutant, verified |
 
 ### [`RFC3748-5.1-2`](#rfc3748-5.1-2)
 
@@ -896,8 +896,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748IdentityResponseIsNotNullTerminated`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L374) | unit/verify | not verified |
-| positive | [`TestRFC3748IdentityResponseIsNotNullTerminated`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L366) | unit/verify | mutant, verified |
+| negative | [`TestRFC3748IdentityResponseIsNotNullTerminated`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L375) | unit/verify | not verified |
+| positive | [`TestRFC3748IdentityResponseIsNotNullTerminated`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L367) | unit/verify | mutant, verified |
 
 ### [`RFC3748-7.5-1`](#rfc3748-7.5-1)
 
@@ -907,23 +907,23 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748TheServerValidatesThePeersMIC`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L582) | unit/verify | revert, verified |
-| negative | [`TestRFC3748EAPTLSValidatesItsPerPacketMIC`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L487) | unit/verify | revert, verified |
-| positive | [`TestRFC3748TheServerValidatesThePeersMIC`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L572) | unit/verify | revert, verified |
-| positive | [`TestRFC3748EAPTLSValidatesItsPerPacketMIC`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L474) | unit/verify | revert, verified |
+| negative | [`TestRFC3748TheServerValidatesThePeersMIC`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L582) | unit/verify | mutant, verified |
+| negative | [`TestRFC3748EAPTLSValidatesItsPerPacketMIC`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L488) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748TheServerValidatesThePeersMIC`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L572) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748EAPTLSValidatesItsPerPacketMIC`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L475) | unit/verify | mutant, verified |
 
 ### [`RFC3748-7.10-4`](#rfc3748-7.10-4)
 
 EAP Methods deriving keys MUST provide for mutual authentication between the EAP peer and the EAP Server. (S7.10)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-27 independently against RFC 3748 Section 7.10 (rfc/full/rfc3748.txt): "EAP Methods deriving keys MUST provide for mutual authentication between the EAP peer and the EAP Server." TestRFC3748KeyDerivingMethodsAuthenticateThePeerToo and TestRFC3748KeyDerivingMethodAuthenticatesBothEnds added ServerIdentity="eap-tls-server" and AllowedIdentities=["eap-tls-client"] to satisfy RFC 5216 Section 5.3. Both roles of both key-deriving methods (EAP-TLS and EAP-MSCHAPv2) remain tested in both polarities: trusted exchanges verify peer and server certificates and derive matching MSKs; untrusted client cert, untrusted server cert, wrong NT-Response, and wrong Authenticator Response each fail without EAP-Success or MSK. Verdict stands: enforced.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 3748 Section 7.10 ("EAP Methods deriving keys MUST provide for mutual authentication between the EAP peer and the EAP Server."). Both key-deriving methods in Ze (EAP-TLS Type 13 and EAP-MSCHAPv2 Type 26) are verified in both authentication directions and both polarities. EAP-TLS: TestRFC3748KeyDerivingMethodAuthenticatesBothEnds verifies mutual certificate exchange on a trusted handshake and peer rejection (x509.UnknownAuthorityError, !peerDone, zero peer MSK) against an untrusted server cert with matching ServerIdentity ("rogue-server") to isolate CA trust; TestRFC3748KeyDerivingMethodsAuthenticateThePeerToo verifies server rejection (!serverEAPSuccess, zero server MSK) of an untrusted client cert. EAP-MSCHAPv2: TestRFC3748KeyDerivingMethodsAuthenticateThePeerToo verifies mutual auth yields CodeSuccess + non-zero MSK, wrong NT-Response yields CodeFailure + zero server MSK, and forged MS-CHAPv2 Authenticator Response yields peer Err + zero peer MSK even on subsequent EAP-Success. All four covers carry verified mutant records.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748KeyDerivingMethodsAuthenticateThePeerToo`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L609) | unit/verify | revert, verified |
-| negative | [`TestRFC3748KeyDerivingMethodAuthenticatesBothEnds`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L522) | unit/verify | revert, verified |
-| positive | [`TestRFC3748KeyDerivingMethodsAuthenticateThePeerToo`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L596) | unit/verify | revert, verified |
-| positive | [`TestRFC3748KeyDerivingMethodAuthenticatesBothEnds`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L507) | unit/verify | revert, verified |
+| negative | [`TestRFC3748KeyDerivingMethodsAuthenticateThePeerToo`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L609) | unit/verify | mutant, verified |
+| negative | [`TestRFC3748KeyDerivingMethodAuthenticatesBothEnds`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L523) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748KeyDerivingMethodsAuthenticateThePeerToo`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_clause_test.go#L596) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748KeyDerivingMethodAuthenticatesBothEnds`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_walk_test.go#L508) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

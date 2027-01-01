@@ -181,9 +181,14 @@ local users, processes, or containers on the router cannot connect to it.</p>
 <ol>
 <li><strong>Client setup and minimal handshake:</strong> <code>ze cli</code> loads
 <code>~/.config/ze/ai.conf</code>, registers the <code>ze-ai-forward@ze-software.com</code>
-channel handler on the SSH connection, and sends only <code>ZE_AI_FORWARD=1</code>,
+(<code>ChannelTypeAIForward</code>) channel handler on the authenticated <code>*gossh.Client</code>
+inside <code>localclient.RunLocalInteractiveSession</code>, opens the <code>ze-cli</code>
+subsystem, and runs <code>cli.Model</code> locally while opening <code>ai</code> streams over
+<code>ze-cli</code> (<code>ai-enabled: true</code> in <code>hello</code>). For server-hosted PTY sessions,
+<code>ze ssh</code> remains available: <code>RunInteractiveWithAI</code> registers <code>RegisterAIRelay</code>
+on the same <code>*gossh.Client</code> and sends only <code>ZE_AI_FORWARD=1</code>,
 <code>ZE_AI_PROVIDER</code>, and <code>ZE_AI_MODEL</code> via RFC 4254 <code>Setenv</code> before the shell
-starts. Base URLs and API keys stay strictly on the laptop.</li>
+starts. Base URLs and API keys stay strictly on the laptop in both modes.</li>
 <li><strong>Pre-channel RBAC and accounting:</strong> When the operator types <code>request ai prompt</code> or
 <code>request ai chat</code>, <code>sshLiveViewAdmission</code> routes the view to
 <code>admitSSHAILiveView</code>, which opens an RFC 8907 accounting interval and
@@ -410,9 +415,10 @@ existing consumer subscription plan from outside the router, or</li>
 local model via Ollama — with SSH forwarding.</li>
 </ul>
 <h2 id="ze-cli-flags"><code>ze cli</code> Flags</h2>
-<p>Use these GNU-style client flags on interactive <code>ze cli</code> sessions (typically
-with <code>--remote &lt;host:port&gt;</code>). They are parsed only by the local <code>ze cli</code>
-process when <code>-c</code> is not set and are never sent to the daemon as CLI flags.</p>
+<p>Use these GNU-style client flags on interactive <code>ze cli</code> and <code>ze ssh</code>
+sessions (typically with <code>--remote &lt;host:port&gt;</code>). They are parsed only by the
+local client process when <code>-c</code> is not set and are never sent to the daemon as
+CLI flags.</p>
 <table>
 <thead>
 <tr>
@@ -867,7 +873,7 @@ authenticated <code>gossh.Conn</code>; no TCP port is opened on the router.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

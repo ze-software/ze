@@ -16,8 +16,6 @@ Ze receives BGP routes carrying SRv6 Prefix-SID attributes (RFC 8669, RFC 9252),
 extracts SRv6 SIDs, validates them, and programs Linux or VPP ingress
 encapsulation. VPP creates an encapsulation policy before prefix steering,
 using a distinct local binding SID (BSID), not the advertised egress Service SID.
-VPP works, but it is not supported in the first release, which programs Linux
-only.
 Static route configuration and `update text` can advertise an explicit Service
 SID. Ze does not allocate egress Service SIDs or install endpoint behaviors.
 <!-- source: internal/plugins/fib/vpp/srv6.go -- acquirePolicy, addSRv6Steer -->
@@ -51,7 +49,18 @@ bgp {
         }
     }
     peer pe1 {
+        connection {
+            local {
+                ip 192.0.2.1
+            }
+            remote {
+                ip 192.0.2.2
+            }
+        }
         session {
+            asn {
+                remote 65001
+            }
             accept-srv6-prefix-sid true
             propagate-srv6-prefix-sid true
         }
@@ -116,10 +125,11 @@ make-before-break onto the new locator) or withdraw.
 
 VPP ownership is durable in daemon state. Restore checks confirmed policy
 contents and steering references before mutation; foreign or ambiguous live
-resources fail closed rather than being adopted or deleted. Managed-VPP
-reconnect requests replay, but partial replay is not a complete snapshot and
-does not withdraw omitted live routes. External-VPP process restart does not
-provide that reconnect notification. See the [VPP guide](../../guides/vpp/index.md)
+resources fail closed rather than being adopted or deleted. Reconnecting to
+VPP requests replay, but partial replay is not a complete snapshot and
+does not withdraw omitted live routes; a Ze restart against a still-running VPP
+reconciles from durable state rather than receiving a reconnect event from the
+prior run. See the [VPP guide](../../guides/vpp/index.md)
 and [runtime proof contract](../../architecture/testing/interop/index.md#real-vpp-srv6-service-route-proof).
 These implementation details are not evidence of an executed forwarding proof.
 <!-- source: internal/plugins/fib/vpp/srv6.go -- addSRv6Steer, acquirePolicy, releasePolicy -->
@@ -177,6 +187,19 @@ bgp {
             }
         }
         peer pe1 {
+            connection {
+                local {
+                    ip 192.0.2.1
+                }
+                remote {
+                    ip 192.0.2.2
+                }
+            }
+            session {
+                asn {
+                    remote 65001
+                }
+            }
             srv6-sid-resolvability {
                 family ipv4/mpls-vpn {
                     ignore true;
@@ -250,6 +273,19 @@ bgp {
         }
     }
     peer pe1 {
+        connection {
+            local {
+                ip 192.0.2.1
+            }
+            remote {
+                ip 192.0.2.2
+            }
+        }
+        session {
+            asn {
+                remote 65001
+            }
+        }
         filter {
             export {
                 filters [ export-service-20 ];
@@ -305,7 +341,6 @@ FIB backend:
   Linux: netlink.SEG6Encap{Mode: encap, Segments: [SID]}
   VPP:   sr.SrPolicyAdd{BsidAddr: local BSID, segment list: [SID]}
          sr.SrSteeringAddDel{BsidAddr: local BSID, TrafficType: IPv4/IPv6}
-         (works, but is not supported in the first release)
 ```
 
 The egress side is a separate decision, taken once per destination peer:
@@ -444,8 +479,6 @@ prefix, the missing option, and `ze doctor`.
 <!-- source: internal/plugins/fib/kernel/register_doctor_codes.go -- doctorDiagnosticCodes -->
 
 ### VPP
-
-VPP works, but it is not supported in the first release.
 
 Routes with an SRv6 SID use VPP's SR policies. Ze creates one encapsulation
 policy for each service SID, under a deterministic local binding SID (BSID)

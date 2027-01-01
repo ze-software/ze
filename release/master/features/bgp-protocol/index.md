@@ -89,6 +89,32 @@ announcement with no Tunnel Encapsulation attribute is treat-as-withdraw
 <!-- source: internal/component/bgp/plugins/nlri/rtc/register.go -- RTC family registration -->
 <!-- source: internal/component/bgp/plugins/nlri/rtc/encode.go -- EncodeNLRIHex -->
 
+### L3VPN PE integration (`ipv4/mpls-vpn` and `ipv6/mpls-vpn`)
+
+Backbone peers in the `default` instance negotiate `ipv4/mpls-vpn` (`1/128`)
+and `ipv6/mpls-vpn` (`2/128`). Named customer VRFs bind to those tables with
+`route-distinguisher` and `route-target` (`ze_bgp` builds). The `route-target`
+block accepts `import`, `export`, ephemeral `both`, and `allow-ce` inside
+`network { instance <name> }`.
+<!-- source: internal/component/bgp/plugins/rib/yang/ze-rib.yang -- augment /network-instance:network/network-instance:instance -->
+
+Inside `bgp-rib`, one VRF-aware process allocates per-`(VRF, AF)` MPLS `OpPop`
+labels (`mplsfib.SourceL3VPN`). It installs them through
+`ze-plugin:mpls-fib-apply` before it originates VPN routes. Target VRF tables
+import only RT-matched routes (`vpnImportStore` keyed by `(rd, fam, pfx)`).
+Routes share `attrpool.Handle` values zero-copy and enforce RFC 4364 Section
+4.3.1 CE RT stripping or `allow-ce` filtering. Co-located VRFs exchange routes
+with no MPLS labels under RFC 4364 Section 4.3.6. Non-BGP VRFs use `locrib`
+in-process or `redistevents` and `routeinstall` forked, and `bgp-rib` and
+`sysrib` unmap `::ffff:a.b.c.d` next hops.
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_pe.go -- l3vpnPEController, vpnLocRIBInstance -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_export.go -- overrideEntryExtCommunities, sanitizeCEExtCommunities -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_import.go -- vpnImportStore, applyDefaultVPNBestSnapshot -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_label.go -- l3vpnLabelAllocator, EnsureVRFLabels -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_nonbgp.go -- ensureNonBGPVRF, applyNonBGPRouteBatch -->
+<!-- source: internal/component/sysrib/nhresolver.go -- unmapNextHop, ResolveWithTransport -->
+<!-- source: pkg/plugin/sdk/mplsfib.go -- ApplyMPLSEntries -->
+
 ### Capabilities
 
 | Capability | Code | RFC | Description |
@@ -100,7 +126,7 @@ announcement with no Tunnel Encapsulation attribute is treat-as-withdraw
 | ADD-PATH | 69 | RFC 7911 | Multiple paths per prefix |
 | Extended Message | 6 | RFC 8654 | Up to 65535 bytes: local advertisement permits receive, peer advertisement permits send; OPEN and KEEPALIVE are unchanged |
 | Extended Next Hop | 5 | RFC 8950 | IPv6 next-hop for IPv4 NLRI |
-| Graceful Restart | 64 | RFC 4724 | Session preservation across restarts (Restarting Speaker: R-bit from the restart marker kept beside the database, written by a planned restart or reboot) |
+| Graceful Restart | 64 | RFC 4724 | Session preservation across restarts (Restarting Speaker: after any restart, planned or not, the R-bit is set for each peer until its session is back; the restart marker kept beside the database remembers that BGP ran) |
 | Long-Lived GR | 71 | RFC 9494 | Extended stale route retention with LLGR_STALE community and depreference |
 | BGP Role | 9 | RFC 9234 | Peer relationship role |
 | Hostname | 73 | draft-walton-bgp-hostname-capability | FQDN capability |
@@ -276,13 +302,24 @@ every configured peer sends its own End-of-RIB marker, `establish-wait` expires
 with one or more peers established, or `max-delay` expires. A peer that never
 comes up cannot extend the wait past `max-delay`.
 
+After the markers or `max-delay`, Ze also waits until its routes are selected, so
+its own End-of-RIB follows them. That wait ends 30 seconds after the longest
+`max-delay` of all network instances at the latest, with a warning.
+`establish-wait` ends the hold without it.
+
 Ze waits for the marker rather than for Established, because Established says
 only that the neighbor answered. RFC 4724 Section 4.1 excludes two kinds of peer
 from that wait by name, and Ze excludes the same two: a peer that advertised no
 graceful-restart capability, which has promised no marker, and a peer whose
 capability carries the Restart State bit, which is deferring its own initial
-update. A dynamic-group member is held like every other peer and is never counted
-toward the release.
+update.
+
+A dynamic-group member is held like every other peer. Ze cannot know how many
+members will come, so `show bgp update-delay` counts the configured peers only.
+The route selection does wait for a member that is up, when that member has
+graceful restart and did not restart itself, until it has sent its End-of-RIB or
+its session ends. The advertisement follows the selection.
+<!-- source: internal/component/bgp/plugins/rib/selection_deferral.go -- onPeerNegotiated, evaluateReleasesLocked -->
 
 `show bgp update-delay` reports the hold: whether it is running, which condition
 ended it, and how many expected peers have converged.
@@ -291,22 +328,33 @@ The hold applies at startup alone. A reload validates a changed `update-delay`
 and Ze keeps the hold it already armed, or none: re-arming would withhold routes
 from a neighbor that already has them.
 
-An absent `max-delay`, or `max-delay 0`, is the default and holds nothing.
+When `max-delay` is not written, Ze holds after a restart of BGP for at most 120
+seconds, when a peer has graceful restart, and does not hold at its first start.
+`max-delay 0` holds nothing at any start. Each network instance has its own
+`update-delay`, its own hold and its own peers to wait for. After such a restart
+`establish-wait` does not end the hold: only the markers or the time limit do.
+
+Ze does not wait for a neighbor that `shutdown` keeps down, or for one that a
+reload removes. A network instance that a reload removes and adds again goes on
+with the rest of its hold.
 
 <!-- source: internal/component/bgp/reactor/update_delay.go -- updateDelayHold, Peer.startInitialRoutes -->
+<!-- source: internal/component/bgp/reactor/deferral_bound.go -- DeferralBound, deferAtStart -->
 <!-- source: internal/component/bgp/config/update_delay.go -- ParseUpdateDelay -->
 
-With `max-delay` set, `bgp-rib` also defers best-path selection per address
-family when Ze starts, as RFC 4724 Section 4.1 requires of a restarting
-speaker. A family is selected once every configured peer has negotiated and
+While the hold can run, `bgp-rib` also defers best-path selection per address
+family when Ze starts, for the same time at most, as RFC 4724 Section 4.1
+requires of a restarting speaker. A family is selected once every configured peer has negotiated and
 each one that advertised Graceful Restart without the Restart State bit has
-sent its End-of-RIB marker for that family, or once `max-delay` expires. A peer
+sent its End-of-RIB marker for that family, or once `max-delay` expires. The
+same marker is awaited from each other peer that is up with Graceful Restart and
+without that bit, such as a dynamic member, until its session ends. A peer
 that advertised no graceful-restart capability, and a peer whose capability
 carries the Restart State bit because it is restarting itself, are not waited
-for. The deferral is armed once per daemon start, and a reload does not arm it
-again.
+for. The deferral is armed once per start of BGP. A reload does not arm it again,
+and an instance that a reload removes and adds again goes on with what is left.
 
-<!-- source: internal/component/bgp/plugins/rib/selection_deferral.go -- selectionDeferral, onPeerNegotiated, evaluateReleasesLocked, parseSelectionDeferralConfig -->
+<!-- source: internal/component/bgp/plugins/rib/selection_deferral.go -- selectionDeferral, onPeerNegotiated, evaluateReleasesLocked, deferSelection -->
 
 ### Route aggregation (`bgp aggregate`)
 
@@ -379,9 +427,12 @@ suppressed for anyone.
 
 RFC 9494 stale-route handling is applied per destination on both normal
 forwarding and RIB readvertisement. An LLGR-capable peer receives the stale
-route unchanged. A non-LLGR eBGP peer receives a withdrawal. A non-LLGR iBGP
-peer receives the route with `NO_EXPORT` and `LOCAL_PREF=0`, allowing partial
-deployments to retain reachability without preferring stale information.
+route with LLGR_STALE. A non-LLGR peer, eBGP or iBGP, receives a withdrawal.
+`session { advertise-llgr-stale enable; }` on a peer or its group sends the route
+to a non-LLGR iBGP peer instead, with LLGR_STALE, `NO_EXPORT` and `LOCAL_PREF=0`,
+so that a partial deployment keeps reachability without preferring stale
+information. Ze refuses the setting on a peer configured as eBGP. A non-LLGR eBGP
+member of a listen range that has it still receives a withdrawal.
 This applies to a route at the LLGR stale level, one Ze marked LLGR stale or one
 received with LLGR_STALE from a neighbor Ze sent LLGR to, on every path that
 advertises it: live forwarding, RIB replay and route refresh, and the
@@ -394,6 +445,8 @@ route sent before the peer's export policy last changed, for a route the policy
 had withdrawn, and for a peer whose policy has no such member.
 
 <!-- source: internal/component/bgp/plugins/gr/gr_egress.go -- LLGREgressFilter -->
+<!-- source: internal/component/bgp/plugins/gr/gr_filter.go -- evaluateLLGREgress -->
+<!-- source: internal/component/bgp/plugins/gr/gr_advertise_stale.go -- enabledFor, refuseExternalAdvertiseStale -->
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- sendStaleReadvertise, sendStaleForwardWithoutOptedRail -->
 <!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- staleChainFor, staleChainForBatch, runStaleChainWithMeta -->
 
@@ -408,7 +461,7 @@ rail did not.
 
 | Rule | RFC | Behavior |
 |------|-----|----------|
-| LOCAL_PREF off an external session | 4271 Section 5.1.5 | Removed from every UPDATE toward an external peer, relayed UPDATEs included. Recorded after the export filter pass, so a filter that sets LOCAL_PREF does not override the prohibition. A session is internal when `LocalAS == PeerAS`. Ze names no confederation member-AS, so the RFC 3065 exception is never active. |
+| LOCAL_PREF off an external session | 4271 Section 5.1.5 | Removed from every UPDATE toward an external peer, relayed UPDATEs included. Recorded after the export filter pass, so a filter that sets LOCAL_PREF does not override the prohibition. A session is internal when the peer's AS is the local AS of the session or its RFC 7705 migration AS. Ze names no confederation member-AS, so the RFC 3065 exception is never active. |
 | LOCAL_PREF on an internal session | 4271 Section 5.1.5 | Present in every UPDATE toward an internal peer. A relayed route that arrives without LOCAL_PREF, such as one learned from an external peer, gets LOCAL_PREF 100, the value the announce rail writes. A received value, or one an export filter sets, is kept. |
 | IPv4 NLRI behind an IPv6 next hop needs Extended Next Hop | 8950 Section 4 | A relayed route whose MP_REACH_NLRI carries IPv4 or VPN-IPv4 NLRI with an IPv6 next hop is withheld from a peer that did not negotiate the Extended Next Hop pair for that AFI/SAFI, and logged. The next hop the export filter chain selects (built-in `next-hop:auto`/`next-hop:self`/`next-hop:unchanged`, `policy { statement }`, or a raw export override) is the one judged. Withdrawals in the same UPDATE still reach the peer. An announce with an explicit IPv6 next hop is refused for such a peer. |
 | A received MULTI_EXIT_DISC is not relayed | 4271 Section 5.1.4 | Removed when the value about to be written is the value that arrived. A metric an announce rail or an export filter sets is kept, because that is Ze originating one. A route-server client keeps the received metric (RFC 7947 Section 2.2.3). |
@@ -426,12 +479,12 @@ rail did not.
 | A 16-octet link-local next hop needs capability 77 | draft-ietf-idr-linklocal-capability Sections 2, 3 and 5 | The Link-Local-only form is sent only where the session negotiated the capability, and for IPv4 NLRI only where RFC 8950 Extended Next Hop Encoding was negotiated as well. A route whose next hop is link-local is left out of the announcement on any other session, and logged, rather than encoded in a form RFC 2545 Section 3 forbids. This holds for originated and forwarded routes alike, including export-chain `next-hop:self` (and route-origination `next-hop self`) on a session that runs over a link-local address. |
 | A malformed 32-octet next hop on a capability-77 session is withdrawn | draft-ietf-idr-linklocal-capability Section 6 | A received Next Hop field of 32 octets must be a Global (or `::`) followed by a Link-Local, or two Link-Locals. Any other pair makes the UPDATE treat-as-withdraw (RFC 7606 Section 7.3). Without the capability, only the length is judged |
 | A reflected link-local-only next hop stays on its own segment | draft-ietf-idr-linklocal-capability Section 4 | A route reflector withholds such a route from a client that shares no connected subnet with the original advertiser, and logs the suppression. A client the operator configured next-hop-self for receives it with this speaker's address instead, which is the other answer Section 4 allows. A link-local prefix is never read as evidence of a shared segment. |
-| No AS_SET or AS_CONFED_SET is advertised | 9774 Section 3 | Asked of the built body on every rail except raw injection, after the export chain: an UPDATE whose AS_PATH or AS4_PATH, in any occurrence, holds a set segment is written as the withdrawal of its prefixes instead, logged as a rate-limited warning that names the peer and the route count, and counted on `ze_bgp_as_set_withdrawn_total`. Proven against FRR by the interop scenario `bgp-rfc9774-as-set-frr`. |
+| No AS_SET or AS_CONFED_SET is advertised | 9774 Section 3 | Asked of the built body after the export chain, on every rail. Two sources are exempt: raw injection, and a route that a verified `ze exabgp plugin` process originates. For every other route, an UPDATE whose AS_PATH or AS4_PATH, in any occurrence, holds a set segment is written as the withdrawal of its prefixes instead, logged as a rate-limited warning that names the peer and the route count, and counted on `ze_bgp_as_set_withdrawn_total`. Proven against FRR by the interop scenario `bgp-rfc9774-as-set-frr`. |
 | A received AS_SET or AS_CONFED_SET is treat-as-withdraw | 9774 Section 3 | An UPDATE whose AS_PATH or AS4_PATH holds a set segment is handled as a withdrawal of its prefixes (RFC 7606), whatever the AS width, on every session except one whose `session as-set` the operator set to `accept` (default `withdraw`). The log line carries `RFC 9774 Section 3: AS_SET in AS_PATH`. Proven by `test/plugin/rfc9774-as-set-receive-treat-as-withdraw.ci` and by `bgp-rfc9774-as-set-frr`, where Ze's own RIB never holds the injected set route. |
 | A malformed OTC Attribute is treat-as-withdraw | 9234 Section 5 | An UPDATE whose Only to Customer (OTC) Attribute has a length other than 4 is handled as a withdrawal of its prefixes (RFC 7606). The check runs on every session and for every address family, also when the peer has no `role`. The log line carries `RFC 9234 Section 5: OTC length <n> is not 4`. |
 | A received route whose leftmost AS is not the peer's is treat-as-withdraw | 4271 Section 6.3, 7606 Section 7.2, 7947 Section 2.2.2.2 | On an eBGP session, an UPDATE whose AS_PATH does not start with an AS_SEQUENCE naming the peer's AS is handled as a withdrawal of its prefixes, logged as `AS_PATH first AS does not match the neighbor AS`. `session { enforce-first-as false; }` on a peer or group turns the check off (default `true`), and a session configured with `role { import rs-client; }` skips it. iBGP sessions never run it. Proven by `test/plugin/enforce-first-as-default-withdraws.ci` and `test/plugin/enforce-first-as-disabled-accepts.ci`. |
 | Non-transitive extended communities stay inside the AS | 4360 Section 6, 5701 Section 2, 7947 Section 2.2.4 | Every community whose T bit is set is removed from the EXTENDED_COMMUNITIES and IPv6 extended communities attributes sent to an eBGP peer, and an attribute left empty is omitted. iBGP peers receive them all. Three kinds are still sent: one the peer's export policy adds with `extended-community-add` (unless the received route already carried it), one on a route Ze originates (a static route or an API announcement), and one on a route relayed from a route-server client to another. Ze has no confederation setting, so a peer in another member AS counts as eBGP. |
-| Origin Validation State extended community (`0x43/0x00`) eBGP boundary | 8097 Section 2 | Dropped on receipt from an eBGP peer unless `session { accept-origin-validation-state true; }` is set (default `false`), and stripped on send to an eBGP peer unless `session { send-origin-validation-state true; }` is set (default `false`). iBGP sessions always accept and send the community. |
+| Origin Validation State extended community (`0x43/0x00`) eBGP boundary | 8097 Section 2 | Dropped on receipt from an eBGP peer unless `session { accept-origin-validation-state true; }` is set (default `false`), and stripped on send to an eBGP peer unless `session { send-origin-validation-state true; }` is set (default `false`). iBGP sessions accept and send the community without a setting. |
 | A modification that cannot be applied suppresses the route | none | The route is withheld from that destination rather than forwarded unmodified. Counted on `ze_bgp_update_modify_failed_total{reason}`. |
 
 <!-- source: internal/component/bgp/reactor/forward_local_pref.go -- localPrefAllowedTo, applyFactsLocalPref -->

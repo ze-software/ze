@@ -671,12 +671,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go#L53" title="internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go" target="_blank" rel="noopener"><code>TestRFC9136IPPrefixRouteNeverSentWithAnotherLength</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go#L71" title="internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go" target="_blank" rel="noopener"><code>TestRFC9136IPPrefixRouteReceivedWithAnotherLengthIsRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L205" title="internal/component/bgp/plugins/nlri/evpn/types_test.go" target="_blank" rel="noopener"><code>TestEVPNType5InvalidLength</code></a></td>
@@ -686,7 +686,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go#L22" title="internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go" target="_blank" rel="noopener"><code>TestRFC9136IPPrefixRouteSentWithLength34Or58</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/types_test.go#L142" title="internal/component/bgp/plugins/nlri/evpn/types_test.go" target="_blank" rel="noopener"><code>TestEVPNType5IPv4</code></a></td>
@@ -738,7 +738,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc9136-3.1-4"><code>RFC9136-3.1-4</code></a></h3>
 <p>* The Ethernet Segment Identifier MUST be a non-zero 10-octet identifier if the ESI is used as an Overlay Index (see the definition of &#34;Overlay Index&#34; in Section 3.2). It MUST be all bytes zero otherwise. (§3.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/cmd/update/update_text_evpn.go::parseEVPNSection moved. Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 9136 Section 3.1: &#34;The Ethernet Segment Identifier MUST be a non-zero 10-octet identifier if the ESI is used as an Overlay Index ... It MUST be all bytes zero otherwise.&#34; Stale only because 34a0d0d3b2 extracted the route-type switch of encode.go::parseL2VPNArgs into routeTypeName (same spellings, same error); the overlay-index parsing, checkOverlayIndex (the only gate before newEVPNType5), l2vpnRouteToEVPNParams, parseEVPNSection and buildEVPNFromParams are unchanged. Tagged carriers byte-identical: TestRFC9136OverlayIndexESINonZeroOnlyAsIndex and TestRFC9136OverlayIndexESIRefusedOtherwise still pin both clauses. Verdict remains enforced; producer guard keys retained.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against committed HEAD for RFC 9136 Section 3.1: &#34;The Ethernet Segment Identifier MUST be a non-zero 10-octet identifier if the ESI is used as an Overlay Index (see the definition of \&#34;Overlay Index\&#34; in Section 3.2). It MUST be all bytes zero otherwise.&#34; Commit 19522b471a changed parseEVPNSection only to thread accum.PathID and accum.HasPathID into encodeViaRegistry for RFC 7911; kwESI, kwGateway, and kwOverlayIndex parsing and forwarding into buildEVPNFromParams and checkOverlayIndex are unchanged. All 4 positive cases in TestRFC9136OverlayIndexESINonZeroOnlyAsIndex pin exact 10-octet non-zero ESI for overlay-index esi and all-zero ESI otherwise, and all 4 negative cases in TestRFC9136OverlayIndexESIRefusedOtherwise isolate and refuse mismatches.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -746,12 +746,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc9136_overlay_index_test.go#L83" title="internal/component/bgp/plugins/nlri/evpn/rfc9136_overlay_index_test.go" target="_blank" rel="noopener"><code>TestRFC9136OverlayIndexESIRefusedOtherwise</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc9136_overlay_index_test.go#L44" title="internal/component/bgp/plugins/nlri/evpn/rfc9136_overlay_index_test.go" target="_blank" rel="noopener"><code>TestRFC9136OverlayIndexESINonZeroOnlyAsIndex</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -783,7 +783,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc9136-3.1-6"><code>RFC9136-3.1-6</code></a></h3>
 <p>The GW IP field MUST be all bytes zero if it is not used as an Overlay Index. (S3.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/cmd/update/update_text_evpn.go::parseEVPNSection moved. Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 9136 Section 3.1: &#34;The GW IP field MUST be all bytes zero if it is not used as an Overlay Index.&#34; Same producer change as RFC9136-3.1-4: 34a0d0d3b2 only extracted parseL2VPNArgs&#39;s route-type switch into routeTypeName; GW IP handling and checkOverlayIndex are unchanged. Tagged carriers byte-identical: GW 00000000 pinned under none and esi, gateway 10.1.2.1 refused under esi, none and no keyword. Verdict remains enforced; producer guard keys retained.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against committed HEAD for RFC 9136 Section 3.1: &#34;The GW IP field MUST be all bytes zero if it is not used as an Overlay Index.&#34; Commit 19522b471a changed parseEVPNSection only to forward accum.PathID and accum.HasPathID to encodeViaRegistry; gateway and overlay-index handling in parseEVPNSection, l2vpnRouteToEVPNParams, parseL2VPNArgs, buildEVPNFromParams, and checkOverlayIndex is unchanged. TestRFC9136OverlayIndexESINonZeroOnlyAsIndex pins all-zero GW IP bytes (00000000) when overlay-index is none, esi, or omitted, and TestRFC9136OverlayIndexESIRefusedOtherwise isolates and refuses non-zero gateway under esi, none, and omitted overlay-index.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -791,12 +791,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc9136_overlay_index_test.go#L95" title="internal/component/bgp/plugins/nlri/evpn/rfc9136_overlay_index_test.go" target="_blank" rel="noopener"><code>TestRFC9136OverlayIndexESIRefusedOtherwise</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/evpn/rfc9136_overlay_index_test.go#L50" title="internal/component/bgp/plugins/nlri/evpn/rfc9136_overlay_index_test.go" target="_blank" rel="noopener"><code>TestRFC9136OverlayIndexESINonZeroOnlyAsIndex</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1065,7 +1065,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 18:20 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 18:20 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

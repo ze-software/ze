@@ -235,10 +235,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8669UnknownTLVPropagatedAcrossANextHopChange`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go#L142) | unit/verify | revert, verified |
+| negative | [`TestRFC8669UnknownTLVPropagatedAcrossANextHopChange`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go#L142) | unit/verify | mutant, verified |
 | positive | [`TestRFC8669UnknownTLVIsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_test.go#L80) | unit/verify | not verified |
-| positive | [`TestClearTransmittedLabelIndexOnlyOnLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_family_test.go#L24) | unit/verify | revert, verified |
-| positive | [`TestRFC8669UnknownTLVPropagatedAcrossANextHopChange`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go#L141) | unit/verify | revert, verified |
+| positive | [`TestClearTransmittedLabelIndexOnlyOnLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_family_test.go#L24) | unit/verify | mutant, verified |
+| positive | [`TestRFC8669UnknownTLVPropagatedAcrossANextHopChange`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_nexthop_change_defect_test.go#L141) | unit/verify | mutant, verified |
 | positive | [`prefixsid-malformed-receive.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/prefixsid-malformed-receive.ci#L7) | functional/verify | revert, verified |
 
 ### [`RFC8669-3.1-1`](#rfc8669-3.1-1)
@@ -257,10 +257,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC8669LabelIndexAnyLengthIgnoredOffLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_tlv_length_test.go#L148) | unit/verify | revert, verified |
+| positive | [`TestRFC8669LabelIndexAnyLengthIgnoredOffLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_tlv_length_test.go#L148) | unit/verify | mutant, verified |
 | positive | [`TestRFC8669LabelIndexIgnoredOnNonLabeledUnicastFamily`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc8669_test.go#L98) | unit/verify | not verified |
-| positive | [`TestClearTransmittedLabelIndexOnlyOnLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_family_test.go#L25) | unit/verify | revert, verified |
-| positive | [`TestParsePrefixSIDAcceptsOffFamilyLabelIndexLength`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc8669_prefixsid_family_test.go#L19) | unit/verify | revert, verified |
+| positive | [`TestClearTransmittedLabelIndexOnlyOnLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_family_test.go#L25) | unit/verify | mutant, verified |
+| positive | [`TestParsePrefixSIDAcceptsOffFamilyLabelIndexLength`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc8669_prefixsid_family_test.go#L19) | unit/verify | mutant, verified |
 | positive | [`prefixsid-malformed-receive.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/prefixsid-malformed-receive.ci#L6) | functional/verify | revert, verified |
 
 ### [`RFC8669-3.1-3`](#rfc8669-3.1-3)
@@ -272,9 +272,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8669LabelIndexTransmissionClearsReservedAndFlags`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go#L22) | unit/verify | mutant, verified |
-| positive | [`TestRFC8669LabelIndexTLVReservedAndFlagsClearOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc8669_test.go#L30) | unit/verify | revert, verified |
-| positive | [`TestRFC8669SRGBFormLabelIndexReservedAndFlagsClearOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc8669_test.go#L89) | unit/verify | revert, verified |
-| positive | [`TestClearTransmittedLabelIndexOnlyOnLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_family_test.go#L22) | unit/verify | revert, verified |
+| positive | [`TestRFC8669LabelIndexTLVReservedAndFlagsClearOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc8669_test.go#L30) | unit/verify | mutant, verified |
+| positive | [`TestRFC8669SRGBFormLabelIndexReservedAndFlagsClearOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc8669_test.go#L89) | unit/verify | mutant, verified |
+| positive | [`TestClearTransmittedLabelIndexOnlyOnLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_family_test.go#L22) | unit/verify | mutant, verified |
 | positive | [`TestRFC8669LabelIndexTransmissionClearsReservedAndFlags`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go#L21) | unit/verify | mutant, verified |
 
 ### [`RFC8669-3.1-4`](#rfc8669-3.1-4)
@@ -285,9 +285,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Tran
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8669ReservedAndFlagsClearOnTransmissionIgnoredOnReception`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_reserved_flags_test.go#L44) | unit/verify | revert, verified |
+| negative | [`TestRFC8669ReservedAndFlagsClearOnTransmissionIgnoredOnReception`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_reserved_flags_test.go#L44) | unit/verify | mutant, verified |
 | negative | [`TestRFC8669LabelIndexNonZeroReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_test.go#L114) | unit/verify | not verified |
-| positive | [`TestRFC8669ReservedAndFlagsClearOnTransmissionIgnoredOnReception`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_reserved_flags_test.go#L42) | unit/verify | revert, verified |
+| positive | [`TestRFC8669ReservedAndFlagsClearOnTransmissionIgnoredOnReception`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_reserved_flags_test.go#L42) | unit/verify | mutant, verified |
 | positive | [`TestRFC8669LabelIndexReservedAndFlagsZeroAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_test.go#L96) | unit/verify | not verified |
 
 ### [`RFC8669-3.1-5`](#rfc8669-3.1-5)
@@ -299,9 +299,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8669LabelIndexTransmissionClearsReservedAndFlags`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go#L24) | unit/verify | mutant, verified |
-| positive | [`TestRFC8669LabelIndexTLVReservedAndFlagsClearOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc8669_test.go#L31) | unit/verify | revert, verified |
-| positive | [`TestRFC8669SRGBFormLabelIndexReservedAndFlagsClearOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc8669_test.go#L90) | unit/verify | revert, verified |
-| positive | [`TestClearTransmittedLabelIndexOnlyOnLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_family_test.go#L23) | unit/verify | revert, verified |
+| positive | [`TestRFC8669LabelIndexTLVReservedAndFlagsClearOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc8669_test.go#L31) | unit/verify | mutant, verified |
+| positive | [`TestRFC8669SRGBFormLabelIndexReservedAndFlagsClearOnTransmission`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc8669_test.go#L90) | unit/verify | mutant, verified |
+| positive | [`TestClearTransmittedLabelIndexOnlyOnLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_family_test.go#L23) | unit/verify | mutant, verified |
 | positive | [`TestRFC8669LabelIndexTransmissionClearsReservedAndFlags`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_label_index_transmit_test.go#L23) | unit/verify | mutant, verified |
 
 ### [`RFC8669-3.1-6`](#rfc8669-3.1-6)
@@ -312,9 +312,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Same
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8669ReservedAndFlagsClearOnTransmissionIgnoredOnReception`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_reserved_flags_test.go#L49) | unit/verify | revert, verified |
+| negative | [`TestRFC8669ReservedAndFlagsClearOnTransmissionIgnoredOnReception`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_reserved_flags_test.go#L49) | unit/verify | mutant, verified |
 | negative | [`TestRFC8669LabelIndexNonZeroFlagsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_test.go#L127) | unit/verify | not verified |
-| positive | [`TestRFC8669ReservedAndFlagsClearOnTransmissionIgnoredOnReception`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_reserved_flags_test.go#L47) | unit/verify | revert, verified |
+| positive | [`TestRFC8669ReservedAndFlagsClearOnTransmissionIgnoredOnReception`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_reserved_flags_test.go#L47) | unit/verify | mutant, verified |
 | positive | [`TestRFC8669LabelIndexReservedAndFlagsZeroAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_test.go#L97) | unit/verify | not verified |
 
 ### [`RFC8669-3.2-1`](#rfc8669-3.2-1)
@@ -335,9 +335,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Same
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8669ReservedAndFlagsClearOnTransmissionIgnoredOnReception`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_reserved_flags_test.go#L54) | unit/verify | revert, verified |
+| negative | [`TestRFC8669ReservedAndFlagsClearOnTransmissionIgnoredOnReception`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_reserved_flags_test.go#L54) | unit/verify | mutant, verified |
 | negative | [`TestRFC8669SRGBNonZeroFlagsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_test.go#L151) | unit/verify | not verified |
-| positive | [`TestRFC8669ReservedAndFlagsClearOnTransmissionIgnoredOnReception`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_reserved_flags_test.go#L52) | unit/verify | revert, verified |
+| positive | [`TestRFC8669ReservedAndFlagsClearOnTransmissionIgnoredOnReception`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_reserved_flags_test.go#L52) | unit/verify | mutant, verified |
 | positive | [`TestRFC8669SRGBFlagsZeroAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_test.go#L140) | unit/verify | not verified |
 
 ### [`RFC8669-3.2-3`](#rfc8669-3.2-3)
@@ -358,9 +358,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC8669SRGBAnyLengthIgnoredOffLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_tlv_length_test.go#L161) | unit/verify | revert, verified |
+| positive | [`TestRFC8669SRGBAnyLengthIgnoredOffLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_tlv_length_test.go#L161) | unit/verify | mutant, verified |
 | positive | [`TestRFC8669SRGBIgnoredOnNonLabeledUnicastFamily`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc8669_test.go#L125) | unit/verify | not verified |
-| positive | [`TestParsePrefixSIDAcceptsOffFamilyLabelIndexLength`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc8669_prefixsid_family_test.go#L20) | unit/verify | revert, verified |
+| positive | [`TestParsePrefixSIDAcceptsOffFamilyLabelIndexLength`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc8669_prefixsid_family_test.go#L20) | unit/verify | mutant, verified |
 
 ### [`RFC8669-4-1`](#rfc8669-4-1)
 
@@ -383,8 +383,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8669NoLabelIndexInvalidOnLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_tlv_length_test.go#L170) | unit/verify | revert, verified |
-| positive | [`TestRFC8669ConformingTLVLengthsAcceptedOnLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_tlv_length_test.go#L127) | unit/verify | revert, verified |
+| negative | [`TestRFC8669NoLabelIndexInvalidOnLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_tlv_length_test.go#L170) | unit/verify | mutant, verified |
+| positive | [`TestRFC8669ConformingTLVLengthsAcceptedOnLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_tlv_length_test.go#L127) | unit/verify | mutant, verified |
 
 ### [`RFC8669-4.1-2`](#rfc8669-4.1-2)
 
@@ -394,9 +394,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8669NoLabelIndexInvalidOnLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_tlv_length_test.go#L171) | unit/verify | revert, verified |
+| negative | [`TestRFC8669NoLabelIndexInvalidOnLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_tlv_length_test.go#L171) | unit/verify | mutant, verified |
 | negative | [`prefixsid-malformed-receive.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/prefixsid-malformed-receive.ci#L5) | functional/verify | revert, verified |
-| positive | [`TestRFC8669NoLabelIndexInvalidOnLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_tlv_length_test.go#L172) | unit/verify | revert, verified |
+| positive | [`TestRFC8669NoLabelIndexInvalidOnLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_tlv_length_test.go#L172) | unit/verify | mutant, verified |
 
 ### [`RFC8669-4.1-3`](#rfc8669-4.1-3)
 
@@ -464,16 +464,16 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAnnounceRailKeepsPrefixSIDInsideTheSRDomain`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_forward_prefix_sid_announce_rail_test.go#L46) | unit/verify | revert, verified |
-| negative | [`TestStaleReadvertiseKeepsPrefixSIDInsideTheSRDomain`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_forward_prefix_sid_readvertise_rail_test.go#L161) | unit/verify | revert, verified |
-| negative | [`TestPrefixSIDEgressBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_forward_prefix_sid_test.go#L170) | unit/verify | revert, verified |
-| negative | [`TestPrefixSIDOriginationBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_forward_prefix_sid_test.go#L303) | unit/verify | revert, verified |
+| negative | [`TestAnnounceRailKeepsPrefixSIDInsideTheSRDomain`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_forward_prefix_sid_announce_rail_test.go#L46) | unit/verify | mutant, verified |
+| negative | [`TestStaleReadvertiseKeepsPrefixSIDInsideTheSRDomain`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_forward_prefix_sid_readvertise_rail_test.go#L161) | unit/verify | mutant, verified |
+| negative | [`TestPrefixSIDEgressBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_forward_prefix_sid_test.go#L170) | unit/verify | mutant, verified |
+| negative | [`TestPrefixSIDOriginationBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_forward_prefix_sid_test.go#L303) | unit/verify | mutant, verified |
 | negative | [`prefixsid-announce-rail-boundary.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/prefixsid-announce-rail-boundary.ci#L4) | functional/verify | revert, verified |
 | negative | [`prefixsid-ebgp-egress-boundary.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/prefixsid-ebgp-egress-boundary.ci#L4) | functional/verify | revert, verified |
-| positive | [`TestAnnounceRailKeepsPrefixSIDInsideTheSRDomain`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_forward_prefix_sid_announce_rail_test.go#L49) | unit/verify | revert, verified |
-| positive | [`TestStaleReadvertiseKeepsPrefixSIDInsideTheSRDomain`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_forward_prefix_sid_readvertise_rail_test.go#L164) | unit/verify | revert, verified |
-| positive | [`TestPrefixSIDEgressBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_forward_prefix_sid_test.go#L169) | unit/verify | revert, verified |
-| positive | [`TestPrefixSIDOriginationBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_forward_prefix_sid_test.go#L302) | unit/verify | revert, verified |
+| positive | [`TestAnnounceRailKeepsPrefixSIDInsideTheSRDomain`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_forward_prefix_sid_announce_rail_test.go#L49) | unit/verify | mutant, verified |
+| positive | [`TestStaleReadvertiseKeepsPrefixSIDInsideTheSRDomain`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_forward_prefix_sid_readvertise_rail_test.go#L164) | unit/verify | mutant, verified |
+| positive | [`TestPrefixSIDEgressBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_forward_prefix_sid_test.go#L169) | unit/verify | mutant, verified |
+| positive | [`TestPrefixSIDOriginationBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_forward_prefix_sid_test.go#L302) | unit/verify | mutant, verified |
 | positive | [`prefixsid-announce-rail-boundary.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/prefixsid-announce-rail-boundary.ci#L7) | functional/verify | revert, verified |
 | positive | [`prefixsid-ebgp-egress-boundary.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/prefixsid-ebgp-egress-boundary.ci#L7) | functional/verify | revert, verified |
 
@@ -487,12 +487,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 |---|---|---|---|
 | negative | [`TestRFC8669MalformedAttributeDiscardedAndNotAdvertised`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_test.go#L208) | unit/verify | not verified |
 | negative | [`TestRFC8669TrailingBytesDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_test.go#L238) | unit/verify | not verified |
-| negative | [`TestRFC8669EmptyAttributeMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_tlv_length_test.go#L185) | unit/verify | revert, verified |
-| negative | [`TestRFC8669LabelIndexLengthMalformedOnLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_tlv_length_test.go#L96) | unit/verify | revert, verified |
-| negative | [`TestRFC8669SRGBLengthMalformedOnLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_tlv_length_test.go#L112) | unit/verify | revert, verified |
+| negative | [`TestRFC8669EmptyAttributeMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_tlv_length_test.go#L185) | unit/verify | mutant, verified |
+| negative | [`TestRFC8669LabelIndexLengthMalformedOnLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_tlv_length_test.go#L96) | unit/verify | mutant, verified |
+| negative | [`TestRFC8669SRGBLengthMalformedOnLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_tlv_length_test.go#L112) | unit/verify | mutant, verified |
 | negative | [`prefixsid-malformed-receive.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/prefixsid-malformed-receive.ci#L4) | functional/verify | revert, verified |
 | positive | [`TestRFC8669WellFormedAttributeAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_test.go#L187) | unit/verify | not verified |
-| positive | [`TestRFC8669ConformingTLVLengthsAcceptedOnLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_tlv_length_test.go#L126) | unit/verify | revert, verified |
+| positive | [`TestRFC8669ConformingTLVLengthsAcceptedOnLabeledUnicast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8669_tlv_length_test.go#L126) | unit/verify | mutant, verified |
 
 ### [`RFC8669-6-2`](#rfc8669-6-2)
 
@@ -511,9 +511,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8669DuplicateRecognizedTLVCannotOverrideFirst`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc8669_test.go#L165) | unit/verify | not verified |
-| negative | [`TestRFC8669SingleOccurrencePrefixSIDKeptWhole`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_duplicate_tlv_test.go#L197) | unit/verify | revert, verified |
+| negative | [`TestRFC8669SingleOccurrencePrefixSIDKeptWhole`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_duplicate_tlv_test.go#L197) | unit/verify | mutant, verified |
 | positive | [`TestRFC8669DuplicateRecognizedTLVFirstWins`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/pool/rfc8669_test.go#L149) | unit/verify | not verified |
-| positive | [`TestRFC8669DuplicateServiceTLVDiscardedOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_duplicate_tlv_test.go#L132) | unit/verify | revert, verified |
+| positive | [`TestRFC8669DuplicateServiceTLVDiscardedOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_duplicate_tlv_test.go#L132) | unit/verify | mutant, verified |
 | positive | [`prefixsid-duplicate-tlv-relay.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/prefixsid-duplicate-tlv-relay.ci#L4) | functional/verify | revert, verified |
 
 ### [`RFC8669-4-2`](#rfc8669-4-2)
@@ -525,7 +525,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8669EBGPAcceptedPrefixSIDNoErrorLog`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_error_log_test.go#L255) | unit/verify | mutant, verified |
-| positive | [`TestRFC8669EBGPBoundaryDiscardLoggedAtDefaultLevel`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_error_log_test.go#L214) | unit/verify | revert, verified |
+| positive | [`TestRFC8669EBGPBoundaryDiscardLoggedAtDefaultLevel`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_error_log_test.go#L214) | unit/verify | mutant, verified |
 | positive | [`TestRFC8669PrefixSIDDiscardBesideAnotherLogsBoth`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_error_log_test.go#L111) | unit/verify | mutant, verified |
 
 ### [`RFC8669-6-4`](#rfc8669-6-4)
@@ -536,11 +536,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8669CleanPrefixSIDNoDiscardDiagnostic`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_discard_diagnostics_test.go#L94) | unit/verify | revert, verified |
+| negative | [`TestRFC8669CleanPrefixSIDNoDiscardDiagnostic`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_discard_diagnostics_test.go#L94) | unit/verify | mutant, verified |
 | negative | [`TestRFC8669CleanPrefixSIDNoErrorLog`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_error_log_test.go#L237) | unit/verify | mutant, verified |
-| positive | [`TestRFC8669MalformedPrefixSIDDiscardDiagnostic`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_discard_diagnostics_test.go#L28) | unit/verify | revert, verified |
+| positive | [`TestRFC8669MalformedPrefixSIDDiscardDiagnostic`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_discard_diagnostics_test.go#L28) | unit/verify | mutant, verified |
 | positive | [`TestRFC8669PrefixSIDDiscardBesideAnotherLogsBoth`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_error_log_test.go#L110) | unit/verify | mutant, verified |
-| positive | [`TestRFC8669PrefixSIDDiscardLoggedAtDefaultLevel`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_error_log_test.go#L62) | unit/verify | revert, verified |
+| positive | [`TestRFC8669PrefixSIDDiscardLoggedAtDefaultLevel`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_error_log_test.go#L62) | unit/verify | mutant, verified |
 
 ### [`RFC8669-4.1-15`](#rfc8669-4.1-15)
 
@@ -552,7 +552,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 |---|---|---|---|
 | negative | [`TestRFC8669CleanPrefixSIDNoErrorLog`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_error_log_test.go#L238) | unit/verify | mutant, verified |
 | positive | [`TestRFC8669InvalidPrefixSIDDiscardBesideAnotherLogsBoth`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_error_log_test.go#L159) | unit/verify | mutant, verified |
-| positive | [`TestRFC8669InvalidPrefixSIDLoggedAtDefaultLevel`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_error_log_test.go#L194) | unit/verify | revert, verified |
+| positive | [`TestRFC8669InvalidPrefixSIDLoggedAtDefaultLevel`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8669_error_log_test.go#L194) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

@@ -175,8 +175,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5701IPv6ExtCommunityFlags`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc5701_ipv6_extcommunity_test.go#L19) | unit/verify | revert, verified |
-| positive | [`TestRFC5701IPv6ExtCommunityFlags`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc5701_ipv6_extcommunity_test.go#L14) | unit/verify | revert, verified |
+| negative | [`TestRFC5701IPv6ExtCommunityFlags`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc5701_ipv6_extcommunity_test.go#L19) | unit/verify | mutant, verified |
+| positive | [`TestRFC5701IPv6ExtCommunityFlags`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc5701_ipv6_extcommunity_test.go#L14) | unit/verify | mutant, verified |
 
 ### [`RFC5701-2-2`](#rfc5701-2-2)
 
@@ -186,8 +186,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5701IPv6ExtCommunityTwentyOctets`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc5701_ipv6_extcommunity_test.go#L50) | unit/verify | revert, verified |
-| positive | [`TestRFC5701IPv6ExtCommunityTwentyOctets`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc5701_ipv6_extcommunity_test.go#L46) | unit/verify | revert, verified |
+| negative | [`TestRFC5701IPv6ExtCommunityTwentyOctets`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc5701_ipv6_extcommunity_test.go#L50) | unit/verify | mutant, verified |
+| positive | [`TestRFC5701IPv6ExtCommunityTwentyOctets`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc5701_ipv6_extcommunity_test.go#L46) | unit/verify | mutant, verified |
 
 ### [`RFC5701-2-3`](#rfc5701-2-3)
 
@@ -197,8 +197,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. The 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5701IPv6ExtCommunityLengthMultipleOf20`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc5701_ipv6_extcommunity_test.go#L83) | unit/verify | revert, verified |
-| positive | [`TestRFC5701IPv6ExtCommunityLengthMultipleOf20`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc5701_ipv6_extcommunity_test.go#L80) | unit/verify | revert, verified |
+| negative | [`TestRFC5701IPv6ExtCommunityLengthMultipleOf20`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc5701_ipv6_extcommunity_test.go#L83) | unit/verify | mutant, verified |
+| positive | [`TestRFC5701IPv6ExtCommunityLengthMultipleOf20`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc5701_ipv6_extcommunity_test.go#L80) | unit/verify | mutant, verified |
 
 ### [`RFC5701-4-1`](#rfc5701-4-1)
 
@@ -208,8 +208,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5701MalformedIPv6ExtCommunity`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc5701_malformed_test.go#L30) | unit/verify | revert, verified |
-| positive | [`TestRFC5701MalformedIPv6ExtCommunity`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc5701_malformed_test.go#L27) | unit/verify | revert, verified |
+| negative | [`TestRFC5701MalformedIPv6ExtCommunity`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc5701_malformed_test.go#L30) | unit/verify | mutant, verified |
+| positive | [`TestRFC5701MalformedIPv6ExtCommunity`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc5701_malformed_test.go#L27) | unit/verify | mutant, verified |
 
 ### [`RFC5701-2-4`](#rfc5701-2-4)
 

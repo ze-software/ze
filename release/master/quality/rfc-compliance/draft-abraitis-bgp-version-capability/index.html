@@ -134,6 +134,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 11 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 11 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
 <article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>21</strong><b>21 of 22 tests linked to requirements, 1 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Audit verdicts</span><strong>11</strong><b>of 11 mandatory requirements reviewed</b><p>0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -201,7 +202,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
 </tr>
 <tr><td>Audit verdicts</td>
-<td><span class="rfc-swatch rfc-warn"></span> warn</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
 <td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
 </tr>
 <tr><td>Mandatory requirements (MUST level)</td>
@@ -577,12 +578,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go#L37" title="internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go" target="_blank" rel="noopener"><code>TestSoftverConfigOptionDisables</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go#L27" title="internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go" target="_blank" rel="noopener"><code>TestSoftverConfigOptionEnables</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -597,12 +598,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go#L55" title="internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go" target="_blank" rel="noopener"><code>TestSoftverDefaultIsNotABlanketRefusal</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go#L46" title="internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go" target="_blank" rel="noopener"><code>TestSoftverDefaultsToDisabled</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -617,12 +618,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go#L77" title="internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go" target="_blank" rel="noopener"><code>TestSoftverZeroCapabilityLengthIsRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go#L65" title="internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go" target="_blank" rel="noopener"><code>TestSoftverCapabilityLengthIsGreaterThanZero</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -637,12 +638,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go#L96" title="internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go" target="_blank" rel="noopener"><code>TestSoftverWellFormedValueIsNotAnEncodingError</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go#L87" title="internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go" target="_blank" rel="noopener"><code>TestSoftverZeroValueIsAnEncodingError</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -657,12 +658,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go#L125" title="internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go" target="_blank" rel="noopener"><code>TestSoftverWellFormedCapabilityIsNotIgnored</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go#L106" title="internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go" target="_blank" rel="noopener"><code>TestSoftverZeroValueCapabilityIsIgnored</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -677,12 +678,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go#L151" title="internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go" target="_blank" rel="noopener"><code>TestSoftverNonUTF8VersionFieldIsRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go#L140" title="internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go" target="_blank" rel="noopener"><code>TestSoftverVersionFieldIsUTF8</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -697,12 +698,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go#L178" title="internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go" target="_blank" rel="noopener"><code>TestSoftverValidMultiByteUTF8IsInterpreted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go#L162" title="internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go" target="_blank" rel="noopener"><code>TestSoftverInvalidUTF8IsNotInterpreted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -722,7 +723,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go#L211" title="internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go" target="_blank" rel="noopener"><code>TestSoftverProductIdentifierCarriesNothingNonessential</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -737,19 +738,19 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/draft_abraitis_bgp_version_capability_softver_test.go#L66" title="internal/component/bgp/message/draft_abraitis_bgp_version_capability_softver_test.go" target="_blank" rel="noopener"><code>TestSoftwareVersionCapabilityKeepsClassicFormUnderTheCeiling</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/draft_abraitis_bgp_version_capability_softver_test.go#L44" title="internal/component/bgp/message/draft_abraitis_bgp_version_capability_softver_test.go" target="_blank" rel="noopener"><code>TestSoftwareVersionCapabilityUsesExtendedOptionalParameters</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#draft-abraitis-bgp-version-capability-4-1"><code>DRAFT-ABRAITIS-BGP-VERSION-CAPABILITY-4-1</code></a></h3>
 <p>The Software Version Capability MUST only be used for displaying the version of a BGP speaker&#39;s router daemon to make troubleshooting easier. (§4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/core/bgp/capability/negotiated.go::CheckRefusedCodes, internal/core/bgp/capability/negotiated.go::Negotiate, internal/core/bgp/capability/negotiated.go::PeerAdvertised moved. Independent rejudgment 2026-11-24 against draft-abraitis-bgp-version-capability Section 4 (rfc/drafts/draft-abraitis-bgp-version-capability.txt): &#34;The Software Version Capability MUST only be used for displaying the version of a BGP speaker&#39;s router daemon to make troubleshooting easier.&#34; Verified changes since 592470ea24: capability.go removed unused ConfigProvider/ConfigValues without touching parseCapability; negotiated.go (34227d6869) added PeerFQDN (code 73) in Negotiate without affecting code 75 handling. Both tagged tests are unchanged: TestSoftwareVersionCapabilityIsRecordedForDisplay (positive) asserts parseCapability(75, value) yields *Unknown with exact bytes and Negotiate sets PeerAdvertised(75); TestSoftwareVersionCapabilityDecidesNothing (negative) isolates code 75 between two Multiprotocol capabilities and asserts Families with order, Identity, Encoding, Session, all session flags, exact peerCodes gaining only code 75, and full Negotiated struct equality (including PeerFQDN) with peerCodes cleared. Verdict stands: enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudgment against draft-abraitis-bgp-version-capability Section 4 (&#39;The Software Version Capability MUST only be used for displaying the version of a BGP speaker&#39;s router daemon to make troubleshooting easier.&#39;). Read standards/rfc/drafts/draft-abraitis-bgp-version-capability.txt Sections 1, 3, and 4, short summary, both tagged tests, and committed HEAD (19522b471a). In HEAD, Negotiate added localCodes and an IsIgnored skip (IsIgnored is false for code 75 Unknown), and PeerAdvertised and CheckRefusedCodes updated only doc comments for IsIgnored. Ze declines the receive half per Section 3 and softver treats refuse/require as disable/enable, so code 75 stays an unrecognized *Unknown on the session path (decoded only via CLI/operator tools). Both tagged tests are unchanged: TestSoftwareVersionCapabilityIsRecordedForDisplay asserts parseCapability(75, value) yields *Unknown with exact bytes and Negotiate sets PeerAdvertised(75), and TestSoftwareVersionCapabilityDecidesNothing isolates code 75 between two Multiprotocol capabilities and verifies Families order, Identity, Encoding, Session, flags, Mismatches, and full Negotiated equality with peerCodes cleared.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -762,7 +763,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/draft_abraitis_bgp_version_capability_softver_test.go#L84" title="internal/core/bgp/capability/draft_abraitis_bgp_version_capability_softver_test.go" target="_blank" rel="noopener"><code>TestSoftwareVersionCapabilityIsRecordedForDisplay</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -777,12 +778,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go#L252" title="internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go" target="_blank" rel="noopener"><code>TestSoftverNotAdvertisedWithoutExplicitConfiguration</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go#L241" title="internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go" target="_blank" rel="noopener"><code>TestSoftverAdvertisedOnlyAfterExplicitConfiguration</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -961,7 +962,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

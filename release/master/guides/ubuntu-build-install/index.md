@@ -121,8 +121,14 @@ commands, which install the default build.
 Build an installable archive from the checkout, then extract it at `/`. It holds
 the launcher `/usr/local/bin/ze` and this version's directory under
 `/usr/local/lib/ze/`. The output directory must not exist yet. The command
-builds both architectures, and the second command picks yours.
+builds both architectures, and the second command picks yours. Each one carries
+Ze's own VPP, which the first run downloads (about 55 MB with its sources).
+VPP needs Linux 6.9 or later. The first kernel of Ubuntu 24.04 is 6.8, so there Ze
+forwards with the Linux kernel only until you install a newer one
+([VPP prerequisites](../vpp/index.md#system-prerequisites)).
 <!-- source: internal/le/build/preview/preview.go -- prepare -->
+<!-- source: internal/le/build/preview/vpp.go -- stageVPP -->
+<!-- source: internal/component/vpp/process_peer_linux.go -- processWitnessForPIDFD -->
 <!-- source: internal/le/build/preview/archive.go -- writeArchive, membersOf -->
 
 ```bash

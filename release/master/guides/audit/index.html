@@ -60,6 +60,7 @@
 <li><a href="#recorded-fleet-event-types">Recorded Fleet Event Types</a></li>
 <li><a href="#querying-fleet-audit-entries">Querying Fleet Audit Entries</a></li>
 <li><a href="#per-device-authorization">Per-Device Authorization</a></li>
+<li><a href="#command-relay-audit-entries">Command Relay Audit Entries</a></li>
 <li><a href="#retention-configuration">Retention Configuration</a></li>
 <li><a href="#offline-fleet-disable-and-enable-receipts">Offline Fleet Disable and Enable Receipts</a></li>
 <li><a href="#doctor-diagnostics">Doctor Diagnostics</a></li>
@@ -121,6 +122,10 @@
 one successful <code>config-commit</code> entry after publication. The detail is the same
 path-qualified, secret-masked review shown before committing. A refused commit
 keeps the pending changes and records no successful commit entry.</p>
+<p>Commit and discard records also name two changes that the review leaves out, in a list
+whose order has no meaning: an entry that you moved, for example
+<code>~ insert bgp peer edge2 before edge1</code>, and one that you deleted and made again as it was.</p>
+<!-- test: internal/component/cli/editor_audit_row_test.go TestAuditRowNamesMoveInPlainList -->
 <p>An ordinary daemon command records an entry only when it succeeds. A refused or
 failed ordinary command records nothing. Commands that register
 <code>RequireExplicitAuthz</code> (such as <code>pki-private-key-export</code>) also record <code>denied</code>
@@ -128,7 +133,7 @@ when authorization or mandatory argument checks refuse the request, and <code>er
 when the handler refuses it. In every case, <code>detail</code> holds only the redacted
 command line (never the response body), with credential values, <code>content</code>
 payloads, and any private-key PEM blocks replaced by <code>&lt;redacted&gt;</code>.</p>
-<p>A discard record's <code>detail</code> lists only the changes that discard dropped. <code>discard &lt;path&gt;</code> keeps your changes outside that path, so they are not in its record, and they appear in the commit record that later applies them. One exception: the SSH editor's diff lines carry no path, so when two places hold the same pending line (two peers both changed to the same hold time, say) and <code>discard &lt;path&gt;</code> drops one of them, the SSH record can also name the line you kept. The web records are exact. A whole discard run with nothing pending still writes a record, with an empty <code>detail</code>, on every surface, so the trail shows every discard an operator ran. A rollback record's <code>detail</code> is the rollback itself (the command in the web terminal, <code>rollback &lt;backup&gt;</code> in the SSH editor), a download record's is the file name, and an upload record's is <code>uploaded configuration</code>.</p>
+<p>A discard record's <code>detail</code> lists only the changes that discard dropped. When a confirmed discard (<code>discard force</code>, or the checkbox in the web editor) also took changes of other users, the record then names each of them after <code>also discarded, of</code> and lists what they lost, with secrets masked. The record of <code>discard session &lt;session-id&gt;</code> names that session and lists what it lost. When your file of unsaved changes cannot be read, the record of <code>discard all</code> in the SSH editor lists what you had saved, and says that the unsaved changes are not listed. <code>discard &lt;path&gt;</code> keeps your changes outside that path, so they are not in its record, and they appear in the commit record that later applies them. A whole discard run with nothing pending still writes a record, with an empty <code>detail</code>, on every surface, so the trail shows every discard an operator ran. A rollback record's <code>detail</code> is the rollback itself (the command in the web terminal, <code>rollback &lt;backup&gt;</code> in the SSH editor), a download record's is the file name, and an upload record's is <code>uploaded configuration</code>.</p>
 <p>Before a whole web discard, Ze opens the user's saved changes to prepare its
 audit detail, including after idle eviction. If that open fails, discard stops
 without dropping changes or recording a successful action. For a whole web
@@ -266,35 +271,71 @@ the log.</p>
 <td><code>fleet.receipt.gap</code></td>
 <td>A managed device reports that its offline receipt outbox overflowed before it reconnected</td>
 </tr>
+<tr>
+<td><code>command.relay</code></td>
+<td>A hub relays a command attempt to a device, or refuses a known relay command attempt before dispatch</td>
+</tr>
+<tr>
+<td><code>task.cancel</code></td>
+<td>An operator cancels a fleet task, one entry for each device it stopped</td>
+</tr>
+<tr>
+<td><code>task.retry</code></td>
+<td>An operator retries a fleet task, one entry for each device of the new task</td>
+</tr>
 </tbody>
 </table>
 <h3 id="querying-fleet-audit-entries">Querying Fleet Audit Entries</h3>
 <p>Run <code>show fleet audit</code> on any hub command surface (CLI, SSH, REST, gRPC, MCP,
 or the web command line). The command returns entries newest first and supports
-four command-specific pipe filters:</p>
+these command-specific pipe operations:</p>
 <table>
 <thead>
 <tr>
-<th>Pipe Filter</th>
+<th>Pipe operation</th>
 <th>Meaning</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>device &lt;name&gt;</code></td>
+<td><code>limit device &lt;name&gt;</code></td>
 <td>Keep only entries for one exact managed device name</td>
 </tr>
 <tr>
-<td><code>type &lt;event-type&gt;</code></td>
+<td><code>limit type &lt;event-type&gt;</code></td>
 <td>Keep only entries matching one dot-separated event type</td>
 </tr>
 <tr>
-<td><code>since &lt;RFC3339&gt;</code></td>
+<td><code>limit since &lt;RFC3339&gt;</code></td>
 <td>Keep only entries with <code>event-time</code> at or after this RFC 3339 instant</td>
 </tr>
 <tr>
-<td><code>until &lt;RFC3339&gt;</code></td>
+<td><code>limit until &lt;RFC3339&gt;</code></td>
 <td>Keep only entries with <code>event-time</code> at or before this RFC 3339 instant</td>
+</tr>
+<tr>
+<td><code>limit actor &lt;name&gt;</code></td>
+<td>Keep only entries of one exact actor: <code>service:managed-hub</code>, <code>device:&lt;name&gt;</code>, or the user name of an operator</td>
+</tr>
+<tr>
+<td><code>limit outcome &lt;outcome&gt;</code></td>
+<td>Keep only entries with this outcome: <code>success</code>, <code>error</code>, <code>holding</code>, <code>rejected</code>, or <code>denied</code></td>
+</tr>
+<tr>
+<td><code>limit task &lt;task-id&gt;</code></td>
+<td>Keep only the entries of one <a href="../fleet-config/#fleet-tasks">fleet task</a>, such as <code>task-12</code></td>
+</tr>
+<tr>
+<td><code>limit cursor &lt;cursor&gt;</code></td>
+<td>Continue an earlier answer below its last entry</td>
+</tr>
+<tr>
+<td><code>first &lt;n&gt;</code></td>
+<td>Return at most this many entries, 1 to 1,000</td>
+</tr>
+<tr>
+<td><code>count</code></td>
+<td>Return how many entries match, in place of the entries</td>
 </tr>
 </tbody>
 </table>
@@ -304,17 +345,64 @@ ze show fleet audit '|' limit device edge-01
 ze show fleet audit '|' limit type config.fetch
 ze show fleet audit '|' limit since 2026-11-28T00:00:00Z '|' limit until 2026-11-28T12:00:00Z
 ze show fleet audit '|' limit device edge-01 '|' json compact
+ze show fleet audit '|' limit outcome rejected '|' count
 </code></pre>
+<p>One answer holds at most 1,000 entries. <code>has-more</code> is true when older entries
+match, and the answer then carries a <code>cursor</code>:</p>
+<pre><code class="language-json">{"entries":[{"seq":49212,"type":"config.ack","...":"..."}],"has-more":true,"cursor":"48213"}
+</code></pre>
+<p>To read the next page, repeat the command with the same filters and that cursor:</p>
+<pre><code>ze show fleet audit '|' limit device edge-01 '|' limit cursor 48213
+</code></pre>
+<p>Entries recorded while you read, and a restart of the hub, do not change the
+pages that follow. The hub refuses a cursor newer than every
+entry you may see.</p>
+<p>Do not follow the cursor of a line that has <code>first</code> after <code>match</code> or <code>where</code>,
+such as <code>show fleet audit | match reject | first 10</code>. The cursor marks the end of
+the page the hub read, and the rows that <code>first</code> cut lie above it, so the next
+page skips them. Narrow with <code>limit</code> keys instead: the cursor then follows the
+entries you see.</p>
+<p><code>count</code> counts every matching entry, not only one page. Type it after the
+filters. <code>where</code>, <code>match</code>, <code>sort</code> and <code>last</code> work on the entries of one page, so
+a <code>count</code> after one of them counts within that page.</p>
+<p>The log keeps a bounded number of entries (see "Retention Configuration"
+below). An entry the hub has pruned is in no page and in no count.</p>
 <h3 id="per-device-authorization">Per-Device Authorization</h3>
 <p>To read fleet audit rows, a user profile must allow both <code>show fleet audit</code> and
 <code>show fleet device | limit name &lt;device&gt;</code> for each device the user can inspect. Ze
 enforces per-device authorization before it applies pipe filters or counts. A
-restricted user never sees rows for unauthorized devices or hub-wide events.
-Filtering by a device the hub does not hold, when no row matches, is refused
-rather than answered with an empty list, and the refusal lists up to 16 of the
-devices the hub holds that the user may read. A denied device gets the same
+restricted user never sees rows for unauthorized devices or hub-wide events. An
+account whose grant covers every device (whatever devices the hub holds) can
+read hub-wide entries without a device name, such as refused <code>label</code> attempts
+and hourly refusal count summaries. Filtering by a device the hub does not hold,
+when no row matches, is refused rather than answered with an empty list, and the
+refusal lists up to 16 of the devices the hub holds that the user may read. A denied device gets the same
 refusal as an unknown one. <code>ze show fleet audit edge-01</code> is the short form of
 <code>ze show fleet audit '|' limit device edge-01</code>.</p>
+<p>An actor is judged the same way. When no row matches and no entry the user may
+see names the actor, the command is refused and lists up to 16 of the actors
+those entries name. An actor who appears only on denied devices gets the same
+refusal as an unknown one. An actor who did something, but nothing the other
+filters select, answers an empty list.</p>
+<h3 id="command-relay-audit-entries">Command Relay Audit Entries</h3>
+<p>Every <code>command.relay</code> attempt writes one <code>command.relay</code> entry on the hub,
+carrying the operation identifier, command path, class, outcome, and device name
+when known, without storing any words of the inner command. When a command
+surface has resolved a line to a relay command, any refusal before its handler
+is reported as <code>denied</code> with its <code>refusal-kind</code>. Three kinds of line write no
+entry: a line refused before a surface reads it (for example REST or gRPC fields
+that do not decode, a REST or gRPC parameter holding a space, a tab or a line
+break, the web length limit, a refused web editor entry, an SSH exec setting,
+or daemon startup), a line that names no command (such as a misspelling or an
+open quote), and a line an operator withdrew at the AI assistant's <code>[y/N]</code>
+prompt. A Tab completion refused by the hub writes no entry either.</p>
+<p>Attempts of one account that send nothing to a device are listed at most 24
+times per hour; the 24th entry carries a notice (<code>refusal-limit-until</code>), and
+further refused attempts in that hour are counted and summarized in one hub-wide
+entry when the hour ends or the hub stops (past 256 tracked accounts, further
+accounts share one aggregate count entry). When the hub's audit queue has 1,024
+entries waiting for disk, <code>ManagedAuditStore.Append</code> drops new entries rather than
+blocking commands and reports <code>doctor-managed-audit-dropped</code>.</p>
 <h3 id="retention-configuration">Retention Configuration</h3>
 <p>The hub keeps the newest 10,000 fleet audit entries by default and prunes the
 oldest entries as new batches commit. Configure the ceiling (from <code>100</code> to
@@ -406,7 +494,7 @@ outbox overflowed its 1,024-entry ceiling or failed to decode.</li>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:15 UTC</span>
                 </div>
             </div>
         </footer>

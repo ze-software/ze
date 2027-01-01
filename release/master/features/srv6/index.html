@@ -53,8 +53,6 @@
 extracts SRv6 SIDs, validates them, and programs Linux or VPP ingress
 encapsulation. VPP creates an encapsulation policy before prefix steering,
 using a distinct local binding SID (BSID), not the advertised egress Service SID.
-VPP works, but it is not supported in the first release, which programs Linux
-only.
 Static route configuration and <code>update text</code> can advertise an explicit Service
 SID. Ze does not allocate egress Service SIDs or install endpoint behaviors.</p>
 </div>
@@ -152,7 +150,18 @@ advertise PrefixSID by default.</p>
         }
     }
     peer pe1 {
+        connection {
+            local {
+                ip 192.0.2.1
+            }
+            remote {
+                ip 192.0.2.2
+            }
+        }
         session {
+            asn {
+                remote 65001
+            }
             accept-srv6-prefix-sid true
             propagate-srv6-prefix-sid true
         }
@@ -228,10 +237,11 @@ active locator live keeps existing confirmed policies forwarding and warns under
 make-before-break onto the new locator) or withdraw.</p>
 <p>VPP ownership is durable in daemon state. Restore checks confirmed policy
 contents and steering references before mutation; foreign or ambiguous live
-resources fail closed rather than being adopted or deleted. Managed-VPP
-reconnect requests replay, but partial replay is not a complete snapshot and
-does not withdraw omitted live routes. External-VPP process restart does not
-provide that reconnect notification. See the <a href="../../guides/vpp/">VPP guide</a>
+resources fail closed rather than being adopted or deleted. Reconnecting to
+VPP requests replay, but partial replay is not a complete snapshot and
+does not withdraw omitted live routes; a Ze restart against a still-running VPP
+reconciles from durable state rather than receiving a reconnect event from the
+prior run. See the <a href="../../guides/vpp/">VPP guide</a>
 and <a href="../../architecture/testing/interop/#real-vpp-srv6-service-route-proof">runtime proof contract</a>.
 These implementation details are not evidence of an executed forwarding proof.</p>
 <p>The VPP writer exists only when VPP answers. With no vpp connector, or a GoVPP
@@ -273,6 +283,19 @@ pre-selection Service SID reachability checking at <code>bgp</code>, <code>group
             }
         }
         peer pe1 {
+            connection {
+                local {
+                    ip 192.0.2.1
+                }
+                remote {
+                    ip 192.0.2.2
+                }
+            }
+            session {
+                asn {
+                    remote 65001
+                }
+            }
             srv6-sid-resolvability {
                 family ipv4/mpls-vpn {
                     ignore true;
@@ -333,6 +356,19 @@ bgp {
         }
     }
     peer pe1 {
+        connection {
+            local {
+                ip 192.0.2.1
+            }
+            remote {
+                ip 192.0.2.2
+            }
+        }
+        session {
+            asn {
+                remote 65001
+            }
+        }
         filter {
             export {
                 filters [ export-service-20 ];
@@ -380,7 +416,6 @@ FIB backend:
   Linux: netlink.SEG6Encap{Mode: encap, Segments: [SID]}
   VPP:   sr.SrPolicyAdd{BsidAddr: local BSID, segment list: [SID]}
          sr.SrSteeringAddDel{BsidAddr: local BSID, TrafficType: IPv4/IPv6}
-         (works, but is not supported in the first release)
 </code></pre>
 <p>The egress side is a separate decision, taken once per destination peer:</p>
 <pre><code>Route selected for a destination peer
@@ -485,7 +520,6 @@ warnings under <code>doctor-srv6-forward-ttl-not-decremented</code> and
 without <code>CONFIG_IPV6_SEG6_LWTUNNEL</code>, an install fails with an error naming the
 prefix, the missing option, and <code>ze doctor</code>.</p>
 <h3 id="vpp">VPP</h3>
-<p>VPP works, but it is not supported in the first release.</p>
 <p>Routes with an SRv6 SID use VPP's SR policies. Ze creates one encapsulation
 policy for each service SID, under a deterministic local binding SID (BSID)
 allocated sequentially from the active configured
@@ -701,7 +735,7 @@ propagates without negotiation. Ze does not signal SRv6 support via capabilities
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 13:47 UTC</span>
                 </div>
             </div>
         </footer>

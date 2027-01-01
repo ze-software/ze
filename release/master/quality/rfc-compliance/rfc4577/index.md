@@ -591,7 +591,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4577ConfiguredLinkSendsAuthenticatedHello`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4577_link_auth_test.go#L88) | unit/verify | revert, verified |
+| positive | [`TestRFC4577ConfiguredLinkSendsAuthenticatedHello`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc4577_link_auth_test.go#L88) | unit/verify | mutant, verified |
 
 ### [`RFC4577-4.1.4-2`](#rfc4577-4.1.4-2)
 

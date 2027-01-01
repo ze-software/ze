@@ -68,6 +68,10 @@
 <h3>Description</h3><p>Every IKE SA and its Child SAs are terminated, and the answer<br>counts them. Each tunnel whose config is still active WILL renegotiate.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
+<h3>Failures</h3>
+<table class="cmd-failures"><thead><tr><th>Error</th><th>Why</th><th>Fix</th></tr></thead><tbody>
+<tr><td>ipsec engine not running</td><td>the IKEv2 engine is not running, so IPsec security associations cannot be read or cleared; this is not an empty SA table. Configure vpn ipsec and commit to start it, or run show doctor if vpn ipsec is already configured</td><td><code>show vpn ipsec | status</code></td></tr>
+</tbody></table>
 </details>
 <details class="cmd-detail-card cmd-detail-intents"><summary>Mapping intents and notes</summary>
 <section class="cmd-intent"><h3>Tear down the IPsec security associations of every peer</h3>
@@ -147,7 +151,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:41 UTC</span>
+                    <span class="footer-published">Published 28 December 2026 00:22 UTC</span>
                 </div>
             </div>
         </footer>

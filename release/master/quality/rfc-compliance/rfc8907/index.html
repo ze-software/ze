@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>3</strong><b>of 56 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 56 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 56 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>117</strong><b>117 of 152 tests linked to requirements, 35 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>117</strong><b>117 of 151 tests linked to requirements, 34 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -250,10 +250,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>152</td>
+<td>151</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>152</td>
+<td>151</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>48</td>
@@ -787,7 +787,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>6.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8907-6.1-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L141" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907ArgumentNamesCarryNoSeparator</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L151" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907ArgumentValueKeepsSeparatorOutOfName</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L153" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907ArgumentValueKeepsSeparatorOutOfName</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8907-6.2-1">RFC8907-6.2-1</code></td><td colspan="3"><span class="rfc-subject">If the status equals TAC_PLUS_AUTHOR_STATUS_PASS_ADD, then the arguments specified in the request are authorized and the arguments in the response MUST be applied according to the rules described above. (§6.2, The Authorization REPLY Packet Body)</span></td></tr>
@@ -868,9 +868,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>8.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8907-8.2-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L293" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907EveryRequestKindLeadsWithService</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L161" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907ServiceArgumentAlwaysFirst</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L163" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907ServiceArgumentAlwaysFirst</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L306" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907NoRequestKindOmitsService</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L167" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907ServiceArgumentPresentForEmptyCommand</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L169" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907ServiceArgumentPresentForEmptyCommand</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8907-8.2-2">RFC8907-8.2-2</code></td><td colspan="3"><span class="rfc-subject">The &#34;cmd&#34; argument MUST be specified if service equals &#34;shell&#34;. (§8.2, Authorization Arguments)</span></td></tr>
@@ -878,9 +878,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>8.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8907-8.2-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L173" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907CmdArgumentFollowsShellService</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L175" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907CmdArgumentFollowsShellService</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L321" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907EveryShellRequestCarriesCmd</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L180" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907CmdArgumentPresentForEmptyCommand</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L182" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907CmdArgumentPresentForEmptyCommand</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L334" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907ShellRequestNeverLacksCmd</code></a></span></div>
 </div></td>
 </tr>
@@ -918,17 +918,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8907-8.3-4">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_api_test.go#L390" title="cmd/ze/hub/rfc8907_api_test.go" target="_blank" rel="noopener"><code>TestAPIStreamSourceRunsStreamingHandler</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_command_test.go#L1319" title="internal/component/plugin/server/rfc8907_command_test.go" target="_blank" rel="noopener"><code>TestDispatcherAccountingWithoutUsername</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_aaa_lifecycle_test.go#L256" title="cmd/ze/hub/rfc8907_aaa_lifecycle_test.go" target="_blank" rel="noopener"><code>TestInstallNoBGPAAADispatchPairsAccountingAcrossSwap</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_aaa_lifecycle_test.go#L258" title="cmd/ze/hub/rfc8907_aaa_lifecycle_test.go" target="_blank" rel="noopener"><code>TestInstallNoBGPAAADispatchPairsAccountingAcrossSwap</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accountant_test.go#L46" title="internal/component/tacacs/rfc8907_accountant_test.go" target="_blank" rel="noopener"><code>TestRFC8907AccountingSaturationRetainsEveryStart</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L118" title="internal/component/plugin/server/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907PluginDispatchAccountsCommand</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L121" title="internal/component/plugin/server/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907PluginDispatchAccountsCommand</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_dispatch_wire_test.go#L184" title="internal/component/tacacs/rfc8907_dispatch_wire_test.go" target="_blank" rel="noopener"><code>TestRFC8907TrustedDispatchIdentitiesReachWire</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L35" title="internal/component/plugin/server/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907TypedDispatchAccountsDeniedCommand</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_api_test.go#L457" title="cmd/ze/hub/rfc8907_api_test.go" target="_blank" rel="noopener"><code>TestAPIStreamSourceAuthorizesReadOnly</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_command_test.go#L1383" title="internal/component/plugin/server/rfc8907_command_test.go" target="_blank" rel="noopener"><code>TestDispatcherAccountsRefusedCommands</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L123" title="internal/component/tacacs/rfc8907_security_config_test.go" target="_blank" rel="noopener"><code>TestRFC8907AccountingRequiresDestination</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accountant_test.go#L90" title="internal/component/tacacs/rfc8907_accountant_test.go" target="_blank" rel="noopener"><code>TestRFC8907AccountingStopDrainsAcceptedStarts</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_aaa_lifecycle_test.go#L350" title="cmd/ze/hub/rfc8907_aaa_lifecycle_test.go" target="_blank" rel="noopener"><code>TestRFC8907BundleRetirementWaitsForAccountingPair</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_dispatch_wire_test.go#L325" title="internal/component/tacacs/rfc8907_dispatch_wire_test.go" target="_blank" rel="noopener"><code>TestRFC8907OversizedCommandAccountingStillReachesWire</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_aaa_lifecycle_test.go#L352" title="cmd/ze/hub/rfc8907_aaa_lifecycle_test.go" target="_blank" rel="noopener"><code>TestRFC8907BundleRetirementWaitsForAccountingPair</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_dispatch_wire_test.go#L333" title="internal/component/tacacs/rfc8907_dispatch_wire_test.go" target="_blank" rel="noopener"><code>TestRFC8907OversizedCommandAccountingStillReachesWire</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8907-8.3-5">RFC8907-8.3-5</code></td><td colspan="3"><span class="rfc-subject">These &#34;Command Accounting&#34; packets MUST include the &#34;service&#34; and &#34;cmd&#34; arguments, and if needed, the &#34;cmd-arg&#34; arguments detailed in Section 8.2. (§8.3, Accounting Arguments)</span></td></tr>
@@ -955,7 +954,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>10.5.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8907-10.5.1-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L37" title="internal/component/tacacs/rfc8907_security_config_test.go" target="_blank" rel="noopener"><code>TestRFC8907SharedSecretConfigBuildAndDisplay</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L92" title="internal/component/plugin/server/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907AccountingRedactsConfigSecretWithoutChangingExecution</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L95" title="internal/component/plugin/server/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907AccountingRedactsConfigSecretWithoutChangingExecution</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L149" title="internal/component/tacacs/rfc8907_security_config_test.go" target="_blank" rel="noopener"><code>TestRFC8907SharedSecretCommandRedaction</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L87" title="internal/component/tacacs/rfc8907_security_config_test.go" target="_blank" rel="noopener"><code>TestRFC8907SharedSecretDiagnosticRedaction</code></a></span></div>
 </div></td>
@@ -967,7 +966,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8907-10.5.1-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L407" title="internal/component/tacacs/rfc8907_connection_test.go" target="_blank" rel="noopener"><code>TestRFC8907LongSharedKeysAuthenticate</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L38" title="internal/component/tacacs/rfc8907_security_config_test.go" target="_blank" rel="noopener"><code>TestRFC8907SharedSecretConfigBuildAndDisplay</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L187" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907SharedKeyIsNotTruncated</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L189" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907SharedKeyIsNotTruncated</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8907-10.5.4-1">RFC8907-10.5.4-1</code></td><td colspan="3"><span class="rfc-subject">The cost of the flexibility is that administrators and implementers MUST ensure that the argument and value pairs shared between the clients and servers have consistent interpretation. (§10.5.4, Authorization)</span></td></tr>
@@ -1089,22 +1088,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_client_test.go#L245" title="internal/component/tacacs/rfc8907_client_test.go" target="_blank" rel="noopener"><code>TestTacacsClientRejectsBadResponseHeader</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L75" title="internal/component/tacacs/rfc8907_header_test.go" target="_blank" rel="noopener"><code>TestRFC8907ReplyWithOtherMajorVersionRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_client_test.go#L146" title="internal/component/tacacs/rfc8907_client_test.go" target="_blank" rel="noopener"><code>TestTacacsClientAuthenticatePass</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L63" title="internal/component/tacacs/rfc8907_header_test.go" target="_blank" rel="noopener"><code>TestRFC8907EveryRequestCarriesMajorVersion12</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1119,22 +1118,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_client_test.go#L254" title="internal/component/tacacs/rfc8907_client_test.go" target="_blank" rel="noopener"><code>TestTacacsClientRejectsBadResponseHeader</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L106" title="internal/component/tacacs/rfc8907_header_test.go" target="_blank" rel="noopener"><code>TestRFC8907ReplyWithOddSequenceNumberRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_client_test.go#L147" title="internal/component/tacacs/rfc8907_client_test.go" target="_blank" rel="noopener"><code>TestTacacsClientAuthenticatePass</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L94" title="internal/component/tacacs/rfc8907_header_test.go" target="_blank" rel="noopener"><code>TestRFC8907ClientSendsOddSequenceNumbers</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1174,12 +1173,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_client_test.go#L148" title="internal/component/tacacs/rfc8907_client_test.go" target="_blank" rel="noopener"><code>TestTacacsClientAuthenticatePass</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L122" title="internal/component/tacacs/rfc8907_header_test.go" target="_blank" rel="noopener"><code>TestRFC8907ReplyKeepingSessionIDAccepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1194,12 +1193,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L150" title="internal/component/tacacs/rfc8907_header_test.go" target="_blank" rel="noopener"><code>TestRFC8907LengthsAreUnsignedNetworkOrder</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_packet_test.go#L15" title="internal/component/tacacs/rfc8907_packet_test.go" target="_blank" rel="noopener"><code>TestPacketHeaderMarshalRoundTrip</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1214,17 +1213,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L190" title="internal/component/tacacs/rfc8907_header_test.go" target="_blank" rel="noopener"><code>TestRFC8907OverlongReplyComponentsRejected</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_validation_test.go#L239" title="internal/component/tacacs/rfc8907_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8907TrailingReplyBytesRejected</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_validation_test.go#L226" title="internal/component/tacacs/rfc8907_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8907ExactReplyLengthsAccepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1243,22 +1242,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L210" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907AccountingOtherFlagsRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_validation_test.go#L277" title="internal/component/tacacs/rfc8907_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8907AccountingMoreFlagRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_acct_test.go#L13" title="internal/component/tacacs/rfc8907_acct_test.go" target="_blank" rel="noopener"><code>TestAcctRequestMarshalStartStop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L201" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907AccountingValidFlagsWritten</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1303,7 +1302,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_unencrypted_config_test.go#L93" title="internal/component/tacacs/rfc8907_unencrypted_config_test.go" target="_blank" rel="noopener"><code>TestRFC8907UnencryptedModeIsNotReachableFromConfiguration</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1328,7 +1327,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_obfuscation_test.go#L142" title="internal/component/tacacs/rfc8907_obfuscation_test.go" target="_blank" rel="noopener"><code>TestRFC8907ClientNeverSendsUnobfuscatedBody</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1343,22 +1342,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L435" title="internal/component/tacacs/rfc8907_header_test.go" target="_blank" rel="noopener"><code>TestRFC8907ObfuscationMismatchClosesAndFails</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_obfuscation_test.go#L198" title="internal/component/tacacs/rfc8907_obfuscation_test.go" target="_blank" rel="noopener"><code>TestRFC8907ClientRefusesUnobfuscatedReply</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L460" title="internal/component/tacacs/rfc8907_header_test.go" target="_blank" rel="noopener"><code>TestRFC8907MatchingObfuscationKeepsStatusAndConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_obfuscation_test.go#L222" title="internal/component/tacacs/rfc8907_obfuscation_test.go" target="_blank" rel="noopener"><code>TestRFC8907ClientAcceptsObfuscatedReply</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1415,7 +1414,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8907-3.7-2"><code>RFC8907-3.7-2</code></a></h3>
 <p>All other text fields in TACACS+ MUST be treated as printable byte arrays of US-ASCII as defined by [RFC0020]. The term &#34;printable&#34; used here means the fields MUST exclude the &#34;Control Characters&#34; defined in Section 5.2 of [RFC0020]. (§3.7, Treatment of Text Strings)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-27 after the plugin/dispatch package split (eee2280166) updated TestRFC8907TrustedDispatchIdentitiesReachWire to qualify plugindispatch.NewDispatcher, plugindispatch.CommandContext, and wireCommandText() returning plugindispatch.RegisterOptions (RFC-approved; mutant discrimination record refreshed on asciiCommandValue). Blind-read RFC 8907 Section 3.7: all non-username, non-arbitrary-data text fields MUST be printable US-ASCII (0x20-0x7E) excluding RFC 20 Section 5.2 control characters. Verified all 5 tagged units in full: TestRFC8907TrustedDispatchIdentitiesReachWire dispatches &#39;show café&#39; through the real dispatcher, accountant, authorizer, and TCP wire server, verifying the handler receives &#39;café&#39; while every wire packet carries reversible printable ASCII (&#39;cmd-arg=caf\u00e9&#39;) passing validateText; TestRFC8907PrintableTextInEveryField carries all 95 printable US-ASCII bytes through outgoing AuthenStart/AuthorRequest/AcctRequest and incoming AuthorResponse/AcctReply text fields; TestRFC8907PrintableTextRoundTrip round-trips printable ASCII ServerMsg and PAP password punctuation over obfuscated TCP while keeping binary AuthenReply.Data intact; negatives TestRFC8907ControlCharactersRefusedInEveryField and TestRFC8907NonPrintableTextRejected reject NUL, 0x1F, LF, DEL (0x7F), and non-ASCII bytes in every outgoing and incoming text field with clean control replies proving isolation.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2026-12-31 of the working tree, by reading; no test was run. RFC 8907 Section 3.7: every text field other than the username is printable US-ASCII and excludes the control characters of RFC 20 Section 5.2, so 0x20 to 0x7e. The one changed unit, TestRFC8907TrustedDispatchIdentitiesReachWire, swapped the plugin identity for the fleet-relay one, because a plugin&#39;s command no longer goes to a server. What it proves of this row is unchanged: `show café` dispatched under two identities gives three packets each (authorization, START, STOP), each with the exact cmd-arg caf\u00e9 and every argument inside the printable range, while the handler receives café. TestRFC8907PrintableTextInEveryField carries all printable characters unchanged through the request and reply text fields. TestRFC8907PrintableTextRoundTrip does so for a login over an obfuscated TCP exchange and leaves the binary authentication data alone. The negatives TestRFC8907ControlCharactersRefusedInEveryField and TestRFC8907NonPrintableTextRejected refuse NUL, control characters, DEL and non-ASCII bytes in those fields, with a clean control reply beside them.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1423,17 +1422,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L91" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907ControlCharactersRefusedInEveryField</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_validation_test.go#L130" title="internal/component/tacacs/rfc8907_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8907NonPrintableTextRejected</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L63" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907PrintableTextInEveryField</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_dispatch_wire_test.go#L185" title="internal/component/tacacs/rfc8907_dispatch_wire_test.go" target="_blank" rel="noopener"><code>TestRFC8907TrustedDispatchIdentitiesReachWire</code></a></td>
@@ -1443,7 +1442,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_validation_test.go#L108" title="internal/component/tacacs/rfc8907_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8907PrintableTextRoundTrip</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1458,22 +1457,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L230" title="internal/component/tacacs/rfc8907_header_test.go" target="_blank" rel="noopener"><code>TestRFC8907ZeroLengthFieldsAreNotPresent</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L67" title="internal/component/tacacs/rfc8907_status_test.go" target="_blank" rel="noopener"><code>TestRFC8907PresentZeroByteIsNotReadAsAbsent</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L214" title="internal/component/tacacs/rfc8907_header_test.go" target="_blank" rel="noopener"><code>TestRFC8907PresentFieldsFollowZeroLengthOnes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L59" title="internal/component/tacacs/rfc8907_status_test.go" target="_blank" rel="noopener"><code>TestRFC8907ZeroLengthDataIsReadAsAbsent</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1488,12 +1487,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L210" title="internal/component/tacacs/rfc8907_connection_test.go" target="_blank" rel="noopener"><code>TestRFC8907ReplyReusingSequenceOneIsRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L194" title="internal/component/tacacs/rfc8907_connection_test.go" target="_blank" rel="noopener"><code>TestRFC8907FirstPacketCarriesSequenceOne</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1528,12 +1527,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L240" title="internal/component/tacacs/rfc8907_connection_test.go" target="_blank" rel="noopener"><code>TestRFC8907NoSecondPacketWithoutSingleConnect</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L229" title="internal/component/tacacs/rfc8907_connection_test.go" target="_blank" rel="noopener"><code>TestRFC8907SecondSessionReusesEstablishedConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1548,12 +1547,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L266" title="internal/component/tacacs/rfc8907_connection_test.go" target="_blank" rel="noopener"><code>TestRFC8907ClientDoesNotResignalSingleConnect</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L254" title="internal/component/tacacs/rfc8907_connection_test.go" target="_blank" rel="noopener"><code>TestRFC8907FlagClearedOnLaterReplyIsIgnored</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1568,12 +1567,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_header_test.go#L324" title="internal/component/tacacs/rfc8907_header_test.go" target="_blank" rel="noopener"><code>TestRFC8907ClosureMidSessionOnPooledConnectionIsAccommodated</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L281" title="internal/component/tacacs/rfc8907_connection_test.go" target="_blank" rel="noopener"><code>TestRFC8907ServerClosureOfPooledConnectionIsAccommodated</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1608,12 +1607,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L328" title="internal/component/tacacs/rfc8907_connection_test.go" target="_blank" rel="noopener"><code>TestRFC8907HealthyPooledConnectionKeepsAcceptingSessions</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L313" title="internal/component/tacacs/rfc8907_connection_test.go" target="_blank" rel="noopener"><code>TestRFC8907NoNewSessionOnBrokenPooledConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1628,12 +1627,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L351" title="internal/component/tacacs/rfc8907_connection_test.go" target="_blank" rel="noopener"><code>TestRFC8907HealthyPooledConnectionStaysOpen</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L339" title="internal/component/tacacs/rfc8907_connection_test.go" target="_blank" rel="noopener"><code>TestRFC8907BrokenPooledConnectionIsClosed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1648,12 +1647,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L63" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907AuthenStartPresentUserWritesItsLength</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L47" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907AuthenStartAbsentUserWritesZeroLength</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1676,12 +1675,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L394" title="internal/component/tacacs/rfc8907_connection_test.go" target="_blank" rel="noopener"><code>TestRFC8907PAPClientSendsNoContinue</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L382" title="internal/component/tacacs/rfc8907_connection_test.go" target="_blank" rel="noopener"><code>TestRFC8907PAPExchangeIsOneStartOneReply</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1696,22 +1695,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L170" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907PAPStartWithoutUsernameNeverSent</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L89" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907PAPStartRefusesPasswordItCannotCarry</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L158" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907PAPStartOnWireCarriesUserAndPassword</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L75" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907PAPStartCarriesUserAndPassword</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1742,22 +1741,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L458" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907NoRequestCarriesEnableService</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L105" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907LoginStartNeverCarriesEnableService</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L453" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907PAPLoginOnWireCarriesLoginService</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L97" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907LoginStartCarriesLoginService</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1772,12 +1771,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L84" title="internal/component/tacacs/rfc8907_status_test.go" target="_blank" rel="noopener"><code>TestRFC8907ErrorIsNotProcessedAsFail</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L75" title="internal/component/tacacs/rfc8907_status_test.go" target="_blank" rel="noopener"><code>TestRFC8907RestartIsProcessedAsFail</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1792,42 +1791,42 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L190" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907AuthorUserLenRefusesRuneCount</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L125" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907AuthorRequestRefusesUserItCannotMeasure</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L179" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907AuthorUserLenCountsBytes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L114" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907AuthorRequestUserLenMatchesUser</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc8907-6.1-2"><code>RFC8907-6.1-2</code></a></h3>
 <p>An argument name MUST NOT contain either of the separators. (§6.1, The Authorization REQUEST Packet Body)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. (a) forbidden: an argument whose name contains = or *. (b) TestRFC8907ArgumentNamesCarryNoSeparator requires every built name to be service, cmd or cmd-arg; TestRFC8907ArgumentValueKeepsSeparatorOutOfName requires splitTacacsArgs(&#34;set key=a*b value=*&#34;) to equal exactly service=shell, cmd=set, cmd-arg=key=a*b, cmd-arg=value=*, so a token carried as a name goes red.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 8907 Section 6.1 (&#34;An argument name MUST NOT contain either of the separators. An argument value MAY contain the separators.&#34;). TestRFC8907ArgumentNamesCarryNoSeparator (positive) now asserts exact slice equality [&#34;service=shell&#34;, &#34;cmd=show&#34;, &#34;cmd-arg=bgp&#34;, &#34;cmd-arg=neighbor&#34;, &#34;cmd-arg=192.0.2.1&#34;] from splitTacacsArgs, curing the prior tautology of argName alone so any separator inside a built argument name fails the test; TestRFC8907ArgumentValueKeepsSeparatorOutOfName (negative) asserts exact slice equality [&#34;service=shell&#34;, &#34;cmd=set&#34;, &#34;cmd-arg=key=a*b&#34;, &#34;cmd-arg=value=*&#34;] so command tokens carrying &#39;=&#39; and &#39;*&#39; stay in the value after the first &#39;=&#39; rather than becoming argument names. Both carry verified mutant records against authorizer.go::splitTacacsTokens.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L151" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907ArgumentValueKeepsSeparatorOutOfName</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L153" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907ArgumentValueKeepsSeparatorOutOfName</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L141" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907ArgumentNamesCarryNoSeparator</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1897,12 +1896,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L121" title="internal/component/tacacs/rfc8907_status_test.go" target="_blank" rel="noopener"><code>TestRFC8907AuthorizationPassAddIsNotDenied</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L113" title="internal/component/tacacs/rfc8907_status_test.go" target="_blank" rel="noopener"><code>TestRFC8907AuthorizationFailDenies</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1917,7 +1916,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L71" title="internal/component/tacacs/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907StopRecordNeverCarriesWatchdog</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_validation_test.go#L299" title="internal/component/tacacs/rfc8907_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8907AccountingStopWatchdogCombinationRefused</code></a></td>
@@ -1927,7 +1926,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L63" title="internal/component/tacacs/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907StopRecordCarriesStopFlagOnly</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1942,22 +1941,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L103" title="internal/component/tacacs/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907CommandRecordsCarryNoForeignArgument</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L285" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907AuthorizationRequestsCarryNoForeignArgument</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L87" title="internal/component/tacacs/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907CommandRecordsUseDictionaryArguments</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L278" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907AuthorizationRequestsUseDictionaryArguments</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1997,22 +1996,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L132" title="internal/component/tacacs/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907StartTimeIgnoresLocalZone</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L358" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907StopTimeIgnoresLocalZone</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L116" title="internal/component/tacacs/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907StartTimeIsEpochSeconds</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L344" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907StopTimeIsEpochSeconds</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2027,22 +2026,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L306" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907NoRequestKindOmitsService</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L167" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907ServiceArgumentPresentForEmptyCommand</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L169" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907ServiceArgumentPresentForEmptyCommand</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L293" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907EveryRequestKindLeadsWithService</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L161" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907ServiceArgumentAlwaysFirst</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L163" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907ServiceArgumentAlwaysFirst</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2057,22 +2056,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L334" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907ShellRequestNeverLacksCmd</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L180" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907CmdArgumentPresentForEmptyCommand</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L182" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907CmdArgumentPresentForEmptyCommand</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L321" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907EveryShellRequestCarriesCmd</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L173" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907CmdArgumentFollowsShellService</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L175" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907CmdArgumentFollowsShellService</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2087,12 +2086,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L174" title="internal/component/tacacs/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907NoAuthorizationArgumentPrecedesAccountingOne</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L155" title="internal/component/tacacs/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907AccountingArgumentsPrecedeAuthorizationOnes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2107,12 +2106,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L207" title="internal/component/tacacs/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907SecondCommandCarriesOtherTaskID</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L191" title="internal/component/tacacs/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907StartAndStopShareTaskID</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2127,25 +2126,25 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L236" title="internal/component/tacacs/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907TaskIDNeverReappears</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L221" title="internal/component/tacacs/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907ActiveTaskIDsAreDistinct</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc8907-8.3-4"><code>RFC8907-8.3-4</code></a></h3>
 <p>To support this mode of operation, TACACS+ client devices MUST be configured to send an accounting start packet for every command entered, irrespective of how the commands were authorized. (§8.3, Accounting Arguments)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged 2026-12-27 after the plugin/dispatch package split (eee2280166, 6485299145) updated package qualifiers from pluginserver/unqualified to plugindispatch/dispatch across 8 of the 13 tagged units (RFC-approved; mutant discrimination records refreshed on commandStop, accountingArguments, and commandStart). Blind-read RFC 8907 Section 8.3: TACACS+ client devices MUST be configured to send an accounting START packet for every command entered, irrespective of how the commands were authorized. Verified all 13 tagged units in full: inputs, assertions, and wire/hook checks are intact across builtin dispatch, plugin IPC dispatch (TestRFC8907PluginDispatchAccountsCommand), typed inter-plugin dispatch (TestRFC8907TypedDispatchAccountsDeniedCommand), API streaming (TestAPIStreamSourceRunsStreamingHandler, TestAPIStreamSourceAuthorizesReadOnly), anonymous/nil-context dispatch (TestDispatcherAccountingWithoutUsername), refused/unknown/malformed commands (TestDispatcherAccountsRefusedCommands), live AAA bundle swap and retirement (TestInstallNoBGPAAADispatchPairsAccountingAcrossSwap, TestRFC8907BundleRetirementWaitsForAccountingPair), real TCP wire accounting for trusted identities and oversized commands (TestRFC8907TrustedDispatchIdentitiesReachWire, TestRFC8907OversizedCommandAccountingStillReachesWire), queue saturation and shutdown drain (TestRFC8907AccountingSaturationRetainsEveryStart, TestRFC8907AccountingStopDrainsAcceptedStarts), and config validation refusing accounting without a destination (TestRFC8907AccountingRequiresDestination).</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2026-12-31 of the working tree, by reading; no test was run. RFC 8907 Section 8.3 asks for an accounting START &#34;for every command entered, irrespective of how the commands were authorized&#34;, and Section 7 says accounting records &#34;what a user is doing and/or has done&#34;. The obligation is bound to a command somebody entered into the device. A command that one plugin sends to another, or that Ze&#39;s internal caller runs, was entered by nobody, so sending no record for it (aaa.IsInternalCaller, plan/records/ruling-internal-commands-stay-off-tacacs.md) breaks no MUST. That holds only while no entered command runs under those identities. Read for it: Server.identifyCommand names the login for a plugin session that a person drives over SSH, accountRefusedCommand records what is refused before the dispatcher, the shared-API and fleet-relay identities answer false to IsInternalCaller, the sample source runs only the hub&#39;s own `show fleet source` commands, and nothing dispatches through Server.wrapHandler. When a plugin sends inner commands to answer an operator&#39;s command, the operator&#39;s own line is still accounted. Changed units: TestRFC8907TrustedDispatchIdentitiesReachWire now drives the fleet-relay and shared-API identities, which carry entered commands, and still requires on the socket the exact wire user, the cmd-arg, and a START and a STOP with one task_id. The former TestRFC8907TypedDispatchAccountsDeniedCommand lost its tag rightly: its caller is a managed plugin, so it proved nothing about an entered command. Its clause, a refused command is still accounted, stays tagged in TestDispatcherAccountsRefusedCommands and TestAPIStreamSourceAuthorizesReadOnly. The other tagged units prove plugin-served commands, commands with no username, oversized commands, a full queue, the drain at shutdown, the bundle swap, and the refusal of accounting with no server. Limit: the accounting of an operator-driven plugin session and the absence of records for internal callers are tested, in untagged units.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_aaa_lifecycle_test.go#L350" title="cmd/ze/hub/rfc8907_aaa_lifecycle_test.go" target="_blank" rel="noopener"><code>TestRFC8907BundleRetirementWaitsForAccountingPair</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_aaa_lifecycle_test.go#L352" title="cmd/ze/hub/rfc8907_aaa_lifecycle_test.go" target="_blank" rel="noopener"><code>TestRFC8907BundleRetirementWaitsForAccountingPair</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -2165,7 +2164,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_dispatch_wire_test.go#L325" title="internal/component/tacacs/rfc8907_dispatch_wire_test.go" target="_blank" rel="noopener"><code>TestRFC8907OversizedCommandAccountingStillReachesWire</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_dispatch_wire_test.go#L333" title="internal/component/tacacs/rfc8907_dispatch_wire_test.go" target="_blank" rel="noopener"><code>TestRFC8907OversizedCommandAccountingStillReachesWire</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2175,7 +2174,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_aaa_lifecycle_test.go#L256" title="cmd/ze/hub/rfc8907_aaa_lifecycle_test.go" target="_blank" rel="noopener"><code>TestInstallNoBGPAAADispatchPairsAccountingAcrossSwap</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc8907_aaa_lifecycle_test.go#L258" title="cmd/ze/hub/rfc8907_aaa_lifecycle_test.go" target="_blank" rel="noopener"><code>TestInstallNoBGPAAADispatchPairsAccountingAcrossSwap</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2185,12 +2184,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L118" title="internal/component/plugin/server/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907PluginDispatchAccountsCommand</code></a></td>
-<td>unit/verify</td>
-<td>not verified</td>
-</tr>
-<tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L35" title="internal/component/plugin/server/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907TypedDispatchAccountsDeniedCommand</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L121" title="internal/component/plugin/server/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907PluginDispatchAccountsCommand</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -2222,12 +2216,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L270" title="internal/component/tacacs/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907EmptyCommandRecordStillCarriesServiceAndCmd</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_accounting_test.go#L254" title="internal/component/tacacs/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907CommandRecordsCarryServiceCmdAndArgs</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2244,7 +2238,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L92" title="internal/component/plugin/server/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907AccountingRedactsConfigSecretWithoutChangingExecution</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc8907_accounting_test.go#L95" title="internal/component/plugin/server/rfc8907_accounting_test.go" target="_blank" rel="noopener"><code>TestRFC8907AccountingRedactsConfigSecretWithoutChangingExecution</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -2261,7 +2255,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L37" title="internal/component/tacacs/rfc8907_security_config_test.go" target="_blank" rel="noopener"><code>TestRFC8907SharedSecretConfigBuildAndDisplay</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2274,14 +2268,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L187" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907SharedKeyIsNotTruncated</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_body_test.go#L189" title="internal/component/tacacs/rfc8907_body_test.go" target="_blank" rel="noopener"><code>TestRFC8907SharedKeyIsNotTruncated</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_connection_test.go#L407" title="internal/component/tacacs/rfc8907_connection_test.go" target="_blank" rel="noopener"><code>TestRFC8907LongSharedKeysAuthenticate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_security_config_test.go#L38" title="internal/component/tacacs/rfc8907_security_config_test.go" target="_blank" rel="noopener"><code>TestRFC8907SharedSecretConfigBuildAndDisplay</code></a></td>
@@ -2301,27 +2295,27 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L393" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907SharedArgumentsNeverReinterpreted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_authorization_test.go#L63" title="internal/component/tacacs/rfc8907_authorization_test.go" target="_blank" rel="noopener"><code>TestRFC8907MandatoryCommandPolicyDenied</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_authorization_test.go#L211" title="internal/component/tacacs/rfc8907_authorization_test.go" target="_blank" rel="noopener"><code>TestRFC8907MandatorySessionPolicyDenied</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_arguments_test.go#L379" title="internal/component/tacacs/rfc8907_arguments_test.go" target="_blank" rel="noopener"><code>TestRFC8907SharedArgumentsKeepDefinedMeaning</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_authorization_test.go#L52" title="internal/component/tacacs/rfc8907_authorization_test.go" target="_blank" rel="noopener"><code>TestRFC8907MandatoryCommandPolicyAccepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2340,7 +2334,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L143" title="internal/component/tacacs/rfc8907_status_test.go" target="_blank" rel="noopener"><code>TestRFC8907FollowTargetIsNeverContacted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L135" title="internal/component/tacacs/rfc8907_status_test.go" target="_blank" rel="noopener"><code>TestRFC8907AuthorizationFollowDeniesWithoutFallback</code></a></td>
@@ -2350,7 +2344,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/tacacs/rfc8907_status_test.go#L127" title="internal/component/tacacs/rfc8907_status_test.go" target="_blank" rel="noopener"><code>TestRFC8907FollowIsNotAuthenticated</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3068,7 +3062,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 31 December 2026 21:09 UTC</span>
                 </div>
             </div>
         </footer>

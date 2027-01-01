@@ -207,7 +207,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestLDPLabelExhaustionRefusesSecondBinding`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L209) | unit/verify | revert, verified |
+| negative | [`TestLDPLabelExhaustionRefusesSecondBinding`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L209) | unit/verify | mutant, verified |
 | negative | [`TestRFC3031WrappedAllocatorNeverReissuesALabel`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L94) | unit/verify | mutant, verified |
 | positive | [`TestRFC3031LocalFECsGetDistinctLabels`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc3031_label_test.go#L61) | unit/verify | mutant, verified |
 

@@ -270,8 +270,11 @@ withdraws nor resends local/API/static/default/plugin origins.</p>
 <p>When the local disposition also changes, rejection withdraws the session's
 recorded advertisements and acceptance regenerates configured static, default
 and plugin routes. An API original retained by an opted-in selecting provider
-keeps its receipt. A direct one-shot API producer must announce again if
-rejection removed its output, because sent state retains no original input.
+keeps its receipt. Ze also keeps the record of a route that an API program sent
+directly to the neighbor. A policy that rejects it withdraws it from the neighbor,
+and a reload that makes the policy accept it offers it again, so the program does
+not have to announce it twice. The record ends when the program withdraws the route,
+or when it stops, unless Ze is configured to keep its routes on exit.
 Removing the last explicit export policy rejects on EBGP. Routes removed in
 the same reload are still withdrawn.</p>
 <p>Explicit RS/RR destinations keep the legacy authorized replay path, as does
@@ -292,8 +295,14 @@ families plus FlowSpec), and non-selected local <code>bgp-rib</code> <code>ribOu
 Import-policy edits — including editing a <code>policy address-group</code> referenced by
 an import <code>prefix-list</code> or <code>statement</code> — still apply only to routes received on
 the next UPDATE after the reload, leaving earlier import decisions intact until
-then. Rolled-back reloads send no UPDATEs or withdrawals, and unaffected peers
-stay silent.</p>
+then. When a reload is rolled back, these edits send no UPDATEs or withdrawals.
+Unaffected peers stay silent.</p>
+<p>A route server or route reflector client can still get routes after a rollback,
+when the same reload changed two things: it set <code>final deny</code> in the export policy
+of the client, and it changed the import policy of another neighbor. The
+rollback accepts routes for the client again, and sends it the stored ones. If
+the import policy of that neighbor is not restored yet, its routes are left out
+at first. Ze sends them when the rollback has ended.</p>
 <h2 id="a-chain-that-names-a-plugin-filter">A chain that names a plugin filter</h2>
 <p>A chain member written <code>&lt;plugin&gt;:&lt;filter&gt;</code> names a filter that plugin declares
 when it starts. The qualifier also controls execution: a local policy instance
@@ -391,8 +400,10 @@ optional <code>set</code>/<code>del</code>/<code>increment</code>/<code>decremen
 <ul>
 <li><code>accept</code>: apply the rule's edits and accept immediately across the chain. On
 export, trailing auto-appended <code>next-hop:auto</code>, RFC 4271 Section 5 attribute
-rules, RFC 1997 well-known community suppression, RFC 9494 <code>llgr-egress</code> final
-judges, and RFC 8893 post-policy RPKI validation still run after acceptance.</li>
+rules, RFC 9494 <code>llgr-egress</code> final judges, and RFC 8893 post-policy RPKI
+validation still run after acceptance. The
+<a href="#well-known-communities-rfc-1997">well-known communities</a> are judged before
+the export policy, so accepting a route here does not advertise one they hold back.</li>
 <li><code>deny</code>: drop the route immediately across the chain.</li>
 <li><code>next</code>: apply the rule's edits (making them visible to later rules in the
 same statement through the route overlay) and step to the next rule, or into
@@ -598,14 +609,23 @@ leaving it would keep a copy with no LLGR_STALE mark until the purge. A stale
 route whose earlier send cannot be identified (<code>SentOwnerMessage == 0</code>) fails
 closed and emits no withdrawal, sparing whatever route holds the prefix
 (received, selected local, or originated).</p>
-<p>When <code>bgp-gr</code> runs, its required <code>llgr-egress</code> member answers again on a route
-RFC 9494 Section 4.3 binds, one Ze advertised the LLGR Capability for or attached
-LLGR_STALE to: it runs over a body the export chain rewrote, and puts the community
-back if a member took it off. That holds against an ordinary member. A plugin filter
-that declares <code>judges-final</code> runs in the same pass, and one behind <code>llgr-egress</code> can
-take the community off again. A route from a neighbor Ze sent no capability
-to is not bound, so an export member may remove the 65535:6 such a neighbor sent. An
-import member runs ahead of it and can still take the community off first.</p>
+<p>No filter takes LLGR_STALE (65535:6) off a route that carries it, whichever
+neighbor sent the route: "The LLGR_STALE community MUST NOT be removed when the
+route is further advertised" (RFC 9494 Section 4.3). A <code>community</code> strip, a
+<code>community-remove</code>, a <code>send-community</code> setting and a filter that sets the whole
+list each apply to the other communities and leave this one. A plugin filter that
+answers a whole UPDATE without it gets it put back, on import and on export. The
+configuration is accepted, with no warning.</p>
+<p>The required <code>llgr-egress</code> member of <code>bgp-gr</code> also answers again over a body the
+export chain rewrote, on each route Ze holds as long-lived stale. A plugin filter
+that declares <code>judges-final</code> runs in the same pass, and one behind <code>llgr-egress</code>
+can still undo the LOCAL_PREF 0 that member set. On a live forward nothing takes
+off its NO_EXPORT, which Ze attaches when it builds the UPDATE: no later filter,
+and no <code>send-community</code> setting. When Ze sends a stale route again, no
+<code>send-community</code> setting removes it, but such a filter behind it still can.</p>
+<p><code>llgr-egress</code> asks for that NO_EXPORT with the set <code>attach-no-export</code>. Only a
+filter of <code>bgp-gr</code> may use it. A route on which another plugin's filter sets it
+is decided by that filter's <code>on-error</code>, and the log line names the owner.</p>
 <h2 id="common-policy-building-blocks">Common policy building blocks</h2>
 <p>Ze ships filters for:</p>
 <ul>
@@ -784,12 +804,12 @@ operation table.</p>
 </table>
 <p>The rule applies to a route ze RECEIVED from a peer. A route ze originates and tags itself is still advertised, because tagging your own route is how the community is meant to be used.</p>
 <p>Two properties are worth knowing before you write policy around this.</p>
-<p><strong>The check reads the received route, so an egress policy that strips these values does not restore advertisement.</strong> The value ze reads is the one the route arrived with. Removing <code>NO_EXPORT</code> in an export chain changes the bytes on the wire. It does not change what the peer asked for, and RFC 1997 states the prohibition as a MUST NOT. FRR and BIRD also check these communities before the export policy by default, so a strip in the export policy does not restore advertisement there either. An operator policy cannot grant what the RFC refuses. If a route must leave the AS, ask the peer to stop tagging it.</p>
+<p><strong>The check runs before the export policy, so an egress policy that strips these values does not restore advertisement.</strong> The value ze reads is the one the route holds after the import chain and before the export chain. A value that the import chain removes is not seen, and one that the import chain adds is honored. Removing <code>NO_EXPORT</code> in an export chain changes the bytes on the wire. It does not change what the peer asked for, and RFC 1997 states the prohibition as a MUST NOT. FRR and BIRD also check these communities before the export policy by default, so a strip in the export policy does not restore advertisement there either. An export policy cannot grant what the RFC refuses. If a route must leave the AS, ask the peer to stop tagging it.</p>
 <p><strong>Withdrawals are not affected.</strong> All three clauses forbid ADVERTISING the route. One UPDATE can carry withdrawn routes and an announcement together. A peer refused the announcement still receives the withdrawals, so it never keeps a prefix ze can no longer take back.</p>
-<p>A refused announcement produces a withdrawal of its destinations as well. The
-forwarding rails do not retain a per-destination advertised inventory, so they
-cannot prove that the peer never held an earlier generation. Withdrawing it
-prevents a newly restricted route from remaining usable. This is not an
+<p>A refused announcement becomes a withdrawal of its destinations as well, so a
+newly restricted route does not stay usable at the peer. The session writer knows
+what it advertised to each peer. It drops the withdrawal for a peer that was never
+sent the route, or that holds a route from another source. A withdrawal is not an
 advertisement: wire assertions must distinguish reachable NLRI from Withdrawn
 Routes and MP_UNREACH_NLRI, rather than reject a prefix anywhere in an UPDATE.</p>
 <p>Each suppression increments <code>ze_bgp_wellknown_community_suppressed_total</code> with the community as its label. Nothing else reports it: there is no per-route log line and no configuration switch, because a switch here would be a switch to violate the RFC.</p>
@@ -990,6 +1010,9 @@ both forward rails. Two attributes are the exception and they are refused out
 loud rather than silently: <code>OTC</code> (RFC 9234 Section 5) and <code>ORIGINATOR_ID</code> (RFC
 4456 Section 8) must be preserved unchanged once set, so a suppression of either
 is logged and not applied.</p>
+<p>Two standard communities also stay when <code>standard</code> is not selected: LLGR_STALE on
+any route that carries it, and the NO_EXPORT that Ze attaches to a long-lived stale
+route for an internal neighbor without LLGR.</p>
 <h2 id="route-server-control-communities">Route-server control communities</h2>
 <p>When ze runs as a route server, a client can steer its own routes by tagging them with communities the route server reads and then removes. A peer becomes a route-server client with <code>rs-client true</code> under its <code>session</code> block; the communities below are only interpreted for such peers.</p>
 <table>
@@ -1262,7 +1285,7 @@ ze cli -c "show rib bgp | limit peer transit-b"
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 13:47 UTC</span>
                 </div>
             </div>
         </footer>

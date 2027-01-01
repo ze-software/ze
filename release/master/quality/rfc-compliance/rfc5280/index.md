@@ -11,7 +11,7 @@ what Ze has
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
 | Tested both ways | 19 | of 102 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
-| One polarity plus reason | 18 | of 102 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
+| One polarity plus reason | 17 | of 102 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 102 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 102 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Tests shown to detect a fault | 62 | 62 of 115 tests linked to requirements, 53 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
@@ -32,7 +32,7 @@ measures that are neither good news nor bad
 |---|---:|---|---|
 | Out of scope | 0 | of 102 mandatory requirements | an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page |
 | Not applicable | 0 | of 102 mandatory requirements | a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to |
-| Met below Ze | 46 | of 102 mandatory requirements | a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze's own code. Until there is such a test, the requirement is an OS testing gap. |
+| Met below Ze | 47 | of 102 mandatory requirements | a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze's own code. Until there is such a test, the requirement is an OS testing gap. |
 | Optional feature declined | 0 | of 102 mandatory requirements | a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to |
 | Linux cannot do this | 0 | of 102 mandatory requirements | Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze's code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit |
 
@@ -95,7 +95,7 @@ Included in automatic checks: The X.509 profile behind every certificate IKEv2, 
 
 **Test verification:** 83 of 102 MUST proven
 
-**Evidence:** unit 37, os 46
+**Evidence:** unit 36, os 47
 
 **Unmet:** RFC5280-4.1.2.4-1, RFC5280-4.1.2.5-3, RFC5280-4.2-1, RFC5280-4.2-2, RFC5280-4.2-4, RFC5280-4.2.1.10-1, RFC5280-4.2.1.10-3, RFC5280-4.2.1.4-1, RFC5280-4.2.1.4-2, RFC5280-4.2.1.4-3, RFC5280-4.2.1.4-4, RFC5280-4.2.1.6-11, RFC5280-4.2.1.6-8, RFC5280-4.2.1.6-9, RFC5280-5-1, RFC5280-6.1-1, RFC5280-6.3-1, RFC5280-7.1-2, RFC5280-7.2-1
 
@@ -119,8 +119,8 @@ Included in automatic checks: The X.509 profile behind every certificate IKEv2, 
 
 ## Figures
 
-- **MUST bar**: Ze verified 37, OS verified 46, Not built 19
-- **Overview bar**: Ze MUST verified 37, OS verified 46, Not assessed 108, Not built 19
+- **MUST bar**: Ze verified 36, OS verified 47, Not built 19
+- **Overview bar**: Ze MUST verified 36, OS verified 47, Not assessed 108, Not built 19
 
 | Figure | Rows |
 |---|---|
@@ -129,8 +129,8 @@ Included in automatic checks: The X.509 profile behind every certificate IKEv2, 
 | Mandatory requirements complete | not complete |
 | MUST rows | 102 |
 | MUST rows kept (the MUST bar) | 102 |
-| Ze verified | 37 |
-| OS verified | 46 |
+| Ze verified | 36 |
+| OS verified | 47 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
@@ -166,7 +166,7 @@ Source: [data/rfc/rfc5280.json](../../../../../data/rfc/rfc5280.json).
 | `RFC5280-4.1.2.1-2` | At a minimum, conforming implementations MUST recognize version 3 certificates. (§4.1.2.1) | MUST | 4.1.2.1 | **positive:** `unit/verify` [`TestRFC5280PeerCertificateVersionAndSerial`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_peer_certificate_fields_test.go#L201). **negative:** no negative test. **{lower-layer}:** Go crypto/x509 ParseCertificate, go:crypto/x509; internal/component/ike/engine/cert_payload.go::getRemoteCert parses the certificates a peer sends with x509.ParseCertificate, which decides what it accepts; ze installs no value it reads |
 | `RFC5280-4.1.2.2-1` | The serial number MUST be a positive integer assigned by the CA to each certificate. (§4.1.2.2) | MUST | 4.1.2.2 | **positive:** `unit/verify` [`TestIssueLeafDrawsAUniqueSerial`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L251). **negative:** no negative test. **{single-polarity}:** every serial internal/component/pki/ca.go::randomSerial draws is in [1, 2^128 - 1], so no input yields a non-positive serial to contrast |
 | `RFC5280-4.1.2.2-2` | It MUST be unique for each certificate issued by a given CA (i.e., the issuer name and serial number identify a unique certificate). (§4.1.2.2) | MUST | 4.1.2.2 | **positive:** `unit/verify` [`TestIssueLeafDrawsAUniqueSerial`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L253). **negative:** no negative test. **{single-polarity}:** the CA keeps no ledger and draws each serial at random from 2^128 - 1 values, so there is no issuance that repeats a serial on purpose to contrast |
-| `RFC5280-4.1.2.2-3` | CAs MUST force the serialNumber to be a non-negative integer. (§4.1.2.2) | MUST | 4.1.2.2 | **positive:** `unit/verify` [`TestIssueLeafDrawsAUniqueSerial`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L255). **negative:** no negative test. **{single-polarity}:** randomSerial adds one to a non-negative draw, so no input yields a negative serial to contrast |
+| `RFC5280-4.1.2.2-3` | CAs MUST force the serialNumber to be a non-negative integer. (§4.1.2.2) | MUST | 4.1.2.2 | **positive:** `unit/verify` [`TestIssueLeafDrawsAUniqueSerial`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L255). **negative:** no negative test. **{lower-layer}:** Go's crypto/x509 and crypto/rand libraries, go:crypto/x509; internal/component/pki/ca.go::randomSerial draws a non-negative integer via rand.Int and adds one, and internal/component/pki/ca.go::Root.IssueLeafFor passes the certificate template to crypto/x509 CreateCertificate, which rejects negative serial numbers and encodes non-negative ASN.1 integers itself; internal/component/pki/rfc5280_ca_profile_test.go::TestIssueLeafDrawsAUniqueSerial verifies positive serials in all issued leaf certificates. Recorded finding, approved by the owner on 2026-12-30 |
 | `RFC5280-4.1.2.2-4` | Certificate users MUST be able to handle serialNumber values up to 20 octets. (§4.1.2.2) | MUST | 4.1.2.2 | **positive:** `unit/verify` [`TestRFC5280PeerCertificateVersionAndSerial`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_peer_certificate_fields_test.go#L210). **negative:** no negative test. **{lower-layer}:** Go crypto/x509 ParseCertificate, go:crypto/x509; internal/component/ike/engine/cert_payload.go::getRemoteCert parses the certificates a peer sends with x509.ParseCertificate, which decides what it accepts; ze installs no value it reads |
 | `RFC5280-4.1.2.2-5` | Conforming CAs MUST NOT use serialNumber values longer than 20 octets. (§4.1.2.2) | MUST NOT | 4.1.2.2 | **positive:** `unit/verify` [`TestIssueLeafDrawsAUniqueSerial`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L256). **negative:** no negative test. **{single-polarity}:** randomSerial draws below 2^128, so no input yields a serial longer than 17 DER octets to contrast |
 | `RFC5280-4.1.2.4-1` | The issuer field MUST contain a non-empty distinguished name (DN). (§4.1.2.4) | MUST | 4.1.2.4 | **positive:** no positive test. **negative:** no negative test. **{gap}:** GenerateWebCertWithNames signs a self-signed web certificate whose template sets no Subject, so its issuer is an empty DN; the pki CA names its issuer CN=Ze Local CA; internal/core/selfcert/selfcert.go::GenerateWebCertWithNames |
@@ -438,7 +438,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestIssueLeafDrawsAUniqueSerial`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L251) | unit/verify | revert, verified |
+| positive | [`TestIssueLeafDrawsAUniqueSerial`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L251) | unit/verify | mutant, verified |
 
 ### [`RFC5280-4.1.2.2-2`](#rfc5280-4.1.2.2-2)
 
@@ -448,7 +448,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestIssueLeafDrawsAUniqueSerial`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L253) | unit/verify | revert, verified |
+| positive | [`TestIssueLeafDrawsAUniqueSerial`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L253) | unit/verify | mutant, verified |
 
 ### [`RFC5280-4.1.2.2-3`](#rfc5280-4.1.2.2-3)
 
@@ -615,7 +615,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5280RootIsAMarkedCertificationAuthority`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L76) | unit/verify | revert, verified |
+| positive | [`TestRFC5280RootIsAMarkedCertificationAuthority`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L76) | unit/verify | mutant, verified |
 
 ### [`RFC5280-4.1.2.6-2`](#rfc5280-4.1.2.6-2)
 
@@ -625,7 +625,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5280RootIsAMarkedCertificationAuthority`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L88) | unit/verify | revert, verified |
+| positive | [`TestRFC5280RootIsAMarkedCertificationAuthority`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L88) | unit/verify | mutant, verified |
 
 ### [`RFC5280-4.1.2.6-3`](#rfc5280-4.1.2.6-3)
 
@@ -635,7 +635,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5280AltNameOnlyCertificateMarksTheExtensionCritical`](https://github.com/ze-software/ze/blob/main/internal/core/selfcert/rfc5280_alt_name_only_test.go#L33) | unit/verify | revert, verified |
+| positive | [`TestRFC5280AltNameOnlyCertificateMarksTheExtensionCritical`](https://github.com/ze-software/ze/blob/main/internal/core/selfcert/rfc5280_alt_name_only_test.go#L33) | unit/verify | mutant, verified |
 
 ### [`RFC5280-4.1.2.6-4`](#rfc5280-4.1.2.6-4)
 
@@ -656,7 +656,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC5280LeafIdentitiesSitInTheSubjectAltName`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L238) | unit/verify | mutant, verified |
-| positive | [`TestRFC5280LeafIdentitiesSitInTheSubjectAltName`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L227) | unit/verify | revert, verified |
+| positive | [`TestRFC5280LeafIdentitiesSitInTheSubjectAltName`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L227) | unit/verify | mutant, verified |
 
 ### [`RFC5280-4.1.2.6-6`](#rfc5280-4.1.2.6-6)
 
@@ -740,7 +740,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5280AltNameOnlyCertificateMarksTheExtensionCritical`](https://github.com/ze-software/ze/blob/main/internal/core/selfcert/rfc5280_alt_name_only_test.go#L37) | unit/verify | revert, verified |
+| positive | [`TestRFC5280AltNameOnlyCertificateMarksTheExtensionCritical`](https://github.com/ze-software/ze/blob/main/internal/core/selfcert/rfc5280_alt_name_only_test.go#L37) | unit/verify | mutant, verified |
 
 ### [`RFC5280-4.2-6`](#rfc5280-4.2-6)
 
@@ -811,7 +811,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5280RootIsAMarkedCertificationAuthority`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L97) | unit/verify | revert, verified |
+| positive | [`TestRFC5280RootIsAMarkedCertificationAuthority`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L97) | unit/verify | mutant, verified |
 
 ### [`RFC5280-4.2.1.3-2`](#rfc5280-4.2.1.3-2)
 
@@ -821,7 +821,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5280RootIsAMarkedCertificationAuthority`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L106) | unit/verify | revert, verified |
+| positive | [`TestRFC5280RootIsAMarkedCertificationAuthority`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L106) | unit/verify | mutant, verified |
 
 ### [`RFC5280-4.2.1.3-3`](#rfc5280-4.2.1.3-3)
 
@@ -846,7 +846,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5280RootIsAMarkedCertificationAuthority`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L115) | unit/verify | revert, verified |
+| positive | [`TestRFC5280RootIsAMarkedCertificationAuthority`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L115) | unit/verify | mutant, verified |
 
 ### [`RFC5280-4.2.1.4-1`](#rfc5280-4.2.1.4-1)
 
@@ -888,7 +888,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5280LeafIdentitiesSitInTheSubjectAltName`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L183) | unit/verify | revert, verified |
+| positive | [`TestRFC5280LeafIdentitiesSitInTheSubjectAltName`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L183) | unit/verify | mutant, verified |
 
 ### [`RFC5280-4.2.1.6-2`](#rfc5280-4.2.1.6-2)
 
@@ -898,7 +898,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5280LeafIdentitiesSitInTheSubjectAltName`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L192) | unit/verify | revert, verified |
+| positive | [`TestRFC5280LeafIdentitiesSitInTheSubjectAltName`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L192) | unit/verify | mutant, verified |
 
 ### [`RFC5280-4.2.1.6-3`](#rfc5280-4.2.1.6-3)
 
@@ -908,7 +908,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5280AltNameOnlyCertificateMarksTheExtensionCritical`](https://github.com/ze-software/ze/blob/main/internal/core/selfcert/rfc5280_alt_name_only_test.go#L35) | unit/verify | revert, verified |
+| positive | [`TestRFC5280AltNameOnlyCertificateMarksTheExtensionCritical`](https://github.com/ze-software/ze/blob/main/internal/core/selfcert/rfc5280_alt_name_only_test.go#L35) | unit/verify | mutant, verified |
 
 ### [`RFC5280-4.2.1.6-4`](#rfc5280-4.2.1.6-4)
 
@@ -948,8 +948,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5280LeafIdentitiesSitInTheSubjectAltName`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L208) | unit/verify | revert, verified |
-| positive | [`TestRFC5280LeafIdentitiesSitInTheSubjectAltName`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L203) | unit/verify | revert, verified |
+| negative | [`TestRFC5280LeafIdentitiesSitInTheSubjectAltName`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L208) | unit/verify | mutant, verified |
+| positive | [`TestRFC5280LeafIdentitiesSitInTheSubjectAltName`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L203) | unit/verify | mutant, verified |
 
 ### [`RFC5280-4.2.1.6-8`](#rfc5280-4.2.1.6-8)
 
@@ -975,8 +975,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5280LeafIdentitiesSitInTheSubjectAltName`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L221) | unit/verify | revert, verified |
-| positive | [`TestRFC5280LeafIdentitiesSitInTheSubjectAltName`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L216) | unit/verify | revert, verified |
+| negative | [`TestRFC5280LeafIdentitiesSitInTheSubjectAltName`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L221) | unit/verify | mutant, verified |
+| positive | [`TestRFC5280LeafIdentitiesSitInTheSubjectAltName`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L216) | unit/verify | mutant, verified |
 
 ### [`RFC5280-4.2.1.6-11`](#rfc5280-4.2.1.6-11)
 
@@ -994,8 +994,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5280LeafIsAMarkedEndEntity`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L151) | unit/verify | revert, verified |
-| positive | [`TestRFC5280LeafIsAMarkedEndEntity`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L143) | unit/verify | revert, verified |
+| negative | [`TestRFC5280LeafIsAMarkedEndEntity`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L151) | unit/verify | mutant, verified |
+| positive | [`TestRFC5280LeafIsAMarkedEndEntity`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L143) | unit/verify | mutant, verified |
 
 ### [`RFC5280-4.2.1.9-2`](#rfc5280-4.2.1.9-2)
 
@@ -1016,7 +1016,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5280RootIsAMarkedCertificationAuthority`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L124) | unit/verify | revert, verified |
+| positive | [`TestRFC5280RootIsAMarkedCertificationAuthority`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L124) | unit/verify | mutant, verified |
 
 ### [`RFC5280-4.2.1.9-4`](#rfc5280-4.2.1.9-4)
 
@@ -1026,7 +1026,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5280RootIsAMarkedCertificationAuthority`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L130) | unit/verify | revert, verified |
+| positive | [`TestRFC5280RootIsAMarkedCertificationAuthority`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L130) | unit/verify | mutant, verified |
 
 ### [`RFC5280-4.2.1.9-5`](#rfc5280-4.2.1.9-5)
 
@@ -1036,8 +1036,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5280LeafIsAMarkedEndEntity`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L165) | unit/verify | revert, verified |
-| positive | [`TestRFC5280LeafIsAMarkedEndEntity`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L157) | unit/verify | revert, verified |
+| negative | [`TestRFC5280LeafIsAMarkedEndEntity`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L165) | unit/verify | mutant, verified |
+| positive | [`TestRFC5280LeafIsAMarkedEndEntity`](https://github.com/ze-software/ze/blob/main/internal/component/pki/rfc5280_ca_profile_test.go#L157) | unit/verify | mutant, verified |
 
 ### [`RFC5280-4.2.1.10-1`](#rfc5280-4.2.1.10-1)
 
@@ -1130,8 +1130,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5280Section42112IKEPurpose`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_ike_purpose_test.go#L194) | unit/verify | revert, verified |
-| positive | [`TestRFC5280Section42112IKEPurpose`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_ike_purpose_test.go#L141) | unit/verify | revert, verified |
+| negative | [`TestRFC5280Section42112IKEPurpose`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_ike_purpose_test.go#L194) | unit/verify | mutant, verified |
+| positive | [`TestRFC5280Section42112IKEPurpose`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_ike_purpose_test.go#L141) | unit/verify | mutant, verified |
 
 ### [`RFC5280-4.2.1.12-2`](#rfc5280-4.2.1.12-2)
 
@@ -1141,8 +1141,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5280Section42112IKEPurpose`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_ike_purpose_test.go#L167) | unit/verify | revert, verified |
-| positive | [`TestRFC5280Section42112IKEPurpose`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_ike_purpose_test.go#L144) | unit/verify | revert, verified |
+| negative | [`TestRFC5280Section42112IKEPurpose`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_ike_purpose_test.go#L167) | unit/verify | mutant, verified |
+| positive | [`TestRFC5280Section42112IKEPurpose`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_ike_purpose_test.go#L144) | unit/verify | mutant, verified |
 
 ### [`RFC5280-4.2.2.1-1`](#rfc5280-4.2.2.1-1)
 
@@ -1152,7 +1152,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7296ReceivedHashAndURLFormatsAreAcceptedWhenConfigured`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_hash_url_accept_test.go#L69) | unit/verify | revert, verified |
+| positive | [`TestRFC7296ReceivedHashAndURLFormatsAreAcceptedWhenConfigured`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_hash_url_accept_test.go#L69) | unit/verify | mutant, verified |
 
 ### [`RFC5280-5-1`](#rfc5280-5-1)
 
@@ -1170,8 +1170,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5280CRLMustChainToTheCertificatesOwnAnchor`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_path_test.go#L55) | unit/verify | revert, verified |
-| positive | [`TestRFC5280CRLMustChainToTheCertificatesOwnAnchor`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_path_test.go#L49) | unit/verify | revert, verified |
+| negative | [`TestRFC5280CRLMustChainToTheCertificatesOwnAnchor`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_path_test.go#L55) | unit/verify | mutant, verified |
+| positive | [`TestRFC5280CRLMustChainToTheCertificatesOwnAnchor`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_path_test.go#L49) | unit/verify | mutant, verified |
 
 ### [`RFC5280-5.1.2.4-1`](#rfc5280-5.1.2.4-1)
 
@@ -1191,8 +1191,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5280Section52UnprocessedCriticalCRL`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_critical_test.go#L124) | unit/verify | revert, verified |
-| positive | [`TestRFC5280Section52UnprocessedCriticalCRL`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_critical_test.go#L118) | unit/verify | revert, verified |
+| negative | [`TestRFC5280Section52UnprocessedCriticalCRL`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_critical_test.go#L124) | unit/verify | mutant, verified |
+| positive | [`TestRFC5280Section52UnprocessedCriticalCRL`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_critical_test.go#L118) | unit/verify | mutant, verified |
 
 ### [`RFC5280-5.2.3-1`](#rfc5280-5.2.3-1)
 
@@ -1212,8 +1212,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5280Section52UnprocessedCriticalCRL`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_critical_test.go#L140) | unit/verify | revert, verified |
-| positive | [`TestRFC5280Section52UnprocessedCriticalCRL`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_critical_test.go#L135) | unit/verify | revert, verified |
+| negative | [`TestRFC5280Section52UnprocessedCriticalCRL`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_critical_test.go#L140) | unit/verify | mutant, verified |
+| positive | [`TestRFC5280Section52UnprocessedCriticalCRL`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_critical_test.go#L135) | unit/verify | mutant, verified |
 
 ### [`RFC5280-5.3-1`](#rfc5280-5.3-1)
 
@@ -1223,8 +1223,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5280Section52UnprocessedCriticalCRL`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_critical_test.go#L158) | unit/verify | revert, verified |
-| positive | [`TestRFC5280Section52UnprocessedCriticalCRL`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_critical_test.go#L153) | unit/verify | revert, verified |
+| negative | [`TestRFC5280Section52UnprocessedCriticalCRL`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_critical_test.go#L158) | unit/verify | mutant, verified |
+| positive | [`TestRFC5280Section52UnprocessedCriticalCRL`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_critical_test.go#L153) | unit/verify | mutant, verified |
 
 ### [`RFC5280-6.1-1`](#rfc5280-6.1-1)
 
@@ -1253,8 +1253,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5280Section613RevokedIKEPeerRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_ike_revocation_test.go#L125) | unit/verify | revert, verified |
-| positive | [`TestRFC5280Section613RevokedIKEPeerRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_ike_revocation_test.go#L110) | unit/verify | revert, verified |
+| negative | [`TestRFC5280Section613RevokedIKEPeerRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_ike_revocation_test.go#L125) | unit/verify | mutant, verified |
+| positive | [`TestRFC5280Section613RevokedIKEPeerRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_ike_revocation_test.go#L110) | unit/verify | mutant, verified |
 
 ### [`RFC5280-6.1.4-1`](#rfc5280-6.1.4-1)
 
@@ -1283,8 +1283,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5280CRLMustChainToTheCertificatesOwnAnchor`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_path_test.go#L74) | unit/verify | revert, verified |
-| positive | [`TestRFC5280CRLMustChainToTheCertificatesOwnAnchor`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_path_test.go#L61) | unit/verify | revert, verified |
+| negative | [`TestRFC5280CRLMustChainToTheCertificatesOwnAnchor`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_path_test.go#L74) | unit/verify | mutant, verified |
+| positive | [`TestRFC5280CRLMustChainToTheCertificatesOwnAnchor`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5280_crl_path_test.go#L61) | unit/verify | mutant, verified |
 
 ### [`RFC5280-7.1-1`](#rfc5280-7.1-1)
 
@@ -1320,8 +1320,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5280DNSNamesCompareCaseInsensitiveAndExact`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_relying_party_test.go#L48) | unit/verify | revert, verified |
-| positive | [`TestRFC5280DNSNamesCompareCaseInsensitiveAndExact`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_relying_party_test.go#L38) | unit/verify | revert, verified |
+| negative | [`TestRFC5280DNSNamesCompareCaseInsensitiveAndExact`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_relying_party_test.go#L48) | unit/verify | mutant, verified |
+| positive | [`TestRFC5280DNSNamesCompareCaseInsensitiveAndExact`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_relying_party_test.go#L38) | unit/verify | mutant, verified |
 
 ### [`RFC5280-7.2-3`](#rfc5280-7.2-3)
 
@@ -1352,7 +1352,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5280OCSPFetchDoesNotRecurseIntoTheResponderCertificate`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_relying_party_test.go#L98) | unit/verify | revert, verified |
+| positive | [`TestRFC5280OCSPFetchDoesNotRecurseIntoTheResponderCertificate`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5280_relying_party_test.go#L98) | unit/verify | mutant, verified |
 
 ### [`RFC5280-A.2-1`](#rfc5280-a.2-1)
 

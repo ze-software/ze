@@ -83,6 +83,7 @@ directives, fuzz target list), see <code>docs/functional-tests.md</code>.</p>
 <li><a href="#post-tool-hooks-block-only-on-the-authors-own-files">Post-tool hooks block only on the author&#39;s own files</a></li>
 <li><a href="#the-slot-a-lint-holds">The slot a lint holds</a></li>
 <li><a href="#the-accounting-every-gate-owes-its-population">The accounting every gate owes its population</a></li>
+<li><a href="#a-gate-reports-the-population-it-judged">A gate reports the population it judged</a></li>
 <li><a href="#the-exemptions-are-a-population-too">The exemptions are a population too</a></li>
 <li><a href="#feature-tag-structural-type-check">Feature-tag structural type check</a></li>
 <li><a href="#the-one-stage-that-does-not-read-your-working-tree">The one stage that does not read your working tree</a></li>
@@ -1140,6 +1141,19 @@ because a walk that found nothing prints what a healthy tree prints.</p>
 <p>A count floor -- refuse below N members -- is NOT this. It catches only the empty
 case, and comparing sizes where the question is about sets is the same defect one
 level up. <code>plan/journal/gate-excludes-part-of-its-population.md</code> records both.</p>
+<h3 id="a-gate-reports-the-population-it-judged">A gate reports the population it judged</h3>
+<p>Every test gate states the population it claimed, how many cases it actually
+executed, and any cases it skipped (<code>executed</code> / <code>skipped</code> / package verdicts).
+A run whose selection matched nothing or whose every selected case skipped
+answers a distinct third verdict — <strong><code>examined nothing</code></strong> (exit <code>3</code> on <code>.ci</code>
+runners) — rather than returning pass (<code>0</code>) or masquerading as a product defect
+(<code>1</code>). Likewise, a <code>go test</code> runner or phase that exits <code>0</code> without running at
+least one package answers <code>no test ran</code> and fails.</p>
+<p>Any legitimate zero-execution exception MUST be declared on the runner's own
+registration row with its reason (for example, a suite row's <code>NativeReport</code> or
+<code>AllowAllSkipped</code> host condition, a cross-targeted unit group running <code>go vet</code>,
+or a QEMU <code>only needs-linux</code> / <code>test &lt;path&gt;</code> filter), never in a separate
+allow-list.</p>
 <h3 id="the-exemptions-are-a-population-too">The exemptions are a population too</h3>
 <p>A gate that either scans a member or exempts it balances by construction. Its own
 accounting proves nothing, because every member it read fell into one of the two
@@ -1448,7 +1462,7 @@ negotiated link-local address pair.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

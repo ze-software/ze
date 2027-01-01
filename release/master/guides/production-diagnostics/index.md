@@ -41,7 +41,7 @@ angle brackets with your own. If you need help, [prepare a report](#get-help).
 | [Ze won't start](../operations/index.md#daemon-wont-start) | Check terminal output or run `systemctl status ze.service` on a systemd host |
 | [Web UI unreachable](#16-web-ui-unreachable) | `show system sockets tcp state listen` |
 | [Path or routing issue](#18-latency-and-reachability) | `show traceroute <destination>` or `monitor traceroute <destination>` |
-| [BGP session flapping](#2-bgp-session-flapping) | `show system kernel-log \| limit level warning \| first 50` |
+| [BGP session flapping](#2-bgp-session-flapping) | `show system kernel log \| limit level warning \| first 50` |
 | [High CPU](#5-high-cpu-usage) | `show system profile cpu duration 10s \| summary` |
 | [Lock or channel contention](#heap-allocation-mutex-and-block-profiles) | `show system profile mutex \| summary` or `show system profile block \| summary` |
 | [Memory leak](#6-memory-leak-high-memory) | `show system profile heap \| summary` |
@@ -165,7 +165,7 @@ If the link stays up, inspect the peer's last error and [BFD session](../bfd/ind
 **Check kernel log for link events:**
 
 ```
-show system kernel-log | limit level warning | first 50
+show system kernel log | limit level warning | first 50
 ```
 
 **Stream live link/route events to correlate with flaps:**
@@ -530,7 +530,12 @@ Idle workers can wait in `chan receive` or `select`. Look for a group
 that grows each time you repeat one operation and never returns to its
 baseline. Stop repeating that operation and [report](#get-help) its
 steps and the common stack frames.
-<!-- source: internal/component/cmd/show/goroutines.go -- handleShowSystemGoroutines, goroutinesFiltered -->
+
+A goroutine in the state `sync.Mutex.Lock`, `sync.RWMutex.Lock` or
+`sync.RWMutex.RLock` waits for a lock. Its stack names the work that waits, not
+the work that holds the lock. One that stays there each time you repeat the
+command waits for a lock that nothing releases.
+<!-- source: internal/component/cmd/show/goroutines.go -- handleShowSystemGoroutines, goroutinesFiltered, blockedStates -->
 
 **Full stack dump for analysis:**
 
@@ -567,7 +572,7 @@ is no record, keep the host logs. If Ze fails to start again, check the
 Ze prompt. For an out-of-memory incident, [check memory growth](#6-memory-leak-high-memory).
 
 ```
-show system kernel-log | limit level err
+show system kernel log | limit level err
 show system memory
 show warnings
 show errors
@@ -581,7 +586,7 @@ show crashes
 
 ```
 show interface
-show system kernel-log | limit level warning
+show system kernel log | limit level warning
 monitor system netlink link
 ```
 
@@ -610,7 +615,7 @@ The `vrrp: state change` entry gives `from`, `to` and `reason`. In
 `tracked-down`.
 <!-- source: internal/plugins/vrrp/engine.go -- emitStateChange -->
 <!-- source: internal/plugins/vrrp/cmd_show.go -- show vrrp -->
-<!-- source: internal/plugins/vrrp/vrrp.go -- instanceView -->
+<!-- source: internal/plugins/vrrp/vrrp.go -- InstanceView -->
 
 - **`effective-priority` changes**. A tracked interface goes down and comes
   back. Repair [that link](#10-interface-down-link-flap).
@@ -1020,7 +1025,7 @@ show system diagnostics
 show errors | first 20
 show warnings
 show system goroutines | limit mode summary
-show system kernel-log | limit level err | first 20
+show system kernel log | limit level err | first 20
 ```
 
 In the `plugins` section, identify the unhealthy plugin. Compare the first
@@ -1403,7 +1408,7 @@ show firewall trace table <name> chain input protocol udp source-port 53000 dest
 
 Supported arguments are `table` (required), `chain`, `protocol` (`tcp`, `udp`, `icmp`, `icmpv6`), `source-address`, `destination-address`, `source-port`, `destination-port`, `input-interface`, `output-interface`, and `connection-state` (`new`, `established`, `related`, `invalid`).
 
-Predicates that require live kernel packet state (such as `tcp-flags`, `icmp-type`, or `ipsec-transform`) are not guessed. They are marked `unevaluated: true` on the step and `incomplete: true` on the result. The kernel nftables dataplane ships in the first release. VPP dataplane support is post-release.
+Predicates that require live kernel packet state (such as `tcp-flags`, `icmp-type`, or `ipsec-transform`) are not guessed. They are marked `unevaluated: true` on the step and `incomplete: true` on the result.
 <!-- source: internal/component/firewall/cmd_trace.go -- handleShowFirewallTrace, parseTraceQuery -->
 <!-- source: internal/component/firewall/explain.go -- EvaluatePacket, evalMatch -->
 
@@ -1422,7 +1427,7 @@ show system bad-packets | limit protocol bgp
 
 ## Recovered Task Panics
 
-Network-input task boundaries use `taskguard` so a Ze defect ends only the affected session, peer, or request while the daemon keeps running. Each recovered panic logs an error, writes a crash file, and triggers an automatic flight-recorder snapshot. It also saves any attached wire frame in the bad-packet ring and raises `doctor-internal-defect` on the report bus so `show errors`, `show doctor`, and `show system diagnostics` report it.
+Tasks that handle network input, and the handler of each command, use `taskguard` so a Ze defect ends only the affected session, peer, request, or command while the daemon keeps running. A command that failed this way answers `command failed inside Ze` and names its crash record. The failed command may have left a lock held: `ze show system goroutines | limit mode blocked` shows what waits for a lock, and a restart of `ze` clears it. Each recovered panic logs an error, writes a crash file, and triggers an automatic flight-recorder snapshot. It also saves any attached wire frame in the bad-packet ring and raises `doctor-internal-defect` on the report bus so `show errors`, `show doctor`, and `show system diagnostics` report it.
 <!-- source: internal/core/taskguard/guard.go -- Task.Contain, Guard.record -->
 
 ## Support Archive
@@ -1577,7 +1582,7 @@ Platform information is also included in `ze doctor` checks (for example, gokraz
 
 ## Platform Notes
 
-Commands that read `/proc` (`sockets`, `kernel`, `kernel-log`, `file-descriptors`, `memory`) are Linux-only. On other platforms they return "not available on this platform". The remaining commands (`tcp-check`, `traceroute`, `goroutines`, `dns`, `profile`, `diagnostics`, `trace`, `watchdog`, `bad-packets`, `drift`, `firewall trace`) work on all platforms, though `traceroute` requires `CAP_NET_RAW` and Linux dataplane drift checkers require Linux.
+Commands that read `/proc` (`sockets`, `kernel`, `kernel log`, `file-descriptors`, `memory`) are Linux-only. On other platforms they return "not available on this platform". The remaining commands (`tcp-check`, `traceroute`, `goroutines`, `dns`, `profile`, `diagnostics`, `trace`, `watchdog`, `bad-packets`, `drift`, `firewall trace`) work on all platforms, though `traceroute` requires `CAP_NET_RAW` and Linux dataplane drift checkers require Linux.
 
 
 ## Related tasks

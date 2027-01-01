@@ -458,7 +458,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>4.4.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2661-4.1-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L177" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661EveryEmittedMessageOpensWithMessageType</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L968" title="internal/component/l2tp/rfc2661_session_fsm_test.go" target="_blank" rel="noopener"><code>TestWriteICRPBody</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L975" title="internal/component/l2tp/rfc2661_session_fsm_test.go" target="_blank" rel="noopener"><code>TestWriteICRPBody</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_test.go#L256" title="internal/component/l2tp/rfc2661_reactor_test.go" target="_blank" rel="noopener"><code>TestReactor_MalformedSCCRQCreatesNoTunnel</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-emitted-control-shape.ci#L24" title="test/l2tp/rfc2661-emitted-control-shape.ci" target="_blank" rel="noopener"><code>rfc2661-emitted-control-shape.ci</code></a></span></div>
 </div></td>
@@ -483,9 +483,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>4.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2661-4.1-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L134" title="internal/component/l2tp/rfc2661_tunnel_initiator_test.go" target="_blank" rel="noopener"><code>TestTunnelInitiatorHandshake</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L146" title="internal/component/l2tp/rfc2661_tunnel_initiator_test.go" target="_blank" rel="noopener"><code>TestTunnelInitiatorHandshake</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L106" title="internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go" target="_blank" rel="noopener"><code>TestUnrecognizedMandatoryAVPInHelloClearsTunnel</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L255" title="internal/component/l2tp/rfc2661_tunnel_initiator_test.go" target="_blank" rel="noopener"><code>TestTunnelSCCCNUnknownMandatoryAVP_StopCCN</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L267" title="internal/component/l2tp/rfc2661_tunnel_initiator_test.go" target="_blank" rel="noopener"><code>TestTunnelSCCCNUnknownMandatoryAVP_StopCCN</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L111" title="internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go" target="_blank" rel="noopener"><code>TestUnrecognizedMandatoryAVPInHelloClearsTunnel</code></a></span></div>
 </div></td>
 </tr>
@@ -514,9 +514,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>5.8</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2661-5.8-3">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go#L17" title="internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go" target="_blank" rel="noopener"><code>TestRFC2661RetransmitExhaustionClearsTunnel</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L414" title="internal/component/l2tp/rfc2661_reliable_test.go" target="_blank" rel="noopener"><code>TestTickMaxAttempts</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L418" title="internal/component/l2tp/rfc2661_reliable_test.go" target="_blank" rel="noopener"><code>TestTickMaxAttempts</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go#L21" title="internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go" target="_blank" rel="noopener"><code>TestRFC2661RetransmitExhaustionClearsTunnel</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L417" title="internal/component/l2tp/rfc2661_reliable_test.go" target="_blank" rel="noopener"><code>TestTickMaxAttempts</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L421" title="internal/component/l2tp/rfc2661_reliable_test.go" target="_blank" rel="noopener"><code>TestTickMaxAttempts</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2661-5.8-4">RFC2661-5.8-4</code></td><td colspan="3"><span class="rfc-subject">The retransmitted message contains the same Ns value, but the Nr value MUST be updated with the sequence number of the next expected message. (§5.8)</span></td></tr>
@@ -553,10 +553,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5.8</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2661-5.8-7">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L560" title="internal/component/l2tp/rfc2661_reliable_test.go" target="_blank" rel="noopener"><code>TestExpired</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L564" title="internal/component/l2tp/rfc2661_reliable_test.go" target="_blank" rel="noopener"><code>TestExpired</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_integration_test.go#L191" title="internal/component/l2tp/rfc2661_reliable_integration_test.go" target="_blank" rel="noopener"><code>TestPostTeardownAckRetention</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L568" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661ClosedTunnelKeptForRetransmissionInterval</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L563" title="internal/component/l2tp/rfc2661_reliable_test.go" target="_blank" rel="noopener"><code>TestExpired</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L567" title="internal/component/l2tp/rfc2661_reliable_test.go" target="_blank" rel="noopener"><code>TestExpired</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_integration_test.go#L195" title="internal/component/l2tp/rfc2661_reliable_integration_test.go" target="_blank" rel="noopener"><code>TestPostTeardownAckRetention</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L572" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661ClosedTunnelKeptForRetransmissionInterval</code></a></span></div>
 </div></td>
@@ -624,12 +624,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2661-10-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L289" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661LocalIDsNeverZero</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_zero_tid_test.go#L112" title="internal/component/l2tp/rfc2661_reactor_sccrq_zero_tid_test.go" target="_blank" rel="noopener"><code>TestSCCRQWithNonZeroAssignedTunnelIDEstablishes</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L1070" title="internal/component/l2tp/rfc2661_session_fsm_test.go" target="_blank" rel="noopener"><code>TestSession_SIDBoundary_MaxUint16</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L137" title="internal/component/l2tp/rfc2661_tunnel_initiator_test.go" target="_blank" rel="noopener"><code>TestTunnelInitiatorHandshake</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L1077" title="internal/component/l2tp/rfc2661_session_fsm_test.go" target="_blank" rel="noopener"><code>TestSession_SIDBoundary_MaxUint16</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L149" title="internal/component/l2tp/rfc2661_tunnel_initiator_test.go" target="_blank" rel="noopener"><code>TestTunnelInitiatorHandshake</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L109" title="internal/component/l2tp/rfc2661_tunnel_initiator_test.go" target="_blank" rel="noopener"><code>TestParseSCCRP_Rejects</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L320" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661PeerZeroTunnelIDRefused</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_zero_tid_test.go#L70" title="internal/component/l2tp/rfc2661_reactor_sccrq_zero_tid_test.go" target="_blank" rel="noopener"><code>TestSCCRQWithZeroAssignedTunnelIDIsAnswered</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L1084" title="internal/component/l2tp/rfc2661_session_fsm_test.go" target="_blank" rel="noopener"><code>TestSession_SIDBoundary_Zero</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L1091" title="internal/component/l2tp/rfc2661_session_fsm_test.go" target="_blank" rel="noopener"><code>TestSession_SIDBoundary_Zero</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci#L24" title="test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci" target="_blank" rel="noopener"><code>rfc2661-sccrq-tunnel-id-zero.ci</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci#L21" title="test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci" target="_blank" rel="noopener"><code>rfc2661-sccrq-tunnel-id-zero.ci</code></a></span></div>
 </div></td>
@@ -823,8 +823,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>4.4.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2661-4.4.3-5">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L443" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661HostNameAtLeastOneOctet</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L445" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661HostNameAtLeastOneOctet</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L447" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661HostNameAtLeastOneOctet</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L449" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661HostNameAtLeastOneOctet</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2661-4.4.3-6">RFC2661-4.4.3-6</code></td><td colspan="3"><span class="rfc-subject">The L2TP peer MUST place this value in the Tunnel ID header field of all control and data messages that it subsequently transmits over the associated tunnel (§4.4.3)</span></td></tr>
@@ -976,7 +976,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>4.4.6</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2661-4.4.6-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L462" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661CallErrorsReservedZero</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L466" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661CallErrorsReservedZero</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> a sender obligation on avp_compound.go::writeAVPCallErrors; the RFC states no receiver refusal of a non-zero reserved field and readCallErrors ignores it</p></td>
 </tr>
@@ -1120,7 +1120,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>6.5</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2661-6.5-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_test.go#L1294" title="internal/component/l2tp/rfc2661_reactor_test.go" target="_blank" rel="noopener"><code>TestDeadPeerZLBAckKeepsTunnelUp</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_test.go#L1296" title="internal/component/l2tp/rfc2661_reactor_test.go" target="_blank" rel="noopener"><code>TestDeadPeerZLBAckKeepsTunnelUp</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the violation would be a teardown keyed on the absence of a peer HELLO, and reactor.go::handleTick keys teardown on lastLiveness alone, so no timer exists to drive</p></td>
 </tr>
@@ -1129,7 +1129,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>6.5</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2661-6.5-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L492" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661HelloShape</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L496" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661HelloShape</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> a sender obligation on tunnel_fsm.go::handleHelloTimer; the RFC states no receiver refusal of a HELLO whose Session ID is not 0</p></td>
 </tr>
@@ -1138,7 +1138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>6.5</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2661-6.5-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L494" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661HelloShape</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L498" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661HelloShape</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> a HELLO without a Message Type AVP is a malformed control message handled generically (tunnel_fsm.go::handleMessage), so no HELLO-specific negative exists</p></td>
 </tr>
@@ -1148,7 +1148,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>6.6</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2661-6.6-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L292" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsEmitted</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L385" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L387" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2661-6.7-1">RFC2661-6.7-1</code></td><td colspan="3"><span class="rfc-subject">The following AVPs MUST be present in the ICRP: (§6.7)</span></td></tr>
@@ -1157,7 +1157,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>6.7</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2661-6.7-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L294" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsEmitted</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L389" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L391" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2661-6.8-1">RFC2661-6.8-1</code></td><td colspan="3"><span class="rfc-subject">The following AVPs MUST be present in the ICCN: (§6.8)</span></td></tr>
@@ -1166,7 +1166,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>6.8</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2661-6.8-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L296" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsEmitted</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L392" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L394" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2661-6.9-1">RFC2661-6.9-1</code></td><td colspan="3"><span class="rfc-subject">An LNS MUST have received a Bearer Capabilities AVP during tunnel establishment from an LAC in order to request an outgoing call to that LAC (§6.9)</span></td></tr>
@@ -1184,7 +1184,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>6.9</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2661-6.9-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L298" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsEmitted</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L396" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L398" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2661-6.10-1">RFC2661-6.10-1</code></td><td colspan="3"><span class="rfc-subject">The following AVPs MUST be present in the OCRP: (§6.10)</span></td></tr>
@@ -1193,7 +1193,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>6.10</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2661-6.10-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L300" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsEmitted</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L399" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L401" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2661-6.11-1">RFC2661-6.11-1</code></td><td colspan="3"><span class="rfc-subject">The following AVPs MUST be present in the OCCN: (§6.11)</span></td></tr>
@@ -1201,8 +1201,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>6.11</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2661-6.11-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L405" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L402" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L407" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L404" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2661-6.12-2">RFC2661-6.12-2</code></td><td colspan="3"><span class="rfc-subject">The following AVPs MUST be present in the CDN: (§6.12)</span></td></tr>
@@ -1211,7 +1211,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>6.12</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2661-6.12-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L302" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsEmitted</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L407" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L409" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2661-6.13-1">RFC2661-6.13-1</code></td><td colspan="3"><span class="rfc-subject">The following AVPs MUST be present in the WEN: (§6.13)</span></td></tr>
@@ -1219,8 +1219,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>6.13</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2661-6.13-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L412" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L410" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L416" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L414" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2661-6.14-1">RFC2661-6.14-1</code></td><td colspan="3"><span class="rfc-subject">These options can change at any time during the life of the call, thus the LAC MUST be able to update its internal call information and behavior on an active PPP session (§6.14)</span></td></tr>
@@ -1237,8 +1237,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>6.14</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2661-6.14-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L416" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L414" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L420" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L418" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2661-7.1-1">RFC2661-7.1-1</code></td><td colspan="3"><span class="rfc-subject">Receipt of an invalid or unrecoverable malformed control message should be logged appropriately and the control connection cleared to ensure recovery to a known state. (§7.1)</span></td></tr>
@@ -1454,17 +1454,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L58" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661ReservedHeaderBitsIgnoredOnReceive</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_header_test.go#L230" title="internal/component/l2tp/rfc2661_header_test.go" target="_blank" rel="noopener"><code>TestWriteControlHeader</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L26" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661ReservedHeaderBitsSentZero</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-emitted-control-shape.ci#L27" title="test/l2tp/rfc2661-emitted-control-shape.ci" target="_blank" rel="noopener"><code>rfc2661-emitted-control-shape.ci</code></a></td>
@@ -1484,22 +1484,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_avp_test.go#L107" title="internal/component/l2tp/rfc2661_avp_test.go" target="_blank" rel="noopener"><code>TestAVPIteratorReservedBits</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L100" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661ReservedAVPBitTreatedAsUnrecognized</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_avp_test.go#L180" title="internal/component/l2tp/rfc2661_avp_test.go" target="_blank" rel="noopener"><code>TestAVPCatalogRoundTrip</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L114" title="internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go" target="_blank" rel="noopener"><code>TestUnrecognizedMandatoryAVPInHelloClearsTunnel</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-emitted-control-shape.ci#L29" title="test/l2tp/rfc2661-emitted-control-shape.ci" target="_blank" rel="noopener"><code>rfc2661-emitted-control-shape.ci</code></a></td>
@@ -1511,7 +1511,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc2661-4.1-2"><code>RFC2661-4.1-2</code></a></h3>
 <p>The Message Type AVP MUST be the first AVP in a message, immediately following the control message header (defined in section 3.1). (§4.4.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged at HEAD after test/l2tp/rfc2661-emitted-control-shape.ci moved expect=stderr:contains=tunnel now established up to the background ze daemon command (foreground fixture assertions unchanged). Re-read RFC 2661 Section 4.4.1: &#39;The Message Type AVP MUST be the first AVP in a message, immediately following the control message header (defined in section 3.1).&#39; Positive TestRFC2661EveryEmittedMessageOpensWithMessageType checks all 11 control message body writers (SCCRQ, SCCRP, SCCCN, StopCCN, ICRQ, ICRP, ICCN, OCRQ, OCRP, CDN, HELLO), TestWriteICRPBody checks ICRP, and the .ci fixture independently reads offset 12 of a live UDP SCCRP and asserts attribute type 0. Negative TestReactor_MalformedSCCRQCreatesNoTunnel sends an SCCRQ opening with Host Name before Message Type and asserts it is dropped with zero tunnels created; ReliableEngine.makeRecvEntry enforces the same rule for established tunnels. Verdict stands.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 2661 Section 4.4.1 (&#34;The Message Type AVP MUST be the first AVP in a message, immediately following the control message header (defined in section 3.1).&#34;). Positive TestRFC2661EveryEmittedMessageOpensWithMessageType checks all 11 control body writers (plus HELLO), TestWriteICRPBody checks ICRP, and test/l2tp/rfc2661-emitted-control-shape.ci verifies offset 12 on a live UDP SCCRP via an external parser. Strengthened negative TestReactor_MalformedSCCRQCreatesNoTunnel now includes AVPProtocolVersion and AVPFramingCapabilities alongside HostName, MessageType (second), and AssignedTunnelID, isolating the Message-Type-first check in tunnel_fsm.go::parseSCCRQ from missing-AVP errors and failing when that check is weakened. All four covers carry verified mutant records.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1519,17 +1519,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_test.go#L256" title="internal/component/l2tp/rfc2661_reactor_test.go" target="_blank" rel="noopener"><code>TestReactor_MalformedSCCRQCreatesNoTunnel</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L177" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661EveryEmittedMessageOpensWithMessageType</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L968" title="internal/component/l2tp/rfc2661_session_fsm_test.go" target="_blank" rel="noopener"><code>TestWriteICRPBody</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L975" title="internal/component/l2tp/rfc2661_session_fsm_test.go" target="_blank" rel="noopener"><code>TestWriteICRPBody</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-emitted-control-shape.ci#L24" title="test/l2tp/rfc2661-emitted-control-shape.ci" target="_blank" rel="noopener"><code>rfc2661-emitted-control-shape.ci</code></a></td>
@@ -1549,42 +1549,42 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L576" title="internal/component/l2tp/rfc2661_session_fsm_test.go" target="_blank" rel="noopener"><code>TestSession_UnknownMandatoryAVP</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_session_messages_test.go#L177" title="internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_session_messages_test.go" target="_blank" rel="noopener"><code>TestRFC2661UnrecognizedMandatoryAVPInWENOrSLIEndsOnlyThatSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L40" title="internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go" target="_blank" rel="noopener"><code>TestUnrecognizedMandatoryIETFAVPInICRQTerminatesSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L126" title="internal/component/l2tp/rfc2661_session_fsm_test.go" target="_blank" rel="noopener"><code>TestSession_IncomingLNS_ICRQ</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L578" title="internal/component/l2tp/rfc2661_session_fsm_test.go" target="_blank" rel="noopener"><code>TestSession_UnknownMandatoryAVP</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_session_messages_test.go#L123" title="internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_session_messages_test.go" target="_blank" rel="noopener"><code>TestRFC2661UnrecognizedMandatoryAVPInEverySessionParserTerminatesSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_session_messages_test.go#L86" title="internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_session_messages_test.go" target="_blank" rel="noopener"><code>TestRFC2661UnrecognizedMandatoryAVPInWENOrSLITerminatesSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L36" title="internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go" target="_blank" rel="noopener"><code>TestUnrecognizedMandatoryIETFAVPInICRQTerminatesSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1597,31 +1597,31 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L255" title="internal/component/l2tp/rfc2661_tunnel_initiator_test.go" target="_blank" rel="noopener"><code>TestTunnelSCCCNUnknownMandatoryAVP_StopCCN</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L267" title="internal/component/l2tp/rfc2661_tunnel_initiator_test.go" target="_blank" rel="noopener"><code>TestTunnelSCCCNUnknownMandatoryAVP_StopCCN</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L111" title="internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go" target="_blank" rel="noopener"><code>TestUnrecognizedMandatoryAVPInHelloClearsTunnel</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L134" title="internal/component/l2tp/rfc2661_tunnel_initiator_test.go" target="_blank" rel="noopener"><code>TestTunnelInitiatorHandshake</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L146" title="internal/component/l2tp/rfc2661_tunnel_initiator_test.go" target="_blank" rel="noopener"><code>TestTunnelInitiatorHandshake</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L106" title="internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go" target="_blank" rel="noopener"><code>TestUnrecognizedMandatoryAVPInHelloClearsTunnel</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc2661-5.8-1"><code>RFC2661-5.8-1</code></a></h3>
 <p>Each subsequent retransmission of a message MUST employ an exponential backoff interval. (§5.8)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. TestRFC2661RetransmitBackoffDoubles ticks 1ns before and at 1s, 3s and 7s: a constant 1s interval fires before the 3s deadline and goes red, a missing retransmit goes red. Single-polarity marker accepted.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 2661 Section 5.8 (&#34;Each subsequent retransmission of a message MUST employ an exponential backoff interval.&#34;). Both positive units (TestRFC2661RetransmitBackoffDoubles and strengthened TestTickBackoffSchedule) now tick 1ns before each doubled deadline as well as at the deadline (1s, 2s, 4s up to cap), so a constant 1s retransmit interval fires early and fails as verified by the updated e.rtimeout *= 1 mutant on reliable.go::Tick. Single-polarity marker remains valid.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1629,12 +1629,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L516" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661RetransmitBackoffDoubles</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L374" title="internal/component/l2tp/rfc2661_reliable_test.go" target="_blank" rel="noopener"><code>TestTickBackoffSchedule</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1662,24 +1662,24 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L417" title="internal/component/l2tp/rfc2661_reliable_test.go" target="_blank" rel="noopener"><code>TestTickMaxAttempts</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L421" title="internal/component/l2tp/rfc2661_reliable_test.go" target="_blank" rel="noopener"><code>TestTickMaxAttempts</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go#L21" title="internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go" target="_blank" rel="noopener"><code>TestRFC2661RetransmitExhaustionClearsTunnel</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L414" title="internal/component/l2tp/rfc2661_reliable_test.go" target="_blank" rel="noopener"><code>TestTickMaxAttempts</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L418" title="internal/component/l2tp/rfc2661_reliable_test.go" target="_blank" rel="noopener"><code>TestTickMaxAttempts</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go#L17" title="internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go" target="_blank" rel="noopener"><code>TestRFC2661RetransmitExhaustionClearsTunnel</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1734,22 +1734,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L547" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661PeerWindowOfFourAccepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_window_test.go#L112" title="internal/component/l2tp/rfc2661_reliable_window_test.go" target="_blank" rel="noopener"><code>TestWindowPeerRWSZero</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L544" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661PeerWindowOfFourAccepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_window_test.go#L183" title="internal/component/l2tp/rfc2661_reliable_window_test.go" target="_blank" rel="noopener"><code>TestWindowAvailable</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1764,32 +1764,32 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L572" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661ClosedTunnelKeptForRetransmissionInterval</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_integration_test.go#L195" title="internal/component/l2tp/rfc2661_reliable_integration_test.go" target="_blank" rel="noopener"><code>TestPostTeardownAckRetention</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L563" title="internal/component/l2tp/rfc2661_reliable_test.go" target="_blank" rel="noopener"><code>TestExpired</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L567" title="internal/component/l2tp/rfc2661_reliable_test.go" target="_blank" rel="noopener"><code>TestExpired</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L568" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661ClosedTunnelKeptForRetransmissionInterval</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_integration_test.go#L191" title="internal/component/l2tp/rfc2661_reliable_integration_test.go" target="_blank" rel="noopener"><code>TestPostTeardownAckRetention</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L560" title="internal/component/l2tp/rfc2661_reliable_test.go" target="_blank" rel="noopener"><code>TestExpired</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L564" title="internal/component/l2tp/rfc2661_reliable_test.go" target="_blank" rel="noopener"><code>TestExpired</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1804,12 +1804,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_hidden_avp_receive_test.go#L163" title="internal/component/l2tp/rfc2661_hidden_avp_receive_test.go" target="_blank" rel="noopener"><code>TestHiddenAVPNotRevealedRefusesICRQ</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L198" title="internal/component/l2tp/rfc2661_session_initiator_test.go" target="_blank" rel="noopener"><code>TestWriteICCNBodyHiddenAVP33</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1824,12 +1824,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_mandatory_avp_test.go#L45" title="internal/component/l2tp/rfc2661_reactor_sccrq_mandatory_avp_test.go" target="_blank" rel="noopener"><code>TestSCCRQMissingMandatoryAVPIsAnswered</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_mandatory_avp_test.go#L149" title="internal/component/l2tp/rfc2661_reactor_sccrq_mandatory_avp_test.go" target="_blank" rel="noopener"><code>TestSCCRQWithShortFramingCapabilitiesIsAnswered</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-sccrq-mandatory-avp.ci#L24" title="test/l2tp/rfc2661-sccrq-mandatory-avp.ci" target="_blank" rel="noopener"><code>rfc2661-sccrq-mandatory-avp.ci</code></a></td>
@@ -1839,12 +1839,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L239" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661SCCRQCarriesSection61AVPs</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_mandatory_avp_test.go#L108" title="internal/component/l2tp/rfc2661_reactor_sccrq_mandatory_avp_test.go" target="_blank" rel="noopener"><code>TestSCCRQWithEveryMandatoryAVPEstablishes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-sccrq-mandatory-avp.ci#L28" title="test/l2tp/rfc2661-sccrq-mandatory-avp.ci" target="_blank" rel="noopener"><code>rfc2661-sccrq-mandatory-avp.ci</code></a></td>
@@ -1864,22 +1864,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L269" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661SCCRPWithoutMessageTypeRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_sccrp_mandatory_avp_test.go#L58" title="internal/component/l2tp/rfc2661_tunnel_initiator_sccrp_mandatory_avp_test.go" target="_blank" rel="noopener"><code>TestSCCRPMissingMandatoryAVPTearsTheTunnelDown</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L254" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661SCCRPCarriesSection62AVPs</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_sccrp_mandatory_avp_test.go#L108" title="internal/component/l2tp/rfc2661_tunnel_initiator_sccrp_mandatory_avp_test.go" target="_blank" rel="noopener"><code>TestSCCRPWithEveryMandatoryAVPEstablishes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1894,39 +1894,39 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L383" title="internal/component/l2tp/rfc2661_session_fsm_test.go" target="_blank" rel="noopener"><code>TestSession_CDN_UnknownSessionDropped</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L704" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661CDNCleansUpSilently</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L392" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661CDNCleansUpAndSendsNothing</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L359" title="internal/component/l2tp/rfc2661_session_fsm_test.go" target="_blank" rel="noopener"><code>TestSession_CDN_AnyState</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L330" title="internal/component/l2tp/rfc2661_session_fsm_test.go" target="_blank" rel="noopener"><code>TestSession_CDN_EstablishedSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L701" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661CDNCleansUpSilently</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc2661-9-1"><code>RFC2661-9-1</code></a></h3>
 <p>Stop-Control-Connection-Notification (StopCCN) is a control message sent by either the LAC or LNS to inform its peer that the tunnel is being shutdown and the control connection should be closed. In addition, all active sessions are implicitly cleared (without sending any explicit call control messages). (§6.4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. TestRFC2661StopCCNClearsSessionsSilently clears an established and a wait-connect session and now asserts sendQueue does not grow beside no datagram and nextSendSeq unchanged, which removes the cwnd-1 confound the earlier verdict named: a CDN handleStopCCN enqueued behind the unacknowledged ICRP now turns it red. Clearing also held by TestSession_StopCCN_CascadeSessions, and TestStopCCNQueuesAllTeardowns is the negative.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 2661 Section 6.4 (StopCCN closes the control connection and implicitly clears all active sessions without sending explicit call control messages). Positive TestRFC2661StopCCNClearsSessionsSilently clears an established and a wait-connect session with zero datagrams emitted, nextSendSeq unchanged, and sendQueue unchanged even when cwnd is full; TestSession_StopCCN_CascadeSessions confirms sessions drop to zero and tunnel transitions to Closed. Strengthened negative TestStopCCNQueuesAllTeardowns now verifies a valid non-StopCCN control message (handleHello) triggers zero teardowns and preserves all 3 established sessions before StopCCN queues all 3 teardowns, isolating StopCCN as the cascade trigger.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1934,24 +1934,24 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L837" title="internal/component/l2tp/rfc2661_session_fsm_test.go" target="_blank" rel="noopener"><code>TestStopCCNQueuesAllTeardowns</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L352" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661StopCCNClearsSessionsSilently</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L420" title="internal/component/l2tp/rfc2661_session_fsm_test.go" target="_blank" rel="noopener"><code>TestSession_StopCCN_CascadeSessions</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc2661-10-2"><code>RFC2661-10-2</code></a></h3>
 <p>The value of 0 for Session ID and Tunnel ID is special and MUST NOT be used as an Assigned Session ID or Assigned Tunnel ID. (§5.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Tags merged from retired RFC2661-24.10-1 (same sentence, section 5.3). Sender: TestRFC2661LocalIDsNeverZero (tunnel ID across the 0xFFFF wrap, session ID over 2^20 draws). Receiver, tunnel: TestRFC2661PeerZeroTunnelIDRefused, TestSCCRQWithZeroAssignedTunnelIDIsAnswered (StopCCN code 3, no tunnel) against TestSCCRQWithNonZeroAssignedTunnelIDEstablishes, the .ci over the wire both ways, and TestParseSCCRP_Rejects against TestTunnelInitiatorHandshake for the SCCRP half. Receiver, session: TestSession_SIDBoundary_Zero/MaxUint16.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 2661 Section 5.3 (&#34;The value of 0 for Session ID and Tunnel ID is special and MUST NOT be used as an Assigned Session ID or Assigned Tunnel ID.&#34;). Local allocation: TestRFC2661LocalIDsNeverZero covers TID across 0xFFFF wrap and SID over 2^20 draws. Peer TID (SCCRQ): TestRFC2661PeerZeroTunnelIDRefused, TestSCCRQWithZeroAssignedTunnelIDIsAnswered vs TestSCCRQWithNonZeroAssignedTunnelIDEstablishes, and test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci. Peer TID (SCCRP): TestTunnelInitiatorHandshake and strengthened TestParseSCCRP_Rejects, which now supplies all other Section 6.2 mandatory AVPs (ProtocolVersion, FramingCapabilities, HostName) in both noTID and zeroTID and requires &#34;non-zero&#34; on zeroTID, curing the earlier missing-AVP confound so tunnel_initiator.go::parseSCCRP&#39;s info.AssignedTunnelID == 0 check is directly isolated. Peer SID: TestSession_SIDBoundary_Zero vs TestSession_SIDBoundary_MaxUint16.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1959,22 +1959,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L320" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661PeerZeroTunnelIDRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_zero_tid_test.go#L70" title="internal/component/l2tp/rfc2661_reactor_sccrq_zero_tid_test.go" target="_blank" rel="noopener"><code>TestSCCRQWithZeroAssignedTunnelIDIsAnswered</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L1084" title="internal/component/l2tp/rfc2661_session_fsm_test.go" target="_blank" rel="noopener"><code>TestSession_SIDBoundary_Zero</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L1091" title="internal/component/l2tp/rfc2661_session_fsm_test.go" target="_blank" rel="noopener"><code>TestSession_SIDBoundary_Zero</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L109" title="internal/component/l2tp/rfc2661_tunnel_initiator_test.go" target="_blank" rel="noopener"><code>TestParseSCCRP_Rejects</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci#L21" title="test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci" target="_blank" rel="noopener"><code>rfc2661-sccrq-tunnel-id-zero.ci</code></a></td>
@@ -1984,22 +1984,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L289" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661LocalIDsNeverZero</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_zero_tid_test.go#L112" title="internal/component/l2tp/rfc2661_reactor_sccrq_zero_tid_test.go" target="_blank" rel="noopener"><code>TestSCCRQWithNonZeroAssignedTunnelIDEstablishes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L1070" title="internal/component/l2tp/rfc2661_session_fsm_test.go" target="_blank" rel="noopener"><code>TestSession_SIDBoundary_MaxUint16</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L1077" title="internal/component/l2tp/rfc2661_session_fsm_test.go" target="_blank" rel="noopener"><code>TestSession_SIDBoundary_MaxUint16</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L137" title="internal/component/l2tp/rfc2661_tunnel_initiator_test.go" target="_blank" rel="noopener"><code>TestTunnelInitiatorHandshake</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L149" title="internal/component/l2tp/rfc2661_tunnel_initiator_test.go" target="_blank" rel="noopener"><code>TestTunnelInitiatorHandshake</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci#L24" title="test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci" target="_blank" rel="noopener"><code>rfc2661-sccrq-tunnel-id-zero.ci</code></a></td>
@@ -2019,7 +2019,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L19" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661HeaderFlagWord</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2034,12 +2034,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L77" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661ControlHeaderWithoutSequenceRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L21" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661HeaderFlagWord</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2054,7 +2054,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L23" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661HeaderFlagWord</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2069,7 +2069,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L25" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661HeaderFlagWord</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2084,12 +2084,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L95" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661UnknownVersionRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L27" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661HeaderFlagWord</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2104,12 +2104,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L114" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661KnownVersionAccepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L97" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661UnknownVersionRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2144,12 +2144,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L641" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661UnrecognizedOptionalAVPIgnored</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L637" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661UnrecognizedOptionalAVPIgnored</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2168,12 +2168,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L210" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661WrittenAVPFlags</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L164" title="internal/component/l2tp/rfc2661_session_initiator_test.go" target="_blank" rel="noopener"><code>TestWriteICCNBodyPAPProxyHiddenOrAbsent</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2188,12 +2188,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_type_test.go#L31" title="internal/component/l2tp/rfc2661_message_type_test.go" target="_blank" rel="noopener"><code>TestUnknownMessageTypeClearsTunnelWhenMandatory</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_type_test.go#L30" title="internal/component/l2tp/rfc2661_message_type_test.go" target="_blank" rel="noopener"><code>TestUnknownMessageTypeClearsTunnelWhenMandatory</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2208,7 +2208,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L202" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661WrittenAVPFlags</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2228,7 +2228,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L208" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661WrittenAVPFlags</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2248,12 +2248,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L204" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661WrittenAVPFlags</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L197" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661HelloAVPMandatoryBits</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2268,7 +2268,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L664" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661ResultCodeMessageUTF8</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2283,12 +2283,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L433" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661CallCapabilitiesChecked</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L431" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661CallCapabilitiesChecked</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2303,7 +2303,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L477" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661BearerCapabilitiesEmitted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2318,12 +2318,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tiebreaker_test.go#L45" title="internal/component/l2tp/rfc2661_tiebreaker_test.go" target="_blank" rel="noopener"><code>TestTieBreakerWinnerKeepsItsTunnel</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tiebreaker_test.go#L32" title="internal/component/l2tp/rfc2661_tiebreaker_test.go" target="_blank" rel="noopener"><code>TestTieBreakerLoserDiscardsItsTunnel</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2338,12 +2338,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tiebreaker_test.go#L72" title="internal/component/l2tp/rfc2661_tiebreaker_test.go" target="_blank" rel="noopener"><code>TestTieBreakerUnequalKeepsOneTunnel</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tiebreaker_test.go#L59" title="internal/component/l2tp/rfc2661_tiebreaker_test.go" target="_blank" rel="noopener"><code>TestTieBreakerEqualDiscardsBoth</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2358,7 +2358,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L207" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661WrittenAVPFlags</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2371,14 +2371,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L445" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661HostNameAtLeastOneOctet</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L449" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661HostNameAtLeastOneOctet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L443" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661HostNameAtLeastOneOctet</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L447" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661HostNameAtLeastOneOctet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2393,12 +2393,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L211" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661HeaderTunnelIDNeverWrong</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L183" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661HeaderTunnelIDBeforeAndAfterAssignment</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2413,12 +2413,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L206" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661HeaderTunnelIDNeverWrong</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L177" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661HeaderTunnelIDBeforeAndAfterAssignment</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2433,12 +2433,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L243" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661StopCCNRepeatsFirstAssignedTunnelID</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L241" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661StopCCNRepeatsFirstAssignedTunnelID</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2453,12 +2453,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L316" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661AnsweringSideVerifiesChallengeResponse</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L260" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661InitiatorAnswersChallenge</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2473,12 +2473,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L395" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661HeaderSessionIDNeverWrong</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L363" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661HeaderSessionIDBeforeAndAfterAssignment</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2493,12 +2493,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L391" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661HeaderSessionIDNeverWrong</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L357" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661HeaderSessionIDBeforeAndAfterAssignment</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2513,12 +2513,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L425" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661CallCapabilitiesChecked</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L423" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661CallCapabilitiesChecked</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2533,12 +2533,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L429" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661CallCapabilitiesChecked</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L427" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661CallCapabilitiesChecked</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2553,12 +2553,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L100" title="internal/component/l2tp/rfc2661_lower_layer_linux_test.go" target="_blank" rel="noopener"><code>TestSequencingRequiredReachesKernelSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L99" title="internal/component/l2tp/rfc2661_lower_layer_linux_test.go" target="_blank" rel="noopener"><code>TestSequencingRequiredReachesKernelSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2573,7 +2573,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L118" title="internal/component/l2tp/rfc2661_session_initiator_test.go" target="_blank" rel="noopener"><code>TestWriteICCNBodyProxyAVPs</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2588,7 +2588,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L119" title="internal/component/l2tp/rfc2661_session_initiator_test.go" target="_blank" rel="noopener"><code>TestWriteICCNBodyProxyAVPs</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2603,7 +2603,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L120" title="internal/component/l2tp/rfc2661_session_initiator_test.go" target="_blank" rel="noopener"><code>TestWriteICCNBodyProxyAVPs</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2618,7 +2618,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L121" title="internal/component/l2tp/rfc2661_session_initiator_test.go" target="_blank" rel="noopener"><code>TestWriteICCNBodyProxyAVPs</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2633,7 +2633,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L122" title="internal/component/l2tp/rfc2661_session_initiator_test.go" target="_blank" rel="noopener"><code>TestWriteICCNBodyProxyAVPs</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2648,7 +2648,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L123" title="internal/component/l2tp/rfc2661_session_initiator_test.go" target="_blank" rel="noopener"><code>TestWriteICCNBodyProxyAVPs</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2663,7 +2663,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L124" title="internal/component/l2tp/rfc2661_session_initiator_test.go" target="_blank" rel="noopener"><code>TestWriteICCNBodyProxyAVPs</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2676,9 +2676,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L462" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661CallErrorsReservedZero</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L466" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661CallErrorsReservedZero</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2693,12 +2693,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L491" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661CallNeedsEstablishedTunnel</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L489" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661CallNeedsEstablishedTunnel</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2713,12 +2713,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L72" title="internal/component/l2tp/rfc2661_lower_layer_linux_test.go" target="_blank" rel="noopener"><code>TestKernelSessionRequestedOnlyOnceEstablished</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L71" title="internal/component/l2tp/rfc2661_lower_layer_linux_test.go" target="_blank" rel="noopener"><code>TestKernelSessionRequestedOnlyOnceEstablished</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2733,12 +2733,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L319" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661AnsweringSideVerifiesChallengeResponse</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L263" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661InitiatorAnswersChallenge</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2753,12 +2753,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L313" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661AnsweringSideVerifiesChallengeResponse</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L311" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661AnsweringSideVerifiesChallengeResponse</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2773,12 +2773,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L282" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661InitiatorWithoutSecretRefusesChallenge</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L265" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661InitiatorAnswersChallenge</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2793,12 +2793,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L393" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661HeaderSessionIDNeverWrong</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L360" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661HeaderSessionIDBeforeAndAfterAssignment</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2813,12 +2813,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L209" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661HeaderTunnelIDNeverWrong</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L180" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661HeaderTunnelIDBeforeAndAfterAssignment</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2833,12 +2833,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L102" title="internal/component/l2tp/rfc2661_lower_layer_linux_test.go" target="_blank" rel="noopener"><code>TestSequencingRequiredReachesKernelSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L101" title="internal/component/l2tp/rfc2661_lower_layer_linux_test.go" target="_blank" rel="noopener"><code>TestSequencingRequiredReachesKernelSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2853,12 +2853,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L139" title="internal/component/l2tp/rfc2661_lower_layer_linux_test.go" target="_blank" rel="noopener"><code>TestLACKernelSessionFollowsPeerSequencing</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L138" title="internal/component/l2tp/rfc2661_lower_layer_linux_test.go" target="_blank" rel="noopener"><code>TestLACKernelSessionFollowsPeerSequencing</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2873,12 +2873,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L141" title="internal/component/l2tp/rfc2661_lower_layer_linux_test.go" target="_blank" rel="noopener"><code>TestLACKernelSessionFollowsPeerSequencing</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L140" title="internal/component/l2tp/rfc2661_lower_layer_linux_test.go" target="_blank" rel="noopener"><code>TestLACKernelSessionFollowsPeerSequencing</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2893,12 +2893,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L519" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661StopCCNAcknowledged</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L515" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661StopCCNAcknowledged</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2913,12 +2913,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L602" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661AckNotWithheldUnderFlowControl</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L599" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661AckNotWithheldUnderFlowControl</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2937,12 +2937,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L379" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L288" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsEmitted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2957,12 +2957,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L382" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L290" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsEmitted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2975,9 +2975,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_test.go#L1294" title="internal/component/l2tp/rfc2661_reactor_test.go" target="_blank" rel="noopener"><code>TestDeadPeerZLBAckKeepsTunnelUp</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_test.go#L1296" title="internal/component/l2tp/rfc2661_reactor_test.go" target="_blank" rel="noopener"><code>TestDeadPeerZLBAckKeepsTunnelUp</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2990,9 +2990,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L492" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661HelloShape</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L496" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661HelloShape</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3005,9 +3005,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L494" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661HelloShape</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L498" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661HelloShape</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3020,14 +3020,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L385" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L387" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L292" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsEmitted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3040,14 +3040,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L389" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L391" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L294" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsEmitted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3060,14 +3060,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L392" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L394" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L296" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsEmitted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3082,12 +3082,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L421" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661CallCapabilitiesChecked</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L419" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661CallCapabilitiesChecked</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3100,14 +3100,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L396" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L398" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L298" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsEmitted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3120,14 +3120,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L399" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L401" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L300" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsEmitted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3140,14 +3140,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L402" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L404" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L405" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L407" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3160,14 +3160,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L407" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L409" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L302" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsEmitted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3180,14 +3180,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L410" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L414" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L412" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L416" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3202,12 +3202,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L768" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661SLIUpdatesACCM</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L766" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661SLIUpdatesACCM</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3220,14 +3220,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L414" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L418" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L416" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L420" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661MandatoryAVPSetsParsed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3242,37 +3242,37 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L475" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661InvalidOrMalformedMessageClearsControlConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_scccn_wrong_order_test.go#L31" title="internal/component/l2tp/rfc2661_scccn_wrong_order_test.go" target="_blank" rel="noopener"><code>TestRFC2661OutOfOrderSCCCNClearsControlConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_sccrq_sccrp_wrong_order_test.go#L90" title="internal/component/l2tp/rfc2661_sccrq_sccrp_wrong_order_test.go" target="_blank" rel="noopener"><code>TestRFC2661InSequenceSCCRQAndSCCRPKeepControlConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L470" title="internal/component/l2tp/rfc2661_obligations_test.go" target="_blank" rel="noopener"><code>TestRFC2661InvalidOrMalformedMessageClearsControlConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_scccn_wrong_order_test.go#L27" title="internal/component/l2tp/rfc2661_scccn_wrong_order_test.go" target="_blank" rel="noopener"><code>TestRFC2661OutOfOrderSCCCNClearsControlConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_sccrq_sccrp_wrong_order_test.go#L53" title="internal/component/l2tp/rfc2661_sccrq_sccrp_wrong_order_test.go" target="_blank" rel="noopener"><code>TestRFC2661OutOfOrderSCCRQOrSCCRPClearsControlConnection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_sccrq_sccrp_wrong_order_test.go#L137" title="internal/component/l2tp/rfc2661_sccrq_sccrp_wrong_order_test.go" target="_blank" rel="noopener"><code>TestRFC2661StraySCCRPInIdleSendsStopCCN</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3287,12 +3287,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_protocol_version_test.go#L93" title="internal/component/l2tp/rfc2661_protocol_version_test.go" target="_blank" rel="noopener"><code>TestSCCRQAtTheSupportedProtocolVersionEstablishes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_protocol_version_test.go#L37" title="internal/component/l2tp/rfc2661_protocol_version_test.go" target="_blank" rel="noopener"><code>TestSCCRQAtAnUnsupportedProtocolVersionIsRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3307,12 +3307,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L539" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661LocalTerminationSendsStopCCN</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L536" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661LocalTerminationSendsStopCCN</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3327,12 +3327,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L575" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661OriginatorCleansUpOnStopCCN</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L573" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661OriginatorCleansUpOnStopCCN</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3347,12 +3347,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L798" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661OCRQAnsweredWithOCRP</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L795" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661OCRQAnsweredWithOCRP</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3367,12 +3367,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L709" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661CDNCleansUpSilently</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L706" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661CDNCleansUpSilently</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3387,7 +3387,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L742" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661LACSendsCDNOnDisconnect</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3402,7 +3402,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L541" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661LocalTerminationSendsStopCCN</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3417,7 +3417,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L167" title="internal/component/l2tp/rfc2661_lower_layer_linux_test.go" target="_blank" rel="noopener"><code>TestControlSocketKeepsUDPChecksums</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3432,12 +3432,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L116" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661KnownVersionAccepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L100" title="internal/component/l2tp/rfc2661_message_test.go" target="_blank" rel="noopener"><code>TestRFC2661UnknownVersionRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3452,7 +3452,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L829" title="internal/component/l2tp/rfc2661_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC2661UDPEncapsulationOffered</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3471,12 +3471,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go#L81" title="internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go" target="_blank" rel="noopener"><code>TestRFC2661ConfiguredMaxRetransmitClearsTunnel</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go#L78" title="internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go" target="_blank" rel="noopener"><code>TestRFC2661ConfiguredMaxRetransmitClearsTunnel</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3491,7 +3491,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_hidden_avp_receive_test.go#L107" title="internal/component/l2tp/rfc2661_hidden_avp_receive_test.go" target="_blank" rel="noopener"><code>TestHiddenAVPsRevealedOnICRQ</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -4323,7 +4323,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 29 December 2026 18:32 UTC</span>
                 </div>
             </div>
         </footer>

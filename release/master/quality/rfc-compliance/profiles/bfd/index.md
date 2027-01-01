@@ -8,8 +8,8 @@ Figures as of the last build, read from [data/rfc/profiles/bfd.json](../../../..
 
 ## Figures
 
-- **MUST bar**: Ze verified 121, Tests awaiting verification 1, Not built 21
-- **Overview bar**: Ze MUST verified 121, SHOULD verified 12, Tests awaiting verification 2, Not assessed 56, Not built 21
+- **MUST bar**: Ze verified 122, Tests awaiting verification 1, Not built 20
+- **Overview bar**: Ze MUST verified 122, SHOULD verified 12, Tests awaiting verification 2, Not assessed 56, Not built 20
 
 | Figure | Rows |
 |---|---|
@@ -18,13 +18,13 @@ Figures as of the last build, read from [data/rfc/profiles/bfd.json](../../../..
 | Mandatory requirements complete | not complete |
 | MUST rows | 143 |
 | MUST rows kept (the MUST bar) | 143 |
-| Ze verified | 121 |
+| Ze verified | 122 |
 | OS verified | 0 |
 | Tests awaiting verification | 1 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
-| Not built | 21 |
+| Not built | 20 |
 | MUST rows not owed | 0 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
@@ -52,7 +52,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 5880](../../rfc5880/) | Bidirectional Forwarding Detection (BFD) | Ze verified 100, Not built 11 | Ze MUST verified 100, SHOULD verified 6, Not assessed 20, Not built 11 |
+| [RFC 5880](../../rfc5880/) | Bidirectional Forwarding Detection (BFD) | Ze verified 101, Not built 10 | Ze MUST verified 101, SHOULD verified 6, Not assessed 20, Not built 10 |
 
 ### Level 7
 

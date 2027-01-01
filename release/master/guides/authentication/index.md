@@ -397,7 +397,7 @@ The stored recovery account stays exempt from `login-service` checks while no co
 <!-- source: internal/component/aaa/login_profiles.go -- CheckLoginService -->
 <!-- source: cmd/ze/hub/main_servers.go -- mergeAuthUsers, usersFromStore -->
 
-Editing a `login-service` set or changing an account's `login-service` reference takes effect on reload with no restart. Open SSH sessions, open gRPC streams, and open web SSE streams survive until the connection closes. A web `ze-session` cookie or looking-glass `ze-lg-session` cookie is refused on the next request, an open gNMI `Subscribe` `STREAM` or looking-glass `/lg/events` SSE stream for a newly excluded user is terminated promptly, and the next MCP POST is refused at once.
+Editing a `login-service` set or changing an account's `login-service` reference takes effect on reload with no restart. Open SSH sessions, open gRPC streams, and open web SSE streams survive until the connection closes, except a fleet event stream, which ends when its login no longer holds. A web `ze-session` cookie or looking-glass `ze-lg-session` cookie is refused on the next request, an open gNMI `Subscribe` `STREAM` or looking-glass `/lg/events` SSE stream for a newly excluded user is terminated promptly, and the next MCP POST is refused at once.
 <!-- source: internal/component/aaa/httpsession/store.go -- Store.Validate -->
 <!-- source: internal/component/web/auth.go -- SessionStore.validateToken -->
 <!-- source: internal/component/lg/auth.go -- LGServer.callerSessionStillValid -->
@@ -563,7 +563,7 @@ marker if pasted into a configuration. The edit-authorized raw configuration
 download is also available at `GET /config/download`.
 
 <!-- source: internal/component/config/mask.go -- MaskBcrypt, RejectMaskedSecretLeaves -->
-<!-- source: cmd/ze/hub/service_web.go -- GET /config/download editWrap gate -->
+<!-- source: internal/component/web/editor_routes.go -- editorRoutes, GET /config/download -->
 
 ### Remote management listener guard
 

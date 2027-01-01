@@ -168,12 +168,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 |---|---|---|---|
 | negative | [`TestRFC6996KeepsASNsOutsideThePrivateUseRanges`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_remove_private_as/rfc6996_private_as_attributes_test.go#L57) | unit/verify | mutant, verified |
 | negative | [`TestRFC6996KeepsPublicASN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_remove_private_as/rfc6996_private_as_test.go#L60) | unit/verify | mutant, verified |
-| negative | [`TestRFC6996StripKeepsAS4PathASNsOutsideThePrivateUseRanges`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc6996_remove_private_test.go#L56) | unit/verify | revert, verified |
+| negative | [`TestRFC6996StripKeepsAS4PathASNsOutsideThePrivateUseRanges`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc6996_remove_private_test.go#L56) | unit/verify | mutant, verified |
 | positive | [`TestRFC6996RemovesPrivateUseASNsFromBothPathAttributes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_remove_private_as/rfc6996_private_as_attributes_test.go#L40) | unit/verify | mutant, verified |
 | positive | [`TestRFC6996StripsPrivateUseASN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_remove_private_as/rfc6996_private_as_test.go#L50) | unit/verify | mutant, verified |
 | positive | [`TestRFC6996OldSpeakerReceivesStrippedASPathAndAS4Path`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc6996_old_speaker_export_test.go#L23) | unit/verify | mutant, verified |
-| positive | [`TestRFC6996ExportRemovesPrivateUseASNsFromASPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc6996_remove_private_test.go#L80) | unit/verify | revert, verified |
-| positive | [`TestRFC6996StripRemovesPrivateUseASNsFromAS4Path`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc6996_remove_private_test.go#L40) | unit/verify | revert, verified |
+| positive | [`TestRFC6996ExportRemovesPrivateUseASNsFromASPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc6996_remove_private_test.go#L80) | unit/verify | mutant, verified |
+| positive | [`TestRFC6996StripRemovesPrivateUseASNsFromAS4Path`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc6996_remove_private_test.go#L40) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

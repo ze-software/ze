@@ -154,12 +154,15 @@ ze cli -c "show mpls forwarding | first 500"     # cap the response size
 </code></pre>
 <p>Each row reports the incoming label (<code>in-label</code>) or destination prefix (<code>fec</code>),
 the <code>operation</code> (<code>push</code>, <code>swap</code>, or <code>pop</code>), any outgoing <code>out-labels</code>, the
-<code>next-hop</code>, and the egress <code>device</code>. Under <code>kernel</code>, a <code>push</code> row also names the
-route table of the prefix in <code>table-id</code>: 254 for the main table, 1000 to 1999
-for the table of a network instance. <code>show mpls forwarding</code> reads from the
-selected data plane's registered reader: the kernel AF_MPLS table and labeled IP
-routes under <code>kernel</code>, or VPP MPLS table 0 and VPP's labeled IP routes under
-<code>vpp</code>.</p>
+<code>next-hop</code>, and the egress <code>device</code>. A <code>push</code> row also names the route table of
+the prefix in <code>table-id</code> (under <code>kernel</code>: <code>254</code> for the main table, <code>1000</code> to
+<code>1999</code> for a network instance; under <code>vpp</code>: the VPP IP table, <code>0</code> by default
+for the main table and <code>1000</code> to <code>1999</code> for a network instance). A VRF egress
+<code>pop</code> row (<code>1000</code> to <code>1999</code>) also reports its target VRF <code>table-id</code> on both
+<code>kernel</code> and <code>vpp</code>, while default-table <code>swap</code> and <code>pop</code> rows omit <code>table-id</code>.
+<code>show mpls forwarding</code> reads from the selected data plane's registered reader:
+the kernel AF_MPLS table and labeled IP routes under <code>kernel</code>, or VPP MPLS
+table 0 and VPP's labeled IP routes under <code>vpp</code>.</p>
 <h2 id="metrics">Metrics</h2>
 <ul>
 <li><code>ze_fibkernel_mpls_routes_installed</code> -- current MPLS labeled-route count.</li>
@@ -214,6 +217,13 @@ triggers a Shutdown Notification and ends the transport session before its body
 is applied. The Initialization PDU's LSR ID and label-space ID must also match
 the Hello adjacency that opened the session; a mismatch receives Session
 Rejected/No Hello.</p>
+<p>A label in a Label Mapping or a Label Withdraw is a 20-bit number, 0 to 1048575.
+When a peer sends any other label, ze sends it a Malformed TLV Value
+Notification, uses nothing from that message, and ends the session, which
+removes the labels of that peer. The labels of the other peers stay in use.
+When a Label Mapping has no label or no prefix, ze sends a Missing Message
+Parameters Notification, ignores that message, and keeps the session. The first
+such message of a session is in <code>ze show errors</code> under <code>doctor-ldp-message-ignored</code>.</p>
 <p>With the LDP log at info (<code>system { log { subsystem { ldp info; } } }</code>), ze logs
 <code>ldp: session operational</code> with the peer address when a session reaches
 OPERATIONAL, so the log shows when each session came up.</p>
@@ -294,7 +304,7 @@ the command fails and names <code>ze doctor</code>. It does not answer an empty 
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

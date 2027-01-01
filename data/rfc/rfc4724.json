@@ -8,32 +8,34 @@
   "must": {
     "total": 26,
     "kept": 26,
-    "ze-proven": 26,
+    "ze-proven": 25,
     "os-verified": 0,
     "os-gap": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
-    "not-built": 0,
+    "not-built": 1,
     "not-owed": 0,
     "not-owed-by-kind": {}
   },
   "should": {
     "total": 5,
-    "proven": 1,
+    "proven": 2,
     "os-verified": 0,
     "os-gap": 0,
     "not-owed": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
-    "not-assessed": 4,
+    "not-assessed": 3,
     "not-built": 0,
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
     "functional": 1,
     "interop": 1,
-    "unit": 24
+    "unit": 23
   },
-  "unmet": []
+  "unmet": [
+    "RFC4724-4.1-1"
+  ]
 }

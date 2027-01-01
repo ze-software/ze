@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Fleet Interface - Ze</title>
+        <meta name="description" content="Ze documentation: guide/fleet-interface.md" />
+        <meta property="og:title" content="Fleet Interface - Ze" />
+        <meta property="og:description" content="Ze documentation: guide/fleet-interface.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Fleet Interface - Ze" />
+        <meta name="twitter:description" content="Ze documentation: guide/fleet-interface.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/guides/fleet-interface/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/guides/fleet-interface/" />
+        <link rel="stylesheet" href="../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../assets/header.html" data-site-root="../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../#top">Ze</a>
+                    <a href="../../../../#top">Home</a>
+                    <a href="../../docs/">Docs</a>
+                    <a href="../../features/">Features</a>
+                    <a href="../../compare/">Compare</a>
+                    <a href="../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../project/changes/">Changes</a>
+                    <a href="../../faq/">FAQ</a>
+                    <a href="../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="has-page-sidebar" tabindex="-1">
+            <section class="md-content reveal cat-automate">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Guide</span>
+    <h1 id="fleet-interface">Fleet Interface</h1>
+    <p>The fleet interface is a set of web pages for the devices a hub manages. A
+<a href="../fleet-config/">hub</a> is a Ze that holds the configuration of other Ze devices.
+The pages show each device the hub declares, whether it is connected, its labels,
+its software version and hardware, the health of its components, and its last
+sample: processor, memory and storage use, traffic, BGP peers and interfaces. A
+value that the device did not send reads <strong>Not reported</strong>.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#open-the-pages">Open the Pages</a></li>
+<li><a href="#group-the-devices-your-way">Group the Devices Your Way</a></li>
+<li><a href="#finding-a-device">Finding a Device</a></li>
+<li><a href="#label-the-devices">Label the Devices</a></li>
+<li><a href="#push-configuration-to-a-staged-group">Push Configuration to a Staged Group</a></li>
+<li><a href="#dashboards-and-charts">Dashboards and charts</a></li>
+<li><a href="#tasks-and-notifications">Tasks and Notifications</a>
+<ol>
+<li><a href="#limit-the-live-updates">Limit the Live Updates</a></li>
+</ol></li>
+<li><a href="#when-the-pages-are-not-served">When the Pages Are Not Served</a></li>
+</ol></details></nav><div class="doc-body">
+<p>The hub keeps the last values a device reported after it disconnects. The side panel
+and the System tab still show them, and say that the device is offline and when it was
+last seen. They are not values of now, so they do not count in these places:</p>
+<ul>
+<li><strong>Peers up</strong> of the estate and of a group, and the <strong>Busiest devices</strong> list, leave
+out an offline device.</li>
+<li>The <strong>CPU</strong> and <strong>Memory</strong> columns of the devices table show a dash for it, and no
+<code>cpu:</code> or <code>memory:</code> filter finds it.</li>
+</ul>
+<p>A connected device can stop sending samples too. Its last values then stay in every
+place, so look at <strong>Last sample</strong> in the <strong>Now</strong> section of the side panel, which says
+when the hub received them. After a device reconnects, its uptime reads <strong>Not
+reported</strong> until its next sample arrives.</p>
+<!-- test: internal/component/web/fleetui/kept_sample_test.go TestOfflineDeviceNotInFiguresOfNow, TestOfflineDeviceHasNoUseNow, TestSidePanelSaysHowOldTheValuesAre, TestUptimeFromBeforeTheConnectionNotReported -->
+<p>Your account needs a profile that allows <code>show fleet devices</code>, <code>show fleet device</code>,
+<code>show fleet device inventory</code>, <code>show fleet device health</code> and
+<code>show fleet sample latest</code>. When it denies one of the last three, the devices stay
+listed and the page names the denied command where its values would stand. The
+inventory and the health are read together: denying either hides both.</p>
+<blockquote>
+<p><strong>Status:</strong> Experimental / post-release, and still being built. A page, or a
+part of one, can answer that it is not available on this hub yet.</p>
+</blockquote>
+<h2 id="open-the-pages">Open the Pages</h2>
+<p>You need two things:</p>
+<ul>
+<li><strong>A build with the fleet interface.</strong> The default <code>ze</code> does not contain it. In a
+checkout of the source, <code>./zem</code> builds and starts a fleet manager that does.</li>
+<li><strong>At least one declared device.</strong> Declare it as a client under
+<code>bus hub server</code> in the hub's configuration, as
+<a href="../fleet-config/#1-set-up-the-hub">Set up the hub</a> shows, and commit. The device
+does not have to be connected.</li>
+</ul>
+<p>Start the web interface with the daemon, for example <code>ze start --web 3443</code>. Then
+open <code>/fleet/</code> on that address, or choose <strong>Fleet</strong> in the mode switch or
+<strong>Services</strong> menu of the YANG editor, Workbench, or CLI. <code>./zem</code> prints the
+address of its own pages when it starts: <code>https://127.0.0.1:7443/fleet/</code>. Use
+<strong>Sign out</strong> in the account menu (available when signed in via cookie session)
+to end your session and return to <code>/login</code>.</p>
+<!-- test: test/web/fleet-absent-on-device.wb -->
+<!-- test: test/web/fleet-sign-out.wb -->
+<h2 id="group-the-devices-your-way">Group the Devices Your Way</h2>
+<p>The menu above the tree chooses how the devices are grouped. To add a choice of
+your own, declare a tree view in the hub's configuration and commit:</p>
+<pre><code class="language-conf">bus {
+    hub {
+        tree-view customer {
+            title "Customer, then site";
+            level [ customer site ];
+        }
+    }
+}
+</code></pre>
+<p>The next page you open lists <strong>Customer, then site</strong> in the menu. Each level is
+the key of a label, the first one at the top of the tree. A device without the
+label stands under a node such as <code>(no customer)</code>. Three keys read the device
+itself instead of a label: <code>version</code>, <code>state</code> and <code>group</code>. Grouping by <code>group</code> is
+not available yet, and the tree says so.</p>
+<p>A hub can have 32 views of 1 to 8 levels each. A view that you name <code>site-role</code>,
+<code>role</code>, <code>version</code> or <code>state</code> replaces the built-in view of that name. <code>site-role</code> is
+the one that a page uses when its address names no view. A <code>ze</code> without the fleet
+interface refuses <code>tree-view</code> as unknown. When you change the tree view on a device
+page, the same device stays selected under its new group branch.</p>
+<!-- test: internal/component/web/fleetui/handler_tree_test.go TestTreeGroupsByLevels, TestTreeCountsAndMissingLabel, TestTreeViewChangeKeepsSelection -->
+<h2 id="finding-a-device">Finding a Device</h2>
+<p>Type a condition in the filter box above the estate or group <strong>Devices</strong> table and
+press <strong>Search</strong> (or Enter), or pick a term from <strong>State</strong>, <strong>Label</strong> or
+<strong>Version</strong>:</p>
+<ul>
+<li>A bare word such as <code>lon</code> matches device names and label values.</li>
+<li><code>field:value</code>, <code>field:a,b</code>, <code>field:!value</code> and <code>field:&gt;n</code> / <code>field:&lt;n</code> narrow on
+<code>name</code>, <code>state</code>, <code>version</code>, <code>config</code>, <code>group</code>, <code>cpu</code>, <code>memory</code>, <code>uptime</code>,
+<code>last-seen</code>, <code>model</code> or <code>health</code>.</li>
+<li><code>label:key=value</code> (or <code>key:value</code> for any label key in use) matches a label, and
+<code>has:alarm</code> / <code>has:task</code> matches open alarms or running tasks.</li>
+</ul>
+<p>Click any column header to sort ascending or descending. When a filter or sort is
+refused — because a term is malformed or needs data this hub does not have yet —
+the page keeps the previous valid rows and order while showing the error so you can
+edit the filter; opening a malformed URL directly has no earlier filter and shows
+every device unfiltered. Use <strong>Save</strong> next to the query box to save the active filter
+for your account, choose a saved filter from <strong>Filters</strong>, or set a default filter
+and manage your filters under <strong>Administration -&gt; Saved filters</strong>. Open <strong>Columns</strong>
+in the table toolbar to hide non-locked columns (<strong>Device</strong> and <strong>State</strong> stay shown),
+move columns earlier or later, or reset the layout for your browser. Click the eye
+icon on any row to open its <strong>Identity</strong>, <strong>Labels</strong>, <strong>Connection</strong>, <strong>Health</strong>,
+<strong>Now</strong> and <strong>Open alarms</strong> details in the side panel; the open panel is in the URL
+and stays open when you reload.</p>
+<!-- test: internal/component/web/fleetui/handler_devices_test.go TestFilterAnswersExactlyMatchingRows, TestRefusedFilterKeepsLastValidRows, TestRefusedFilterOnFreshURL, TestRefusedSortKeepsLastValidSort, TestSidePanelSectionsAndReload, TestDevicesDefaultSavedFilterAppliesOnFreshEstateURL, TestDevicesSaveAndManageSavedFilter -->
+<!-- test: test/web/fleet-device-columns.wb -->
+<h2 id="label-the-devices">Label the Devices</h2>
+<p>Select one or more rows in the estate or group <strong>Devices</strong> table (or choose
+<strong>Select every match</strong>) and choose <strong>Add label</strong> or <strong>Remove label</strong> (drawn
+when your profile allows <code>config set</code> or <code>config delete</code>). Enter the label
+<strong>Label key</strong> (and <strong>Label value</strong> when adding) in the dialog and confirm to
+stage the change in your hub configuration candidate on every server block
+that declares those devices.</p>
+<p>While you hold pending changes, a bar above the object header shows how many
+changes are waiting with <strong>Review and commit</strong>, which drops any stale label
+edits for devices removed from the configuration and opens
+<code>/config/commit/</code> so you can inspect the diff and commit. Once committed, the
+tree regroups around the updated labels on your next request.</p>
+<!-- test: internal/component/web/fleetui/handler_devices_test.go TestBulkActionsHiddenWithoutRight, TestDevicesLabelEditStagesAndUpdatesPendingBar, TestLabelReviewDropsUndeclaredAndAudits -->
+<!-- test: test/web/fleet-labels-commit.wb -->
+<h2 id="push-configuration-to-a-staged-group">Push Configuration to a Staged Group</h2>
+<p>Select one or more rows belonging to a single staged configuration group (a group
+with a <code>bus hub group &lt;name&gt; rollout</code> block in the running configuration) and
+press <strong>Push config</strong> (drawn when your profile allows <code>request fleet rollout prepare</code>, or while staged rollouts are not in this build so its refusal explains
+why). Pressing <strong>Push config</strong> opens <code>/fleet/estate/rollouts/?sub=new</code> targeting
+the whole group and displays both the group device count and how many devices
+you selected.</p>
+<p>If selected rows span multiple groups (case-sensitive), include an ungrouped
+device, belong to a group without a <code>rollout</code> block, or belong to a build
+without staged rollouts yet, pressing <strong>Push config</strong> refuses with the reason
+and keeps your selection intact. When a group holds devices your profile cannot
+read, the rollout form notes that the rollout reaches hidden devices too without
+revealing their count or names. No bulk <strong>Remove from the estate</strong> action exists;
+devices leave the estate when removed from hub configuration.</p>
+<!-- test: internal/component/web/fleetui/handler_devices_test.go TestPushConfigTargetsOneStagedGroup, TestDevicesTableHasNoRemoveAction, TestBulkActionsHiddenWithoutRight -->
+<!-- test: internal/component/web/fleetui/estate/estate_test.go TestEstatePartAnswersStagedGroups -->
+<h2 id="dashboards-and-charts">Dashboards and charts</h2>
+<p>The estate, group-node, and device dashboards share the <strong>1 hour</strong>, <strong>1 day</strong>,
+and <strong>1 week</strong> chart range selector. Estate and group dashboards show <strong>Devices
+reporting</strong> (declared devices whose <code>uptime</code> sample arrived in each period) and
+set totals such as <strong>Traffic</strong>, querying <code>show fleet sample series</code> with
+<code>| limit declared true</code> and <code>| reduce</code> up to the end of the last completed
+sampling slot.</p>
+<p>Querying <code>show fleet sample series</code> with <code>| limit declared true</code> and <code>| reduce</code> up to the end of the last completed
+sampling slot, the charts reflect held hub history. When <code>bus hub history interval</code> is <code>0</code>, a chart still draws any held samples and a chart with no held sample says that the hub takes no samples and names <code>bus hub history interval</code> without an expected time. When any device's latest figure (<code>Peers up</code>, <strong>Busiest devices</strong>, or the device cards <strong>Peers</strong>, <strong>Interfaces</strong>, <strong>Memory</strong>, and <strong>Storage</strong>) is older than three sample intervals — or whenever the interval is <code>0</code> or cannot be read — it is marked with its non-negative age.</p>
+<p>Each set chart legend states how many declared devices each period covers
+(<code>X of N devices</code>, or <code>X of N devices for the whole period, Y for part of it</code>),
+initializes <strong>Devices reporting</strong> with <code>of N declared</code>, and carries an
+information mark noting set-total limits and why connected devices without
+<code>uptime</code> samples are omitted. When any device missed part or all of a period
+on a set chart, the plot marks that period with a thin band at its foot, adds
+the <strong>Not every device reported</strong> legend entry, and on total charts warns
+<code>A total can then be lower than the real traffic.</code> (omitted on <strong>Devices
+reporting</strong>). Every legend reading shows the period timestamp beside its value
+(<code>at HH:MM</code>, adding the date when not today), and hovering the plot shows both
+the cursor period coverage and values. Metrics that carry peaks draw their
+period maximum as a dashed line, isolated single samples between two gaps draw
+as dots, charts on a page request their JSON one after another so at most one
+chart request is open at a time, live updates swapping dashboard cards keep each
+chart's held data and refresh timer (at least 60 seconds when sampling is
+enabled) without re-querying, and a refused or failed refresh preserves the
+existing plot with a status note below it. Group nodes filtered by <code>state</code>,
+configuration <code>group</code>, or missing <code>version</code> (or by a level whose backing part
+gave no answer) display why the hub cannot chart them without sending a history
+query. When the hub answers that it is busy with other history queries, the card
+states that it is asking again in the hub's retry delay (<code>10</code> seconds on a live
+hub) and retries automatically until drawn.</p>
+<p>On the estate and group <strong>Devices</strong> card, every display-state count (<code>Healthy</code>,
+<code>Degraded</code>, <code>Down</code>, <code>Offline</code>, <code>Diverged</code>, <code>Unknown</code>) links to <code>state:&lt;value&gt;</code>.
+When an <code>Offline</code> or <code>Diverged</code> device last reported <code>Degraded</code> or <code>Down</code>
+overall health — shifting the display-state segment below what <code>show fleet health</code> counts — a line below the legend reads <strong>Last reported degraded: N</strong>
+linking to <code>health:degraded</code> and/or <strong>Last reported down: N</strong> linking to
+<code>health:down</code> so every figure on the card equals the rows behind its link. On an
+<code>Offline</code> or <code>Diverged</code> device's dashboard, <strong>Quick info</strong> adds <strong>Last reported
+health</strong> (<code>Degraded</code> or <code>Down</code>) directly after <strong>State</strong>. When the
+inventory-health part is absent or fails, each of those lines shows the part's
+state rather than <code>0</code> or nothing, and each failing card on a dashboard shows its
+failure and <strong>Retry this card</strong> alone while the rest of the dashboard still
+renders. When a device changes state on a connected hub, the event stream marks
+the dashboard content and estate tree stale so the <strong>Devices</strong> card, <strong>Needs
+attention</strong> card, and tree update without reloading the page or re-querying
+charts.</p>
+<!-- test: internal/component/web/fleetui/history/history_test.go TestHistoryPartSelectsASet, TestHistoryPartEndsASetAtAWholeSlot, TestHistoryPartShowsABusyHub -->
+<!-- test: internal/component/web/fleetui/dashboard_test.go TestDashboardChartsOfAGroupNode, TestDashboardChartRefreshFloorAndMaximum, TestDashboardChartBusyCustomRetryAndTotalAttr, TestDashboardEstatePageRendersEveryCard, TestLatestFigureShowsItsAge, TestChartWithoutSamplesNamesTheSetting, TestDevicesCardCountsDegraded, TestDashboardDonutCountsEqualTheirRows, TestDashboardFailingCardKeepsThePage -->
+<!-- test: cmd/ze/hub/fleet_ui_health_test.go TestDevicesCardAgreesWithFleetHealth -->
+<!-- test: internal/component/web/fleetui/sample/estate_test.go TestSampleHistoryHoldsALoneSample, TestSampleHistoryBusyOnceOnVersion139 -->
+<!-- test: test/web/fleet-dashboard-history.wb -->
+<!-- test: test/web/fleet-dashboard-charts.wb -->
+<!-- test: test/web/fleet-dashboard-offline.wb -->
+<h2 id="tasks-and-notifications">Tasks and Notifications</h2>
+<p>Live notifications appear as toast banners over the <strong>Fleet</strong> pages for each new
+critical alarm of a device you are authorized to view, unless another alarm hides
+it, and for the end of a task that you started. Critical alarms of the hub itself
+show on the estate pages. Dismissing a toast keeps its
+record on the <strong>Alarms</strong> or <strong>Tasks</strong> tabs; after a dropped notification stream or
+hub restart outside normal deduplication, a notice with links to <strong>Alarms</strong> and
+<strong>Tasks</strong> warns that notifications may have been missed.</p>
+<p>Open the <strong>Tasks</strong> drawer from the header or visit the <strong>Tasks</strong> tab of an
+estate, group, or device (or <strong>All tasks</strong> at <code>/fleet/tasks/</code>) to inspect
+running, queued, waiting, and finished tasks. Expanding any task row loads its
+per-device answers on demand; long device lists paginate inside the row. Open a
+task's side panel to <strong>Cancel</strong> an active task or <strong>Retry</strong> a task that failed or
+partly failed, when your profile permits it. A retry covers only the devices that
+failed or whose result is not known, and leaves out a device that a newer retry
+already covers. A configuration push and a divergence decision cannot be canceled,
+and the retry of a relayed command sends nothing yet: see
+<a href="../fleet-config/#fleet-tasks">Fleet Tasks</a>. A task dot in the header marks
+whether any task ended failed or partly failed since you last opened the <strong>Tasks</strong>
+drawer on this hub; an incomplete or trimmed task store shows a warning banner at
+every task view even when zero tasks are listed.</p>
+<p>The <strong>Alarms</strong> tab of an estate, group, or device lists open alarms (linked directly
+from each device's dashboard card and the <strong>Devices</strong> table). Shown alarms appear
+by default, with a summary link (<code>has:cause</code>) to view alarms hidden behind a root
+cause; hub-wide alarms appear on the estate pages under <code>This hub</code>. When the hub's
+alarm list is incomplete, a warning banner and warning mark appear on the Alarms
+card, table summary, tab, object header, and tree counts even at zero alarms.</p>
+<!-- test: internal/component/web/fleetui/links_test.go TestAlarmCountsMatchTheirRows -->
+<!-- test: test/web/fleet-alarm-pages.wb -->
+<!-- test: internal/component/web/fleetui/activity_live_test.go TestNotificationsFollowTheCursor, TestDegradedListSaysSoAtEveryCount -->
+<!-- test: test/web/fleet-task-progress.wb -->
+<!-- test: test/web/fleet-task-live.wb -->
+<h3 id="limit-the-live-updates">Limit the Live Updates</h3>
+<p>Each open fleet page holds one stream, which tells it what changed. The hub serves at
+most 64 streams at once, and one account at most 16. A page over the limit still works:
+reload it to see new values. To lower the first limit, or to turn live updates off
+with <code>0</code>, set <code>live-streams</code> (0 to 64) in the hub's configuration:</p>
+<pre><code class="language-conf">bus {
+    hub {
+        live-streams 32;
+    }
+}
+</code></pre>
+<p>A build without the fleet interface refuses this setting as unknown.</p>
+<h2 id="when-the-pages-are-not-served">When the Pages Are Not Served</h2>
+<p>A hub that declares no device answers 404 at every fleet address, and the menu
+has no <strong>Fleet</strong> entry. The answer follows the running configuration: commit the
+first device and the pages are served, remove the last one and they are not. No
+restart is needed. A page that is already open keeps what it shows until its next
+request.</p>
+<table>
+<thead>
+<tr>
+<th>Message</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>This hub declares no managed device, so it serves no fleet page.</code></td>
+<td>Declare a client under <code>bus hub server</code> and commit</td>
+</tr>
+<tr>
+<td><code>This Ze runs no configuration, so it serves no fleet page.</code></td>
+<td>The web interface was started with <code>--web-only</code>, which starts no daemon. Use <code>ze start --web 3443</code>. If the daemon is still starting, reload the page when it has started</td>
+</tr>
+<tr>
+<td><code>The list of managed devices cannot be read, so this hub serves no fleet page.</code></td>
+<td>Run <code>ze show doctor</code></td>
+</tr>
+</tbody>
+</table>
+<p>A 404 at <code>/fleet/</code> itself with none of these messages means that the build does not
+contain the fleet interface.</p>
+<!-- test: cmd/ze/hub/fleet_ui_declared_test.go TestFleetServedOnlyWithDeclaredDevices -->
+</div>
+</div>
+            </section>
+            <aside class="page-sidebar" aria-label="Related page links">
+                <p class="page-sidebar-eyebrow">Guide</p>
+                <nav class="page-sidebar-nav" aria-label="Related links">
+                <section class="page-sidebar-group">
+                    <h2>Feature overview</h2>
+                    <a class="page-sidebar-link" href="../../features/#feature-fleet-management">
+                        <span class="page-sidebar-link-label">Fleet Management</span>
+                        <small>Distribute each router’s configuration from a central hub.</small>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Main guide</h2>
+                    <a class="page-sidebar-link" href="../fleet-config/">
+                        <span class="page-sidebar-link-label">Fleet Management guide</span>
+                    </a>
+                </section>
+                <section class="page-sidebar-group">
+                    <h2>Browse</h2>
+                    <a class="page-sidebar-link" href="../">
+                        <span class="page-sidebar-link-label">All guides</span>
+                    </a>
+                </section>
+                </nav>
+            </aside>
+        </main>
+
+        <script src="../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:30 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

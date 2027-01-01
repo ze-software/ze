@@ -1,6 +1,6 @@
 # What Ze can do today.
 
-85 cards covering features, tools and project activity for the development version (master), grouped by scope and maturity. Each card's category shows where the feature fits: operate, routing, services, automate, observe, secure, or setup. A card earns the Complete or Supported badge only when every capability it covers meets that standard. Select Configure and use for setup and platform requirements. Evidence links show tests and known limits for each capability.
+89 cards covering features, tools and project activity for the development version (master), grouped by scope and maturity. Each card's category shows where the feature fits: operate, routing, services, automate, observe, secure, or setup. A card earns the Complete or Supported badge only when every capability it covers meets that standard. Select Configure and use for setup and platform requirements. Evidence links show tests and known limits for each capability.
 
 ## Built for demanding operators.
 
@@ -178,6 +178,26 @@ Choose a next hop or routing table based on packet fields.
 - [Apply route policy](https://ze-software.net/release/master/guides/route-policy/) — Filter routes before they enter the system RIB.
 - [Separate networks](https://ze-software.net/release/master/guides/network-instances/) — Give interfaces a routing table of their own (VRF).
 
+### VPP Data Plane
+
+Try VPP forwarding on a lab router with a separate data plane.
+
+*services / Complete · Experimental* -- `DPDK` `GoVPP`
+
+- Program routes through GoVPP
+- Observe per-interface Prometheus metrics
+- Use it in the first release, beside the Linux kernel data plane
+
+[Configure and use](https://ze-software.net/release/master/guides/vpp/)
+- [Shared maturity and evidence for Route Installation](https://ze-software.net/release/master/reference/feature-status/#feature-route-installation)
+- [VPP Firewall Backend evidence](https://ze-software.net/release/master/reference/feature-status/#feature-vpp-firewall-backend)
+- [VPP Traffic Control Backend evidence](https://ze-software.net/release/master/reference/feature-status/#feature-vpp-traffic-control-backend)
+
+- [Compare data planes](https://ze-software.net/release/master/guides/dataplane-features/) — See what the kernel and VPP backends support.
+- [Control the FIB](https://ze-software.net/release/master/guides/configuration-model/#fib-programming) — Select protocols to withhold from forwarding.
+- [Shape traffic](https://ze-software.net/release/master/guides/traffic-control/) — Configure queues and rate limits.
+- [Apply firewall rules](https://ze-software.net/release/master/guides/firewall/) — Match traffic and choose the action.
+
 ### DDoS and Anomaly Detection
 
 Identify unusual traffic and decide how to respond to an incident.
@@ -246,6 +266,7 @@ Distribute each router’s configuration from a central hub.
 - [Choose a TLS certificate](https://ze-software.net/release/master/guides/configuration-model/#tls-certificates-from-the-pki-store) — Refer to a certificate in the PKI store.
 - [Reload configuration](https://ze-software.net/release/master/guides/config-reload/) — Check which changes require a restart.
 - [Check runtime health](https://ze-software.net/release/master/guides/system-readiness/#runtime-show-health) — Find a component reporting a failure.
+- [Watch a fleet in the browser](https://ze-software.net/release/master/guides/fleet-interface/) — See when a hub serves web pages for its devices.
 
 ### SSH AI Assistant
 
@@ -613,6 +634,25 @@ Share selected connected and kernel routes with routing protocols.
 - [Configure a link](https://ze-software.net/release/master/guides/configuration-model/#interface-configuration) — Set interface properties and addresses.
 - [Check policy results](https://ze-software.net/release/master/guides/bgp-policy/#verify-policy) — Inspect accepted and advertised routes.
 
+### Route Installation
+
+Control which selected routes reach the forwarding table.
+
+*routing / Complete · Experimental* -- `FIB` `RIB`
+
+- Install selected routes in the kernel
+- Withhold routes by protocol
+- Use a dummy backend for a control-plane-only router
+
+[Configure and use](https://ze-software.net/release/master/guides/configuration-model/#fib-programming)
+- [Shared maturity and evidence for Route Installation](https://ze-software.net/release/master/reference/feature-status/#feature-route-installation)
+- [Per-protocol FIB withholding evidence](https://ze-software.net/release/master/reference/feature-status/#feature-per-protocol-fib-withholding)
+- [FIB Dummy Backend evidence](https://ze-software.net/release/master/reference/feature-status/#feature-fib-dummy)
+
+- [Inspect the system RIB](https://ze-software.net/release/master/guides/cli/#system-rib-commands) — Check which path Ze selected.
+- [Apply route policy](https://ze-software.net/release/master/guides/route-policy/) — Filter routes before they enter the system RIB.
+- [Add a static route](https://ze-software.net/release/master/guides/static-routes/) — Set a destination and next hop.
+
 ### Traffic Control
 
 Apply shaping and queue settings to network traffic.
@@ -802,6 +842,38 @@ Find the path the router would use to reach a source address.
 - [Apply route policy](https://ze-software.net/release/master/guides/route-policy/) — Filter routes before they enter the system RIB.
 - [Check the session](https://ze-software.net/release/master/guides/bgp-peering/#verify-the-session) — Inspect the peer state after configuration.
 
+### Containers on the Router
+
+Run standard OCI container images under Ze, without Docker.
+
+*services / Complete · Experimental* -- `OCI` `cgroup v2`
+
+- Limit memory, CPU, processes and storage
+- Attach networks and volumes, and publish ports
+- Read logs, check health and open a shell
+
+[Configure and use](https://ze-software.net/release/master/guides/containers/) · [Evidence](https://ze-software.net/release/master/reference/feature-status/#feature-containers)
+
+- [Open a container shell](https://ze-software.net/release/master/guides/container-shell/) — Run a command or a session inside a running container.
+- [Apply firewall rules](https://ze-software.net/release/master/guides/firewall/) — Match traffic and choose the action.
+- [Check before startup](https://ze-software.net/release/master/guides/system-readiness/#offline-ze-doctor) — Run the offline checks with ze doctor.
+
+### Configuration Rescue
+
+Start from the last good configuration when Ze refuses the current one.
+
+*operate / Complete · Experimental* -- `ze start` `recovery`
+
+- Keep the refused text unchanged
+- Report the refused setting and how to correct it
+- Refuse new commits until the configuration is corrected
+
+[Configure and use](https://ze-software.net/release/master/guides/operations/#daemon-wont-start) · [Evidence](https://ze-software.net/release/master/reference/feature-status/#feature-config-rescue)
+
+- [Roll back a change](https://ze-software.net/release/master/guides/config-editor/#rollback) — Return to a previous configuration.
+- [Reload configuration](https://ze-software.net/release/master/guides/config-reload/) — Check which changes require a restart.
+- [Plan a recovery](https://ze-software.net/release/master/guides/lifecycle/) — Follow the recovery order for the running system.
+
 ## Implemented with known gaps.
 
 These features have working code and can be evaluated today, with specific named scope gaps or unfinished parts.
@@ -856,7 +928,7 @@ Provide broadband access to subscribers on an Ethernet segment.
 
 - Handle PPPoE discovery and PPP authentication
 - Use the shared PPP driver with L2TP
-- Use the Linux kernel for first-release support. VPP remains experimental
+- Forward on the Linux kernel, or on VPP (experimental)
 
 [Configure and use](https://ze-software.net/release/master/guides/pppoe/) · [PPPoE Access evidence](https://ze-software.net/release/master/reference/feature-status/#feature-pppoe-access) · [Shared maturity and evidence for Subscriber Session Model](https://ze-software.net/release/master/reference/feature-status/#feature-subscriber-session-model)
 
@@ -878,32 +950,12 @@ Filter packets and translate addresses on the router.
 - [Firewall evidence](https://ze-software.net/release/master/reference/feature-status/#feature-firewall)
 - [FlowSpec-to-Firewall Bridge evidence](https://ze-software.net/release/master/reference/feature-status/#feature-flowspec-to-firewall-bridge)
 - [Connection Tracking Management evidence](https://ze-software.net/release/master/reference/feature-status/#feature-connection-tracking-management)
-- [Policy Address Groups evidence](https://ze-software.net/release/master/reference/feature-status/#feature-policy-address-group)
+- [Shared maturity and evidence for Policy Address Groups](https://ze-software.net/release/master/reference/feature-status/#feature-policy-address-group)
 
 - [Apply FlowSpec](https://ze-software.net/release/master/guides/flowspec-protected-router/) — Translate a received rule into a firewall action.
 - [Group addresses](https://ze-software.net/release/master/guides/configuration-model/#address-groups) — Reuse named sets of addresses in policy.
 - [Connection tracking](https://ze-software.net/release/master/guides/configuration-model/#connection-tracking-conntrack) — Choose helpers and tune the connection table.
 - [Protect the control plane](https://ze-software.net/release/master/guides/firewall/#control-plane-protection-copp) — Rate-limit new connections to BGP ports.
-
-### VPP Data Plane
-
-Try VPP forwarding on a lab router with a separate data plane.
-
-*services / Partial · Experimental* -- `DPDK` `GoVPP`
-
-- Program routes through GoVPP
-- Observe per-interface Prometheus metrics
-- VPP works but first-release support covers Linux kernel forwarding only
-
-[Configure and use](https://ze-software.net/release/master/guides/vpp/)
-- [Shared maturity and evidence for Route Installation](https://ze-software.net/release/master/reference/feature-status/#feature-route-installation)
-- [VPP Firewall Backend evidence](https://ze-software.net/release/master/reference/feature-status/#feature-vpp-firewall-backend)
-- [VPP Traffic Control Backend evidence](https://ze-software.net/release/master/reference/feature-status/#feature-vpp-traffic-control-backend)
-
-- [Compare data planes](https://ze-software.net/release/master/guides/dataplane-features/) — See what the kernel and VPP backends support.
-- [Control the FIB](https://ze-software.net/release/master/guides/configuration-model/#fib-programming) — Select protocols to withhold from forwarding.
-- [Shape traffic](https://ze-software.net/release/master/guides/traffic-control/) — Configure queues and rate limits.
-- [Apply firewall rules](https://ze-software.net/release/master/guides/firewall/) — Match traffic and choose the action.
 
 ### MPLS / LDP / RSVP-TE
 
@@ -1372,25 +1424,6 @@ Stream BGP monitoring data to external collectors.
 - [Check the session](https://ze-software.net/release/master/guides/bgp-peering/#verify-the-session) — Inspect the peer state after configuration.
 - [Collect metrics](https://ze-software.net/release/master/guides/monitoring/#prometheus-metrics) — Configure a Prometheus scrape.
 
-### Route Installation
-
-Control which selected routes reach the forwarding table.
-
-*routing / Partial · Experimental* -- `FIB` `RIB`
-
-- Install selected routes in the kernel
-- Withhold routes by protocol
-- Use a dummy backend for a control-plane-only router
-
-[Configure and use](https://ze-software.net/release/master/guides/configuration-model/#fib-programming)
-- [Shared maturity and evidence for Route Installation](https://ze-software.net/release/master/reference/feature-status/#feature-route-installation)
-- [Per-protocol FIB withholding evidence](https://ze-software.net/release/master/reference/feature-status/#feature-per-protocol-fib-withholding)
-- [FIB Dummy Backend evidence](https://ze-software.net/release/master/reference/feature-status/#feature-fib-dummy)
-
-- [Inspect the system RIB](https://ze-software.net/release/master/guides/cli/#system-rib-commands) — Check which path Ze selected.
-- [Apply route policy](https://ze-software.net/release/master/guides/route-policy/) — Filter routes before they enter the system RIB.
-- [Add a static route](https://ze-software.net/release/master/guides/static-routes/) — Set a destination and next hop.
-
 ### Configuration Reload
 
 Apply configuration changes while the daemon is running.
@@ -1454,6 +1487,39 @@ Find warnings and errors across router components in one place.
 - [Check runtime health](https://ze-software.net/release/master/guides/system-readiness/#runtime-show-health) — Find a component reporting a failure.
 - [Review logs](https://ze-software.net/release/master/guides/logging/) — Choose a logging destination and level.
 - [Diagnose a symptom](https://ze-software.net/release/master/guides/production-diagnostics/#quick-reference) — Find the first check for a specific failure.
+
+### Network Instances (VRF)
+
+Keep several networks apart on one router, even when they use the same addresses.
+
+*services / Partial · Experimental* -- `VRF` `RFC 4364`
+
+- Run BGP, OSPF, IS-IS, BFD and static routes in an instance
+- Share routes between instances, or with other sites over MPLS L3VPN
+- Match an instance in a firewall rule
+
+[Configure and use](https://ze-software.net/release/master/guides/network-instances/) · [Evidence](https://ze-software.net/release/master/reference/feature-status/#feature-network-instance)
+
+- [Add a static route](https://ze-software.net/release/master/guides/static-routes/) — Set a destination and next hop.
+- [Steer traffic](https://ze-software.net/release/master/guides/policy-routing/) — Select a routing table from packet fields.
+- [Apply firewall rules](https://ze-software.net/release/master/guides/firewall/) — Match traffic and choose the action.
+- [Bind a listener](https://ze-software.net/release/master/guides/configuration-model/#named-listeners) — Choose the addresses and ports Ze listens on.
+
+### Address Groups
+
+Write a list of addresses once and use it by name.
+
+*secure / Partial · Experimental* -- `policy` `@name`
+
+- List prefixes and hosts by hand
+- Fill a group from a URL, DNS names or a country
+- Let a firewall rule add the addresses it sees
+
+[Configure and use](https://ze-software.net/release/master/guides/configuration-model/#address-groups) · [Shared maturity and evidence for Policy Address Groups](https://ze-software.net/release/master/reference/feature-status/#feature-policy-address-group)
+
+- [Apply firewall rules](https://ze-software.net/release/master/guides/firewall/) — Match traffic and choose the action.
+- [Restrict clients](https://ze-software.net/release/master/guides/source-access-lists/) — Allow or deny connections by source address.
+- [Registry data](https://ze-software.net/release/master/guides/configuration-model/#rir-delegation-sources) — Choose the delegation sources used for lookups.
 
 ## Release roadmap
 

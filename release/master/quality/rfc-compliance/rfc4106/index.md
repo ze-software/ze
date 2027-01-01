@@ -195,8 +195,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestManualKeyingRefusesCounterModeCiphers`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_manual_counter_mode_test.go#L49) | unit/verify | revert, verified |
-| positive | [`TestManualKeyingRefusesCounterModeCiphers`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_manual_counter_mode_test.go#L66) | unit/verify | revert, verified |
+| negative | [`TestManualKeyingRefusesCounterModeCiphers`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_manual_counter_mode_test.go#L49) | unit/verify | mutant, verified |
+| positive | [`TestManualKeyingRefusesCounterModeCiphers`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/ipsec_manual_counter_mode_test.go#L66) | unit/verify | mutant, verified |
 
 ### [`RFC4106-3.1-1`](#rfc4106-3.1-1)
 
@@ -228,8 +228,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4106GCMStateCarriesTheFullICV`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc4106_gcm_install_linux_test.go#L62) | unit/verify | revert, verified |
-| positive | [`TestRFC4106GCMStateCarriesTheFullICV`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc4106_gcm_install_linux_test.go#L46) | unit/verify | revert, verified |
+| negative | [`TestRFC4106GCMStateCarriesTheFullICV`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc4106_gcm_install_linux_test.go#L62) | unit/verify | mutant, verified |
+| positive | [`TestRFC4106GCMStateCarriesTheFullICV`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc4106_gcm_install_linux_test.go#L46) | unit/verify | mutant, verified |
 
 ### [`RFC4106-8.1-1`](#rfc4106-8.1-1)
 
@@ -239,8 +239,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4106KeymatCarriesTheSalt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc4106_gcm_keymat_test.go#L54) | unit/verify | revert, verified |
-| positive | [`TestRFC4106KeymatCarriesTheSalt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc4106_gcm_keymat_test.go#L41) | unit/verify | revert, verified |
+| negative | [`TestRFC4106KeymatCarriesTheSalt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc4106_gcm_keymat_test.go#L54) | unit/verify | mutant, verified |
+| positive | [`TestRFC4106KeymatCarriesTheSalt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc4106_gcm_keymat_test.go#L41) | unit/verify | mutant, verified |
 
 ### [`RFC4106-10-1`](#rfc4106-10-1)
 
@@ -250,7 +250,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4106DirectionsTakeDifferentSalts`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc4106_gcm_keymat_test.go#L78) | unit/verify | revert, verified |
+| positive | [`TestRFC4106DirectionsTakeDifferentSalts`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc4106_gcm_keymat_test.go#L78) | unit/verify | mutant, verified |
 
 ### [`RFC4106-10-2`](#rfc4106-10-2)
 
@@ -260,7 +260,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4106GCMKeyCannotOutliveTheSequenceSpace`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc4106_gcm_install_linux_test.go#L99) | unit/verify | revert, verified |
+| positive | [`TestRFC4106GCMKeyCannotOutliveTheSequenceSpace`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc4106_gcm_install_linux_test.go#L99) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

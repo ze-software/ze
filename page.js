@@ -71,7 +71,7 @@ const group=make("div","front-chapter");
 const marks=make("div","front-marks");
 steps.forEach((step,index)=>{
 if(step.c!==c)return;
-step.mark=icon("",chapter.parts.length>1?`${chapter.title} ${step.part.name}`:chapter.title,()=>{tour(false);open(index);});
+step.mark=icon("",chapter.parts.length>1&&step.part.name!==chapter.title?`${chapter.title} ${step.part.name}`:chapter.title,()=>{tour(false);open(index);});
 step.mark.title=step.part.name;
 marks.append(step.mark);
 });
@@ -119,6 +119,29 @@ node.style.maxHeight=room/size+"px";
 node.classList.add("front-tall");
 shrink(node,size);
 }
+const film=$("[data-film]",view);
+let player=null;
+function closeFilm(){
+if(!player)return;
+player.replaceWith(film);
+player=null;
+}
+if(film)film.addEventListener("click",event=>{
+if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+const frame=make("iframe","film-player");
+if(window.crossOriginIsolated){
+if(!("credentialless"in frame))return;
+frame.credentialless=true;
+}
+event.preventDefault();
+frame.title="Meet Ze: an open source network OS";
+frame.allow="autoplay; encrypted-media; fullscreen; picture-in-picture";
+frame.referrerPolicy="strict-origin-when-cross-origin";
+frame.src=`https://www.youtube-nocookie.com/embed/${film.dataset.film}?autoplay=1&rel=0`;
+film.replaceWith(frame);
+player=frame;
+frame.focus();
+});
 let timer=0,playing=false;
 const groups=$(".protocol-controls [data-next]",view);
 const rotate=$(".protocol-controls [data-rotate]",view);
@@ -149,6 +172,7 @@ wait();
 function open(index,quiet){
 if(index===at||index<0||index>=steps.length)return;
 const forward=index>at,step=steps[index];
+closeFilm();
 steps.forEach(one=>{one.part.node.hidden=one.part.node!==step.part.node;});
 only(step.part.node,step.part.keep);
 at=index;
@@ -158,7 +182,7 @@ one.mark.classList.toggle("seen",i<index);
 one.mark.toggleAttribute("aria-current",i===index);
 one.mark.tabIndex=i===index?0:-1;
 });
-now.textContent=step.chapter.parts.length>1?`${step.chapter.title} ${step.part.name}`:step.chapter.title;
+now.textContent=step.chapter.parts.length>1&&step.part.name!==step.chapter.title?`${step.chapter.title} ${step.part.name}`:step.chapter.title;
 if(!quiet)history.replaceState(null,"",location.href.split("#")[0]+"#"+step.chapter.id);
 if(quiet!==true){
 if(!calm)step.part.node.animate([{opacity:0,transform:`translateX(${forward?60:-60}px)`},{opacity:1,transform:"none"}],{duration:280,easing:"cubic-bezier(.2,.7,.2,1)"});

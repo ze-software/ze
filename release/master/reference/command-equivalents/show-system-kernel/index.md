@@ -12,7 +12,7 @@ Vendor map last reviewed 21 December 2026.
 - Wire method: `ze-host:show-system-kernel`
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
-- Subcommands: none: this command takes no subcommand
+- Subcommands: `log`
 - Answer shape: doc
 - Address fields: none
 - Column order: installation\-mode\, runtime\, provenance\, verification\, unavailable\; installation\-mode\, release\, architecture\, machine\, provenance\, build\-id\, upstream\-version\, source\-revision\, status\, checks\, discrepancies\, unavailable\; release\, architecture\, machine\, build\-id\, build\-date\, compiler\, config\-sha256\, tainted\, microcode\-revision\, command\-line\, command\-line\-redacted\, version\, security\-flags\, mitigations\; status\, manifest\-path\, reason\, schema\-version\, kernel\-release\, architecture\, upstream\-version\, source\-revision\, build\-id\, build\-date\, compiler\, config\-sha256\, vmlinuz\-sha256\, source\-url\, source\-sha256\, builder\, profile\, patches\, security\-backports\; name\, status\, detail\; name\, sha256\, subject\, security\-backports\; id\, patch\, upstream\-commit\, description\; status\, checks\, discrepancies\; name\, status\, runtime\, expected\, detail\; field\, runtime\, expected\, detail\; item\, reason

@@ -106,6 +106,18 @@ export ZE_SYSTEM_LOG_SYSLOG_LOCAL=true
 export ZE_SYSTEM_NAME_SERVER="192.0.2.53 source-address 192.0.2.1, 2001:db8::53 source-address auto"
 export ZE_SYSTEM_LOG_SYSLOG_HOST="192.0.2.100 port 514 source-address 192.0.2.1"
 </code></pre>
+<p>Some lists can be written in the configuration only. Ze refuses an option for
+such a list and exits 1. It ignores an environment variable for one, and warns.</p>
+<p>When a setting can hold a secret, such as a list whose entries contain one, Ze
+does not print the value you gave: not in the log, not when it refuses it, and
+not in a crash report.</p>
+<p>Two ways to see the value remain:</p>
+<ul>
+<li>Other users of the host can read an option and its value in the process list.</li>
+<li>When you misspell an option after <code>ze start</code> and give its value as a separate
+word, Ze takes that word for the path of the configuration file. The error for
+the missing file shows it. Write <code>--&lt;option&gt;=&lt;value&gt;</code> to avoid this.</li>
+</ul>
 <h2 id="boot-time-environment-scan">Boot-Time Environment Scan</h2>
 <p>At startup, Ze scans all <code>ze.*</code> / <code>ZE_*</code> variables (<code>le.*</code> harness variables are
 ignored) and logs a <code>WARN</code> line — also reported by <code>ze show doctor</code> and
@@ -113,7 +125,7 @@ ignored) and logs a <code>WARN</code> line — also reported by <code>ze show do
 <ul>
 <li><strong><code>doctor-env-invalid-value</code>:</strong> unparsable, out-of-range, or schema-invalid value</li>
 <li><strong><code>doctor-env-unknown-key</code>:</strong> unrecognized key (with a "did you mean?" suggestion)</li>
-<li><strong><code>doctor-env-non-overridable</code>:</strong> read-only (<code>config false</code>) or container-only path</li>
+<li><strong><code>doctor-env-non-overridable</code>:</strong> read-only (<code>config false</code>) path, container-only path, or a list that only the configuration can hold. Ze keeps the list of the configuration</li>
 <li><strong><code>doctor-env-key-overlap</code>:</strong> two or more env variables set for the same setting (such as <code>ze.system.dns.timeout</code> and <code>ZE_SYSTEM_DNS_TIMEOUT</code>; dot still wins and the fix names <code>unset</code> for the shadowed variable)</li>
 </ul>
 <h2 id="common-variables">Common Variables</h2>
@@ -144,7 +156,7 @@ ignored) and logs a <code>WARN</code> line — also reported by <code>ze show do
 <tr>
 <td><code>ze.user</code></td>
 <td><code>--user</code></td>
-<td>User to drop to after binding privileged ports</td>
+<td>User Ze drops root privileges to early in <code>ze start</code>, before it opens the store and starts plugins</td>
 </tr>
 <tr>
 <td><code>ze.pid.file</code></td>
@@ -429,7 +441,7 @@ ones so an operator can audit an ExaBGP env file before commit.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:30 UTC</span>
                 </div>
             </div>
         </footer>

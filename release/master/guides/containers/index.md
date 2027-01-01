@@ -387,3 +387,25 @@ spellings:
 | Show container detail command | `show container list \| limit name <name> \| extensive` |
 | Show / follow container logs | `show container log \| limit name <name>` / `monitor container log \| limit name <name>` |
 | Remove unused images | `delete container image all` |
+
+
+## Related tasks
+
+- [Open a container shell](https://ze-software.net/release/master/guides/container-shell/) — Run a command or a session inside a running container.
+- [Apply firewall rules](https://ze-software.net/release/master/guides/firewall/) — Match traffic and choose the action.
+- [Check before startup](https://ze-software.net/release/master/guides/system-readiness/#offline-ze-doctor) — Run the offline checks with ze doctor.
+
+
+## Feature overview
+
+- [Containers on the Router](https://ze-software.net/release/master/features/#feature-containers) — Run standard OCI container images under Ze, without Docker.
+
+
+## Implementation evidence
+
+- [Containers](https://ze-software.net/release/master/reference/feature-status/#feature-containers) — Check support, known limits and tests.
+
+
+## Browse
+
+- [All guides](https://ze-software.net/release/master/guides/)

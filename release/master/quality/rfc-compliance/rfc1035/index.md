@@ -410,10 +410,10 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC1035_CompressionPointersInATruncatedDatagram`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc1035_compression_test.go#L232) | unit/verify | revert, verified |
-| negative | [`TestRFC1035_LabelLengthOctetBeginsWithTwoZeroBits`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc1035_compression_test.go#L517) | unit/verify | revert, verified |
-| positive | [`TestRFC1035_CompressionPointersInATruncatedDatagram`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc1035_compression_test.go#L157) | unit/verify | revert, verified |
-| positive | [`TestRFC1035_LabelLengthOctetBeginsWithTwoZeroBits`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc1035_compression_test.go#L503) | unit/verify | revert, verified |
+| negative | [`TestRFC1035_CompressionPointersInATruncatedDatagram`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc1035_compression_test.go#L232) | unit/verify | mutant, verified |
+| negative | [`TestRFC1035_LabelLengthOctetBeginsWithTwoZeroBits`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc1035_compression_test.go#L517) | unit/verify | mutant, verified |
+| positive | [`TestRFC1035_CompressionPointersInATruncatedDatagram`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc1035_compression_test.go#L157) | unit/verify | mutant, verified |
+| positive | [`TestRFC1035_LabelLengthOctetBeginsWithTwoZeroBits`](https://github.com/ze-software/ze/blob/main/internal/plugins/geodns/rfc1035_compression_test.go#L503) | unit/verify | mutant, verified |
 
 ### [`RFC1035-4.1.4-2`](#rfc1035-4.1.4-2)
 

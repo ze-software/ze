@@ -174,7 +174,7 @@ The plugin logs one warning for each state change. Ze also logs one error,
 carries `doctor-plugin-request-refused` for the plugin while the refusals last.
 <!-- source: internal/component/bgp/plugins/healthcheck/healthcheck.go -- runProbe, resendRefusedCommand -->
 <!-- source: internal/component/bgp/plugins/healthcheck/doctor.go -- reportWatchdogDispatchFailed, runtimeDoctorCheck -->
-<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandArgsResponse -->
+<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandArgsResponseInInstance -->
 <!-- source: internal/component/bgp/plugins/watchdog/server.go -- handlePoolAction -->
 
 ## Migration from ExaBGP

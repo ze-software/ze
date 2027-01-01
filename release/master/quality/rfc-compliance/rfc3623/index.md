@@ -216,10 +216,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestGraceLSADecodeMissingMandatory`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc3623_grace_lsa_test.go#L62) | unit/verify | revert, verified |
-| negative | [`TestRFC3623HelperIgnoresGraceLSAMissingMandatoryTLV`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_tlv_octets_test.go#L82) | unit/verify | revert, verified |
-| positive | [`TestGraceLSARoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc3623_grace_lsa_test.go#L13) | unit/verify | revert, verified |
-| positive | [`TestRFC3623OriginatedGraceLSATLVOctets`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_tlv_octets_test.go#L41) | unit/verify | revert, verified |
+| negative | [`TestGraceLSADecodeMissingMandatory`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc3623_grace_lsa_test.go#L62) | unit/verify | mutant, verified |
+| negative | [`TestRFC3623HelperIgnoresGraceLSAMissingMandatoryTLV`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_tlv_octets_test.go#L82) | unit/verify | mutant, verified |
+| positive | [`TestGraceLSARoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc3623_grace_lsa_test.go#L13) | unit/verify | mutant, verified |
+| positive | [`TestRFC3623OriginatedGraceLSATLVOctets`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_tlv_octets_test.go#L41) | unit/verify | mutant, verified |
 
 ### [`RFC3623-A-3`](#rfc3623-a-3)
 
@@ -229,10 +229,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestGraceLSADecodeMissingMandatory`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc3623_grace_lsa_test.go#L59) | unit/verify | revert, verified |
-| negative | [`TestRFC3623HelperIgnoresGraceLSAMissingMandatoryTLV`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_tlv_octets_test.go#L87) | unit/verify | revert, verified |
-| positive | [`TestGraceLSARoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc3623_grace_lsa_test.go#L17) | unit/verify | revert, verified |
-| positive | [`TestRFC3623OriginatedGraceLSATLVOctets`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_tlv_octets_test.go#L44) | unit/verify | revert, verified |
+| negative | [`TestGraceLSADecodeMissingMandatory`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc3623_grace_lsa_test.go#L59) | unit/verify | mutant, verified |
+| negative | [`TestRFC3623HelperIgnoresGraceLSAMissingMandatoryTLV`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_tlv_octets_test.go#L87) | unit/verify | mutant, verified |
+| positive | [`TestGraceLSARoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc3623_grace_lsa_test.go#L17) | unit/verify | mutant, verified |
+| positive | [`TestRFC3623OriginatedGraceLSATLVOctets`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_tlv_octets_test.go#L44) | unit/verify | mutant, verified |
 
 ### [`RFC3623-A-4`](#rfc3623-a-4)
 
@@ -242,13 +242,13 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3623GraceLSANeverOmitsAddressOnSharedMedia`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_gr_lsa_test.go#L60) | unit/verify | revert, verified |
-| negative | [`TestRFC3623HelperRefusesUnmatchedInterfaceAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_helper_identity_test.go#L169) | unit/verify | revert, verified |
-| positive | [`TestGraceLSAv4BodyBuild`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_gr_lsa_test.go#L19) | unit/verify | revert, verified |
-| positive | [`TestRFC3623HelperFlushExitsNamedRestarter`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_helper_identity_test.go#L201) | unit/verify | revert, verified |
-| positive | [`TestRFC3623HelperIdentifiesRestarterByInterfaceAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_helper_identity_test.go#L131) | unit/verify | revert, verified |
-| positive | [`TestRFC3623SharedMediaGraceLSACarriesInterfaceAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_origination_test.go#L58) | unit/verify | revert, verified |
-| positive | [`TestRFC3623OriginatedGraceLSATLVOctets`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_tlv_octets_test.go#L48) | unit/verify | revert, verified |
+| negative | [`TestRFC3623GraceLSANeverOmitsAddressOnSharedMedia`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_gr_lsa_test.go#L60) | unit/verify | mutant, verified |
+| negative | [`TestRFC3623HelperRefusesUnmatchedInterfaceAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_helper_identity_test.go#L169) | unit/verify | mutant, verified |
+| positive | [`TestGraceLSAv4BodyBuild`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_gr_lsa_test.go#L19) | unit/verify | mutant, verified |
+| positive | [`TestRFC3623HelperFlushExitsNamedRestarter`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_helper_identity_test.go#L201) | unit/verify | mutant, verified |
+| positive | [`TestRFC3623HelperIdentifiesRestarterByInterfaceAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_helper_identity_test.go#L131) | unit/verify | mutant, verified |
+| positive | [`TestRFC3623SharedMediaGraceLSACarriesInterfaceAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_origination_test.go#L58) | unit/verify | mutant, verified |
+| positive | [`TestRFC3623OriginatedGraceLSATLVOctets`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_tlv_octets_test.go#L48) | unit/verify | mutant, verified |
 
 ### [`RFC3623-A-5`](#rfc3623-a-5)
 
@@ -268,9 +268,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC3623PreparedRestartKeepsRoutesSPFNoLongerComputes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_gr_install_wiring_test.go#L85) | unit/verify | revert, verified |
-| positive | [`TestPrepareRestartRetainsFIB`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_gr_positive_test.go#L91) | unit/verify | revert, verified |
-| positive | [`TestRFC3623PrepareInstallsPendingSPFAndKeepsIt`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_prepare_fib_test.go#L106) | unit/verify | revert, verified |
+| positive | [`TestRFC3623PreparedRestartKeepsRoutesSPFNoLongerComputes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_gr_install_wiring_test.go#L85) | unit/verify | mutant, verified |
+| positive | [`TestPrepareRestartRetainsFIB`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_gr_positive_test.go#L91) | unit/verify | mutant, verified |
+| positive | [`TestRFC3623PrepareInstallsPendingSPFAndKeepsIt`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_prepare_fib_test.go#L106) | unit/verify | mutant, verified |
 
 ### [`RFC3623-5-1`](#rfc3623-5-1)
 
@@ -280,10 +280,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestUnplannedDisabledByDefault`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_gr_unplanned_test.go#L16) | unit/verify | revert, verified |
-| negative | [`TestRFC3623OperatorTurnsUnplannedRecoveryOff`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_origination_test.go#L122) | unit/verify | revert, verified |
-| positive | [`TestUnplannedGraceBeforeHello`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_gr_unplanned_test.go#L40) | unit/verify | revert, verified |
-| positive | [`TestRFC3623OperatorTurnsUnplannedRecoveryOff`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_origination_test.go#L119) | unit/verify | revert, verified |
+| negative | [`TestUnplannedDisabledByDefault`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_gr_unplanned_test.go#L16) | unit/verify | mutant, verified |
+| negative | [`TestRFC3623OperatorTurnsUnplannedRecoveryOff`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_origination_test.go#L122) | unit/verify | mutant, verified |
+| positive | [`TestUnplannedGraceBeforeHello`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_gr_unplanned_test.go#L40) | unit/verify | mutant, verified |
+| positive | [`TestRFC3623OperatorTurnsUnplannedRecoveryOff`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_origination_test.go#L119) | unit/verify | mutant, verified |
 
 ### [`RFC3623-5-2`](#rfc3623-5-2)
 
@@ -293,9 +293,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC3623RestartGraceLSAFloodedToAllSPFRouters`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3623_restart_grace_flood_test.go#L45) | unit/verify | revert, verified |
-| positive | [`TestUnplannedGraceLSAFloodsToAllSPFRouters`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_gr_positive_test.go#L154) | unit/verify | revert, verified |
-| positive | [`TestRFC3623UnplannedColdStartOriginatesGraceLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_unplanned_cold_start_test.go#L131) | unit/verify | revert, verified |
+| positive | [`TestRFC3623RestartGraceLSAFloodedToAllSPFRouters`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3623_restart_grace_flood_test.go#L45) | unit/verify | mutant, verified |
+| positive | [`TestUnplannedGraceLSAFloodsToAllSPFRouters`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_gr_positive_test.go#L154) | unit/verify | mutant, verified |
+| positive | [`TestRFC3623UnplannedColdStartOriginatesGraceLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_unplanned_cold_start_test.go#L131) | unit/verify | mutant, verified |
 
 ### [`RFC3623-5-3`](#rfc3623-5-3)
 
@@ -305,7 +305,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC3623RestartGraceLSAFloodedToAllSPFRouters`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3623_restart_grace_flood_test.go#L43) | unit/verify | revert, verified |
+| positive | [`TestRFC3623RestartGraceLSAFloodedToAllSPFRouters`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3623_restart_grace_flood_test.go#L43) | unit/verify | mutant, verified |
 | positive | [`TestUnplannedGraceLSAPerActiveInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_gr_positive_test.go#L196) | unit/verify | not verified |
 
 ### [`RFC3623-5-4`](#rfc3623-5-4)
@@ -316,8 +316,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestUnplannedGraceBeforeHello`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_gr_unplanned_test.go#L58) | unit/verify | revert, verified |
-| positive | [`TestRFC3623UnplannedGraceLSACarriesUnplannedReason`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_origination_test.go#L80) | unit/verify | revert, verified |
+| positive | [`TestUnplannedGraceBeforeHello`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_gr_unplanned_test.go#L58) | unit/verify | mutant, verified |
+| positive | [`TestRFC3623UnplannedGraceLSACarriesUnplannedReason`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_grace_origination_test.go#L80) | unit/verify | mutant, verified |
 
 ### [`RFC3623-3-1`](#rfc3623-3-1)
 
@@ -364,9 +364,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3623ExitKeepsAReceivedNetworkLSAStillValid`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3623_exit_self_lsas_test.go#L118) | unit/verify | revert, verified |
-| positive | [`TestRFC3623ExitFlushesAReceivedNetworkLSANoLongerValid`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3623_exit_self_lsas_test.go#L80) | unit/verify | revert, verified |
-| positive | [`TestRFC3623OSPFv3ExitFlushesAReceivedNetworkLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_v6_exit_self_lsas_test.go#L32) | unit/verify | revert, verified |
+| negative | [`TestRFC3623ExitKeepsAReceivedNetworkLSAStillValid`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3623_exit_self_lsas_test.go#L118) | unit/verify | mutant, verified |
+| positive | [`TestRFC3623ExitFlushesAReceivedNetworkLSANoLongerValid`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3623_exit_self_lsas_test.go#L80) | unit/verify | mutant, verified |
+| positive | [`TestRFC3623OSPFv3ExitFlushesAReceivedNetworkLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3623_v6_exit_self_lsas_test.go#L32) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

@@ -128,24 +128,24 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <h3>Positive</h3>
 <p>what Ze has</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>36</strong><b>of 47 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
+<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>35</strong><b>of 47 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>4</strong><b>of 47 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 47 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 47 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>100</strong><b>100 of 118 tests linked to requirements, 18 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>98</strong><b>98 of 116 tests linked to requirements, 18 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>5</strong><b>of 47 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>43</strong><b>of 47 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>43</strong><b>of 47 mandatory requirements reviewed</b><p>2 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-neutral"><span>Out of scope</span><strong>0</strong><b>of 47 mandatory requirements</b><p>an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page</p></article>
 <article class="rfc-card rfc-neutral"><span>Not applicable</span><strong>0</strong><b>of 47 mandatory requirements</b><p>a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
-<article class="rfc-card rfc-neutral"><span>Met below Ze</span><strong>2</strong><b>of 47 mandatory requirements</b><p>a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze&#39;s own code. Until there is such a test, the requirement is an OS testing gap.</p></article>
+<article class="rfc-card rfc-neutral"><span>Met below Ze</span><strong>3</strong><b>of 47 mandatory requirements</b><p>a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze&#39;s own code. Until there is such a test, the requirement is an OS testing gap.</p></article>
 <article class="rfc-card rfc-neutral"><span>Optional feature declined</span><strong>0</strong><b>of 47 mandatory requirements</b><p>a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
 <article class="rfc-card rfc-neutral"><span>Linux cannot do this</span><strong>0</strong><b>of 47 mandatory requirements</b><p>Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze&#39;s code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit</p></article>
 </div>
@@ -251,16 +251,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>118</td>
+<td>116</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>118</td>
+<td>116</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>43</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>100</td>
+<td>98</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc5216.md</code></td>
@@ -276,12 +276,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: EAP-TLS (RFC 5216, EAP inside IKEv2): 52 rows, 47 of them MUST-level. 11 are MET in both polarities (fragmentation, L-bit, mutual-auth handshake, and all seven Section 2.1.3 termination MUSTs: EAP-Failure answers a peer TLS alert, the authenticator waits for the peer reply after its own alert, that reply is answered with EAP-Failure, the authenticator sends its change_cipher_spec and Finished closing flight before it concludes, the peer replies to the authenticator before it terminates, the peer answers the closing flight with a no-data EAP-Response, and the authenticator answers that with EAP-Success), and 5 carry a single-polarity positive proof (reserved flags, TLS&gt;=1.0 both sides, no cipher-leak, MSK label); no compression (RFC5216-2.4-3) is proven in both polarities since 2026-09-29; and SAN-first Peer-Id/Server-Id extraction plus mutual certificate identity authorization under RFC 2818 Section 3.1 (RFC5216-5.2-1, RFC5216-5.3-2, RFC5216-5.3-3) are proven in both polarities in `internal/core/eap/rfc5216_identity_test.go` since 2026-11-27. RFC5216-2.4-5, the mandatory TLS_RSA_WITH_3DES_EDE_CBC_SHA ciphersuite, is a gap. The 2026-09-21 extraction walk added 27 MUST-level rows (Sections 2.1.1, 2.1.2, 2.1.5, 2.4-7, 3, 5.2, and 5.3); the remaining Section 5.2 certificate-profile rows (5.2-2..4) and TLS 1.0 (2.4-7) remain open gaps tracked in their own specs. The same walk corrected RFC5216-5.3-1 from MUST to SHOULD, which is the level Section 5.3 states for RFC 3280 path validation, and moved the section reference of RFC5216-2.4-1 and RFC5216-2.4-2 to Section 2.1.1, where the two TLS version sentences are written. Handshake harness enabled by the eap deadlock+cert-validation fix (commit 0816c2b74)</p>
+<p>Included in automatic checks: EAP-TLS (RFC 5216, EAP inside IKEv2): 52 rows, 47 of them MUST-level. 11 are MET in both polarities (fragmentation, L-bit, mutual-auth handshake, and all seven Section 2.1.3 termination MUSTs: EAP-Failure answers a peer TLS alert, the authenticator waits for the peer reply after its own alert, that reply is answered with EAP-Failure, the authenticator sends its change_cipher_spec and Finished closing flight before it concludes, the peer replies to the authenticator before it terminates, the peer answers the closing flight with a no-data EAP-Response, and the authenticator answers that with EAP-Success), and 5 carry a single-polarity positive proof (reserved flags, TLS&gt;=1.0 both sides, no cipher-leak, MSK label); no compression (RFC5216-2.4-3) is met by Go&#39;s crypto/tls and not by Ze, and tests read it in both polarities; and SAN-first Peer-Id/Server-Id extraction plus mutual certificate identity authorization under RFC 2818 Section 3.1 (RFC5216-5.2-1, RFC5216-5.3-2, RFC5216-5.3-3) are proven in both polarities in `internal/core/eap/rfc5216_identity_test.go` since 2026-11-27. RFC5216-2.4-5, the mandatory TLS_RSA_WITH_3DES_EDE_CBC_SHA ciphersuite, is a gap. The 2026-09-21 extraction walk added 27 MUST-level rows (Sections 2.1.1, 2.1.2, 2.1.5, 2.4-7, 3, 5.2, and 5.3); the remaining Section 5.2 certificate-profile rows (5.2-2..4) and TLS 1.0 (2.4-7) remain open gaps tracked in their own specs. The same walk corrected RFC5216-5.3-1 from MUST to SHOULD, which is the level Section 5.3 states for RFC 3280 path validation, and moved the section reference of RFC5216-2.4-1 and RFC5216-2.4-2 to Section 2.1.1, where the two TLS version sentences are written. Handshake harness enabled by the eap deadlock+cert-validation fix (commit 0816c2b74)</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> EAP-TLS (EAP inside IKEv2)</p>
 <p><strong>Test verification:</strong> 42 of 47 MUST proven</p>
-<p><strong>Evidence:</strong> unit 40, os 2</p>
+<p><strong>Evidence:</strong> unit 39, os 3</p>
 <p><strong>Unmet:</strong> RFC5216-2.4-5, RFC5216-2.4-7, RFC5216-5.2-2, RFC5216-5.2-3, RFC5216-5.2-4, RFC5216-5.3-5</p>
 
 </section>
@@ -291,11 +291,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Bucket</th><th>Count</th><th>What it counts</th></tr></thead>
 <tbody>
 <tr><td>Positive and negative tests</td>
-<td><strong>36</strong></td>
+<td><strong>35</strong></td>
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Annotated (including scoped evidence)</td>
-<td><strong>11</strong></td>
+<td><strong>12</strong></td>
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Only a positive or negative test</td>
@@ -322,14 +322,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tbody>
 </table>
 </div>
-<p class="rfc-id-list"><strong>Positive and negative tests (36):</strong> <a href="#rfc5216-3-1"><code>RFC5216-3-1</code></a>, <a href="#rfc5216-2.4-3"><code>RFC5216-2.4-3</code></a>, <a href="#rfc5216-2.4-4"><code>RFC5216-2.4-4</code></a>, <a href="#rfc5216-2.1.1-1"><code>RFC5216-2.1.1-1</code></a>, <a href="#rfc5216-2.1.1-2"><code>RFC5216-2.1.1-2</code></a>, <a href="#rfc5216-2.1.5-1"><code>RFC5216-2.1.5-1</code></a>, <a href="#rfc5216-5.4-1"><code>RFC5216-5.4-1</code></a>, <a href="#rfc5216-5.4-2"><code>RFC5216-5.4-2</code></a>, <a href="#rfc5216-2.1.3-1"><code>RFC5216-2.1.3-1</code></a>, <a href="#rfc5216-2.1.3-3"><code>RFC5216-2.1.3-3</code></a>, <a href="#rfc5216-2.1.3-4"><code>RFC5216-2.1.3-4</code></a>, <a href="#rfc5216-2.1.3-5"><code>RFC5216-2.1.3-5</code></a>, <a href="#rfc5216-2.1.3-6"><code>RFC5216-2.1.3-6</code></a>, <a href="#rfc5216-2.1.3-7"><code>RFC5216-2.1.3-7</code></a>, <a href="#rfc5216-2.1.3-8"><code>RFC5216-2.1.3-8</code></a>, <a href="#rfc5216-2.1.1-3"><code>RFC5216-2.1.1-3</code></a>, <a href="#rfc5216-2.1.1-4"><code>RFC5216-2.1.1-4</code></a>, <a href="#rfc5216-2.1.1-5"><code>RFC5216-2.1.1-5</code></a>, <a href="#rfc5216-2.1.1-6"><code>RFC5216-2.1.1-6</code></a>, <a href="#rfc5216-2.1.1-8"><code>RFC5216-2.1.1-8</code></a>, <a href="#rfc5216-2.1.1-9"><code>RFC5216-2.1.1-9</code></a>, <a href="#rfc5216-2.1.1-10"><code>RFC5216-2.1.1-10</code></a>, <a href="#rfc5216-2.1.2-1"><code>RFC5216-2.1.2-1</code></a>, <a href="#rfc5216-2.1.5-2"><code>RFC5216-2.1.5-2</code></a>, <a href="#rfc5216-2.1.5-3"><code>RFC5216-2.1.5-3</code></a>, <a href="#rfc5216-2.1.5-4"><code>RFC5216-2.1.5-4</code></a>, <a href="#rfc5216-2.1.5-5"><code>RFC5216-2.1.5-5</code></a>, <a href="#rfc5216-2.1.5-6"><code>RFC5216-2.1.5-6</code></a>, <a href="#rfc5216-2.1.5-7"><code>RFC5216-2.1.5-7</code></a>, <a href="#rfc5216-3-3"><code>RFC5216-3-3</code></a>, <a href="#rfc5216-3-4"><code>RFC5216-3-4</code></a>, <a href="#rfc5216-3-5"><code>RFC5216-3-5</code></a>, <a href="#rfc5216-3-6"><code>RFC5216-3-6</code></a>, <a href="#rfc5216-5.2-1"><code>RFC5216-5.2-1</code></a>, <a href="#rfc5216-5.3-2"><code>RFC5216-5.3-2</code></a>, <a href="#rfc5216-5.3-3"><code>RFC5216-5.3-3</code></a></p>
-<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (11):</strong> <a href="#rfc5216-3-2"><code>RFC5216-3-2</code></a>, <a href="#rfc5216-2.4-1"><code>RFC5216-2.4-1</code></a>, <a href="#rfc5216-2.4-2"><code>RFC5216-2.4-2</code></a>, <a href="#rfc5216-2.4-5"><code>RFC5216-2.4-5</code></a>, <a href="#rfc5216-2.3-1"><code>RFC5216-2.3-1</code></a>, <a href="#rfc5216-2.1.1-7"><code>RFC5216-2.1.1-7</code></a>, <a href="#rfc5216-2.4-7"><code>RFC5216-2.4-7</code></a>, <a href="#rfc5216-5.2-2"><code>RFC5216-5.2-2</code></a>, <a href="#rfc5216-5.2-3"><code>RFC5216-5.2-3</code></a>, <a href="#rfc5216-5.2-4"><code>RFC5216-5.2-4</code></a>, <a href="#rfc5216-5.2-5"><code>RFC5216-5.2-5</code></a></p>
+<p class="rfc-id-list"><strong>Positive and negative tests (35):</strong> <a href="#rfc5216-3-1"><code>RFC5216-3-1</code></a>, <a href="#rfc5216-2.4-4"><code>RFC5216-2.4-4</code></a>, <a href="#rfc5216-2.1.1-1"><code>RFC5216-2.1.1-1</code></a>, <a href="#rfc5216-2.1.1-2"><code>RFC5216-2.1.1-2</code></a>, <a href="#rfc5216-2.1.5-1"><code>RFC5216-2.1.5-1</code></a>, <a href="#rfc5216-5.4-1"><code>RFC5216-5.4-1</code></a>, <a href="#rfc5216-5.4-2"><code>RFC5216-5.4-2</code></a>, <a href="#rfc5216-2.1.3-1"><code>RFC5216-2.1.3-1</code></a>, <a href="#rfc5216-2.1.3-3"><code>RFC5216-2.1.3-3</code></a>, <a href="#rfc5216-2.1.3-4"><code>RFC5216-2.1.3-4</code></a>, <a href="#rfc5216-2.1.3-5"><code>RFC5216-2.1.3-5</code></a>, <a href="#rfc5216-2.1.3-6"><code>RFC5216-2.1.3-6</code></a>, <a href="#rfc5216-2.1.3-7"><code>RFC5216-2.1.3-7</code></a>, <a href="#rfc5216-2.1.3-8"><code>RFC5216-2.1.3-8</code></a>, <a href="#rfc5216-2.1.1-3"><code>RFC5216-2.1.1-3</code></a>, <a href="#rfc5216-2.1.1-4"><code>RFC5216-2.1.1-4</code></a>, <a href="#rfc5216-2.1.1-5"><code>RFC5216-2.1.1-5</code></a>, <a href="#rfc5216-2.1.1-6"><code>RFC5216-2.1.1-6</code></a>, <a href="#rfc5216-2.1.1-8"><code>RFC5216-2.1.1-8</code></a>, <a href="#rfc5216-2.1.1-9"><code>RFC5216-2.1.1-9</code></a>, <a href="#rfc5216-2.1.1-10"><code>RFC5216-2.1.1-10</code></a>, <a href="#rfc5216-2.1.2-1"><code>RFC5216-2.1.2-1</code></a>, <a href="#rfc5216-2.1.5-2"><code>RFC5216-2.1.5-2</code></a>, <a href="#rfc5216-2.1.5-3"><code>RFC5216-2.1.5-3</code></a>, <a href="#rfc5216-2.1.5-4"><code>RFC5216-2.1.5-4</code></a>, <a href="#rfc5216-2.1.5-5"><code>RFC5216-2.1.5-5</code></a>, <a href="#rfc5216-2.1.5-6"><code>RFC5216-2.1.5-6</code></a>, <a href="#rfc5216-2.1.5-7"><code>RFC5216-2.1.5-7</code></a>, <a href="#rfc5216-3-3"><code>RFC5216-3-3</code></a>, <a href="#rfc5216-3-4"><code>RFC5216-3-4</code></a>, <a href="#rfc5216-3-5"><code>RFC5216-3-5</code></a>, <a href="#rfc5216-3-6"><code>RFC5216-3-6</code></a>, <a href="#rfc5216-5.2-1"><code>RFC5216-5.2-1</code></a>, <a href="#rfc5216-5.3-2"><code>RFC5216-5.3-2</code></a>, <a href="#rfc5216-5.3-3"><code>RFC5216-5.3-3</code></a></p>
+<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (12):</strong> <a href="#rfc5216-3-2"><code>RFC5216-3-2</code></a>, <a href="#rfc5216-2.4-1"><code>RFC5216-2.4-1</code></a>, <a href="#rfc5216-2.4-2"><code>RFC5216-2.4-2</code></a>, <a href="#rfc5216-2.4-3"><code>RFC5216-2.4-3</code></a>, <a href="#rfc5216-2.4-5"><code>RFC5216-2.4-5</code></a>, <a href="#rfc5216-2.3-1"><code>RFC5216-2.3-1</code></a>, <a href="#rfc5216-2.1.1-7"><code>RFC5216-2.1.1-7</code></a>, <a href="#rfc5216-2.4-7"><code>RFC5216-2.4-7</code></a>, <a href="#rfc5216-5.2-2"><code>RFC5216-5.2-2</code></a>, <a href="#rfc5216-5.2-3"><code>RFC5216-5.2-3</code></a>, <a href="#rfc5216-5.2-4"><code>RFC5216-5.2-4</code></a>, <a href="#rfc5216-5.2-5"><code>RFC5216-5.2-5</code></a></p>
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc5216:must">Ze verified 40, OS verified 2, Not built 5</div>
+<div data-ze-rfc-bar="rfc5216:must">Ze verified 39, OS verified 3, Not built 5</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc5216:overview">Ze MUST verified 40, OS verified 2, SHOULD verified 2, Not assessed 4, Not built 6</div>
+<div data-ze-rfc-bar="rfc5216:overview">Ze MUST verified 39, OS verified 3, SHOULD verified 2, Not assessed 4, Not built 6</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -350,10 +350,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc5216:must.kept">47</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc5216:must.ze-proven">40</span></td>
+<td><span data-ze-rfc="rfc5216:must.ze-proven">39</span></td>
 </tr>
 <tr><td>OS verified</td>
-<td><span data-ze-rfc="rfc5216:must.os-verified">2</span></td>
+<td><span data-ze-rfc="rfc5216:must.os-verified">3</span></td>
 </tr>
 <tr><td>Tests awaiting verification</td>
 <td><span data-ze-rfc="rfc5216:must.proof-pending">0</span></td>
@@ -453,7 +453,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.1.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5216-2.4-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L371" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L373" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_clause_test.go#L24" title="internal/core/eap/rfc5216_clause_test.go" target="_blank" rel="noopener"><code>TestRFC5216BothRolesInstallAVersionFloor</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the peer&#39;s tls.Config forces MinVersion TLS 1.2, so its ClientHello always offers at least TLS 1.0 and no path can offer lower (internal/core/eap/peer.go:334)</p></td>
@@ -463,7 +463,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.1.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5216-2.4-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L374" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L377" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_clause_test.go#L39" title="internal/core/eap/rfc5216_clause_test.go" target="_blank" rel="noopener"><code>TestRFC5216BothRolesInstallAVersionFloor</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the server&#39;s tls.Config forces MinVersion TLS 1.2, so any ServerHello it emits is at least TLS 1.0 and it never negotiates lower (internal/core/eap/eap_tls.go:167)</p></td>
@@ -473,16 +473,15 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>2.4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5216-2.4-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L271" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216NeitherSideNegotiatesCompression</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L286" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerRefusesTheCompressionAPeerOffers</code></a></span></div>
-</div></td>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L301" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216NeitherSideNegotiatesCompression</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L316" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerRefusesTheCompressionAPeerOffers</code></a></span></div>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Go&#39;s TLS library, go:crypto/tls; internal/core/eap/peer.go::PeerSession.tlsClientConfig and internal/core/eap/eap_tls.go::newTLSMethod each build the tls.Config the library runs on. It has no compression setting, and no Ze line requests or selects a method. The library&#39;s client offers the null method alone and refuses a ServerHello that selects another, and its server selects null in every ServerHello it sends. internal/core/eap/rfc5216_flight_content_test.go (TestRFC5216NeitherSideNegotiatesCompression) reads both hellos of a real EAP-TLS handshake, and TestRFC5216ServerRefusesTheCompressionAPeerOffers offers DEFLATE before null and gets null. Both tests run TLS 1.2; under TLS 1.3 the library refuses any offer but null alone. Recorded finding, approved by the owner on 2026-12-30</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc5216-2.4-4">RFC5216-2.4-4</code></td><td colspan="3"><span class="rfc-subject">Since the ciphersuite negotiated within EAP-TLS applies only to the EAP conversation, TLS ciphersuite negotiation MUST NOT be used to negotiate the ciphersuites used to secure data. (§2.4)</span></td></tr>
 <tr><td></td>
 <td>MUST NOT</td>
 <td>2.4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5216-2.4-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L377" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5216_data_cipher_test.go#L91" title="internal/component/ike/engine/rfc5216_data_cipher_test.go" target="_blank" rel="noopener"><code>TestRFC5216DataCipherComesFromTheESPProposal</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5216_data_cipher_test.go#L113" title="internal/component/ike/engine/rfc5216_data_cipher_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLSSessionDoesNotChooseTheDataCipher</code></a></span></div>
 </div></td>
@@ -501,10 +500,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.1.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5216-2.1.1-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L353" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L248" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216PeerFlightAnswersTheCertificateRequest</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L359" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L278" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216PeerFlightAnswersTheCertificateRequest</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_peer_certificate_test.go#L31" title="internal/core/eap/rfc5216_peer_certificate_test.go" target="_blank" rel="noopener"><code>TestRFC5216PeerSendsItsCertificateWhateverTheRequestNames</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L448" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSAuthenticatorRequiresClientCert</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L482" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSAuthenticatorRequiresClientCert</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_certless_peer_test.go#L35" title="internal/core/eap/rfc5216_certless_peer_test.go" target="_blank" rel="noopener"><code>TestRFC5216AuthenticatorRefusesAPeerThatSendsNoCertificate</code></a></span></div>
 </div></td>
 </tr>
@@ -533,8 +532,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>SHOULD</td>
 <td>5.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5216-5.3-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L359" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L477" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSServerRejectsUntrustedClientChain</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L365" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L511" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSServerRejectsUntrustedClientChain</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc5216-5.3-4">RFC5216-5.3-4</code></td><td colspan="3"><span class="rfc-subject">Therefore, the EAP-TLS server SHOULD provide its entire certificate chain minus the root to facilitate certificate validation by the peer. The EAP-TLS peer SHOULD support validating the server certificate using RFC 3280 [RFC3280] compliant path validation. (§5.3)</span></td></tr>
@@ -542,11 +541,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>SHOULD</td>
 <td>5.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5216-5.3-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L363" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L211" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerSendsItsChainWithoutTheRoot</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L369" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L241" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerSendsItsChainWithoutTheRoot</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_server_chain_test.go#L81" title="internal/core/eap/rfc5216_server_chain_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerSendsItsIntermediateButNotTheRoot</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L524" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSPeerRejectsUntrustedServerChain</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L566" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSPeerWithoutCARefusesToStart</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L558" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSPeerRejectsUntrustedServerChain</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L600" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSPeerWithoutCARefusesToStart</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_server_chain_test.go#L113" title="internal/core/eap/rfc5216_server_chain_test.go" target="_blank" rel="noopener"><code>TestRFC5216PeerRefusesAServerChainMissingItsIntermediate</code></a></span></div>
 </div></td>
 </tr>
@@ -565,7 +564,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>5.4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5216-5.4-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L355" title="internal/core/eap/rfc9190_revocation_test.go" target="_blank" rel="noopener"><code>TestEAPTLS12RefusesARevokedClientCertificate</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L567" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216PeerRefusesARevokedServerCertificateOverTLS12</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L597" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216PeerRefusesARevokedServerCertificateOverTLS12</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L386" title="internal/core/eap/rfc9190_revocation_test.go" target="_blank" rel="noopener"><code>TestEAPTLS12CompletesWithAnUnrevokedChain</code></a></span></div>
 </div></td>
 </tr>
@@ -605,7 +604,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5216-2.1.3-4">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_alert_flight_test.go#L101" title="internal/core/eap/rfc5216_eap_tls_alert_flight_test.go" target="_blank" rel="noopener"><code>TestEAPTLSAuthenticatorSendsTheAlertBeforeItReportsTheFailure</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_alert_flight_test.go#L208" title="internal/core/eap/rfc5216_eap_tls_alert_flight_test.go" target="_blank" rel="noopener"><code>TestEAPTLSSessionPutsTheAlertOnTheWireBeforeEAPFailure</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L529" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216AuthenticatorEndsTheConversationAfterItsFailure</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L559" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216AuthenticatorEndsTheConversationAfterItsFailure</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_termination_test.go#L209" title="internal/core/eap/rfc5216_termination_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerSendsNoEAPFailureWhenBothSidesAuthenticate</code></a></span></div>
 </div></td>
 </tr>
@@ -650,7 +649,6 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5216-2.3-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L367" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_emsk_test.go#L153" title="internal/core/eap/rfc3748_emsk_test.go" target="_blank" rel="noopener"><code>TestRFC3748EAPTLSExportsASixtyFourOctetEMSK</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_msk_label_test.go#L114" title="internal/core/eap/rfc5216_msk_label_test.go" target="_blank" rel="noopener"><code>TestRFC5216MSKIsTheExportUnderTheRFCLabel</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
@@ -671,7 +669,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>2.1.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5216-2.1.1-4">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_session_id_test.go#L160" title="internal/core/eap/rfc5216_session_id_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLS12FullHandshakeServerHelloSessionID</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_session_id_test.go#L244" title="internal/core/eap/rfc5216_session_id_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLS12NullSessionIDServerChooses</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_session_id_test.go#L267" title="internal/core/eap/rfc5216_session_id_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLS12NullSessionIDServerChooses</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_session_id_test.go#L167" title="internal/core/eap/rfc5216_session_id_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLS12FullHandshakeServerHelloSessionID</code></a></span></div>
 </div></td>
 </tr>
@@ -680,7 +678,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.1.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5216-2.1.1-5">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L494" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216ResumedFlightsCarryOnlyChangeCipherSpecAndFinished</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L524" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216ResumedFlightsCarryOnlyChangeCipherSpecAndFinished</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_tls_config_test.go#L36" title="internal/core/eap/rfc5216_tls_config_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLSConfigBothRolesInstallWhatTheFlightsCarry</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_tls_config_test.go#L88" title="internal/core/eap/rfc5216_tls_config_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLSConfigRefusesWhatWouldBreakTheFlights</code></a></span></div>
 </div></td>
@@ -690,7 +688,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.1.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5216-2.1.1-6">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L195" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerFlightCarriesItsCertificateAndEndsWithServerHelloDone</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L197" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerFlightCarriesItsCertificateAndEndsWithServerHelloDone</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_tls_config_test.go#L37" title="internal/core/eap/rfc5216_tls_config_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLSConfigBothRolesInstallWhatTheFlightsCarry</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_tls_config_test.go#L89" title="internal/core/eap/rfc5216_tls_config_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLSConfigRefusesWhatWouldBreakTheFlights</code></a></span></div>
 </div></td>
@@ -718,7 +716,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.1.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5216-2.1.1-9">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L252" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216PeerFlightAnswersTheCertificateRequest</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L282" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216PeerFlightAnswersTheCertificateRequest</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_tls_config_test.go#L38" title="internal/core/eap/rfc5216_tls_config_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLSConfigBothRolesInstallWhatTheFlightsCarry</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_tls_config_test.go#L90" title="internal/core/eap/rfc5216_tls_config_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLSConfigRefusesWhatWouldBreakTheFlights</code></a></span></div>
 </div></td>
@@ -728,7 +726,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.1.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5216-2.1.1-10">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L490" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216ResumedFlightsCarryOnlyChangeCipherSpecAndFinished</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L520" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216ResumedFlightsCarryOnlyChangeCipherSpecAndFinished</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_tls_config_test.go#L39" title="internal/core/eap/rfc5216_tls_config_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLSConfigBothRolesInstallWhatTheFlightsCarry</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_tls_config_test.go#L91" title="internal/core/eap/rfc5216_tls_config_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLSConfigRefusesWhatWouldBreakTheFlights</code></a></span></div>
 </div></td>
@@ -738,7 +736,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2.1.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5216-2.1.2-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L462" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216AuthenticatorAnswersATLS12TicketWithAFullHandshake</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L492" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216AuthenticatorAnswersATLS12TicketWithAFullHandshake</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_tls_config_test.go#L40" title="internal/core/eap/rfc5216_tls_config_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLSConfigBothRolesInstallWhatTheFlightsCarry</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_tls_config_test.go#L92" title="internal/core/eap/rfc5216_tls_config_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLSConfigRefusesWhatWouldBreakTheFlights</code></a></span></div>
 </div></td>
@@ -830,7 +828,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5216-3-5">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_rules_test.go#L272" title="internal/core/eap/rfc5216_flight_rules_test.go" target="_blank" rel="noopener"><code>TestRFC5216ReservedFlagBitsAreIgnoredOnReception</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L372" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216SendersWriteZeroReservedFlagBits</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L402" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216SendersWriteZeroReservedFlagBits</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_rules_test.go#L277" title="internal/core/eap/rfc5216_flight_rules_test.go" target="_blank" rel="noopener"><code>TestRFC5216ReservedFlagBitsAreIgnoredOnReception</code></a></span></div>
 </div></td>
 </tr>
@@ -1000,17 +998,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/peer_test.go#L475" title="internal/core/eap/peer_test.go" target="_blank" rel="noopener"><code>TestTLSFragmenterMiddleAndLastFragmentsHaveNoLength</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_reassembly_refusal_test.go#L55" title="internal/core/eap/rfc5216_reassembly_refusal_test.go" target="_blank" rel="noopener"><code>TestRFC5216FirstFragmentWithoutLengthIsRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/peer_test.go#L395" title="internal/core/eap/peer_test.go" target="_blank" rel="noopener"><code>TestTLSFragmenterFirstFragmentHasLength</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1032,7 +1030,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc5216-2.4-1"><code>RFC5216-2.4-1</code></a></h3>
 <p>The version offered by the peer MUST correspond to TLS v1.0 or later. (§2.1.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-27 independently against RFC 5216 Section 2.1.1 (rfc/full/rfc5216.txt): &#34;The version offered by the peer MUST correspond to TLS v1.0 or later.&#34; TestRFC5216BothRolesInstallAVersionFloor and TestEAPTLSMutualAuthHandshakeSucceeds only added ServerIdentity=&#34;eap-tls-server&#34;. The peer tls.Config built by tlsClientConfig still enforces MinVersion=tls.VersionTLS12, and the handshake test still asserts negotiated Version &gt;= tls.VersionTLS10. Single-polarity positive annotation remains valid. Verdict stands: enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-29 (independent auditor) after 620df35fb5. RFC 5216 Section 2.1.1: &#39;The version offered by the peer MUST correspond to TLS v1.0 or later.&#39; The verdict it replaces leaned on a negotiated version of at least TLS 1.0, which no crypto/tls session can fail. TestEAPTLSMutualAuthHandshakeSucceeds now reads supported_versions from the ClientHello Ze&#39;s peer sent, requires at least one version, and refuses any below TLS 1.2, which is stricter than the RFC, so an offer below TLS 1.0 cannot pass. TestRFC5216BothRolesInstallAVersionFloor pins MinVersion TLS 1.2 on the peer&#39;s config. Both recorded mutants lower that floor and go red. {single-polarity: positive} holds: this is an offer Ze makes, and one MinVersion literal decides it.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1040,19 +1038,19 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_clause_test.go#L24" title="internal/core/eap/rfc5216_clause_test.go" target="_blank" rel="noopener"><code>TestRFC5216BothRolesInstallAVersionFloor</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L371" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L373" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc5216-2.4-2"><code>RFC5216-2.4-2</code></a></h3>
 <p>The version offered by the server MUST correspond to TLS v1.0 or later. (§2.1.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-27 independently against RFC 5216 Section 2.1.1 (rfc/full/rfc5216.txt): &#34;The version offered by the server MUST correspond to TLS v1.0 or later.&#34; TestRFC5216BothRolesInstallAVersionFloor and TestEAPTLSMutualAuthHandshakeSucceeds only added ServerIdentity=&#34;eap-tls-server&#34;. The server tls.Config built by newTLSMethod still enforces MinVersion=tls.VersionTLS12, and the handshake test still asserts negotiated Version &gt;= tls.VersionTLS10. Single-polarity positive annotation remains valid. Verdict stands: enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-29 (independent auditor) after 620df35fb5. RFC 5216 Section 2.1.1: &#39;The version offered by the server MUST correspond to TLS v1.0 or later.&#39; The old check, a negotiated version of at least TLS 1.0, could not fail. TestEAPTLSMutualAuthHandshakeSucceeds now replays the peer&#39;s own ClientHello at a fresh authenticator and requires a handshake record, then the same octets with every offered version rewritten to TLS 1.1 and requires an alert. The two hellos differ in the versions alone, so the refusal is the floor&#39;s. TestRFC5216BothRolesInstallAVersionFloor pins MinVersion TLS 1.2. A server that answered TLS 1.1 goes red, which is stricter than the RFC; crypto/tls has no version below TLS 1.0 to answer with. {single-polarity: positive} holds.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1060,30 +1058,30 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_clause_test.go#L39" title="internal/core/eap/rfc5216_clause_test.go" target="_blank" rel="noopener"><code>TestRFC5216BothRolesInstallAVersionFloor</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L374" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L377" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc5216-2.4-3"><code>RFC5216-2.4-3</code></a></h3>
 <p>However, during the EAP-TLS conversation the EAP peer and server MUST NOT request or negotiate compression. (§2.4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-12 (independent auditor) after 37dbe54095, where the authenticator with resumption on installs redeemTLS13Only (resumption.go), which refuses every TLS 1.2 ticket. This unit is byte-identical; the file around it changed. Its helpers (tls12Exchange, fullTLS12Flights) gained a tune argument passed as nil to driveTunedEAPTLSFlight, which driveEAPTLSFlight itself calls with nil, and fresh stores offer no ticket, so the producer change never runs here. Verdict stands. The weak HandshakeComplete tag on TestEAPTLSMutualAuthHandshakeSucceeds is gone. What remains reads the wire in both polarities, both recorded: the peer&#39;s ClientHello offers compression_methods [0] and the ServerHello selects 0 (TestRFC5216NeitherSideNegotiatesCompression); an injected ClientHello offering [1, 0] is answered with null compression (TestRFC5216ServerRefusesTheCompressionAPeerOffers).</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-30 (independent auditor) because the row became {lower-layer: go:crypto/tls}. RFC 5216 Section 2.4 forbids the peer to request compression and the server to negotiate it. Read in go1.27.5 crypto/tls: tls.Config has no compression field; makeClientHello offers compressionNone alone; the TLS 1.2 and TLS 1.3 clients refuse a ServerHello with another method; every ServerHello the server builds carries compressionNone. Ze&#39;s crypto/tls patch adds a session_id to doFullHandshake and touches no compression. So the library decides the row on the tls.Config that PeerSession.tlsClientConfig and newTLSMethod build, and the kind fits. The positive test is the proof: TestRFC5216NeitherSideNegotiatesCompression drives a full EAP-TLS exchange through both functions and reads the wire: the ClientHello lists [0] and the ServerHello selects 0. The negative also holds: TestRFC5216ServerRefusesTheCompressionAPeerOffers sends a ClientHello listing [1, 0] and reads a ServerHello selecting 0. Both exchanges are capped at TLS 1.2 on the server; under TLS 1.3 crypto/tls refuses a ClientHello listing anything but [0] instead of selecting null. The negative&#39;s mutant record overwrites the compression octet in Ze&#39;s relay (tlsMethod.Process) after the library chose null. It shows the test reads the octet on the wire. It does not show Ze choosing a method.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L286" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerRefusesTheCompressionAPeerOffers</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L316" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerRefusesTheCompressionAPeerOffers</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L271" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216NeitherSideNegotiatesCompression</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L301" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216NeitherSideNegotiatesCompression</code></a></td>
 <td>unit/verify</td>
 <td>revert, verified</td>
 </tr>
@@ -1092,7 +1090,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc5216-2.4-4"><code>RFC5216-2.4-4</code></a></h3>
 <p>Since the ciphersuite negotiated within EAP-TLS applies only to the EAP conversation, TLS ciphersuite negotiation MUST NOT be used to negotiate the ciphersuites used to secure data. (§2.4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-27 independently against RFC 5216 Section 2.4 (rfc/full/rfc5216.txt): &#34;TLS ciphersuite negotiation MUST NOT be used to negotiate the ciphersuites used to secure data.&#34; TestEAPTLSMutualAuthHandshakeSucceeds and helper dataCipherEAPTLS only added matching ServerIdentity and AllowedIdentities. Both IKE engine units (TestRFC5216DataCipherComesFromTheESPProposal, TestRFC5216TLSSessionDoesNotChooseTheDataCipher) are unchanged in assertions and still prove ESP data transforms follow each IKE SA&#39;s ESP proposal (aes256/sha256 vs aes128/sha512) rather than the negotiated TLS 1.3 AEAD ciphersuite. Verdict stands: enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-29 (independent auditor) after 620df35fb5 removed this tag from TestEAPTLSMutualAuthHandshakeSucceeds. The removal is right: that body reaches no data cipher, and a 64-octet MSK says nothing about one. RFC 5216 Section 2.4 is held by two units in internal/component/ike/engine/rfc5216_data_cipher_test.go that install a Child SA through createFirstChildSA on an IKE SA holding a completed EAP-TLS 1.3 session. Positive: the installed ESP is the proposal&#39;s aes256/sha256, not an AEAD, which no TLS 1.3 suite names. Negative: one TLS session and two ESP proposals install two different transform sets, each the proposal&#39;s. The recorded mutants choose the transforms from the presence of the EAP session and go red. Scope: the first Child SA; a rekeyed one is not driven here.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1100,17 +1098,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5216_data_cipher_test.go#L113" title="internal/component/ike/engine/rfc5216_data_cipher_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLSSessionDoesNotChooseTheDataCipher</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc5216_data_cipher_test.go#L91" title="internal/component/ike/engine/rfc5216_data_cipher_test.go" target="_blank" rel="noopener"><code>TestRFC5216DataCipherComesFromTheESPProposal</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
-</tr>
-<tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L377" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></td>
-<td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1121,7 +1114,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC5216-2.4-5, so there is no linked test.</p>
 <h3><a href="#rfc5216-2.1.1-1"><code>RFC5216-2.1.1-1</code></a></h3>
 <p>If the EAP server sent a certificate_request message in the preceding EAP-Request packet, then unless the peer is configured for privacy (see Section 2.1.4) the peer MUST send, in addition, certificate and certificate_verify messages. (§2.1.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-27 independently against RFC 5216 Section 2.1.1 (rfc/full/rfc5216.txt). Tagged units (TestEAPTLSMutualAuthHandshakeSucceeds, TestRFC5216PeerSendsItsCertificateWhateverTheRequestNames, TestRFC5216AuthenticatorRefusesAPeerThatSendsNoCertificate) only added ServerIdentity=&#34;eap-tls-server&#34; (and serverConfig added AllowedIdentities=[&#34;eap-tls-client&#34;]) to satisfy Section 5.3. Positive units still verify the peer sends its configured DER certificate and certificate_verify on the wire after certificate_request (even when the request names another CA) and completes mutual auth; negative units still verify ClientAuth=RequireAndVerifyClientCert with non-nil ClientCAs and that a certless peer flight (empty certificate_list, no certificate_verify) is rejected with a non-verification error, no EAP-Success, and incomplete TLS handshake. Verdict stands: enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-29 (independent auditor) after 620df35fb5. RFC 5216 Section 2.1.1: after a certificate_request the peer MUST send certificate and certificate_verify. TestRFC5216PeerFlightAnswersTheCertificateRequest reads the TLS 1.2 peer flight off the wire and requires exactly certificate, client_key_exchange, certificate_verify; TestRFC5216PeerSendsItsCertificateWhateverTheRequestNames requires the configured DER and a certificate_verify when the request names another CA, the input under which stock crypto/tls sends an empty list. TestEAPTLSMutualAuthHandshakeSucceeds changed (versions, dropped tags); its claim here, both ends hold the other&#39;s certificate, is asserted as before. Negative: TestRFC5216AuthenticatorRefusesAPeerThatSendsNoCertificate shows the empty certificate_list on the wire and requires no EAP-Success, no completed handshake and a refusal that is not a verification failure. TestEAPTLSAuthenticatorRequiresClientCert reads ClientAuth and ClientCAs only and adds little. Ze has no Section 2.1.4 privacy mode, so the &#39;unless&#39; never applies.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1129,27 +1122,27 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_certless_peer_test.go#L35" title="internal/core/eap/rfc5216_certless_peer_test.go" target="_blank" rel="noopener"><code>TestRFC5216AuthenticatorRefusesAPeerThatSendsNoCertificate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L448" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSAuthenticatorRequiresClientCert</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L482" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSAuthenticatorRequiresClientCert</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L353" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L359" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L248" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216PeerFlightAnswersTheCertificateRequest</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L278" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216PeerFlightAnswersTheCertificateRequest</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_peer_certificate_test.go#L31" title="internal/core/eap/rfc5216_peer_certificate_test.go" target="_blank" rel="noopener"><code>TestRFC5216PeerSendsItsCertificateWhateverTheRequestNames</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1184,82 +1177,82 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/peer_test.go#L444" title="internal/core/eap/peer_test.go" target="_blank" rel="noopener"><code>TestTLSReassemblyRejectsOversized</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_reassembly_refusal_test.go#L89" title="internal/core/eap/rfc5216_reassembly_refusal_test.go" target="_blank" rel="noopener"><code>TestRFC5216ReassemblyLongerThanDeclaredIsRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_reassembly_refusal_test.go#L118" title="internal/core/eap/rfc5216_reassembly_refusal_test.go" target="_blank" rel="noopener"><code>TestRFC5216ReassemblyShorterThanDeclaredIsRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/peer_test.go#L348" title="internal/core/eap/peer_test.go" target="_blank" rel="noopener"><code>TestTLSFragmenterRoundTrip</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc5216-5.3-1"><code>RFC5216-5.3-1</code></a></h3>
 <p>Since the EAP-TLS server is typically connected to the Internet, it SHOULD support validating the peer certificate using RFC 3280 [RFC3280] compliant path validation (§5.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-27 independently against RFC 5216 Section 5.3 (rfc/full/rfc5216.txt). TestEAPTLSMutualAuthHandshakeSucceeds and TestEAPTLSServerRejectsUntrustedClientChain only added ServerIdentity=&#34;eap-tls-server&#34; (and serverConfig added AllowedIdentities=[&#34;eap-tls-client&#34;]). Positive completes valid client path validation; negative still explicitly asserts *tls.CertificateVerificationError wrapping x509.UnknownAuthorityError over the peer&#39;s untrusted client leaf, which fires in crypto/tls before VerifyConnection/authorizeClient and is therefore completely unconfounded by identity authorization. Verdict stands: enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-29 (independent auditor) after 620df35fb5. RFC 5216 Section 5.3, SHOULD: the server supports RFC 3280 path validation of the peer certificate. The retrieval clause of the same sentence is RFC5216-5.3-5, a gap. Positive: TestEAPTLSMutualAuthHandshakeSucceeds reaches EAP-Success with a client chain under the configured anchor, and goes red when that anchor leaves the pool. Its changes concern the TLS version and two dropped tags, not this claim. Negative: TestEAPTLSServerRejectsUntrustedClientChain sends a certificate from another CA and requires no EAP-Success, no completed handshake, and a CertificateVerificationError wrapping UnknownAuthorityError over the very DER the peer sent, so identity authorization cannot be what refused it. Ze&#39;s part is to demand the chain and install the anchor; crypto/x509 runs the RFC 3280 path rules.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L477" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSServerRejectsUntrustedClientChain</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L511" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSServerRejectsUntrustedClientChain</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L359" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L365" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc5216-5.3-4"><code>RFC5216-5.3-4</code></a></h3>
 <p>Therefore, the EAP-TLS server SHOULD provide its entire certificate chain minus the root to facilitate certificate validation by the peer. The EAP-TLS peer SHOULD support validating the server certificate using RFC 3280 [RFC3280] compliant path validation. (§5.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-27 independently against RFC 5216 Section 5.3 (rfc/full/rfc5216.txt). Positive units (TestEAPTLSMutualAuthHandshakeSucceeds, TestRFC5216ServerSendsItsChainWithoutTheRoot, TestRFC5216ServerSendsItsIntermediateButNotTheRoot) added matching ServerIdentity and still prove [leaf, intermediate] without root on the wire and successful peer path validation. Negative units are cleanly isolated: TestEAPTLSPeerRejectsUntrustedServerChain now sets ServerIdentity=&#34;rogue-server&#34; (matching untrustedServerCertPEM&#39;s CN) and asserts x509.UnknownAuthorityError explicitly; TestRFC5216PeerRefusesAServerChainMissingItsIntermediate sets matching ServerIdentity=&#34;eap-tls-deep-server&#34; and asserts x509.UnknownAuthorityError; TestEAPTLSPeerWithoutCARefusesToStart asserts errNoPeerTrustAnchor (which precedes the ServerIdentity guard). Verdict stands: enforced.</p>
+<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), fresh. Re-judged 2026-12-29 (independent auditor), downgraded. RFC 5216 Section 5.3: &#39;the EAP-TLS server SHOULD provide its entire certificate chain minus the root&#39;. Every tagged unit stays green while Ze does not do this in production. The chain units (TestRFC5216ServerSendsItsIntermediateButNotTheRoot, TestRFC5216ServerSendsItsChainWithoutTheRoot) put the chain into eap.MethodConfig.ServerCertPEM by hand. The only production producer of that field, eapTLSServerConfig (internal/component/ike/engine/responder_eap.go), encodes entry.Raw alone and drops pki.CertificateEntry.RawIntermediates, so an operator whose server certificate comes from an intermediate CA sends the leaf by itself: the very flight TestRFC5216PeerRefusesAServerChainMissingItsIntermediate shows a root-only peer refusing. The IKE CERT payloads do send the chain (localCertChain). The peer half stays proven: an untrusted CA and a missing intermediate each give UnknownAuthorityError, and a peer with no anchor does not start. Missing proof: an engine test that stores a PKI certificate entry with one intermediate, builds the config through eapTLSServerConfig, runs the EAP-TLS 1.2 exchange, and requires the server&#39;s certificate message to carry leaf then intermediate and not the root. It is red until eapTLSServerConfig is fixed.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L524" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSPeerRejectsUntrustedServerChain</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L558" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSPeerRejectsUntrustedServerChain</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L566" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSPeerWithoutCARefusesToStart</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L600" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSPeerWithoutCARefusesToStart</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_server_chain_test.go#L113" title="internal/core/eap/rfc5216_server_chain_test.go" target="_blank" rel="noopener"><code>TestRFC5216PeerRefusesAServerChainMissingItsIntermediate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L363" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L369" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L211" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerSendsItsChainWithoutTheRoot</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L241" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerSendsItsChainWithoutTheRoot</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_server_chain_test.go#L81" title="internal/core/eap/rfc5216_server_chain_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerSendsItsIntermediateButNotTheRoot</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1278,17 +1271,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L386" title="internal/core/eap/rfc9190_revocation_test.go" target="_blank" rel="noopener"><code>TestEAPTLS12CompletesWithAnUnrevokedChain</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L567" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216PeerRefusesARevokedServerCertificateOverTLS12</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L597" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216PeerRefusesARevokedServerCertificateOverTLS12</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L355" title="internal/core/eap/rfc9190_revocation_test.go" target="_blank" rel="noopener"><code>TestEAPTLS12RefusesARevokedClientCertificate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1303,22 +1296,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc9190_postauth_test.go#L285" title="internal/component/ike/engine/rfc9190_postauth_test.go" target="_blank" rel="noopener"><code>TestPostAuthenticationCheckLeavesTheSAUpWhenTheResponderReportsGood</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L416" title="internal/core/eap/rfc9190_ocsp_test.go" target="_blank" rel="noopener"><code>TestEAPTLSPeerPublishesNoChainWhenTheHandshakeRefusedIt</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc9190_postauth_test.go#L255" title="internal/component/ike/engine/rfc9190_postauth_test.go" target="_blank" rel="noopener"><code>TestPostAuthenticationCheckClosesTheSAWhenTheResponderReportsRevoked</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L396" title="internal/core/eap/rfc9190_ocsp_test.go" target="_blank" rel="noopener"><code>TestEAPTLS12PeerKeepsTheChainItAcceptedForTheLaterCheck</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1358,7 +1351,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_alert_flight_test.go#L95" title="internal/core/eap/rfc5216_eap_tls_alert_flight_test.go" target="_blank" rel="noopener"><code>TestEAPTLSAuthenticatorSendsTheAlertBeforeItReportsTheFailure</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1373,22 +1366,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_termination_test.go#L209" title="internal/core/eap/rfc5216_termination_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerSendsNoEAPFailureWhenBothSidesAuthenticate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_alert_flight_test.go#L101" title="internal/core/eap/rfc5216_eap_tls_alert_flight_test.go" target="_blank" rel="noopener"><code>TestEAPTLSAuthenticatorSendsTheAlertBeforeItReportsTheFailure</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_alert_flight_test.go#L208" title="internal/core/eap/rfc5216_eap_tls_alert_flight_test.go" target="_blank" rel="noopener"><code>TestEAPTLSSessionPutsTheAlertOnTheWireBeforeEAPFailure</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L529" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216AuthenticatorEndsTheConversationAfterItsFailure</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L559" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216AuthenticatorEndsTheConversationAfterItsFailure</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1475,7 +1468,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc5216-2.3-1"><code>RFC5216-2.3-1</code></a></h3>
 <p>Key_Material = TLS-PRF-128(master_secret, &#34;client EAP encryption&#34;, client.random || server.random) MSK = Key_Material(0,63) EMSK = Key_Material(64,127) (§2.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-27 independently against RFC 5216 Section 2.3 (rfc/full/rfc5216.txt). TestEAPTLSMutualAuthHandshakeSucceeds and helpers emskExchange/mskLabelHandshake only added matching ServerIdentity=&#34;eap-tls-server&#34; (and AllowedIdentities=[&#34;eap-tls-client&#34;] on serverConfig). TestRFC3748EAPTLSExportsASixtyFourOctetEMSK and TestRFC5216MSKIsTheExportUnderTheRFCLabel still verify the exact 128-octet TLS 1.2 export under literal &#34;client EAP encryption&#34; splits into MSK(0,63) and EMSK(64,127) on both roles. Single-polarity positive annotation remains appropriate for fixed key derivation. Verdict stands: enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-29 (independent auditor) after 620df35fb5 removed this tag from TestEAPTLSMutualAuthHandshakeSucceeds. The removal is right: that session is TLS 1.3, where RFC 9190 replaces the derivation, and its body compares no label. RFC 5216 Section 2.3 is held by the two remaining units, both on a session pinned to TLS 1.2 and both computing the expected octets from the literal &#39;client EAP encryption&#39;. TestRFC5216MSKIsTheExportUnderTheRFCLabel: each side&#39;s MSK equals the first 64 octets of its own TLS export, and a control label gives other octets. TestRFC3748EAPTLSExportsASixtyFourOctetEMSK: the authenticator&#39;s MSK is octets 0-63 and its EMSK octets 64-127 of the 128-octet export, and the peer&#39;s EMSK equals it. A wrong label, a swapped split or a context argument goes red; the PRF and the random order are crypto/tls&#39;s exporter. {single-polarity: positive} holds: the derivation is fixed and refuses no input.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1483,12 +1476,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc3748_emsk_test.go#L153" title="internal/core/eap/rfc3748_emsk_test.go" target="_blank" rel="noopener"><code>TestRFC3748EAPTLSExportsASixtyFourOctetEMSK</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
-</tr>
-<tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_eap_tls_handshake_test.go#L367" title="internal/core/eap/rfc5216_eap_tls_handshake_test.go" target="_blank" rel="noopener"><code>TestEAPTLSMutualAuthHandshakeSucceeds</code></a></td>
-<td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_msk_label_test.go#L114" title="internal/core/eap/rfc5216_msk_label_test.go" target="_blank" rel="noopener"><code>TestRFC5216MSKIsTheExportUnderTheRFCLabel</code></a></td>
@@ -1508,19 +1496,19 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_rules_test.go#L103" title="internal/core/eap/rfc5216_flight_rules_test.go" target="_blank" rel="noopener"><code>TestRFC5216NoStartBeforeTheIdentityIsReceived</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_rules_test.go#L71" title="internal/core/eap/rfc5216_flight_rules_test.go" target="_blank" rel="noopener"><code>TestRFC5216StartAnswersTheIdentityResponse</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc5216-2.1.1-4"><code>RFC5216-2.1.1-4</code></a></h3>
 <p>If the peer&#39;s sessionId is null or unrecognized by the server, the server MUST choose the sessionId to establish a new session. (§2.1.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-14 (independent auditor) after 53c17be5e3. RFC 5216 Section 2.1.1: &#39;If the peer&#39;s sessionId is null or unrecognized by the server, the server MUST choose the sessionId to establish a new session.&#39; Producer: the patched GOROOT doFullHandshake (internal/le/go/stdpatch/patches/crypto-tls-server-session-id.patch) writes a fresh 32-octet session_id when the TLS 1.2 full handshake issues no ticket, and eap_tls.go::tls12WithoutTickets disables tickets for every handshake negotiatesTLS13 classifies as TLS 1.2. UNRECOGNIZED half: rfc5216_session_id_test.go::TestRFC5216TLS12FullHandshakeServerHelloSessionID offers ze&#39;s peer&#39;s non-empty random id and requires a 32-octet ServerHello session_id differing from it, no SessionTicket extension and no NewSessionTicket. NULL half: TestRFC5216TLS12NullSessionIDServerChooses rewrites the TLS 1.2 ClientHello to an empty session_id (asserted), replays it at two fresh authenticators and requires each ServerHello to carry a 32-octet id, no ticket, and the two ids to differ. Its recorded break is a panic in tls12WithoutTickets, which shows reachability only, so the auditor ran targeted mutants through go test overlays: a patched doFullHandshake that chooses an id only when the client offered one (&#39;!ticketSupported &amp;&amp; len(clientHello.sessionId) &gt; 0&#39;) leaves the unrecognized-id test green and turns the null-id test red on &#39;session_id is 0 octets&#39;; tls12WithoutTickets without SessionTicketsDisabled turns both red. Limit: the null-id ClientHello still carries the SessionTicket extension; the null-id ClientHello without it is not sent.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-29 (independent auditor) after 620df35fb5. RFC 5216 Section 2.1.1: &#39;If the peer&#39;s sessionId is null or unrecognized by the server, the server MUST choose the sessionId to establish a new session.&#39; Producer: the patched doFullHandshake writes 32 random octets when no ticket is issued, and tls12WithoutTickets makes every TLS 1.2 handshake one that issues none. NULL half: TestRFC5216TLS12NullSessionIDServerChooses empties the session_id, replays the hello at two fresh authenticators and requires 32 octets each time, and two different ids. UNRECOGNIZED half: TestRFC5216TLS12FullHandshakeServerHelloSessionID requires 32 octets that differ from the client&#39;s. The new subtest offers a TLS 1.2 ticket sealed under Ze&#39;s own keys beside a non-empty session_id, checks both are in the ClientHello, and requires no echo: the one input under which crypto/tls echoes the client&#39;s id, so the negative can now fail through Ze&#39;s own code. Records are route mutant on tls12WithoutTickets for all three covers. Limit: the null-id ClientHello carries the SessionTicket extension; the same hello without it is not sent.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1528,17 +1516,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_session_id_test.go#L167" title="internal/core/eap/rfc5216_session_id_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLS12FullHandshakeServerHelloSessionID</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_session_id_test.go#L160" title="internal/core/eap/rfc5216_session_id_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLS12FullHandshakeServerHelloSessionID</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_session_id_test.go#L244" title="internal/core/eap/rfc5216_session_id_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLS12NullSessionIDServerChooses</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_session_id_test.go#L267" title="internal/core/eap/rfc5216_session_id_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLS12NullSessionIDServerChooses</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1553,24 +1541,24 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_tls_config_test.go#L88" title="internal/core/eap/rfc5216_tls_config_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLSConfigRefusesWhatWouldBreakTheFlights</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L494" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216ResumedFlightsCarryOnlyChangeCipherSpecAndFinished</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L524" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216ResumedFlightsCarryOnlyChangeCipherSpecAndFinished</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_tls_config_test.go#L36" title="internal/core/eap/rfc5216_tls_config_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLSConfigBothRolesInstallWhatTheFlightsCarry</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc5216-2.1.1-6"><code>RFC5216-2.1.1-6</code></a></h3>
 <p>If the EAP server is not resuming a previously established session, then it MUST include a TLS server_certificate handshake message, and a server_hello_done handshake message MUST be the last handshake message encapsulated in this EAP-Request packet. (§2.1.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-14 (independent auditor) after 56e67411be, where the authenticator&#39;s GetConfigForClient (eap_tls.go) answers every handshake negotiatesTLS13 classifies as TLS 1.2 with tls12WithoutTickets, so ze issues no TLS 1.2 ticket, while UnwrapSession redeemTLS13Only/refuseResumption (resumption.go) still refuses a TLS 1.2 session. Units changed only by withdrawal of the 2.1.1-4 tag lines. TestRFC5216ServerFlightCarriesItsCertificateAndEndsWithServerHelloDone requires the authenticator&#39;s first TLS 1.2 flight to carry a certificate and end with server_hello_done; the negative refuses a config with an unparsable certificate. Both polarities hold.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-29 (independent auditor) after 620df35fb5. RFC 5216 Section 2.1.1, two obligations. Both are read off the wire in TestRFC5216ServerFlightCarriesItsCertificateAndEndsWithServerHelloDone: the TLS 1.2 flight opens with server_hello, carries a certificate message whose first entry is the configured leaf, ends with server_hello_done, and holds no change_cipher_spec after it. The flight is now judged before the exchange must complete, so a server that sends no certificate goes red for that reason and not through the peer&#39;s refusal. TestRFC5216TLSConfigBothRolesInstallWhatTheFlightsCarry pins one installed certificate. Negative: TestRFC5216TLSConfigRefusesWhatWouldBreakTheFlights builds no authenticator from a certificate that does not parse; it bounds the certificate half on Ze&#39;s configuration, not a received flight without a certificate. Scope: TLS 1.2, the version that has server_hello_done; Ze resumes no TLS 1.2 session, so every TLS 1.2 handshake is the full one.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1578,17 +1566,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_tls_config_test.go#L89" title="internal/core/eap/rfc5216_tls_config_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLSConfigRefusesWhatWouldBreakTheFlights</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L195" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerFlightCarriesItsCertificateAndEndsWithServerHelloDone</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L197" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerFlightCarriesItsCertificateAndEndsWithServerHelloDone</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_tls_config_test.go#L37" title="internal/core/eap/rfc5216_tls_config_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLSConfigBothRolesInstallWhatTheFlightsCarry</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1618,12 +1606,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_rules_test.go#L166" title="internal/core/eap/rfc5216_flight_rules_test.go" target="_blank" rel="noopener"><code>TestRFC5216PeerNotConfiguredForEAPTLSDoesNotAnswerWithEAPTLS</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_rules_test.go#L133" title="internal/core/eap/rfc5216_flight_rules_test.go" target="_blank" rel="noopener"><code>TestRFC5216ConfiguredPeerAnswersEAPTLSWithEAPTLS</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1638,17 +1626,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_tls_config_test.go#L90" title="internal/core/eap/rfc5216_tls_config_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLSConfigRefusesWhatWouldBreakTheFlights</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L252" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216PeerFlightAnswersTheCertificateRequest</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L282" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216PeerFlightAnswersTheCertificateRequest</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_tls_config_test.go#L38" title="internal/core/eap/rfc5216_tls_config_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLSConfigBothRolesInstallWhatTheFlightsCarry</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1663,17 +1651,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_tls_config_test.go#L91" title="internal/core/eap/rfc5216_tls_config_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLSConfigRefusesWhatWouldBreakTheFlights</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L490" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216ResumedFlightsCarryOnlyChangeCipherSpecAndFinished</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L520" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216ResumedFlightsCarryOnlyChangeCipherSpecAndFinished</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_tls_config_test.go#L39" title="internal/core/eap/rfc5216_tls_config_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLSConfigBothRolesInstallWhatTheFlightsCarry</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1688,17 +1676,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_tls_config_test.go#L92" title="internal/core/eap/rfc5216_tls_config_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLSConfigRefusesWhatWouldBreakTheFlights</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L462" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216AuthenticatorAnswersATLS12TicketWithAFullHandshake</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L492" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216AuthenticatorAnswersATLS12TicketWithAFullHandshake</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_tls_config_test.go#L40" title="internal/core/eap/rfc5216_tls_config_test.go" target="_blank" rel="noopener"><code>TestRFC5216TLSConfigBothRolesInstallWhatTheFlightsCarry</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1713,12 +1701,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_fragment_ack_test.go#L207" title="internal/core/eap/rfc5216_fragment_ack_test.go" target="_blank" rel="noopener"><code>TestRFC5216PeerAcksEachServerFragmentWithNoData</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_fragment_ack_test.go#L201" title="internal/core/eap/rfc5216_fragment_ack_test.go" target="_blank" rel="noopener"><code>TestRFC5216PeerAcksEachServerFragmentWithNoData</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1733,12 +1721,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_fragment_ack_test.go#L249" title="internal/core/eap/rfc5216_fragment_ack_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerSendsTheNextFragmentOnlyInAnswerToTheAck</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_fragment_ack_test.go#L243" title="internal/core/eap/rfc5216_fragment_ack_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerSendsTheNextFragmentOnlyInAnswerToTheAck</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1753,12 +1741,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_fragment_ack_test.go#L281" title="internal/core/eap/rfc5216_fragment_ack_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerFragmentIdentifiersIncrementAndTheAckEchoesThem</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_fragment_ack_test.go#L275" title="internal/core/eap/rfc5216_fragment_ack_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerFragmentIdentifiersIncrementAndTheAckEchoesThem</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1773,12 +1761,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_fragment_ack_test.go#L314" title="internal/core/eap/rfc5216_fragment_ack_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerAcksEachPeerFragmentWithNoData</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_fragment_ack_test.go#L308" title="internal/core/eap/rfc5216_fragment_ack_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerAcksEachPeerFragmentWithNoData</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1793,12 +1781,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_fragment_ack_test.go#L357" title="internal/core/eap/rfc5216_fragment_ack_test.go" target="_blank" rel="noopener"><code>TestRFC5216PeerSendsTheNextFragmentOnlyInAnswerToTheAck</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_fragment_ack_test.go#L351" title="internal/core/eap/rfc5216_fragment_ack_test.go" target="_blank" rel="noopener"><code>TestRFC5216PeerSendsTheNextFragmentOnlyInAnswerToTheAck</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1813,12 +1801,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_fragment_ack_test.go#L390" title="internal/core/eap/rfc5216_fragment_ack_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerAckIdentifiersIncrementAndTheNextFragmentEchoesThem</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_fragment_ack_test.go#L384" title="internal/core/eap/rfc5216_fragment_ack_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerAckIdentifiersIncrementAndTheNextFragmentEchoesThem</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1837,12 +1825,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_rules_test.go#L191" title="internal/core/eap/rfc5216_flight_rules_test.go" target="_blank" rel="noopener"><code>TestRFC5216IdentifierChangesOnEveryRequest</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_rules_test.go#L187" title="internal/core/eap/rfc5216_flight_rules_test.go" target="_blank" rel="noopener"><code>TestRFC5216IdentifierChangesOnEveryRequest</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1857,12 +1845,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_rules_test.go#L233" title="internal/core/eap/rfc5216_flight_rules_test.go" target="_blank" rel="noopener"><code>TestRFC5216PaddingPastTheLengthIsIgnored</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_rules_test.go#L228" title="internal/core/eap/rfc5216_flight_rules_test.go" target="_blank" rel="noopener"><code>TestRFC5216PaddingPastTheLengthIsIgnored</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1877,17 +1865,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_rules_test.go#L277" title="internal/core/eap/rfc5216_flight_rules_test.go" target="_blank" rel="noopener"><code>TestRFC5216ReservedFlagBitsAreIgnoredOnReception</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L372" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216SendersWriteZeroReservedFlagBits</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_content_test.go#L402" title="internal/core/eap/rfc5216_flight_content_test.go" target="_blank" rel="noopener"><code>TestRFC5216SendersWriteZeroReservedFlagBits</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_rules_test.go#L272" title="internal/core/eap/rfc5216_flight_rules_test.go" target="_blank" rel="noopener"><code>TestRFC5216ReservedFlagBitsAreIgnoredOnReception</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1902,12 +1890,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_rules_test.go#L374" title="internal/core/eap/rfc5216_flight_rules_test.go" target="_blank" rel="noopener"><code>TestRFC5216ResponseIdentifierIsCopiedNotCounted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_flight_rules_test.go#L349" title="internal/core/eap/rfc5216_flight_rules_test.go" target="_blank" rel="noopener"><code>TestRFC5216ResponseIdentifierMatchesTheRequest</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1922,7 +1910,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_identity_test.go#L199" title="internal/core/eap/rfc5216_identity_test.go" target="_blank" rel="noopener"><code>TestRFC5216IdentityIsTakenFromTheSANAndAuthorized</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_identity_test.go#L398" title="internal/core/eap/rfc5216_identity_test.go" target="_blank" rel="noopener"><code>TestRFC5216AllowedIdentitiesMatchingMatrix</code></a></td>
@@ -1932,7 +1920,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_identity_test.go#L196" title="internal/core/eap/rfc5216_identity_test.go" target="_blank" rel="noopener"><code>TestRFC5216IdentityIsTakenFromTheSANAndAuthorized</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1984,7 +1972,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_identity_test.go#L204" title="internal/core/eap/rfc5216_identity_test.go" target="_blank" rel="noopener"><code>TestRFC5216IdentityIsTakenFromTheSANAndAuthorized</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_identity_test.go#L718" title="internal/core/eap/rfc5216_identity_test.go" target="_blank" rel="noopener"><code>TestRFC5216ResumedSessionReverifiesPeerAndServerIdentity</code></a></td>
@@ -1999,7 +1987,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_identity_test.go#L202" title="internal/core/eap/rfc5216_identity_test.go" target="_blank" rel="noopener"><code>TestRFC5216IdentityIsTakenFromTheSANAndAuthorized</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_identity_test.go#L715" title="internal/core/eap/rfc5216_identity_test.go" target="_blank" rel="noopener"><code>TestRFC5216ResumedSessionReverifiesPeerAndServerIdentity</code></a></td>
@@ -2034,12 +2022,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_identity_test.go#L592" title="internal/core/eap/rfc5216_identity_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerIdentityRFC2818Rules</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc5216_identity_test.go#L588" title="internal/core/eap/rfc5216_identity_test.go" target="_blank" rel="noopener"><code>TestRFC5216ServerIdentityRFC2818Rules</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2341,7 +2329,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

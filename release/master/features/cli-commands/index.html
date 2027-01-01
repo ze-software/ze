@@ -83,9 +83,8 @@ tree is built from the same registration set the dispatcher is keyed on, so the
 client and the daemon cannot disagree about which words are a command.</p>
 <p>A local in-process handler is refused for any argv that reaches a declared
 command below it. <code>show interface</code> is registered at two words and takes an
-interface name, so <code>brief</code>, <code>scan</code>, <code>type</code>, <code>errors</code>, <code>rate</code>, and the two
-<code>name &lt;name&gt; ...</code> forms all go to the daemon rather than being read as interface
-names.</p>
+interface name, so <code>scan</code>, <code>rate</code>, <code>pppoe-client</code> and <code>delegated-prefix</code> go to
+the daemon rather than being read as interface names.</p>
 <h3 id="peer-selectors-on-a-destructive-command">Peer selectors on a destructive command</h3>
 <p>A command that acts on one peer can take a name, an address or an AS
 selector such as <code>as65001</code>. On <code>show bgp peer</code>, use <code>| limit asn 65001</code>
@@ -264,11 +263,21 @@ under <code>changed</code> with <code>old</code> and <code>new</code> arrays. In
 the sequence too; adding or removing the whole list uses <code>added</code> or <code>removed</code>.
 Files, stored sources and
 rollback revisions use the same comparison, and changed secret values remain
-masked in both output shapes.</p>
-<p>Interactive <code>ze config edit</code> and <code>ze cli</code> run their models in the daemon over
-SSH. The daemon owns their drafts, commits, and command history. A named stored
-config selects that config, not another config with the daemon's active path.
-Invalid or missing selections are refused.</p>
+masked in both output shapes. The text of a configuration template is shown with
+each secret in it masked. When a secret in it changed and the two masked texts do
+not show it, the text line ends with <code> (secret changed)</code> and the JSON entry holds
+<code>secret-changed</code>.</p>
+<p>Interactive <code>ze config edit</code> and <code>ze cli</code> authenticate over SSH and open the
+<code>ze-cli</code> subsystem to run <code>cli.Model</code> locally on the client terminal
+(<code>internal/component/cli/localclient.RunLocalInteractiveSession</code> -&gt;
+<code>cli.NewRemoteModelSession</code> with <code>RemoteCompleter</code> and <code>RemoteEditorBackend</code>).
+Keystrokes, resizing, scrolling, diff gutters, and static Tab completion run
+locally while the daemon owns drafts, candidate validation, secret masking,
+commits, RBAC, and command history. Connecting to a daemon without <code>ze-cli</code>
+fails closed with a 3-part <code>opererr</code> naming <code>ze ssh</code>. <code>ze ssh</code> and plain
+<code>ssh user@router</code> continue to run their models in the daemon over an SSH PTY. A
+named stored config selects that config, not another config with the daemon's
+active path. Invalid or missing selections are refused.</p>
 <p><code>ze config edit -f &lt;file&gt;</code> edits a loose file offline. It does not bypass an
 active writer's store lock. For a running daemon, omit <code>-f</code>. It refuses a name
 the folder's store holds as a stored config, naming <code>ze config edit &lt;name&gt;</code>.</p>
@@ -361,7 +370,11 @@ accounting and response completion.</p>
 <tbody>
 <tr>
 <td><code>ze cli</code></td>
-<td>Interactive CLI (with <code>-c &lt;cmd&gt;</code> for single command)</td>
+<td>Local-render interactive CLI over <code>ze-cli</code> (<code>cli.Model</code> via <code>RemoteModelSession</code>, <code>RemoteCompleter</code>, <code>RemoteEditorBackend</code>; <code>-c &lt;cmd&gt;</code> for one-shot SSH <code>exec</code>)</td>
+</tr>
+<tr>
+<td><code>ze ssh</code></td>
+<td>Server-hosted interactive SSH PTY terminal (shares <code>--remote</code>/<code>--user</code>/<code>--ai-*</code> flags; refuses <code>-c</code>, pointing to <code>ze cli -c</code>)</td>
 </tr>
 <tr>
 <td><code>ze show &lt;command&gt;</code></td>
@@ -434,8 +447,8 @@ add entries. Browser HTTP adapters use the same History producer and keys, with
 bounded owners that survive editor discard; independently opened SSH and browser
 owners keep the documented whole-snapshot overwrite behavior.</p>
 <p><strong>Login warnings:</strong> When an operator connects via SSH, ze checks for conditions requiring attention and displays warnings in the welcome area. Each warning includes a message and an actionable command. Currently checks for stale prefix data (peers with <code>prefix-updated</code> older than 6 months); run <code>update bgp peer * prefix</code> to refresh from PeeringDB.</p>
-<p><strong>Fleet device registry, reporting, metric history, and alarms:</strong> On a hub serving managed clients, <code>show fleet devices</code> lists every declared or recorded device with its connection state, configuration state, labels, versions, and timestamps; <code>show fleet devices | limit label &lt;key&gt;=&lt;value&gt;</code> narrows the table by declared label; <code>show fleet device | limit name &lt;name&gt;</code> returns one device's full detail document; <code>show fleet device inventory | limit name &lt;name&gt;</code> returns its last reported hardware and software summary; <code>show fleet device health | limit name &lt;name&gt;</code> returns its last reported per-component health; <code>show fleet health</code> summarizes healthy, degraded, down, and unreported counts across declared devices; <code>show fleet sample latest</code> returns latest per-device metric observations (with <code>device</code>, <code>label</code>, <code>figure</code>, <code>reduce</code>, and <code>rank</code> pipes); <code>show fleet sample series</code> returns dual-resolution time series (with <code>device</code>, <code>label</code>, <code>figure</code>, <code>from</code>, <code>until</code>, <code>reduce</code>, and <code>points</code> pipes); <code>show fleet sample storage</code> reports hub-wide history budgets, retention, checkpoint health, and caller-scoped device byte usage; <code>show fleet alarm</code> returns bounded pages of open hub-derived alarms (with derived <code>hidden-behind</code> cause IDs, <code>severity</code>, <code>kind</code>, <code>device</code>, <code>hidden</code>, <code>cursor</code>, and <code>first</code> pipes plus full authorized counts); and <code>show fleet alarm history | limit name &lt;name&gt;</code> returns bounded pages of one device's retained alarm openings and clearings (with derived <code>hidden</code>, <code>hidden-behind</code>, and <code>hidden-unknown</code> overlap markers and <code>cursor</code>/<code>first</code> pipes). All eleven commands are builtin RPCs served identically on CLI, SSH, MCP, REST, gRPC, and the web command line, with caller-scoped local device visibility and key completion (<code>name</code>) after <code>| limit </code> on the per-device commands.</p>
-<p><strong>Plugin debug shell:</strong> <code>ze bgp plugin cli</code> connects to the daemon via SSH, runs the 5-stage plugin handshake, and enters interactive command mode. Developers can test plugin protocol interactions by hand -- sending dispatch-command, subscribe-events, decode-nlri, etc. Accepts defaults (Enter through Q&amp;A) or custom registration parameters (families, plugin name).</p>
+<p><strong>Fleet device registry, reporting, metric history, and alarms:</strong> On a hub serving managed clients, <code>show fleet devices</code> lists every declared or recorded device with its connection state, configuration state, labels, versions, and timestamps; <code>show fleet devices | limit label &lt;key&gt;=&lt;value&gt;</code> narrows the table by declared label; <code>show fleet device | limit name &lt;name&gt;</code> returns one device's full detail document; <code>show fleet device inventory</code> lists the last reported hardware and software summary of every device, and <code>| limit name &lt;name&gt;</code> narrows that list to one device; <code>show fleet device health</code> lists the last reported per-component health of every device, and <code>| limit name &lt;name&gt;</code> narrows that list to one device; <code>show fleet health</code> summarizes healthy, degraded, down, and unreported counts across declared devices; <code>show fleet sample latest</code> returns latest per-device metric observations (with <code>device</code>, <code>label</code>, <code>figure</code>, <code>reduce</code>, and <code>rank</code> pipes); <code>show fleet sample series</code> returns dual-resolution time series (with <code>declared</code>, <code>device</code>, <code>label</code>, <code>label-absent</code>, <code>version</code>, <code>figure</code>, <code>from</code>, <code>until</code>, <code>reduce</code>, and <code>points</code> pipes, plus <code>whole-period</code> and <code>part-period</code> counts on reduced set rows); <code>show fleet sample storage</code> reports hub-wide history budgets, retention, checkpoint health, and caller-scoped device byte usage; <code>show fleet alarm</code> returns bounded pages of open hub-derived alarms (with derived <code>hidden-behind</code> cause IDs, <code>severity</code>, <code>kind</code>, <code>device</code>, <code>hidden</code>, <code>cursor</code>, and <code>first</code> pipes plus full authorized counts); and <code>show fleet alarm history | limit name &lt;name&gt;</code> returns bounded pages of one device's retained alarm openings and clearings (with derived <code>hidden</code>, <code>hidden-behind</code>, and <code>hidden-unknown</code> overlap markers and <code>cursor</code>/<code>first</code> pipes). All eleven commands are builtin RPCs served identically on CLI, SSH, MCP, REST, gRPC, and the web command line, with caller-scoped local device visibility and key completion (<code>name</code>) after <code>| limit </code> on the per-device commands.</p>
+<p><strong>Plugin debug shell:</strong> <code>ze bgp plugin cli</code> connects to the daemon via SSH, runs the 5-stage plugin handshake, and then runs each line as a Ze command, within the rights of the user who logged in. Developers can see the answer that a plugin gets for a command. <code>--name</code> sets the plugin name. The shell receives no events: <code>ze cli -c "monitor event"</code> shows them.</p>
 <h3 id="other">Other</h3>
 <table>
 <thead>
@@ -504,7 +517,7 @@ owners keep the documented whole-snapshot overwrite behavior.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:30 UTC</span>
                 </div>
             </div>
         </footer>

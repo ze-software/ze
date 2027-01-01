@@ -8,8 +8,8 @@ Figures as of the last build, read from [data/rfc/profiles/eap.json](../../../..
 
 ## Figures
 
-- **MUST bar**: Ze verified 143, OS verified 3, Not assessed 3, Not built 23
-- **Overview bar**: Ze MUST verified 143, OS verified 3, SHOULD verified 6, Not assessed 55, Not built 24
+- **MUST bar**: Ze verified 132, OS verified 14, Not assessed 3, Not built 23
+- **Overview bar**: Ze MUST verified 132, OS verified 14, SHOULD verified 6, Not assessed 55, Not built 24
 
 | Figure | Rows |
 |---|---|
@@ -18,8 +18,8 @@ Figures as of the last build, read from [data/rfc/profiles/eap.json](../../../..
 | Mandatory requirements complete | not complete |
 | MUST rows | 172 |
 | MUST rows kept (the MUST bar) | 172 |
-| Ze verified | 143 |
-| OS verified | 3 |
+| Ze verified | 132 |
+| OS verified | 14 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
@@ -64,7 +64,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 5216](../../rfc5216/) | The EAP-TLS Authentication Protocol | Ze verified 40, OS verified 2, Not built 5 | Ze MUST verified 40, OS verified 2, SHOULD verified 2, Not assessed 4, Not built 6 |
+| [RFC 5216](../../rfc5216/) | The EAP-TLS Authentication Protocol | Ze verified 39, OS verified 3, Not built 5 | Ze MUST verified 39, OS verified 3, SHOULD verified 2, Not assessed 4, Not built 6 |
 | [RFC 5998](../../rfc5998/) | An Extension for EAP-Only Authentication in IKEv2 | Ze verified 1, Not built 5 | Ze MUST verified 1, Not assessed 1, Not built 5 |
 | [RFC 7627](../../rfc7627/) | Transport Layer Security (TLS) Session Hash and Extended Master Secret Extension | requirements not reviewed | requirements not reviewed |
 
@@ -72,4 +72,4 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 9190](../../rfc9190/) | EAP-TLS 1.3: Using the Extensible Authentication Protocol with TLS 1.3 | Ze verified 42, OS verified 1, Not assessed 3, Not built 7 | Ze MUST verified 42, OS verified 1, SHOULD verified 2, Not assessed 44, Not built 7 |
+| [RFC 9190](../../rfc9190/) | EAP-TLS 1.3: Using the Extensible Authentication Protocol with TLS 1.3 | Ze verified 32, OS verified 11, Not assessed 3, Not built 7 | Ze MUST verified 32, OS verified 11, SHOULD verified 2, Not assessed 44, Not built 7 |

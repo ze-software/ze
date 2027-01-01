@@ -155,9 +155,9 @@ Source: [data/rfc/rfc4632.json](../../../../../data/rfc/rfc4632.json).
 | Requirement | Text | Level | Section | Tests |
 |---|---|---|---|---|
 | `RFC4632-5-1` | Similarly, routing and forwarding tables in layer-3 network equipment must be organized to store both prefix and prefix length or mask. (§5) | MUST | 5 | **positive:** `unit/verify` [`TestRFC4632EachPrefixLengthIsItsOwnRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4632_cidr_test.go#L17). **negative:** `unit/verify` [`TestRFC4632EachPrefixLengthIsItsOwnRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4632_cidr_test.go#L18) |
-| `RFC4632-5.1-1` | A router that generates an aggregate route for multiple, more-specific routes must discard packets that match the aggregate route, but not any of the more-specific routes. (§5.1) | MUST | 5.1 | **positive:** `unit/verify` [`TestAggregateIsADiscardRouteOnThisRouter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/aggregate_discard_test.go#L50). **negative:** `unit/verify` [`TestAggregateIsADiscardRouteOnThisRouter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/aggregate_discard_test.go#L51) |
+| `RFC4632-5.1-1` | A router that generates an aggregate route for multiple, more-specific routes must discard packets that match the aggregate route, but not any of the more-specific routes. (§5.1) | MUST | 5.1 | **positive:** `unit/verify` [`TestAggregateIsADiscardRouteOnThisRouter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4632_aggregate_discard_test.go#L50). **negative:** `unit/verify` [`TestAggregateIsADiscardRouteOnThisRouter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4632_aggregate_discard_test.go#L51) |
 | `RFC4632-5.1-2` | Note that the degenerate route to prefix 0.0.0.0/0 is used as a default route and MUST be accepted by all implementations. (§5.1) | MUST | 5.1 | **positive:** `unit/verify` [`TestRFC4632EachPrefixLengthIsItsOwnRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4632_cidr_test.go#L19). **negative:** no negative test. **{single-polarity}:** the obligation is to ACCEPT one route, so there is no non-conformant input to refuse, and a negative case could only assert the absence of an error |
-| `RFC4632-5.3-1` | Implementations that filter route advertisements must allow masks or prefix lengths in filter elements. (§5.3) | MUST | 5.3 | **positive:** `unit/verify` [`TestMatchesPrefix`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_prefix/match_test.go#L18). **negative:** `unit/verify` [`TestMatchesPrefix`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_prefix/match_test.go#L19) |
+| `RFC4632-5.3-1` | Implementations that filter route advertisements must allow masks or prefix lengths in filter elements. (§5.3) | MUST | 5.3 | **positive:** `unit/verify` [`TestMatchesPrefix`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_prefix/rfc4632_match_test.go#L18). **negative:** `unit/verify` [`TestMatchesPrefix`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_prefix/rfc4632_match_test.go#L19) |
 | `RFC4632-5.1-3` | An implementation following these rules should also be generalized, so that an arbitrary network number and mask are accepted for all routing destinations. (§5.1) | SHOULD | 5.1 | **positive:** no positive test. **negative:** no negative test |
 | `RFC4632-5.1-4` | Further, to protect against accidental advertisements of this route via the inter-domain protocol, this route should only be advertised to another routing domain when a router is explicitly configured to do so, never as a non-configured, "default" option. (§5.1) | SHOULD | 5.1 | **positive:** no positive test. **negative:** no negative test |
 
@@ -177,8 +177,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4632EachPrefixLengthIsItsOwnRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4632_cidr_test.go#L18) | unit/verify | revert, verified |
-| positive | [`TestRFC4632EachPrefixLengthIsItsOwnRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4632_cidr_test.go#L17) | unit/verify | revert, verified |
+| negative | [`TestRFC4632EachPrefixLengthIsItsOwnRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4632_cidr_test.go#L18) | unit/verify | mutant, verified |
+| positive | [`TestRFC4632EachPrefixLengthIsItsOwnRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4632_cidr_test.go#L17) | unit/verify | mutant, verified |
 
 ### [`RFC4632-5.1-1`](#rfc4632-5.1-1)
 
@@ -188,8 +188,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAggregateIsADiscardRouteOnThisRouter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/aggregate_discard_test.go#L51) | unit/verify | revert, verified |
-| positive | [`TestAggregateIsADiscardRouteOnThisRouter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/aggregate_discard_test.go#L50) | unit/verify | revert, verified |
+| negative | [`TestAggregateIsADiscardRouteOnThisRouter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4632_aggregate_discard_test.go#L51) | unit/verify | mutant, verified |
+| positive | [`TestAggregateIsADiscardRouteOnThisRouter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4632_aggregate_discard_test.go#L50) | unit/verify | mutant, verified |
 
 ### [`RFC4632-5.1-2`](#rfc4632-5.1-2)
 
@@ -199,7 +199,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4632EachPrefixLengthIsItsOwnRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4632_cidr_test.go#L19) | unit/verify | revert, verified |
+| positive | [`TestRFC4632EachPrefixLengthIsItsOwnRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4632_cidr_test.go#L19) | unit/verify | mutant, verified |
 
 ### [`RFC4632-5.3-1`](#rfc4632-5.3-1)
 
@@ -209,8 +209,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMatchesPrefix`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_prefix/match_test.go#L19) | unit/verify | mutant, verified |
-| positive | [`TestMatchesPrefix`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_prefix/match_test.go#L18) | unit/verify | revert, verified |
+| negative | [`TestMatchesPrefix`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_prefix/rfc4632_match_test.go#L19) | unit/verify | mutant, verified |
+| positive | [`TestMatchesPrefix`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_prefix/rfc4632_match_test.go#L18) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

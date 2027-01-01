@@ -200,8 +200,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestLGRefusedLoginLimitAnswerIsNoStore`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc6585_auth_test.go#L35) | unit/verify | revert, verified |
-| positive | [`TestWebCLIViewQueueFullAnswerIsNoStore`](https://github.com/ze-software/ze/blob/main/internal/component/web/rfc6585_cli_view_http_test.go#L21) | unit/verify | revert, verified |
+| positive | [`TestLGRefusedLoginLimitAnswerIsNoStore`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc6585_auth_test.go#L35) | unit/verify | mutant, verified |
+| positive | [`TestWebCLIViewQueueFullAnswerIsNoStore`](https://github.com/ze-software/ze/blob/main/internal/component/web/rfc6585_cli_view_http_test.go#L21) | unit/verify | mutant, verified |
 
 ### [`RFC6585-5-1`](#rfc6585-5-1)
 

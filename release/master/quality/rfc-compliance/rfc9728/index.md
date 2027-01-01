@@ -292,10 +292,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9728WellKnownInsertedBeforeQuery`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L329) | unit/verify | revert, verified |
-| negative | [`TestRFC9728WellKnownInsertedBetweenHostAndPath`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L91) | unit/verify | revert, verified |
-| positive | [`TestRFC9728WellKnownInsertedBeforeQuery`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L328) | unit/verify | revert, verified |
-| positive | [`TestRFC9728WellKnownInsertedBetweenHostAndPath`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L90) | unit/verify | revert, verified |
+| negative | [`TestRFC9728WellKnownInsertedBeforeQuery`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L329) | unit/verify | mutant, verified |
+| negative | [`TestRFC9728WellKnownInsertedBetweenHostAndPath`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L91) | unit/verify | mutant, verified |
+| positive | [`TestRFC9728WellKnownInsertedBeforeQuery`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L328) | unit/verify | mutant, verified |
+| positive | [`TestRFC9728WellKnownInsertedBetweenHostAndPath`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L90) | unit/verify | mutant, verified |
 
 ### [`RFC9728-3-3`](#rfc9728-3-3)
 
@@ -305,8 +305,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9728RegisteredSuffix`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L142) | unit/verify | revert, verified |
-| positive | [`TestRFC9728RegisteredSuffix`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L141) | unit/verify | revert, verified |
+| negative | [`TestRFC9728RegisteredSuffix`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L142) | unit/verify | mutant, verified |
+| positive | [`TestRFC9728RegisteredSuffix`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L141) | unit/verify | mutant, verified |
 
 ### [`RFC9728-3-4`](#rfc9728-3-4)
 
@@ -316,8 +316,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9728RegisteredSuffix`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L144) | unit/verify | revert, verified |
-| positive | [`TestRFC9728RegisteredSuffix`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L143) | unit/verify | revert, verified |
+| negative | [`TestRFC9728RegisteredSuffix`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L144) | unit/verify | mutant, verified |
+| positive | [`TestRFC9728RegisteredSuffix`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L143) | unit/verify | mutant, verified |
 
 ### [`RFC9728-3.1-3`](#rfc9728-3.1-3)
 
@@ -327,8 +327,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9728TerminatingSlashRemovedBeforeInsertion`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L115) | unit/verify | revert, verified |
-| positive | [`TestRFC9728TerminatingSlashRemovedBeforeInsertion`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L114) | unit/verify | revert, verified |
+| negative | [`TestRFC9728TerminatingSlashRemovedBeforeInsertion`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L115) | unit/verify | mutant, verified |
+| positive | [`TestRFC9728TerminatingSlashRemovedBeforeInsertion`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L114) | unit/verify | mutant, verified |
 
 ### [`RFC9728-3.2-3`](#rfc9728-3.2-3)
 
@@ -338,8 +338,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9728ResponseShape`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L176) | unit/verify | revert, verified |
-| positive | [`TestRFC9728ResponseShape`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L175) | unit/verify | revert, verified |
+| negative | [`TestRFC9728ResponseShape`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L176) | unit/verify | mutant, verified |
+| positive | [`TestRFC9728ResponseShape`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L175) | unit/verify | mutant, verified |
 
 ### [`RFC9728-3.2-4`](#rfc9728-3.2-4)
 
@@ -349,8 +349,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9728ZeroValuedParametersOmitted`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L198) | unit/verify | revert, verified |
-| positive | [`TestRFC9728ZeroValuedParametersOmitted`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L197) | unit/verify | revert, verified |
+| negative | [`TestRFC9728ZeroValuedParametersOmitted`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L198) | unit/verify | mutant, verified |
+| positive | [`TestRFC9728ZeroValuedParametersOmitted`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L197) | unit/verify | mutant, verified |
 
 ### [`RFC9728-3.3-1`](#rfc9728-3.3-1)
 
@@ -360,8 +360,8 @@ Audit verdict: weak (the tests pass over code that does not enforce the requirem
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9728ResourceMatchesInsertedIdentifier`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L214) | unit/verify | revert, verified |
-| positive | [`TestRFC9728ResourceMatchesInsertedIdentifier`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L213) | unit/verify | revert, verified |
+| negative | [`TestRFC9728ResourceMatchesInsertedIdentifier`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L214) | unit/verify | mutant, verified |
+| positive | [`TestRFC9728ResourceMatchesInsertedIdentifier`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L213) | unit/verify | mutant, verified |
 
 ### [`RFC9728-3.3-2`](#rfc9728-3.3-2)
 
@@ -417,8 +417,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9728EscapeTextIsNotUnescapedTwice`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_jwt_test.go#L69) | unit/verify | revert, verified |
-| positive | [`TestRFC9728EscapedAudienceMatchesResource`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_jwt_test.go#L48) | unit/verify | revert, verified |
+| negative | [`TestRFC9728EscapeTextIsNotUnescapedTwice`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_jwt_test.go#L69) | unit/verify | mutant, verified |
+| positive | [`TestRFC9728EscapedAudienceMatchesResource`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_jwt_test.go#L48) | unit/verify | mutant, verified |
 
 ### [`RFC9728-7.1-1`](#rfc9728-7.1-1)
 
@@ -439,10 +439,10 @@ Audit verdict: weak (the tests pass over code that does not enforce the requirem
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9728MCPServingTLSVersions`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L129) | unit/verify | revert, verified |
-| negative | [`TestRFC9728MCPListenerNegotiatesOnlyBCP195Suites`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_tls_suites_test.go#L29) | unit/verify | revert, verified |
-| positive | [`TestRFC9728MCPServingTLSVersions`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L128) | unit/verify | revert, verified |
-| positive | [`TestRFC9728MCPListenerNegotiatesOnlyBCP195Suites`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_tls_suites_test.go#L28) | unit/verify | revert, verified |
+| negative | [`TestRFC9728MCPServingTLSVersions`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L129) | unit/verify | mutant, verified |
+| negative | [`TestRFC9728MCPListenerNegotiatesOnlyBCP195Suites`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_tls_suites_test.go#L29) | unit/verify | mutant, verified |
+| positive | [`TestRFC9728MCPServingTLSVersions`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_test.go#L128) | unit/verify | mutant, verified |
+| positive | [`TestRFC9728MCPListenerNegotiatesOnlyBCP195Suites`](https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc9728_service_mcp_tls_suites_test.go#L28) | unit/verify | mutant, verified |
 
 ### [`RFC9728-7.3-1`](#rfc9728-7.3-1)
 
@@ -468,10 +468,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9728AuthorizationServersAreIssuerIdentifiers`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L380) | unit/verify | revert, verified |
-| positive | [`TestNewStreamable_OAuth_MetadataEndpoint`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/oauth_e2e_test.go#L330) | unit/verify | revert, verified |
-| positive | [`TestRFC9728AuthorizationServersAreIssuerIdentifiers`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L379) | unit/verify | revert, verified |
-| positive | [`TestResourceMetadata_Document`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_oauth_test.go#L216) | unit/verify | revert, verified |
+| negative | [`TestRFC9728AuthorizationServersAreIssuerIdentifiers`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L380) | unit/verify | mutant, verified |
+| positive | [`TestNewStreamable_OAuth_MetadataEndpoint`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/oauth_e2e_test.go#L330) | unit/verify | mutant, verified |
+| positive | [`TestRFC9728AuthorizationServersAreIssuerIdentifiers`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L379) | unit/verify | mutant, verified |
+| positive | [`TestResourceMetadata_Document`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_oauth_test.go#L216) | unit/verify | mutant, verified |
 
 ### [`RFC9728-3.2-5`](#rfc9728-3.2-5)
 
@@ -489,9 +489,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestNewStreamable_OAuth_RejectsMissingBearer`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/oauth_e2e_test.go#L250) | unit/verify | revert, verified |
-| positive | [`TestRFC9728ChallengeNamesMetadataURL`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L419) | unit/verify | revert, verified |
-| positive | [`TestOAuth_Authenticate_MissingHeader`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_oauth_test.go#L48) | unit/verify | revert, verified |
+| positive | [`TestNewStreamable_OAuth_RejectsMissingBearer`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/oauth_e2e_test.go#L250) | unit/verify | mutant, verified |
+| positive | [`TestRFC9728ChallengeNamesMetadataURL`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_metadata_test.go#L419) | unit/verify | mutant, verified |
+| positive | [`TestOAuth_Authenticate_MissingHeader`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc9728_oauth_test.go#L48) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

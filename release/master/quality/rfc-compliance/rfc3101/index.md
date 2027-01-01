@@ -216,10 +216,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOSPFNSSANbitMismatch`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc3101_hello_nssa_test.go#L66) | unit/verify | revert, verified |
-| negative | [`TestRFC3101HelloOptionsMismatchDroppedOnEveryAreaType`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc3101_hello_options_test.go#L56) | unit/verify | revert, verified |
-| positive | [`TestOSPFNSSANbitMismatch`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc3101_hello_nssa_test.go#L46) | unit/verify | revert, verified |
-| positive | [`TestRFC3101HelloOptionsMatchingAreaTypeAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc3101_hello_options_test.go#L38) | unit/verify | revert, verified |
+| negative | [`TestOSPFNSSANbitMismatch`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc3101_hello_nssa_test.go#L66) | unit/verify | mutant, verified |
+| negative | [`TestRFC3101HelloOptionsMismatchDroppedOnEveryAreaType`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc3101_hello_options_test.go#L56) | unit/verify | mutant, verified |
+| positive | [`TestOSPFNSSANbitMismatch`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc3101_hello_nssa_test.go#L46) | unit/verify | mutant, verified |
+| positive | [`TestRFC3101HelloOptionsMatchingAreaTypeAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc3101_hello_options_test.go#L38) | unit/verify | mutant, verified |
 
 ### [`RFC3101-2.1-2`](#rfc3101-2.1-2)
 
@@ -240,9 +240,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOSPFNSSANbitMismatch`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc3101_hello_nssa_test.go#L75) | unit/verify | revert, verified |
-| negative | [`TestRFC3101NSSAHelloWithNAndESetRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc3101_hello_options_test.go#L99) | unit/verify | revert, verified |
-| positive | [`TestRFC3101NSSAHelloSentWithNSetAndEClear`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc3101_hello_options_test.go#L77) | unit/verify | revert, verified |
+| negative | [`TestOSPFNSSANbitMismatch`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc3101_hello_nssa_test.go#L75) | unit/verify | mutant, verified |
+| negative | [`TestRFC3101NSSAHelloWithNAndESetRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc3101_hello_options_test.go#L99) | unit/verify | mutant, verified |
+| positive | [`TestRFC3101NSSAHelloSentWithNSetAndEClear`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc3101_hello_options_test.go#L77) | unit/verify | mutant, verified |
 
 ### [`RFC3101-2.3-1`](#rfc3101-2.3-1)
 
@@ -263,8 +263,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3101Type5HeaderTypeIsNot7`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_type7_header_type_test.go#L69) | unit/verify | revert, verified |
-| positive | [`TestRFC3101Type7HeaderTypeIs7`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_type7_header_type_test.go#L33) | unit/verify | revert, verified |
+| negative | [`TestRFC3101Type5HeaderTypeIsNot7`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_type7_header_type_test.go#L69) | unit/verify | mutant, verified |
+| positive | [`TestRFC3101Type7HeaderTypeIs7`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_type7_header_type_test.go#L33) | unit/verify | mutant, verified |
 
 ### [`RFC3101-2.3-2`](#rfc3101-2.3-2)
 
@@ -274,10 +274,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOSPFType7FloodScope`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_nssa_test.go#L92) | unit/verify | revert, verified |
-| negative | [`TestRFC3101Type7NotFloodedIntoAnotherNSSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_type7_flood_scope_test.go#L70) | unit/verify | revert, verified |
-| positive | [`TestOSPFType7FloodScope`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_nssa_test.go#L86) | unit/verify | revert, verified |
-| positive | [`TestRFC3101Type7FloodedWithinItsNSSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_type7_flood_scope_test.go#L57) | unit/verify | revert, verified |
+| negative | [`TestOSPFType7FloodScope`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_nssa_test.go#L92) | unit/verify | mutant, verified |
+| negative | [`TestRFC3101Type7NotFloodedIntoAnotherNSSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_type7_flood_scope_test.go#L70) | unit/verify | mutant, verified |
+| positive | [`TestOSPFType7FloodScope`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_nssa_test.go#L86) | unit/verify | mutant, verified |
+| positive | [`TestRFC3101Type7FloodedWithinItsNSSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_type7_flood_scope_test.go#L57) | unit/verify | mutant, verified |
 
 ### [`RFC3101-2.4-1`](#rfc3101-2.4-1)
 
@@ -299,7 +299,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestOSPFNSSAPBitBoundaryPolicy`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_nssa_pbit_test.go#L23) | unit/verify | not verified |
-| negative | [`TestOSPFv3NSSADefaultPBitFollowsForwardingAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_origination_v6_nssa_default_test.go#L191) | unit/verify | revert, verified |
+| negative | [`TestOSPFv3NSSADefaultPBitFollowsForwardingAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_origination_v6_nssa_default_test.go#L191) | unit/verify | mutant, verified |
 | negative | [`TestOSPFv3NSSAInternalRouterDefaultNeedsForwardingAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_origination_v6_nssa_default_test.go#L171) | unit/verify | not verified |
 | positive | [`TestOSPFNSSAPBitBoundaryPolicy`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_nssa_pbit_test.go#L32) | unit/verify | not verified |
 
@@ -322,15 +322,15 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3101BorderRouterDefaultStaysPClearUnderPropagatingImport`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_border_default_pbit_test.go#L23) | unit/verify | revert, verified |
-| positive | [`TestOSPFNSSABorderRouterDefaultsEveryArea`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_ac14_16_test.go#L38) | unit/verify | revert, verified |
-| positive | [`TestOSPFv3NSSABorderRouterOriginatesDefault`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_origination_v6_nssa_default_test.go#L71) | unit/verify | revert, verified |
+| negative | [`TestRFC3101BorderRouterDefaultStaysPClearUnderPropagatingImport`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_border_default_pbit_test.go#L23) | unit/verify | mutant, verified |
+| positive | [`TestOSPFNSSABorderRouterDefaultsEveryArea`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_ac14_16_test.go#L38) | unit/verify | mutant, verified |
+| positive | [`TestOSPFv3NSSABorderRouterOriginatesDefault`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_origination_v6_nssa_default_test.go#L71) | unit/verify | mutant, verified |
 
 ### [`RFC3101-2.4-5`](#rfc3101-2.4-5)
 
 NSSA border routers must originate an LSA for the default destination into all their directly attached NSSAs in order to support intra-AS routing and inter-AS routing. (Section 2.4)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against current committed source. RFC 3101 Section 2.4 requires NSSA border routers to originate a default into every directly attached NSSA; Sections 2.4 and 2.7 distinguish regular Type-7 defaults from no-summary Type-3 defaults. TestOSPFNSSABorderRouterDefaultsEveryArea configures backbone plus regular and no-summary NSSAs, calls applyNSSADefaults, and requires the regular area's default LSID. TestOSPFNSSANoSummaryDefaultInjection exercises OriginateSummaries and requires the actual no-summary default LSA and decoded metric. TestOSPFNSSAType3SummaryImport independently distinguishes the regular and no-summary policy results. TestOSPFv3NSSABorderRouterOriginatesDefault requires the 0x2007 NSSA-LSA with a zero-length prefix through the shared reconciler. applyNSSADefaults iterates configured attached NSSAs; wantsType7Default grants the ABR default without an operator gate, while OriginateSummaries supplies the no-summary default. Removing either producer branch fails its positive assertion. TestOSPFNSSAInternalRouterOriginatesNoBorderDefault is the clean non-ABR applicability control. The additional v3 internal-router negative lacks a usable forwarding address, so it is not credited as an independent discriminator for this requirement. checkNSSADefault still waits for Full and requires the exact selected, destination-selected, installed OSPF default and its active FIB next hop in one FRR route entry through requireRouteInstalledVia. Its new removal of Docker's competing default restores that topology without relaxing the assertion. Its new first-epoch capture is additive: finish joins nativeErr with capture errors and cannot turn a failed default assertion into success. The Type-5 exclusion observation concerns a separate requirement and is not substituted for the default assertion. The unchanged unit controls plus preserved installed-route assertion enforce this requirement. This audit is a source rejudgment, not a new runtime or mutation result.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged by reading; no break was observed. TestOSPFNSSABorderRouterDefaultsEveryArea drives applyNSSADefaults on a backbone, a no-summary NSSA and a regular NSSA and requires the default Type-7 in the regular one. TestOSPFNSSANoSummaryDefaultInjection requires the Type-3 default, with its metric, in the no-summary one through OriginateSummaries, and TestOSPFNSSAType3SummaryImport requires it from applyAreaTypePolicy; that assertion did not change, only the regular-NSSA input beside it. TestOSPFv3NSSABorderRouterOriginatesDefault requires the 0x2007 default with a zero-length prefix. checkNSSADefault requires FRR to install 0.0.0.0/0 via the border router with no operator leaf. Removing either producer branch goes red. TestOSPFNSSAInternalRouterOriginatesNoBorderDefault is the negative. Limits: no fixture has two regular NSSAs, so 'all' rests on one NSSA of each kind; the OSPFv3 internal-router negative also lacks a forwarding address, so it does not isolate this rule.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -350,8 +350,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOSPFNSSABorderRouterDefaultPBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc3101_external_nssa_test.go#L143) | unit/verify | revert, verified |
-| positive | [`TestOSPFNSSABorderRouterDefaultPBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc3101_external_nssa_test.go#L102) | unit/verify | revert, verified |
+| negative | [`TestOSPFNSSABorderRouterDefaultPBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc3101_external_nssa_test.go#L143) | unit/verify | mutant, verified |
+| positive | [`TestOSPFNSSABorderRouterDefaultPBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc3101_external_nssa_test.go#L102) | unit/verify | mutant, verified |
 
 ### [`RFC3101-2.5-1`](#rfc3101-2.5-1)
 
@@ -361,12 +361,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOSPFv3NSSABorderRouterDefaultPBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_install_gate_v6_test.go#L81) | unit/verify | revert, verified |
-| negative | [`TestOSPFv3NSSANonBorderRouterInstallsPClearDefault`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_install_gate_v6_test.go#L119) | unit/verify | revert, verified |
-| negative | [`TestOSPFNSSABorderRouterDefaultPBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc3101_external_nssa_test.go#L96) | unit/verify | revert, verified |
-| negative | [`TestOSPFNSSANonBorderRouterInstallsPClearDefault`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc3101_external_nssa_test.go#L173) | unit/verify | revert, verified |
-| positive | [`TestOSPFv3NSSABorderRouterDefaultPBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_install_gate_v6_test.go#L99) | unit/verify | revert, verified |
-| positive | [`TestOSPFNSSABorderRouterDefaultPBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc3101_external_nssa_test.go#L118) | unit/verify | revert, verified |
+| negative | [`TestOSPFv3NSSABorderRouterDefaultPBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_install_gate_v6_test.go#L81) | unit/verify | mutant, verified |
+| negative | [`TestOSPFv3NSSANonBorderRouterInstallsPClearDefault`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_install_gate_v6_test.go#L119) | unit/verify | mutant, verified |
+| negative | [`TestOSPFNSSABorderRouterDefaultPBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc3101_external_nssa_test.go#L96) | unit/verify | mutant, verified |
+| negative | [`TestOSPFNSSANonBorderRouterInstallsPClearDefault`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc3101_external_nssa_test.go#L173) | unit/verify | mutant, verified |
+| positive | [`TestOSPFv3NSSABorderRouterDefaultPBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_install_gate_v6_test.go#L99) | unit/verify | mutant, verified |
+| positive | [`TestOSPFNSSABorderRouterDefaultPBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc3101_external_nssa_test.go#L118) | unit/verify | mutant, verified |
 
 ### [`RFC3101-2.3-3`](#rfc3101-2.3-3)
 
@@ -434,18 +434,18 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3101NoNSSAAttachedEBitClearEverywhere`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_nssa_border_ebit_areas_test.go#L75) | unit/verify | revert, verified |
-| negative | [`TestRFC3101NSSABorderRouterSetsEBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_nssa_border_ebit_test.go#L48) | unit/verify | revert, verified |
-| negative | [`TestRFC3101V6NoNSSAAttachedEBitClearEverywhere`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_v6_nssa_border_ebit_test.go#L94) | unit/verify | revert, verified |
-| positive | [`TestRFC3101NSSABorderEBitInEveryNonStubArea`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_nssa_border_ebit_areas_test.go#L63) | unit/verify | revert, verified |
-| positive | [`TestRFC3101NSSABorderRouterSetsEBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_nssa_border_ebit_test.go#L36) | unit/verify | revert, verified |
-| positive | [`TestRFC3101V6NSSABorderEBitInEveryNonStubArea`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_v6_nssa_border_ebit_test.go#L75) | unit/verify | revert, verified |
+| negative | [`TestRFC3101NoNSSAAttachedEBitClearEverywhere`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_nssa_border_ebit_areas_test.go#L75) | unit/verify | mutant, verified |
+| negative | [`TestRFC3101NSSABorderRouterSetsEBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_nssa_border_ebit_test.go#L48) | unit/verify | mutant, verified |
+| negative | [`TestRFC3101V6NoNSSAAttachedEBitClearEverywhere`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_v6_nssa_border_ebit_test.go#L94) | unit/verify | mutant, verified |
+| positive | [`TestRFC3101NSSABorderEBitInEveryNonStubArea`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_nssa_border_ebit_areas_test.go#L63) | unit/verify | mutant, verified |
+| positive | [`TestRFC3101NSSABorderRouterSetsEBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_nssa_border_ebit_test.go#L36) | unit/verify | mutant, verified |
+| positive | [`TestRFC3101V6NSSABorderEBitInEveryNonStubArea`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_v6_nssa_border_ebit_test.go#L75) | unit/verify | mutant, verified |
 
 ### [`RFC3101-2.7-1`](#rfc3101-2.7-1)
 
 In order for OSPF's summary routing to not be obscured by an NSSA's Type-7 AS-external-LSAs, all NSSA border router implementations must support the optional import of summary routes into NSSAs as Type-3 summary-LSAs. (§2.7)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Forbidden: a border router unable to import Type-3 summaries into an NSSA. spf/area_type_test.go TestOSPFNSSAType3SummaryImport asserts a regular NSSA keeps the inter-area Type-3 (line 88) and a no-summary NSSA suppresses it (line 99), proving the import is optional and supported.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged by reading; no break was observed. TestOSPFNSSAType3SummaryImport requires applyAreaTypePolicy to keep the inter-area Type-3 for a regular NSSA and to drop it for a no-summary NSSA, so an import that cannot happen, or cannot be turned off, goes red. The new DefaultCost on the regular case does not touch these assertions. Limits: both tags stop at applyAreaTypePolicy. No tagged test reads an imported Type-3 out of an NSSA database through OriginateSummaries, and no test gives v6ApplyAreaTypePolicy an inter-area prefix, so the OSPFv3 import into an NSSA is unproven.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -460,11 +460,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOSPFNSSANoTranslateWhenNotElected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_test.go#L289) | unit/verify | revert, verified |
-| negative | [`TestOSPFNSSATranslatorElection`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_test.go#L83) | unit/verify | revert, verified |
-| negative | [`TestRFC3101ReachableBorderRouterIsListed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_translator_list_test.go#L54) | unit/verify | revert, verified |
-| positive | [`TestOSPFNSSATranslatorElection`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_test.go#L80) | unit/verify | revert, verified |
-| positive | [`TestRFC3101UnreachableBorderRouterIsNotListed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_translator_list_test.go#L45) | unit/verify | revert, verified |
+| negative | [`TestOSPFNSSANoTranslateWhenNotElected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_test.go#L289) | unit/verify | mutant, verified |
+| negative | [`TestOSPFNSSATranslatorElection`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_test.go#L83) | unit/verify | mutant, verified |
+| negative | [`TestRFC3101ReachableBorderRouterIsListed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_translator_list_test.go#L54) | unit/verify | mutant, verified |
+| positive | [`TestOSPFNSSATranslatorElection`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_test.go#L80) | unit/verify | mutant, verified |
+| positive | [`TestRFC3101UnreachableBorderRouterIsNotListed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_translator_list_test.go#L45) | unit/verify | mutant, verified |
 
 ### [`RFC3101-3.1-5`](#rfc3101-3.1-5)
 
@@ -474,8 +474,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3101TransitASBRReachabilityDecidesListing`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_translator_election_test.go#L55) | unit/verify | revert, verified |
-| positive | [`TestRFC3101TransitASBRReachabilityDecidesListing`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_translator_election_test.go#L50) | unit/verify | revert, verified |
+| negative | [`TestRFC3101TransitASBRReachabilityDecidesListing`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_translator_election_test.go#L55) | unit/verify | mutant, verified |
+| positive | [`TestRFC3101TransitASBRReachabilityDecidesListing`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_translator_election_test.go#L50) | unit/verify | mutant, verified |
 
 ### [`RFC3101-3.1-4`](#rfc3101-3.1-4)
 
@@ -485,8 +485,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3101ElectionRuleDisablesCandidate`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_translator_election_test.go#L79) | unit/verify | revert, verified |
-| positive | [`TestRFC3101ElectionRuleDisablesCandidate`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_translator_election_test.go#L73) | unit/verify | revert, verified |
+| negative | [`TestRFC3101ElectionRuleDisablesCandidate`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_translator_election_test.go#L79) | unit/verify | mutant, verified |
+| positive | [`TestRFC3101ElectionRuleDisablesCandidate`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_translator_election_test.go#L73) | unit/verify | mutant, verified |
 
 ### [`RFC3101-3.2-1`](#rfc3101-3.2-1)
 
@@ -496,8 +496,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3101TranslatedType5FollowsSourceFields`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_translation_test.go#L19) | unit/verify | revert, verified |
-| positive | [`TestOSPFNSSATranslation`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_test.go#L145) | unit/verify | revert, verified |
+| negative | [`TestRFC3101TranslatedType5FollowsSourceFields`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_translation_test.go#L19) | unit/verify | mutant, verified |
+| positive | [`TestOSPFNSSATranslation`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_test.go#L145) | unit/verify | mutant, verified |
 
 ### [`RFC3101-3.2-3`](#rfc3101-3.2-3)
 
@@ -515,14 +515,14 @@ Audit verdict: weak (the tests pass over code that does not enforce the requirem
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOSPFHigherRIDType5Exists`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_nssa_higher_rid_test.go#L29) | unit/verify | revert, verified |
-| negative | [`TestOSPFNSSAHigherRIDType5Suppresses`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_ac14_16_test.go#L135) | unit/verify | revert, verified |
-| negative | [`TestRFC3101TranslatorYieldsOnlyToEquivalentType5`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_translator_equivalence_test.go#L62) | unit/verify | revert, verified |
-| negative | [`TestRFC3101TranslatorYieldsOnlyToEquivalentType5V6`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_translator_equivalence_test.go#L125) | unit/verify | revert, verified |
-| positive | [`TestOSPFHigherRIDType5Exists`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_nssa_higher_rid_test.go#L38) | unit/verify | revert, verified |
-| positive | [`TestOSPFNSSAHigherRIDType5Suppresses`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_ac14_16_test.go#L119) | unit/verify | revert, verified |
-| positive | [`TestRFC3101TranslatorYieldsOnlyToEquivalentType5`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_translator_equivalence_test.go#L68) | unit/verify | revert, verified |
-| positive | [`TestRFC3101TranslatorYieldsOnlyToEquivalentType5V6`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_translator_equivalence_test.go#L131) | unit/verify | revert, verified |
+| negative | [`TestOSPFHigherRIDType5Exists`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_nssa_higher_rid_test.go#L29) | unit/verify | mutant, verified |
+| negative | [`TestOSPFNSSAHigherRIDType5Suppresses`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_ac14_16_test.go#L135) | unit/verify | mutant, verified |
+| negative | [`TestRFC3101TranslatorYieldsOnlyToEquivalentType5`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_translator_equivalence_test.go#L62) | unit/verify | mutant, verified |
+| negative | [`TestRFC3101TranslatorYieldsOnlyToEquivalentType5V6`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_translator_equivalence_test.go#L125) | unit/verify | mutant, verified |
+| positive | [`TestOSPFHigherRIDType5Exists`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_nssa_higher_rid_test.go#L38) | unit/verify | mutant, verified |
+| positive | [`TestOSPFNSSAHigherRIDType5Suppresses`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_ac14_16_test.go#L119) | unit/verify | mutant, verified |
+| positive | [`TestRFC3101TranslatorYieldsOnlyToEquivalentType5`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_translator_equivalence_test.go#L68) | unit/verify | mutant, verified |
+| positive | [`TestRFC3101TranslatorYieldsOnlyToEquivalentType5V6`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_translator_equivalence_test.go#L131) | unit/verify | mutant, verified |
 
 ### [`RFC3101-x-3`](#rfc3101-x-3)
 
@@ -544,8 +544,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3101NormalAreaRejectsType7`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_area_capability_test.go#L55) | unit/verify | revert, verified |
-| positive | [`TestRFC3101NSSAAreaAcceptsType7`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_area_capability_test.go#L45) | unit/verify | revert, verified |
+| negative | [`TestRFC3101NormalAreaRejectsType7`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_area_capability_test.go#L55) | unit/verify | mutant, verified |
+| positive | [`TestRFC3101NSSAAreaAcceptsType7`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc3101_area_capability_test.go#L45) | unit/verify | mutant, verified |
 
 ### [`RFC3101-x-5`](#rfc3101-x-5)
 
@@ -555,18 +555,18 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3101BorderRouterDefaultMetricIsNotBorrowed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_border_default_cost_test.go#L73) | unit/verify | revert, verified |
-| negative | [`TestOSPFNSSADefaultMetricIsNotFixed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_default_cost_test.go#L55) | unit/verify | revert, verified |
-| negative | [`TestRFC3101BorderRouterType3DefaultMetricIsNotBorrowed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_type3_default_cost_test.go#L84) | unit/verify | revert, verified |
-| positive | [`TestRFC3101BorderRouterDefaultCarriesConfiguredMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_border_default_cost_test.go#L60) | unit/verify | revert, verified |
-| positive | [`TestOSPFNSSADefaultCarriesConfiguredMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_default_cost_test.go#L44) | unit/verify | revert, verified |
-| positive | [`TestRFC3101BorderRouterType3DefaultCarriesConfiguredMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_type3_default_cost_test.go#L71) | unit/verify | revert, verified |
+| negative | [`TestRFC3101BorderRouterDefaultMetricIsNotBorrowed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_border_default_cost_test.go#L73) | unit/verify | mutant, verified |
+| negative | [`TestOSPFNSSADefaultMetricIsNotFixed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_default_cost_test.go#L55) | unit/verify | mutant, verified |
+| negative | [`TestRFC3101BorderRouterType3DefaultMetricIsNotBorrowed`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_type3_default_cost_test.go#L84) | unit/verify | mutant, verified |
+| positive | [`TestRFC3101BorderRouterDefaultCarriesConfiguredMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_border_default_cost_test.go#L60) | unit/verify | mutant, verified |
+| positive | [`TestOSPFNSSADefaultCarriesConfiguredMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_default_cost_test.go#L44) | unit/verify | mutant, verified |
+| positive | [`TestRFC3101BorderRouterType3DefaultCarriesConfiguredMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_nssa_type3_default_cost_test.go#L71) | unit/verify | mutant, verified |
 
 ### [`RFC3101-2.7-2`](#rfc3101-2.7-2)
 
 When OSPF's summary routes are not imported, the default LSA originated by an NSSA border router into the NSSA should be a Type-3 summary-LSA. (§2.7)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Forbidden: a no-summary NSSA default that is not a Type-3. spf/area_type_test.go TestOSPFNSSANoSummaryDefaultInjection requires the Type-3 default through OriginateSummaries (line 133); origination_v6_nssa_default_test.go TestOSPFv3NSSANoSummaryDefaultUsesSummaryLSA asserts no NSSA-LSA default in the no-summary NSSA (line 101) and the inter-area default (line 112). Negatives: a regular NSSA gets no Type-3 default (area_type_test.go lines 94, 154).
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged by reading; no break was observed. Positive: TestOSPFNSSANoSummaryDefaultInjection reads the Type-3 default and its metric out of the no-summary NSSA through OriginateSummaries, TestOSPFNSSAType3SummaryImport requires it from applyAreaTypePolicy, and TestOSPFv3NSSANoSummaryDefaultUsesSummaryLSA requires the inter-area default for OSPFv3. Negative: a regular NSSA gets no Type-3 default, and a no-summary OSPFv3 NSSA gets no NSSA-LSA default. The regular case of TestOSPFNSSAType3SummaryImport now sets DefaultCost 9, the metric it compares with; before, a wrongly injected default had metric 0 and the assertion missed it.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -581,16 +581,16 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 When summary routes are imported into the NSSA, the default LSA originated by an NSSA border router must not be a Type-3 summary-LSA (§2.7)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Forbidden: a Type-3 default into an NSSA that imports summaries. spf/area_type_test.go TestOSPFNSSANoSummaryDefaultInjection/regular asserts no summary default through OriginateSummaries (line 154), TestOSPFNSSAType3SummaryImport asserts it through applyAreaTypePolicy (line 94), and the v3 test asserts no inter-area default (line 121). Negatives show the ban is conditional on import (area_type_test.go lines 107, 133).
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged by reading; no break was observed. TestOSPFNSSAType3SummaryImport now sets DefaultCost 9 on the regular NSSA, so a Type-3 default injected there equals the value it asserts absent; before, the default would have had metric 0 and passed unseen. TestOSPFNSSANoSummaryDefaultInjection/regular looks the default key up after OriginateSummaries, whatever its metric, and the OSPFv3 test requires an empty inter-area set for a regular NSSA. Dropping the NoSummary condition goes red in each. Negative: with import disabled the same producers must give the Type-3 default, so the ban is conditional.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOSPFv3NSSANoSummaryDefaultUsesSummaryLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_origination_v6_nssa_default_test.go#L108) | unit/verify | revert, verified |
-| negative | [`TestOSPFNSSANoSummaryDefaultInjection`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc3101_area_type_test.go#L130) | unit/verify | revert, verified |
-| negative | [`TestOSPFNSSAType3SummaryImport`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc3101_area_type_test.go#L105) | unit/verify | revert, verified |
-| positive | [`TestOSPFv3NSSANoSummaryDefaultUsesSummaryLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_origination_v6_nssa_default_test.go#L117) | unit/verify | revert, verified |
-| positive | [`TestOSPFNSSANoSummaryDefaultInjection`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc3101_area_type_test.go#L151) | unit/verify | revert, verified |
-| positive | [`TestOSPFNSSAType3SummaryImport`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc3101_area_type_test.go#L92) | unit/verify | revert, verified |
+| negative | [`TestOSPFv3NSSANoSummaryDefaultUsesSummaryLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_origination_v6_nssa_default_test.go#L108) | unit/verify | mutant, verified |
+| negative | [`TestOSPFNSSANoSummaryDefaultInjection`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc3101_area_type_test.go#L130) | unit/verify | mutant, verified |
+| negative | [`TestOSPFNSSAType3SummaryImport`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc3101_area_type_test.go#L105) | unit/verify | mutant, verified |
+| positive | [`TestOSPFv3NSSANoSummaryDefaultUsesSummaryLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc3101_origination_v6_nssa_default_test.go#L117) | unit/verify | mutant, verified |
+| positive | [`TestOSPFNSSANoSummaryDefaultInjection`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc3101_area_type_test.go#L151) | unit/verify | mutant, verified |
+| positive | [`TestOSPFNSSAType3SummaryImport`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc3101_area_type_test.go#L92) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

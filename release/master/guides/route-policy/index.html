@@ -414,7 +414,7 @@ none, so <code>tag [ 0 ]</code> on a redistribute import selects the untagged ro
 </table>
 <p>A route meets its source's chain first, then the <code>rib</code> chain. A route is
 selected only when both accept it.</p>
-<p>Three more chains judge the routes one protocol hands another, never the
+<p>Four more chains judge the routes one protocol or instance hands another, never the
 routes the Loc-RIB selects:</p>
 <table>
 <thead>
@@ -431,6 +431,11 @@ routes the Loc-RIB selects:</p>
 <td>Each route a source offers that destination</td>
 </tr>
 <tr>
+<td><code>network { import { from &lt;instance&gt; { ipv4|ipv6 { ... } } } }</code> / <code>network { instance &lt;name&gt; { import { ... } } }</code></td>
+<td>instance import</td>
+<td>Each route leaked from another network instance (EventBus protocols and Option B2 BGP-to-BGP)</td>
+</tr>
+<tr>
 <td><code>isis filter export</code></td>
 <td>IS-IS export</td>
 <td>Each redistributed route before it enters the LSP</td>
@@ -442,10 +447,11 @@ routes the Loc-RIB selects:</p>
 </tr>
 </tbody>
 </table>
-<p>A redistributed route meets the redistribute import chain first, then the
-destination's export chain, and a <code>set metric</code> or <code>set tag</code> in the export chain
+<p>A redistributed or leaked route meets its import chain first, and a destination
+export chain (if any) runs next; a <code>set metric</code> or <code>set tag</code> in the export chain
 replaces the one the import chain set. <a href="../redistribution/">Route Filters and
-Redistribution</a> covers both.</p>
+Redistribution</a> covers redistribution and <a href="../network-instances/#cross-instance-route-leaking">Cross-instance route
+leaking</a> covers instance imports.</p>
 <p>Every one of these chains, and the five above, judges the same typed route, so
 each attachment registers with <code>MustRegisterRouteAttachment</code>, naming the fields
 its routes carry and the fields a filter there may set ("The fields each
@@ -792,7 +798,7 @@ plugin registers (<code>policy.MustRegisterRouteChainPath</code>).</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

@@ -23,7 +23,7 @@ Vendor map last reviewed 21 December 2026.
 - Command pipes: none
 - Pipe aliases: none
 
-Ze completes a command NAME from the partial text\. Write \'args\' before the command name to complete an ARGUMENT of that command instead\, in the form \'system command complete args \<cmd\> \[\<completed\>\.\.\.\] \[\<partial\>\]\'\. With no partial it lists every candidate\. A builtin answers from the daemon\'s own state\, a plugin command from the plugin that registered it\.
+Ze completes a command NAME from the partial text\. Write \'args\' before the command name to complete an ARGUMENT or a path value of that command instead\, in the form \'system command complete args \<cmd\> \[\<completed\>\.\.\.\] \[\<partial\>\]\'\. The command name can hold values typed inside the command path\, written as the invocation grammar writes them\, or stop at a keyword that awaits a path value\. With no partial it lists every candidate\. A builtin answers from the daemon\'s own state\, a plugin command from the plugin that registered it\.
 
 ## Arguments
 

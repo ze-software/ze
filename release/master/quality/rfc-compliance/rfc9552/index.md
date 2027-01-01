@@ -23,7 +23,7 @@ what Ze owes
 |---|---:|---|---|
 | Partial test coverage | 1 | of 59 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 4 | of 59 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Audit verdicts | 43 | of 59 mandatory requirements reviewed | 2 weak, wrong or unimplemented, 1 no longer current. Each is named below under its own requirement id |
+| Audit verdicts | 43 | of 59 mandatory requirements reviewed | 2 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -280,10 +280,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. D2 r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeLinkTLVsReorderedSource`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_ordering_test.go#L116) | unit/verify | revert, verified |
-| negative | [`TestNoDescriptorEmitsADescendingTLVSequence`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_ordering_test.go#L73) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeLinkTLVsCanonicalOrder`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_ordering_test.go#L94) | unit/verify | revert, verified |
-| positive | [`TestLinkDescriptorOrdersMixedFamilyAddressesAscending`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_ordering_test.go#L39) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeLinkTLVsReorderedSource`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_ordering_test.go#L116) | unit/verify | mutant, verified |
+| negative | [`TestNoDescriptorEmitsADescendingTLVSequence`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_ordering_test.go#L73) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeLinkTLVsCanonicalOrder`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_ordering_test.go#L94) | unit/verify | mutant, verified |
+| positive | [`TestLinkDescriptorOrdersMixedFamilyAddressesAscending`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_ordering_test.go#L39) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.1-2`](#rfc9552-5.1-2)
 
@@ -293,8 +293,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeLinkTLVsReorderedSource`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_ordering_test.go#L118) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeLinkTLVsCanonicalOrder`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_ordering_test.go#L96) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeLinkTLVsReorderedSource`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_ordering_test.go#L118) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeLinkTLVsCanonicalOrder`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_ordering_test.go#L96) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.1-3`](#rfc9552-5.1-3)
 
@@ -304,9 +304,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. D2 r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552UnknownTypesSurviveARewrittenUpdate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_propagate_test.go#L191) | unit/verify | revert, verified |
-| positive | [`TestRFC7752UnknownTLVPreservedAndPropagated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc7752_test.go#L67) | unit/verify | revert, verified |
-| positive | [`TestRFC9552UnknownTypesPropagateOnAForwardedUpdate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_propagate_test.go#L171) | unit/verify | revert, verified |
+| negative | [`TestRFC9552UnknownTypesSurviveARewrittenUpdate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_propagate_test.go#L191) | unit/verify | mutant, verified |
+| positive | [`TestRFC7752UnknownTLVPreservedAndPropagated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc7752_test.go#L67) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552UnknownTypesPropagateOnAForwardedUpdate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_propagate_test.go#L171) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.1-4`](#rfc9552-5.1-4)
 
@@ -316,10 +316,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. D2 r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552AttributeSyntaxStillRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L101) | unit/verify | revert, verified |
-| negative | [`TestRFC9552LinkStateNLRIUnknownTLVOverrunIsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L299) | unit/verify | revert, verified |
+| negative | [`TestRFC9552AttributeSyntaxStillRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L101) | unit/verify | mutant, verified |
+| negative | [`TestRFC9552LinkStateNLRIUnknownTLVOverrunIsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L299) | unit/verify | mutant, verified |
 | positive | [`TestRFC9552UnorderedUnexpectedAttributeTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L55) | unit/verify | not verified |
-| positive | [`TestRFC9552LinkStateNLRIWithUnknownTLVsIsPropagated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L55) | unit/verify | revert, verified |
+| positive | [`TestRFC9552LinkStateNLRIWithUnknownTLVsIsPropagated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L55) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.1-5`](#rfc9552-5.1-5)
 
@@ -330,9 +330,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9552LinkStateNLRIWithUnknownTLVsIsPropagated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L53) | unit/verify | not verified |
-| negative | [`TestRFC9552LinkStateSameTypeTLVsInOrderArePropagated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L339) | unit/verify | revert, verified |
+| negative | [`TestRFC9552LinkStateSameTypeTLVsInOrderArePropagated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L339) | unit/verify | mutant, verified |
 | positive | [`TestRFC9552LinkStateNLRIOutOfOrderTLVsAreDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L166) | unit/verify | not verified |
-| positive | [`TestRFC9552LinkStateSameTypeTLVsOutOfOrderAreDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L315) | unit/verify | revert, verified |
+| positive | [`TestRFC9552LinkStateSameTypeTLVsOutOfOrderAreDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L315) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.1-6`](#rfc9552-5.1-6)
 
@@ -342,7 +342,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552AttributeSyntaxStillRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L100) | unit/verify | revert, verified |
+| negative | [`TestRFC9552AttributeSyntaxStillRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L100) | unit/verify | mutant, verified |
 | positive | [`TestRFC9552UnorderedUnexpectedAttributeTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L54) | unit/verify | not verified |
 
 ### [`RFC9552-5.2-1`](#rfc9552-5.2-1)
@@ -376,8 +376,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeProtocolIDFollowsSource`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L38) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeProtocolIDFollowsSource`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L25) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeProtocolIDFollowsSource`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L38) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeProtocolIDFollowsSource`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L25) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.2-4`](#rfc9552-5.2-4)
 
@@ -403,24 +403,24 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeDescriptorChangeWithdrawsFirst`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L71) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeDescriptorChangeWithdrawsFirst`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L60) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeDescriptorTLVAddRemoveWithdrawsFirst`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L156) | unit/verify | revert, verified |
-| positive | [`TestRFC9552LinkStateWithdrawalLeavesInMPUnreach`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_withdraw_test.go#L31) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeDescriptorChangeWithdrawsFirst`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L71) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeDescriptorChangeWithdrawsFirst`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L60) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeDescriptorTLVAddRemoveWithdrawsFirst`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L156) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552LinkStateWithdrawalLeavesInMPUnreach`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_withdraw_test.go#L31) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.2-7`](#rfc9552-5.2-7)
 
 For two BGP Speakers to exchange Link-State NLRI, they MUST use BGP Capabilities Advertisement to ensure that they are both capable of properly processing such NLRI. (§5.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/core/bgp/capability/negotiated.go::Negotiate moved. Independent re-judgment against RFC 9552 Section 5.2 ('For two BGP Speakers to exchange Link-State NLRI, they MUST use BGP Capabilities Advertisement to ensure that they are both capable of properly processing such NLRI.'). Read standards/rfc/full/rfc9552.txt Section 5.2, standards/rfc/short/rfc9552.md, all 6 tagged tests, and changed producers. buildBatchAnnounceUpdate (reactor_api_batch.go) only changed its batch parameter to *bgptypes.NLRIBatch and dereferences *batch into buildBatchAnnounceOutcome; buildOpenFromSnapshot (session_negotiate.go) delegates to buildOpenMessage, leaving Code 1 Multiprotocol (AFI 16388 / SAFI 71) encoding, intersection, and AnnounceNLRIBatch family gating intact. All 6 tagged tests are unchanged and enforce literal Code 1 advertisement, Code 250 rejection, capability intersection, and conditional Link-State UPDATE emission vs ErrNoPeersAcceptedFamily.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent rejudgment against RFC 9552 Section 5.2 ('For two BGP Speakers to exchange Link-State NLRI, they MUST use BGP Capabilities Advertisement to ensure that they are both capable of properly processing such NLRI.'). Read standards/rfc/full/rfc9552.txt Section 5.2, standards/rfc/short/rfc9552.md, all 6 tagged tests, and Negotiate in committed HEAD (19522b471a). Negotiate added localCodes, IsIgnored skip (Multiprotocol is never ignored), and ExtendedNextHop multi-instance intersection without altering Multiprotocol (AFI 16388 / SAFI 71) negotiation. All 6 tagged tests remain unchanged and enforce literal Code 1 advertisement in OPEN, code-250 rejection, independent SAFI 71 vs SAFI 72 negotiation, and conditional MP_REACH_NLRI emission vs ErrNoPeersAcceptedFamily.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestMultiprotocolApplicationsRejectUnrecognizedCapabilityCode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/multiprotocol_application_code_test.go#L109) | unit/verify | mutant, verified |
-| negative | [`TestRFC9552LinkStateNeverSentToIncapablePeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_capability_test.go#L78) | unit/verify | revert, verified |
-| negative | [`TestRFC7752BGPLSCapabilityNotNegotiatedWhenPeerSilent`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc7752_bgpls_test.go#L63) | unit/verify | revert, verified |
+| negative | [`TestRFC9552LinkStateNeverSentToIncapablePeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_capability_test.go#L78) | unit/verify | mutant, verified |
+| negative | [`TestRFC7752BGPLSCapabilityNotNegotiatedWhenPeerSilent`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc7752_bgpls_test.go#L63) | unit/verify | mutant, verified |
 | positive | [`TestMultiprotocolApplicationsAdvertiseLiteralCodeOne`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/multiprotocol_application_code_test.go#L30) | unit/verify | mutant, verified |
-| positive | [`TestRFC9552LinkStateSentToCapablePeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_capability_test.go#L55) | unit/verify | revert, verified |
+| positive | [`TestRFC9552LinkStateSentToCapablePeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_capability_test.go#L55) | unit/verify | mutant, verified |
 | positive | [`TestRFC7752BGPLSCapabilityAdvertisedAndNegotiated`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc7752_bgpls_test.go#L29) | unit/verify | not verified |
 
 ### [`RFC9552-5.2-8`](#rfc9552-5.2-8)
@@ -445,9 +445,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. D2 r
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9552LinkStateNLRIWithUnknownTLVsIsPropagated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L54) | unit/verify | not verified |
-| negative | [`TestSRv6SIDNLRIKeepsItsSIDOutOfTheNodeDescriptor`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_node_descriptor_unique_test.go#L75) | unit/verify | revert, verified |
+| negative | [`TestSRv6SIDNLRIKeepsItsSIDOutOfTheNodeDescriptor`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_node_descriptor_unique_test.go#L75) | unit/verify | mutant, verified |
 | positive | [`TestRFC9552LinkStateNodeDescriptorDuplicateSubTLVIsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L128) | unit/verify | not verified |
-| positive | [`TestNodeDescriptorNeverRepeatsASubTLVType`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_node_descriptor_unique_test.go#L37) | unit/verify | revert, verified |
+| positive | [`TestNodeDescriptorNeverRepeatsASubTLVType`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_node_descriptor_unique_test.go#L37) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.2.1.4-2`](#rfc9552-5.2.1.4-2)
 
@@ -467,9 +467,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. c23:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeDualStackLinkKeepsEveryAddress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L196) | unit/verify | revert, verified |
-| negative | [`TestRFC9552NativeLinkDescriptorComplements`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L101) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeLinkIdentitySelection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L242) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeDualStackLinkKeepsEveryAddress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L196) | unit/verify | mutant, verified |
+| negative | [`TestRFC9552NativeLinkDescriptorComplements`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L101) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeLinkIdentitySelection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L242) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.2.2-2`](#rfc9552-5.2.2-2)
 
@@ -479,8 +479,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. nega
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeLinkIdentitySelection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L243) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeLinkDescriptorComplements`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L97) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeLinkIdentitySelection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L243) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeLinkDescriptorComplements`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L97) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.2.2-3`](#rfc9552-5.2.2-3)
 
@@ -490,8 +490,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. nega
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeLinkIdentitySelection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L244) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeLinkDescriptorComplements`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L98) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeLinkIdentitySelection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L244) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeLinkDescriptorComplements`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L98) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.2.2-4`](#rfc9552-5.2.2-4)
 
@@ -501,8 +501,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9552NativeUnnumberedLinkCarriesLinkIdentifiers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L135) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeLinkIdentitySelection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L245) | unit/verify | revert, verified |
+| positive | [`TestRFC9552NativeUnnumberedLinkCarriesLinkIdentifiers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L135) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeLinkIdentitySelection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L245) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.2.2-5`](#rfc9552-5.2.2-5)
 
@@ -512,9 +512,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeLinkNonDefaultTopology`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L122) | unit/verify | revert, verified |
-| negative | [`TestRFC9552NativeLinkNonDefaultTopologyNotCollapsed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L223) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeLinkNonDefaultTopology`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L120) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeLinkNonDefaultTopology`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L122) | unit/verify | mutant, verified |
+| negative | [`TestRFC9552NativeLinkNonDefaultTopologyNotCollapsed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L223) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeLinkNonDefaultTopology`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L120) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.2.3.1-1`](#rfc9552-5.2.3.1-1)
 
@@ -524,8 +524,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9552NativeOSPFRouteType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L246) | unit/verify | revert, verified |
-| positive | [`TestRFC9552ExtendedPrefixResolvesRouteType`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9552_bgpls_export_route_type_test.go#L17) | unit/verify | revert, verified |
+| positive | [`TestRFC9552NativeOSPFRouteType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L246) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552ExtendedPrefixResolvesRouteType`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9552_bgpls_export_route_type_test.go#L17) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.2.1-1`](#rfc9552-5.2.1-1)
 
@@ -535,9 +535,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9552ISISNodeCarriesBothRouterIDs`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_router_id_test.go#L114) | unit/verify | revert, verified |
-| positive | [`TestRFC9552ISISNodeRouterID`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_router_id_test.go#L49) | unit/verify | revert, verified |
-| positive | [`TestRFC9552OSPFRouterIDsReachExporter`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9552_router_id_test.go#L38) | unit/verify | revert, verified |
+| positive | [`TestRFC9552ISISNodeCarriesBothRouterIDs`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_router_id_test.go#L114) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552ISISNodeRouterID`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_router_id_test.go#L49) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552OSPFRouterIDsReachExporter`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9552_router_id_test.go#L38) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.3.2.1-1`](#rfc9552-5.3.2.1-1)
 
@@ -547,13 +547,13 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552ISISLinkCarriesAllRouterIDs`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_router_id_test.go#L157) | unit/verify | revert, verified |
-| negative | [`TestRFC9552ISISLinkRouterIDs`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_router_id_test.go#L77) | unit/verify | revert, verified |
-| negative | [`TestRFC9552OSPFRouterIDAbsenceReachExporter`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9552_router_id_test.go#L94) | unit/verify | revert, verified |
-| positive | [`TestRFC9552ISISLinkCarriesAllRouterIDs`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_router_id_test.go#L143) | unit/verify | revert, verified |
-| positive | [`TestRFC9552ISISLinkRouterIDs`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_router_id_test.go#L72) | unit/verify | revert, verified |
-| positive | [`TestRFC9552OSPFInterASRouterIDsReachExporter`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9552_router_id_test.go#L164) | unit/verify | revert, verified |
-| positive | [`TestRFC9552OSPFRouterIDsReachExporter`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9552_router_id_test.go#L39) | unit/verify | revert, verified |
+| negative | [`TestRFC9552ISISLinkCarriesAllRouterIDs`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_router_id_test.go#L157) | unit/verify | mutant, verified |
+| negative | [`TestRFC9552ISISLinkRouterIDs`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_router_id_test.go#L77) | unit/verify | mutant, verified |
+| negative | [`TestRFC9552OSPFRouterIDAbsenceReachExporter`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9552_router_id_test.go#L94) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552ISISLinkCarriesAllRouterIDs`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_router_id_test.go#L143) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552ISISLinkRouterIDs`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_router_id_test.go#L72) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552OSPFInterASRouterIDsReachExporter`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9552_router_id_test.go#L164) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552OSPFRouterIDsReachExporter`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9552_router_id_test.go#L39) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.3.2.2-1`](#rfc9552-5.3.2.2-1)
 
@@ -563,8 +563,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. nega
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeIGPMPLSMaskRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L223) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeDefinedFlags`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L200) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeIGPMPLSMaskRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L223) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeDefinedFlags`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L200) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.3.2.3-1`](#rfc9552-5.3.2.3-1)
 
@@ -574,10 +574,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552ISISTEDefaultMetricRebuildNeverCarriesStaleArena`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_bgpls_export_metric_test.go#L132) | unit/verify | revert, verified |
-| negative | [`TestRFC9552ISISTEDefaultMetricSourceNeverInHighOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_bgpls_export_metric_test.go#L113) | unit/verify | revert, verified |
+| negative | [`TestRFC9552ISISTEDefaultMetricRebuildNeverCarriesStaleArena`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_bgpls_export_metric_test.go#L132) | unit/verify | mutant, verified |
+| negative | [`TestRFC9552ISISTEDefaultMetricSourceNeverInHighOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_bgpls_export_metric_test.go#L113) | unit/verify | mutant, verified |
 | positive | [`TestRFC7752TEDefaultMetricZeroPadded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc7752_test.go#L206) | unit/verify | not verified |
-| positive | [`TestRFC9552ISISTEDefaultMetricZeroPaddedHighOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_bgpls_export_metric_test.go#L98) | unit/verify | revert, verified |
+| positive | [`TestRFC9552ISISTEDefaultMetricZeroPaddedHighOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_bgpls_export_metric_test.go#L98) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.5-1`](#rfc9552-5.5-1)
 
@@ -589,9 +589,9 @@ Audit verdict: partial (the tests enforce only the declared tested scope; the wh
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552BGPLSNextHopFramingRejectsInvalidLengths`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_next_hop_test.go#L57) | unit/verify | revert, verified |
-| positive | [`TestRFC9552BGPLSNextHopFramingPositive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_next_hop_test.go#L28) | unit/verify | revert, verified |
-| positive | [`TestRFC7752BGPLSNextHopFollowsRFC4760`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc7752_bgpls_test.go#L25) | unit/verify | revert, verified |
+| negative | [`TestRFC9552BGPLSNextHopFramingRejectsInvalidLengths`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_next_hop_test.go#L57) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552BGPLSNextHopFramingPositive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_next_hop_test.go#L28) | unit/verify | mutant, verified |
+| positive | [`TestRFC7752BGPLSNextHopFollowsRFC4760`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc7752_bgpls_test.go#L25) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.3-1`](#rfc9552-5.3-1)
 
@@ -609,11 +609,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. ls_e
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeReachabilityWithdrawalAndRestoration`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L328) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeReachabilityWithdrawalAndRestoration`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L328) | unit/verify | mutant, verified |
 | negative | [`TestISISBGPLSNativeSPFReachability`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_bgpls_export_test.go#L443) | unit/verify | not verified |
 | negative | [`TestBGPLSNativeSPFPartitionRestoresStaleOrigins`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9552_bgpls_export_test.go#L633) | unit/verify | not verified |
 | negative | [`TestBGPLSNativeSPFUnknownOriginsWaitForComputation`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9552_bgpls_export_test.go#L862) | unit/verify | not verified |
-| positive | [`TestRFC9552NativeReachabilityWithdrawalAndRestoration`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L327) | unit/verify | revert, verified |
+| positive | [`TestRFC9552NativeReachabilityWithdrawalAndRestoration`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L327) | unit/verify | mutant, verified |
 | positive | [`TestISISBGPLSNativeSPFReachability`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_bgpls_export_test.go#L442) | unit/verify | not verified |
 | positive | [`TestBGPLSNativeSPFInterAreaASBROrigin`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9552_bgpls_export_test.go#L738) | unit/verify | not verified |
 | positive | [`TestBGPLSNativeSPFPartitionRestoresStaleOrigins`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9552_bgpls_export_test.go#L631) | unit/verify | not verified |
@@ -627,7 +627,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativePrivateUseWithoutEnterpriseRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L300) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativePrivateUseWithoutEnterpriseRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L300) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.2.3-1`](#rfc9552-5.2.3-1)
 
@@ -637,8 +637,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. nega
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeTopologySeparation`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L86) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeMaskedPrefixUnchanged`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L260) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeTopologySeparation`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L86) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeMaskedPrefixUnchanged`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L260) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.3.2.3-2`](#rfc9552-5.3.2.3-2)
 
@@ -649,9 +649,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9552IGPMetricWidthGrowsInsteadOfTruncating`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L164) | unit/verify | not verified |
-| negative | [`TestRFC9552ISISSmallMetricFlagBitsNeverReachIGPMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_bgpls_export_metric_test.go#L79) | unit/verify | revert, verified |
+| negative | [`TestRFC9552ISISSmallMetricFlagBitsNeverReachIGPMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_bgpls_export_metric_test.go#L79) | unit/verify | mutant, verified |
 | positive | [`TestRFC9552ISISSmallMetricTwoMSBsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L130) | unit/verify | not verified |
-| positive | [`TestRFC9552ISISSmallMetricOriginatedWithTopBitsZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_bgpls_export_metric_test.go#L63) | unit/verify | revert, verified |
+| positive | [`TestRFC9552ISISSmallMetricOriginatedWithTopBitsZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9552_bgpls_export_metric_test.go#L63) | unit/verify | mutant, verified |
 
 ### [`RFC9552-8.2.2-1`](#rfc9552-8.2.2-1)
 
@@ -661,10 +661,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. D2 r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552LinkStateNLRIFramingTwinsAreDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L114) | unit/verify | revert, verified |
-| negative | [`TestRFC9552NLRIFramingErrorsRejected`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_test.go#L101) | unit/verify | revert, verified |
-| positive | [`TestRFC9552LinkStateNLRISemanticErrorsAreNotMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L94) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NLRIContentsNeverMakeItMalformed`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_test.go#L67) | unit/verify | revert, verified |
+| negative | [`TestRFC9552LinkStateNLRIFramingTwinsAreDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L114) | unit/verify | mutant, verified |
+| negative | [`TestRFC9552NLRIFramingErrorsRejected`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_test.go#L101) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552LinkStateNLRISemanticErrorsAreNotMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L94) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NLRIContentsNeverMakeItMalformed`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_test.go#L67) | unit/verify | mutant, verified |
 
 ### [`RFC9552-8.2.2-2`](#rfc9552-8.2.2-2)
 
@@ -674,10 +674,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. D2 r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552AttributeSyntaxStillRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L102) | unit/verify | revert, verified |
-| negative | [`TestRFC9552BGPLSAttributeFramingTwinsAreDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L213) | unit/verify | revert, verified |
+| negative | [`TestRFC9552AttributeSyntaxStillRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L102) | unit/verify | mutant, verified |
+| negative | [`TestRFC9552BGPLSAttributeFramingTwinsAreDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L213) | unit/verify | mutant, verified |
 | positive | [`TestRFC9552UnorderedUnexpectedAttributeTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L56) | unit/verify | not verified |
-| positive | [`TestRFC9552BGPLSAttributeSemanticErrorsAreNotMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L186) | unit/verify | revert, verified |
+| positive | [`TestRFC9552BGPLSAttributeSemanticErrorsAreNotMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L186) | unit/verify | mutant, verified |
 
 ### [`RFC9552-8.2.2-3`](#rfc9552-8.2.2-3)
 
@@ -687,14 +687,14 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. D2 r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552AttributeSyntaxStillRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L103) | unit/verify | revert, verified |
-| negative | [`TestRFC9552BGPLSAttributeFramingTwinsAreDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L214) | unit/verify | revert, verified |
-| negative | [`TestRFC9552LinkStateNLRIFramingTwinsAreDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L115) | unit/verify | revert, verified |
-| negative | [`TestRFC9552NLRIFramingErrorsRejected`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_test.go#L102) | unit/verify | revert, verified |
+| negative | [`TestRFC9552AttributeSyntaxStillRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L103) | unit/verify | mutant, verified |
+| negative | [`TestRFC9552BGPLSAttributeFramingTwinsAreDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L214) | unit/verify | mutant, verified |
+| negative | [`TestRFC9552LinkStateNLRIFramingTwinsAreDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L115) | unit/verify | mutant, verified |
+| negative | [`TestRFC9552NLRIFramingErrorsRejected`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_test.go#L102) | unit/verify | mutant, verified |
 | positive | [`TestRFC9552UnorderedUnexpectedAttributeTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L57) | unit/verify | not verified |
-| positive | [`TestRFC9552BGPLSAttributeSemanticErrorsAreNotMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L187) | unit/verify | revert, verified |
-| positive | [`TestRFC9552LinkStateNLRISemanticErrorsAreNotMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L95) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NLRIContentsNeverMakeItMalformed`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_test.go#L68) | unit/verify | revert, verified |
+| positive | [`TestRFC9552BGPLSAttributeSemanticErrorsAreNotMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L187) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552LinkStateNLRISemanticErrorsAreNotMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_semantic_test.go#L95) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NLRIContentsNeverMakeItMalformed`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_test.go#L68) | unit/verify | mutant, verified |
 
 ### [`RFC9552-8.2.2-4`](#rfc9552-8.2.2-4)
 
@@ -759,8 +759,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeOSPFTopologyBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L112) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeOSPFTopologyBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L111) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeOSPFTopologyBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L112) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeOSPFTopologyBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L111) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.1-7`](#rfc9552-5.1-7)
 
@@ -779,7 +779,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. D2 r
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestNodeDescriptorWriteToMatchesBytes`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_types_descriptor_key_test.go#L156) | unit/verify | mutant, verified |
-| positive | [`TestSameNodeHasOneKeyWhateverTheStorageOrder`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_types_descriptor_key_test.go#L186) | unit/verify | revert, verified |
+| positive | [`TestSameNodeHasOneKeyWhateverTheStorageOrder`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/bgpls/rfc9552_types_descriptor_key_test.go#L186) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.2.1.1-2`](#rfc9552-5.2.1.1-2)
 
@@ -800,7 +800,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. D2 r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeISISTopologyReservedBits`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L273) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeISISTopologyReservedBits`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L273) | unit/verify | mutant, verified |
 | positive | [`TestRFC9552ISISMTIDReservedBitsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_test.go#L227) | unit/verify | not verified |
 
 ### [`RFC9552-8.2.2-9`](#rfc9552-8.2.2-9)
@@ -816,8 +816,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | positive | [`TestRFC9552LinkStateNLRIOutOfOrderTLVsAreDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L165) | unit/verify | not verified |
 | positive | [`TestRFC9552LinkStateNLRITLVOverrunIsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L90) | unit/verify | not verified |
 | positive | [`TestRFC9552LinkStateNodeDescriptorDuplicateSubTLVIsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L127) | unit/verify | not verified |
-| positive | [`TestRFC9552LinkStateRecognizedTLVSubTLVOverrunIsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L249) | unit/verify | revert, verified |
-| positive | [`TestRFC9552LinkStateUnreachLengthOverrunResetsSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L228) | unit/verify | revert, verified |
+| positive | [`TestRFC9552LinkStateRecognizedTLVSubTLVOverrunIsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L249) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552LinkStateUnreachLengthOverrunResetsSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_nlri_test.go#L228) | unit/verify | mutant, verified |
 
 ### [`RFC9552-8.2.2-10`](#rfc9552-8.2.2-10)
 
@@ -828,7 +828,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. D2 r
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9552BGPLSAttributeWellFormedIsKept`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_test.go#L87) | unit/verify | not verified |
-| positive | [`TestRFC7752MalformedTLVNotPreserved`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc7752_test.go#L105) | unit/verify | revert, verified |
+| positive | [`TestRFC7752MalformedTLVNotPreserved`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc7752_test.go#L105) | unit/verify | mutant, verified |
 | positive | [`TestRFC9552BGPLSAttributeTLVOverrunDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_test.go#L120) | unit/verify | not verified |
 | positive | [`TestRFC9552BGPLSAttributeTrailingOctetsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9552_test.go#L161) | unit/verify | not verified |
 
@@ -840,8 +840,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeInstanceIDOverflowRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L286) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeInstanceIDFullWidth`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L277) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeInstanceIDOverflowRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/export_rfc9552_polarity_test.go#L286) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeInstanceIDFullWidth`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L277) | unit/verify | mutant, verified |
 
 ### [`RFC9552-8.2.6-2`](#rfc9552-8.2.6-2)
 
@@ -859,8 +859,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeTopologyReplacement`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L146) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeTopologySeparation`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L83) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeTopologyReplacement`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L146) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeTopologySeparation`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L83) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.2.3-2`](#rfc9552-5.2.3-2)
 
@@ -870,8 +870,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeTopologyReplacement`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L147) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeTopologySeparation`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L84) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeTopologyReplacement`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L147) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeTopologySeparation`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L84) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.3.1.1-1`](#rfc9552-5.3.1.1-1)
 
@@ -881,10 +881,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeReservedFlagsCleared`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L210) | unit/verify | revert, verified |
-| negative | [`TestRFC9552UndefinedNodeBitsDoNotSetDefinedFlags`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go#L128) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeDefinedFlags`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L197) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NodeFlagBitsUndefinedBitsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go#L63) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeReservedFlagsCleared`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L210) | unit/verify | mutant, verified |
+| negative | [`TestRFC9552UndefinedNodeBitsDoNotSetDefinedFlags`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go#L128) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeDefinedFlags`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L197) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NodeFlagBitsUndefinedBitsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go#L63) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.3.1.5-1`](#rfc9552-5.3.1.5-1)
 
@@ -894,8 +894,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. OSPF
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeOpaqueNodeProvenance`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L52) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeOpaqueNodeProvenance`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L51) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeOpaqueNodeProvenance`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L52) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeOpaqueNodeProvenance`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L51) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.3.2.2-3`](#rfc9552-5.3.2.2-3)
 
@@ -905,10 +905,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. D2 r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeReservedFlagsCleared`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L212) | unit/verify | revert, verified |
-| negative | [`TestRFC9552MPLSProtocolMaskReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go#L166) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeDefinedFlags`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L199) | unit/verify | revert, verified |
-| positive | [`TestRFC9552MPLSProtocolMaskDecode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go#L156) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeReservedFlagsCleared`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L212) | unit/verify | mutant, verified |
+| negative | [`TestRFC9552MPLSProtocolMaskReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go#L166) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeDefinedFlags`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L199) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552MPLSProtocolMaskDecode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go#L156) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.3.2.6-1`](#rfc9552-5.3.2.6-1)
 
@@ -918,8 +918,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. OSPF
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeOpaqueOSPFv2LinkProvenance`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L60) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeOpaqueOSPFv2LinkProvenance`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L59) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeOpaqueOSPFv2LinkProvenance`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L60) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeOpaqueOSPFv2LinkProvenance`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L59) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.3.2.6-2`](#rfc9552-5.3.2.6-2)
 
@@ -929,8 +929,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. OSPF
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeOpaqueOSPFv3LinkProvenance`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L68) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeOpaqueOSPFv3LinkProvenance`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L67) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeOpaqueOSPFv3LinkProvenance`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L68) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeOpaqueOSPFv3LinkProvenance`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L67) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.3.3.1-1`](#rfc9552-5.3.3.1-1)
 
@@ -940,10 +940,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. D2 r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeReservedFlagsCleared`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L211) | unit/verify | revert, verified |
-| negative | [`TestRFC9552UndefinedIGPBitsDoNotSetDefinedFlags`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go#L142) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeDefinedFlags`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L198) | unit/verify | revert, verified |
-| positive | [`TestRFC9552IGPFlagsUndefinedBitsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go#L100) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeReservedFlagsCleared`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L211) | unit/verify | mutant, verified |
+| negative | [`TestRFC9552UndefinedIGPBitsDoNotSetDefinedFlags`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go#L142) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeDefinedFlags`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_test.go#L198) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552IGPFlagsUndefinedBitsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9552_attr_flags_test.go#L100) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.3.3.6-1`](#rfc9552-5.3.3.6-1)
 
@@ -953,8 +953,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. OSPF
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeOpaqueOSPFv2PrefixProvenance`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L76) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeOpaqueOSPFv2PrefixProvenance`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L75) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeOpaqueOSPFv2PrefixProvenance`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L76) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeOpaqueOSPFv2PrefixProvenance`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L75) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.3.3.6-2`](#rfc9552-5.3.3.6-2)
 
@@ -964,8 +964,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. OSPF
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9552NativeOpaqueOSPFv3PrefixProvenance`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L84) | unit/verify | revert, verified |
-| positive | [`TestRFC9552NativeOpaqueOSPFv3PrefixProvenance`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L83) | unit/verify | revert, verified |
+| negative | [`TestRFC9552NativeOpaqueOSPFv3PrefixProvenance`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L84) | unit/verify | mutant, verified |
+| positive | [`TestRFC9552NativeOpaqueOSPFv3PrefixProvenance`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9552_export_provenance_test.go#L83) | unit/verify | mutant, verified |
 
 ### [`RFC9552-5.4-2`](#rfc9552-5.4-2)
 

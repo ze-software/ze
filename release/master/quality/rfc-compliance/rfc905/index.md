@@ -209,10 +209,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. B.2:
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC905FaultySenderChecksumRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_arithmetic_test.go#L84) | unit/verify | revert, verified |
-| positive | [`TestRFC905MinusZeroReadAsZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_arithmetic_test.go#L49) | unit/verify | revert, verified |
-| positive | [`TestISISChecksumFixedVector`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_checksum_vectors_test.go#L69) | unit/verify | revert, verified |
-| positive | [`TestISISChecksumModulus`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_checksum_vectors_test.go#L128) | unit/verify | revert, verified |
+| negative | [`TestRFC905FaultySenderChecksumRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_arithmetic_test.go#L84) | unit/verify | mutant, verified |
+| positive | [`TestRFC905MinusZeroReadAsZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_arithmetic_test.go#L49) | unit/verify | mutant, verified |
+| positive | [`TestISISChecksumFixedVector`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_checksum_vectors_test.go#L69) | unit/verify | mutant, verified |
+| positive | [`TestISISChecksumModulus`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_checksum_vectors_test.go#L128) | unit/verify | mutant, verified |
 
 ### [`RFC905-x-2`](#rfc905-x-2)
 
@@ -222,8 +222,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC905FaultySenderChecksumRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_arithmetic_test.go#L85) | unit/verify | revert, verified |
-| positive | [`TestISISChecksumVectors`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_checksum_vectors_test.go#L16) | unit/verify | revert, verified |
+| negative | [`TestRFC905FaultySenderChecksumRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_arithmetic_test.go#L85) | unit/verify | mutant, verified |
+| positive | [`TestISISChecksumVectors`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_checksum_vectors_test.go#L16) | unit/verify | mutant, verified |
 
 ### [`RFC905-x-3`](#rfc905-x-3)
 
@@ -233,14 +233,14 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestISISChecksumRefusesMisplacedXY`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_checksum_test.go#L108) | unit/verify | revert, verified |
-| negative | [`TestFletcherGenerateRefusesMisplacedXY`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/types/rfc_checksum_forms_test.go#L134) | unit/verify | revert, verified |
-| positive | [`TestISISChecksumMatchesClosedForm`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_checksum_test.go#L43) | unit/verify | revert, verified |
+| negative | [`TestISISChecksumRefusesMisplacedXY`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_checksum_test.go#L108) | unit/verify | mutant, verified |
+| negative | [`TestFletcherGenerateRefusesMisplacedXY`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/types/rfc_checksum_forms_test.go#L134) | unit/verify | mutant, verified |
+| positive | [`TestISISChecksumMatchesClosedForm`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_checksum_test.go#L43) | unit/verify | mutant, verified |
 | positive | [`TestISISChecksumFixedVector`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_checksum_vectors_test.go#L68) | unit/verify | not verified |
 | positive | [`TestISISChecksumVectors`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_checksum_vectors_test.go#L17) | unit/verify | not verified |
 | positive | [`TestOSPFLSAChecksum`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/checksum_test.go#L71) | unit/verify | not verified |
 | positive | [`TestFletcherRFC905Vectors`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/types/checksum_test.go#L27) | unit/verify | not verified |
-| positive | [`TestFletcherGenerateMatchesClosedForm`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/types/rfc_checksum_forms_test.go#L68) | unit/verify | revert, verified |
+| positive | [`TestFletcherGenerateMatchesClosedForm`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/types/rfc_checksum_forms_test.go#L68) | unit/verify | mutant, verified |
 
 ### [`RFC905-x-4`](#rfc905-x-4)
 
@@ -251,12 +251,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestISISVerifyRequiresBothSumsZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_checksum_test.go#L69) | unit/verify | mutant, verified |
-| negative | [`TestISISChecksumDetectsCorruption`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_checksum_vectors_test.go#L93) | unit/verify | revert, verified |
+| negative | [`TestISISChecksumDetectsCorruption`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_checksum_vectors_test.go#L93) | unit/verify | mutant, verified |
 | negative | [`TestOSPFLSAChecksumExcludesAge`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/checksum_test.go#L97) | unit/verify | not verified |
 | negative | [`TestFletcherVerifyRequiresBothSumsZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/types/rfc_checksum_forms_test.go#L94) | unit/verify | mutant, verified |
-| positive | [`TestISISVerifyRequiresBothSumsZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_checksum_test.go#L70) | unit/verify | revert, verified |
+| positive | [`TestISISVerifyRequiresBothSumsZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_checksum_test.go#L70) | unit/verify | mutant, verified |
 | positive | [`TestISISChecksumVectors`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_checksum_vectors_test.go#L18) | unit/verify | not verified |
-| positive | [`TestFletcherVerifyRequiresBothSumsZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/types/rfc_checksum_forms_test.go#L95) | unit/verify | revert, verified |
+| positive | [`TestFletcherVerifyRequiresBothSumsZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/types/rfc_checksum_forms_test.go#L95) | unit/verify | mutant, verified |
 
 ### [`RFC905-B.3.1-1`](#rfc905-b.3.1-1)
 
@@ -266,8 +266,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC905SenderThatKeptTheFieldRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_annexb_steps_test.go#L85) | unit/verify | revert, verified |
-| positive | [`TestRFC905GeneratorZeroesTheFieldFirst`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_annexb_steps_test.go#L54) | unit/verify | revert, verified |
+| negative | [`TestRFC905SenderThatKeptTheFieldRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_annexb_steps_test.go#L85) | unit/verify | mutant, verified |
+| positive | [`TestRFC905GeneratorZeroesTheFieldFirst`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_annexb_steps_test.go#L54) | unit/verify | mutant, verified |
 
 ### [`RFC905-B.3.2-1`](#rfc905-b.3.2-1)
 
@@ -277,8 +277,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC905SenderWithSeededSumsRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_annexb_steps_test.go#L138) | unit/verify | revert, verified |
-| positive | [`TestRFC905GeneratorStartsFromZeroSums`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_annexb_steps_test.go#L114) | unit/verify | revert, verified |
+| negative | [`TestRFC905SenderWithSeededSumsRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_annexb_steps_test.go#L138) | unit/verify | mutant, verified |
+| positive | [`TestRFC905GeneratorStartsFromZeroSums`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_annexb_steps_test.go#L114) | unit/verify | mutant, verified |
 
 ### [`RFC905-B.3.5-1`](#rfc905-b.3.5-1)
 
@@ -288,8 +288,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC905LSPWithSwappedXYRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_annexb_steps_test.go#L223) | unit/verify | revert, verified |
-| positive | [`TestRFC905LSPPlacesXAtNAndYAtNPlus1`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_annexb_steps_test.go#L194) | unit/verify | revert, verified |
+| negative | [`TestRFC905LSPWithSwappedXYRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_annexb_steps_test.go#L223) | unit/verify | mutant, verified |
+| positive | [`TestRFC905LSPPlacesXAtNAndYAtNPlus1`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_annexb_steps_test.go#L194) | unit/verify | mutant, verified |
 
 ### [`RFC905-B.4.2-1`](#rfc905-b.4.2-1)
 
@@ -299,8 +299,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC905VerifierReadsTheFirstAndLastOctet`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_annexb_steps_test.go#L286) | unit/verify | revert, verified |
-| positive | [`TestRFC905VerifierAcceptsEveryPlacement`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_annexb_steps_test.go#L259) | unit/verify | revert, verified |
+| negative | [`TestRFC905VerifierReadsTheFirstAndLastOctet`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_annexb_steps_test.go#L286) | unit/verify | mutant, verified |
+| positive | [`TestRFC905VerifierAcceptsEveryPlacement`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc905_annexb_steps_test.go#L259) | unit/verify | mutant, verified |
 
 ### [`RFC905-13.2.3.1-1`](#rfc905-13.2.3.1-1)
 

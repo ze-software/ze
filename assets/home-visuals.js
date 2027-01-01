@@ -46,8 +46,9 @@ const GAP=4,HEAD=25,OPEN_MS=380;
 const box=area.querySelector(".vis-map"),canvas=box.querySelector("canvas"),cx=canvas.getContext("2d");
 const path=area.querySelector(".vis-path");
 const bytes=n=>n>=1e6?(n/1e6).toFixed(1)+" MB":n>=1e3?Math.round(n/1e3)+" KB":n+" bytes";
+const libraryAreas=new Set(Array.isArray(file.libraries)?file.libraries:file.libraries?[file.libraries]:[]);
 const top=(function read(raw,up){
-const n={name:raw.name,up,kids:null,size:raw.size||0,library:raw.name===file.libraries||!!(up&&up.library),lit:0};
+const n={name:raw.name,up,kids:null,size:raw.size||0,library:Boolean((up&&!up.up&&libraryAreas.has(raw.name))||(up&&up.library)),lit:0};
 if(raw.parts){
 n.kids=raw.parts.map(part=>read(part,n));
 n.size=n.kids.reduce((sum,kid)=>sum+kid.size,n.size);
@@ -175,7 +176,7 @@ hover=n;
 paint();
 if(!n){note(at===top?"":at.name+", "+bytes(at.size)+".");return;}
 const share=n.size/at.size*100,shown=share<0.1?"Less than 0.1":share.toFixed(share<10?1:0);
-note(n.name+", "+bytes(n.size)+". "+shown+"% of "+(at===top?"the binary":at.name)+".");
+note(n.name+", "+bytes(n.size)+". "+shown+"% of "+(at===top?"compiled code":at.name)+".");
 }
 function trail(){
 path.textContent="";

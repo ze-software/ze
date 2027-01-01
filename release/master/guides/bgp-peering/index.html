@@ -504,7 +504,12 @@ configuration gives it to none, that listener cannot open:</p>
 <li>At startup, BGP does not start.</li>
 <li>A commit that adds the peer is refused.</li>
 </ul>
-<p>The error starts with <code>cannot listen on 192.0.2.1:179 for bgp peer edge1</code>. A peer that
+<p>The error starts with <code>cannot listen on 192.0.2.1:179 for bgp peer edge1</code>. It lists the
+addresses that the router has, with their interfaces. When exactly one of them is in the
+network of the peer's <code>remote ip</code>, the last line is the command to type, for example
+<code>fix: set bgp peer edge1 connection local ip 192.0.2.7</code>. Otherwise you choose the
+address: check with <code>show interface</code>.</p>
+<p>A peer that
 already runs and then loses its address waits, whatever <code>accept</code> says.</p>
 <p><code>show bgp peer | limit name edge1</code> gives these fields for a peer that waits:</p>
 <table>
@@ -1119,7 +1124,7 @@ Then <a href="../quickstart/#stop-and-keep-or-remove-the-lab">stop both daemons<
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

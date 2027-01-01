@@ -14,8 +14,7 @@ the operator chooses one via the `backend` leaf.
 | `kernel` | Linux | yes | vishvananda/netlink traffic-control calls (HTB, HFSC, FQ, TBF, netem, ...) |
 | `vpp` | Linux with VPP | no | GoVPP binary API (policers, classify tables and their sessions) |
 
-The VPP backend works but is not supported in the first release. Ze loads VPP's
-policer plugin for it, so the commit that selects `backend vpp` can restart a
+Ze loads VPP's policer plugin for the VPP backend, so the commit that selects `backend vpp` can restart a
 VPP that Ze started, and VPP forwards nothing until it is ready again
 ([VPP guide](../vpp/index.md#plugins-loaded-for-the-firewall-and-tunnels)).
 <!-- source: internal/plugins/traffic/vpp/register_startup.go -- policerPluginRequired -->
@@ -308,10 +307,6 @@ ze traffic control show interface eth0       # Offline human-readable QoS + stat
 
 ## VPP Backend: Compatibility Matrix
 
-VPP works, but it is not supported in the first release, which supports only
-the `kernel` backend. This section and the next describe the VPP backend for
-those who try it.
-
 When you run `commit now` in the configuration editor, the traffic plugin
 checks the candidate before the daemon applies it. The VPP backend rejects
 unsupported qdiscs and filters and names the incompatible setting.
@@ -438,7 +433,7 @@ default and range.
 | Symptom | Likely cause | Resolution |
 |--------|-------------|------------|
 | Commit fails with `<type>: not supported by backend vpp` | Config uses a qdisc/filter rejected by the vpp backend | Change the qdisc/filter to one from the accepted list, or switch to `backend kernel` |
-| `ze show doctor` reports `doctor-traffic-pending` | VPP daemon is not connected yet; Ze recorded the configuration and will apply it when VPP connects | Check the VPP findings in `ze show doctor` and start the VPP service if using `vpp external true` |
+| `ze show doctor` reports `doctor-traffic-pending` | VPP daemon is not connected yet; Ze recorded the configuration and will apply it when VPP connects | Check the VPP findings in `ze show doctor` and verify Ze can start VPP (`sudo ze install systemd` on systemd hosts, or `CAP_NET_ADMIN`/`CAP_NET_RAW` for direct exec) |
 | Commit fails with `interface "<name>" not present in vpp` | Interface declared in traffic-control config is unknown to VPP | Create the interface in VPP first (via the `interface` component or manually), then retry |
 | Commit fails with `interface <name> already has a policer classify table that is not traffic control's` | A firewall `limit-rate` term, or another program, holds the table VPP keeps for the interface | Delete the `match` of the classes of that interface or the `limit-rate` terms of the firewall. When another program holds the table, remove it there |
 | Commit fails with `remove the previous classes:` and an error from VPP | VPP refused to unbind or delete a policer or classify table of a class the commit removes | The previous config still runs, or the `Rollback` line of the answer says what Ze did to put it back. Correct what the VPP error names, then commit again |

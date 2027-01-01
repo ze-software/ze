@@ -1,6 +1,6 @@
 # `show fleet device inventory`
 
-Show one managed device\'s reported inventory \(use \| limit name \<name\>\)\.
+List the inventory each managed device reported to this hub\.
 
 Vendor map last reviewed 21 December 2026.
 
@@ -13,17 +13,17 @@ Vendor map last reviewed 21 December 2026.
 - Backends: any backend
 - Task support: optional: the MCP call is synchronous, which is the default
 - Subcommands: none: this command takes no subcommand
-- Answer shape: doc
+- Answer shape: tab
 - Address fields: none
-- Column order: name\, connected\, reported\, status\, received\-at\, collected\-at\, software\-version\, model\, serial\, cpu\, nic\, memory\, storage\, dmi
-- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
+- Column order: name\, connected\, reported\, status\, received\-at\, collected\-at\, software\-version\, model\, serial\, cpu\, nic\, memory\, storage\, dmi\, removed
+- Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, on its rows: none
 - Pipes, while streaming: log
 - Pipes, local process only: save
 - Command pipes: `limit name <value>`: Select one managed device by name
 - Pipe aliases: none
 
-Show one managed device\'s latest reported hardware and software inventory\, or report that none has been received\. Narrow to a device with \| limit name \<name\>\.
+List the latest hardware and software inventory that each managed device reported\, one row for each device you may read\, with status not\-reported when the hub received none\. A device the hub only remembers is marked removed\. Narrow to one device with \| limit name \<name\>\.
 
 ## Arguments
 

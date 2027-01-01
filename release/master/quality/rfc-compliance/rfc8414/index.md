@@ -227,10 +227,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Ever
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestFetchASMetadata_MissingIssuer`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_as_metadata_test.go#L87) | unit/verify | revert, verified |
-| negative | [`TestRFC8414IssuerIsHTTPSWithoutQueryOrFragment`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L423) | unit/verify | revert, verified |
-| positive | [`TestFetchASMetadata_Success`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_as_metadata_test.go#L67) | unit/verify | revert, verified |
-| positive | [`TestRFC8414IssuerIsHTTPSWithoutQueryOrFragment`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L422) | unit/verify | revert, verified |
+| negative | [`TestFetchASMetadata_MissingIssuer`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_as_metadata_test.go#L87) | unit/verify | mutant, verified |
+| negative | [`TestRFC8414IssuerIsHTTPSWithoutQueryOrFragment`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L423) | unit/verify | mutant, verified |
+| positive | [`TestFetchASMetadata_Success`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_as_metadata_test.go#L67) | unit/verify | mutant, verified |
+| positive | [`TestRFC8414IssuerIsHTTPSWithoutQueryOrFragment`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L422) | unit/verify | mutant, verified |
 
 ### [`RFC8414-3-1`](#rfc8414-3-1)
 
@@ -413,7 +413,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8414MetadataRequestUsesNoOtherVerbOrPath`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L103) | unit/verify | revert, verified |
+| negative | [`TestRFC8414MetadataRequestUsesNoOtherVerbOrPath`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L103) | unit/verify | mutant, verified |
 | positive | [`TestRFC8414MetadataRequestIsGETAtWellKnownPath`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L74) | unit/verify | mutant, verified |
 
 ### [`RFC8414-3.1-2`](#rfc8414-3.1-2)
@@ -424,8 +424,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8414MetadataPathNeverAppendedToIssuerPath`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L152) | unit/verify | revert, verified |
-| positive | [`TestRFC8414MetadataPathInsertedBeforeIssuerPath`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L129) | unit/verify | revert, verified |
+| negative | [`TestRFC8414MetadataPathNeverAppendedToIssuerPath`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L152) | unit/verify | mutant, verified |
+| positive | [`TestRFC8414MetadataPathInsertedBeforeIssuerPath`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L129) | unit/verify | mutant, verified |
 
 ### [`RFC8414-3.2-1`](#rfc8414-3.2-1)
 
@@ -454,10 +454,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Row 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8414IssuerCompareNotOnJSONText`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_jwt_test.go#L99) | unit/verify | revert, verified |
-| negative | [`TestRFC8414MetadataIssuerUnescapedBeforeCompare`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L475) | unit/verify | revert, verified |
-| positive | [`TestRFC8414IssuerCompareUnescapesJSON`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_jwt_test.go#L75) | unit/verify | revert, verified |
-| positive | [`TestRFC8414MetadataIssuerUnescapedBeforeCompare`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L474) | unit/verify | revert, verified |
+| negative | [`TestRFC8414IssuerCompareNotOnJSONText`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_jwt_test.go#L99) | unit/verify | mutant, verified |
+| negative | [`TestRFC8414MetadataIssuerUnescapedBeforeCompare`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L475) | unit/verify | mutant, verified |
+| positive | [`TestRFC8414IssuerCompareUnescapesJSON`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_jwt_test.go#L75) | unit/verify | mutant, verified |
+| positive | [`TestRFC8414MetadataIssuerUnescapedBeforeCompare`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L474) | unit/verify | mutant, verified |
 
 ### [`RFC8414-4-2`](#rfc8414-4-2)
 
@@ -467,9 +467,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8414IssuerCompareNoNormalizationRejects`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_jwt_test.go#L130) | unit/verify | revert, verified |
+| negative | [`TestRFC8414IssuerCompareNoNormalizationRejects`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_jwt_test.go#L130) | unit/verify | mutant, verified |
 | negative | [`TestRFC8414MetadataIssuerIdentity`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L382) | unit/verify | not verified |
-| positive | [`TestRFC8414IssuerCompareNoNormalizationAccepts`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_jwt_test.go#L120) | unit/verify | revert, verified |
+| positive | [`TestRFC8414IssuerCompareNoNormalizationAccepts`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_jwt_test.go#L120) | unit/verify | mutant, verified |
 | positive | [`TestRFC8414MetadataIssuerIdentity`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L381) | unit/verify | not verified |
 
 ### [`RFC8414-4-3`](#rfc8414-4-3)
@@ -480,9 +480,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8414IssuerCompareCodePointsDiffer`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_jwt_test.go#L154) | unit/verify | revert, verified |
+| negative | [`TestRFC8414IssuerCompareCodePointsDiffer`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_jwt_test.go#L154) | unit/verify | mutant, verified |
 | negative | [`TestRFC8414MetadataIssuerIdentity`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L384) | unit/verify | not verified |
-| positive | [`TestRFC8414IssuerCompareCodePointsEqual`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_jwt_test.go#L145) | unit/verify | revert, verified |
+| positive | [`TestRFC8414IssuerCompareCodePointsEqual`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_jwt_test.go#L145) | unit/verify | mutant, verified |
 | positive | [`TestRFC8414MetadataIssuerIdentity`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L383) | unit/verify | not verified |
 
 ### [`RFC8414-6.1-1`](#rfc8414-6.1-1)
@@ -493,8 +493,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8414MetadataFetchNeverDowngradesToCleartext`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L205) | unit/verify | revert, verified |
-| positive | [`TestRFC8414MetadataFetchOverTLS`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L181) | unit/verify | revert, verified |
+| negative | [`TestRFC8414MetadataFetchNeverDowngradesToCleartext`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L205) | unit/verify | mutant, verified |
+| positive | [`TestRFC8414MetadataFetchOverTLS`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L181) | unit/verify | mutant, verified |
 
 ### [`RFC8414-6.1-2`](#rfc8414-6.1-2)
 
@@ -512,8 +512,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8414MetadataFetchRefusesUntrustedCertificate`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L245) | unit/verify | revert, verified |
-| positive | [`TestRFC8414MetadataFetchAcceptsTrustedCertificate`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L227) | unit/verify | revert, verified |
+| negative | [`TestRFC8414MetadataFetchRefusesUntrustedCertificate`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L245) | unit/verify | mutant, verified |
+| positive | [`TestRFC8414MetadataFetchAcceptsTrustedCertificate`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L227) | unit/verify | mutant, verified |
 
 ### [`RFC8414-6.1-4`](#rfc8414-6.1-4)
 
@@ -523,8 +523,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. §6.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8414MetadataFetchUsesConfidentialIntegritySuite`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L501) | unit/verify | revert, verified |
-| positive | [`TestRFC8414MetadataFetchUsesConfidentialIntegritySuite`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L500) | unit/verify | revert, verified |
+| negative | [`TestRFC8414MetadataFetchUsesConfidentialIntegritySuite`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L501) | unit/verify | mutant, verified |
+| positive | [`TestRFC8414MetadataFetchUsesConfidentialIntegritySuite`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc8414_metadata_request_test.go#L500) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 0 | of 11 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 11 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 11 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 2 | 2 of 9 tests linked to requirements, 7 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
+| Tests shown to detect a fault | 0 | 0 of 9 tests linked to requirements, 7 with no fault record, 2 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
 
 ### Negative
 
@@ -93,9 +93,9 @@ Included in automatic checks: Generic Packet Tunneling in IPv6. Ze fills the tun
 
 **Area:** IPv6 tunnels (ip6tnl, ipip6)
 
-**Test verification:** 8 of 11 MUST proven
+**Test verification:** 7 of 11 MUST proven
 
-**Evidence:** unit 1, os 7
+**Evidence:** os 7
 
 **Unmet:** RFC2473-7.1-1, RFC2473-7.1-2, RFC2473-7.1-4
 
@@ -119,8 +119,8 @@ Included in automatic checks: Generic Packet Tunneling in IPv6. Ze fills the tun
 
 ## Figures
 
-- **MUST bar**: Ze verified 1, OS verified 7, Not built 3
-- **Overview bar**: Ze MUST verified 1, OS verified 7, Not assessed 10, Not built 3
+- **MUST bar**: OS verified 7, Tests awaiting verification 1, Not built 3
+- **Overview bar**: OS verified 7, Tests awaiting verification 1, Not assessed 10, Not built 3
 
 | Figure | Rows |
 |---|---|
@@ -129,9 +129,9 @@ Included in automatic checks: Generic Packet Tunneling in IPv6. Ze fills the tun
 | Mandatory requirements complete | not complete |
 | MUST rows | 11 |
 | MUST rows kept (the MUST bar) | 11 |
-| Ze verified | 1 |
+| Ze verified | 0 |
 | OS verified | 7 |
-| Tests awaiting verification | 0 |
+| Tests awaiting verification | 1 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -213,8 +213,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2473EncapLimitFromThePacketNotTheConfiguredLimit`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/tunnel_rfc_integration_linux_test.go#L224) | unit/verify | revert, verified |
-| positive | [`TestRFC2473EncapLimitDecrementedIntoTheOuterHeader`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/tunnel_rfc_integration_linux_test.go#L189) | unit/verify | revert, verified |
+| negative | [`TestRFC2473EncapLimitFromThePacketNotTheConfiguredLimit`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/tunnel_rfc_integration_linux_test.go#L224) | unit/verify | no-break without a fault test (kernel-producer), so fault detection has not been verified, verified |
+| positive | [`TestRFC2473EncapLimitDecrementedIntoTheOuterHeader`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/tunnel_rfc_integration_linux_test.go#L189) | unit/verify | no-break without a fault test (kernel-producer), so fault detection has not been verified, verified |
 
 ### [`RFC2473-4.1.1-3`](#rfc2473-4.1.1-3)
 

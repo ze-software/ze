@@ -64,9 +64,9 @@
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
 <div><dt>Answer shape</dt><dd>doc</dd></div>
-<div><dt>Column order</dt><dd>configured, holding, released, reason, expected-peers, peers-held, peers-converged, max-delay-seconds, establish-wait-seconds</dd></div>
+<div><dt>Column order</dt><dd>configured, holding, released, reason, expected-peers, peers-held, peers-converged, max-delay-seconds, max-delay-default, establish-wait-seconds</dd></div>
 </dl>
-<h3>Description</h3><p>The command takes no argument, because the hold belongs to the speaker and not to a<br>peer. configured says an operator set bgp update-delay max-delay. holding says this speaker is withholding its<br>first advertisement right now, and released says the hold has ended. reason names the condition that ended it:<br>converged, establish-wait or max-delay. expected-peers, peers-held and peers-converged say what the hold is<br>still waiting for, so you can name the neighbor that has not finished. Read this command when a speaker has come<br>up and advertised nothing: it separates a hold that is working from a daemon that is wedged.</p>
+<h3>Description</h3><p>The command takes no argument, because the hold belongs to a network instance and<br>not to a peer. This is the hold of the default instance, and show network instance NAME bgp update-delay answers the<br>one of NAME. configured says an operator set bgp update-delay max-delay. max-delay-default says the hold runs with the<br>default bound of 120 seconds, because BGP restarted, a peer has graceful restart and no max-delay is set. holding says<br>this instance is withholding its first advertisement right now, and released says the hold has ended. reason names the condition that ended it:<br>converged, establish-wait, max-delay, or selection-not-reported when no plugin said in time that the routes are<br>selected. While every expected peer has converged and holding is still true, Ze waits for that selection. establish-wait-seconds is 0 when establish-wait cannot end the hold, as after a<br>restart with graceful restart. expected-peers, peers-held and peers-converged say what the hold is<br>still waiting for, so you can name the neighbor that has not finished. Read this command when a speaker has come<br>up and advertised nothing: it separates a hold that is working from a daemon that is wedged.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </details>
@@ -133,7 +133,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:41 UTC</span>
+                    <span class="footer-published">Published 28 December 2026 00:22 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

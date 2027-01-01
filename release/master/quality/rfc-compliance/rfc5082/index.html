@@ -544,12 +544,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/network/rfc5082_ttl_gtsm_linux_test.go#L59" title="internal/core/network/rfc5082_ttl_gtsm_linux_test.go" target="_blank" rel="noopener"><code>TestGTSMDialerWithoutOutTTLLeavesTheDefault</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/network/rfc5082_ttl_gtsm_linux_test.go#L40" title="internal/core/network/rfc5082_ttl_gtsm_linux_test.go" target="_blank" rel="noopener"><code>TestGTSMDialerSetsOutgoingTTLTo255</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -564,17 +564,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/gtsm/rfc5082_gtsm_linux_test.go#L253" title="internal/component/gtsm/rfc5082_gtsm_linux_test.go" target="_blank" rel="noopener"><code>TestGTSMDeliversAQuotedICMPErrorAtTTL255</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/gtsm/rfc5082_gtsm_linux_test.go#L98" title="internal/component/gtsm/rfc5082_gtsm_linux_test.go" target="_blank" rel="noopener"><code>TestGTSMTransmittedICMPErrorWithoutTheRouteMetricIsNot255</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/gtsm/rfc5082_gtsm_linux_test.go#L146" title="internal/component/gtsm/rfc5082_gtsm_linux_test.go" target="_blank" rel="noopener"><code>TestGTSMTransmittedICMPv6ErrorWithoutTheRouteMetricIsNot255</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/gtsm/rfc5082_gtsm_linux_test.go#L387" title="internal/component/gtsm/rfc5082_gtsm_linux_test.go" target="_blank" rel="noopener"><code>TestGTSMWithoutMinHopCountDeliversTheSameICMPv6Error</code></a></td>
@@ -584,12 +584,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/gtsm/rfc5082_gtsm_linux_test.go#L210" title="internal/component/gtsm/rfc5082_gtsm_linux_test.go" target="_blank" rel="noopener"><code>TestGTSMDropsADangerousQuotedICMPError</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/gtsm/rfc5082_gtsm_linux_test.go#L358" title="internal/component/gtsm/rfc5082_gtsm_linux_test.go" target="_blank" rel="noopener"><code>TestGTSMMinHopCountDropsALowHopLimitICMPv6Error</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/gtsm/rfc5082_gtsm_linux_test.go#L73" title="internal/component/gtsm/rfc5082_gtsm_linux_test.go" target="_blank" rel="noopener"><code>TestGTSMTransmittedICMPErrorCarriesTTL255</code></a></td>
@@ -614,14 +614,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/network/rfc5082_ttl_gtsm_egress_integration_linux_test.go#L36" title="internal/core/network/rfc5082_ttl_gtsm_egress_integration_linux_test.go" target="_blank" rel="noopener"><code>TestGTSMConfiguredEgressDoesNotDecrement</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc5082-3-4"><code>RFC5082-3-4</code></a></h3>
 <p>+ MUST NOT drop (as part of GTSM processing) packets classified as Trusted or Unknown. (§3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/core/network/rfc5082_ttl_gtsm_linux_test.go::TestGTSMFloorDeliversATrustedPacket, internal/core/network/rfc5082_ttl_gtsm_linux_test.go::TestGTSMNoFloorDeliversAnUnknownPacket moved. Re-judged 2026-10-30 by an independent auditor after the userns conversion. The unit&#39;s only change since the last verdict is userns.Enter(t) as its first statement (the child re-runs the whole body in its own user, network and mount namespace; a child failure or skip propagates to the parent, and a child that ran nothing fails it) plus removal of EPERM/EACCES skips, so a refused privilege now fails instead of skipping. Assertions are byte-identical. Section 3: &#39;MUST NOT drop (as part of GTSM processing) packets classified as Trusted or Unknown.&#39; Re-read the four changed units. TestGTSMDeliversAnICMPErrorNoSessionClaims: Unknown ICMPv4 errors at TTL 1 (other port, other host, quoted header with options spelling port 179) must raise InType3 by one and match no term. TestGTSMListenerUnknownNotDropped: SYNs at TTL/hop limit 1 from a non-GTSM peer, an unconfigured address, the GTSM peer to another port, and an IPv6 non-GTSM host must each get a SYN-ACK with no term matched. TestGTSMListenerSYNAtFloorAccepted and its IPv6 twin: a SYN at the 255 floor gets a SYN-ACK, the injected ACK yields an accepted connection from the peer, and no term counter moved. Socket-floor units in rfc5082_ttl_gtsm_linux_test.go are unchanged. Residuals as before: only floor 255 is driven at the listener; listenerAtFloorProof does not itself read that the listen rule is installed.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-30 by an independent auditor after the userns conversion. The unit&#39;s only change since the last verdict is userns.Enter(t) as its first statement (the child re-runs the whole body in its own user, network and mount namespace; a child failure or skip propagates to the parent, and a child that ran nothing fails it) plus removal of EPERM/EACCES skips, so a refused privilege now fails instead of skipping. Assertions are byte-identical. Section 3: &#39;MUST NOT drop (as part of GTSM processing) packets classified as Trusted or Unknown.&#39; Re-read the four changed units. TestGTSMDeliversAnICMPErrorNoSessionClaims: Unknown ICMPv4 errors at TTL 1 (other port, other host, quoted header with options spelling port 179) must raise InType3 by one and match no term. TestGTSMListenerUnknownNotDropped: SYNs at TTL/hop limit 1 from a non-GTSM peer, an unconfigured address, the GTSM peer to another port, and an IPv6 non-GTSM host must each get a SYN-ACK with no term matched. TestGTSMListenerSYNAtFloorAccepted and its IPv6 twin: a SYN at the 255 floor gets a SYN-ACK, the injected ACK yields an accepted connection from the peer, and no term counter moved. Socket-floor units in rfc5082_ttl_gtsm_linux_test.go are unchanged. Residuals as before: only floor 255 is driven at the listener; listenerAtFloorProof does not itself read that the listen rule is installed.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -629,12 +629,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/network/rfc5082_ttl_gtsm_linux_test.go#L156" title="internal/core/network/rfc5082_ttl_gtsm_linux_test.go" target="_blank" rel="noopener"><code>TestGTSMNoFloorDeliversAnUnknownPacket</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/gtsm/rfc5082_gtsm_linux_test.go#L301" title="internal/component/gtsm/rfc5082_gtsm_linux_test.go" target="_blank" rel="noopener"><code>TestGTSMDeliversAnICMPErrorNoSessionClaims</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/gtsm/rfc5082_listener_integration_linux_test.go#L125" title="internal/component/gtsm/rfc5082_listener_integration_linux_test.go" target="_blank" rel="noopener"><code>TestGTSMListenerSYNAtFloorAccepted</code></a></td>
@@ -921,7 +921,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 29 December 2026 18:32 UTC</span>
                 </div>
             </div>
         </footer>

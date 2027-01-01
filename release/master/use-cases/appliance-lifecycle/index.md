@@ -108,7 +108,7 @@ show doctor
 show config running
 ```
 
-5. Install the tested image permanently. There is no command that promotes the tested slot in place: you push the same image again without `--testboot`. The device refuses a signature it has already accepted, so sign the image again first. Reboot the appliance before the push, so that the previous image stays in the other slot:
+5. Install the tested image permanently. There is no command that promotes the tested slot in place: you push the same image again without `--testboot`. The device refuses a signature it has already accepted, so sign the image again first. Reboot the appliance before the push. During the test boot it runs from the slot that the push writes, so it refuses every update until it reboots:
 
 ```bash
 ssh -p 2222 exa@10.12.104.10 "request reboot"
@@ -119,6 +119,7 @@ ssh -p 2222 exa@10.12.104.10 "request reboot"
 Use the file name of the image you tested, and wait for the appliance to answer again before the push. If you skip this step, the next reboot returns to the previous image.
 <!-- source: internal/appliance/cmd_sign.go -- runSignImage -->
 <!-- source: internal/appliance/statement.go -- writeImageStatement -->
+<!-- source: third_party/gokrazy/patches/signed-update.patch -- targetSlotRefusal, runsFromPartition -->
 
 ## Safe live config changes (`commit confirmed`)
 

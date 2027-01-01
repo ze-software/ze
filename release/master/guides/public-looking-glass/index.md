@@ -43,6 +43,7 @@ set environment looking-glass server public ip 0.0.0.0
 set environment looking-glass server public port 8443
 set environment looking-glass server public tls false
 
+set environment ssh enabled true
 set environment ssh server main ip 127.0.0.1
 set environment ssh server main port 2222
 

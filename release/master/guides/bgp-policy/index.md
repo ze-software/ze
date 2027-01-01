@@ -23,7 +23,7 @@ Open a **new terminal** in the repository root for the r1 editor.
 ```bash
 ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2221 --user lab
 ```
-<!-- source: internal/component/cli/client/main.go -- runInteractiveSession -->
+<!-- source: internal/component/cli/client/main.go -- runInteractiveCLI, runLocalInteractiveSession -->
 
 At the Ze prompt, enter `configure`. Add a rule that denies exactly
 `198.51.100.0/24`, the prefix that r2 advertises.
@@ -268,10 +268,14 @@ withdraws nor resends local/API/static/default/plugin origins.
 When the local disposition also changes, rejection withdraws the session's
 recorded advertisements and acceptance regenerates configured static, default
 and plugin routes. An API original retained by an opted-in selecting provider
-keeps its receipt. A direct one-shot API producer must announce again if
-rejection removed its output, because sent state retains no original input.
+keeps its receipt. Ze also keeps the record of a route that an API program sent
+directly to the neighbor. A policy that rejects it withdraws it from the neighbor,
+and a reload that makes the policy accept it offers it again, so the program does
+not have to announce it twice. The record ends when the program withdraws the route,
+or when it stops, unless Ze is configured to keep its routes on exit.
 Removing the last explicit export policy rejects on EBGP. Routes removed in
 the same reload are still withdrawn.
+<!-- source: internal/component/bgp/reactor/origin_direct.go -- offerWithheldOrigins -->
 <!-- source: internal/component/bgp/reactor/policy_reload.go -- reconcileExportFinalKinds -->
 <!-- source: internal/component/bgp/reactor/origin_grants.go -- replayPeerOrigins -->
 
@@ -294,11 +298,18 @@ families plus FlowSpec), and non-selected local `bgp-rib` `ribOut` entries.
 Import-policy edits — including editing a `policy address-group` referenced by
 an import `prefix-list` or `statement` — still apply only to routes received on
 the next UPDATE after the reload, leaving earlier import decisions intact until
-then. Rolled-back reloads send no UPDATEs or withdrawals, and unaffected peers
-stay silent.
+then. When a reload is rolled back, these edits send no UPDATEs or withdrawals.
+Unaffected peers stay silent.
+
+A route server or route reflector client can still get routes after a rollback,
+when the same reload changed two things: it set `final deny` in the export policy
+of the client, and it changed the import policy of another neighbor. The
+rollback accepts routes for the client again, and sends it the stored ones. If
+the import policy of that neighbor is not restored yet, its routes are left out
+at first. Ze sends them when the rollback has ended.
 <!-- source: internal/component/bgp/reactor/policy_reload.go -- reconcileExportFinalKinds, replayNonSelectedRoutes, policyReplayOwner -->
 <!-- source: internal/component/bgp/reactor/policy_final_kinds.go -- exportFinalDisposition, reconcileSelectedExport -->
-<!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- runExportReconcileWorker, reconcilePeerExportPolicy, CompleteExportReconcileTx -->
+<!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- runExportReconcileWorker, reconcilePeerExportPolicy, oweExportReconcile, CompleteExportReconcileTx -->
 <!-- source: internal/component/bgp/reactor/reactor_filter_events.go -- onFilterDefinitionChanged -->
 <!-- source: internal/component/bgp/reactor/origin_grants.go -- replayPeerOrigins -->
 
@@ -437,8 +448,10 @@ optional `set`/`del`/`increment`/`decrement` edits and a mandatory `action`:
 
 - `accept`: apply the rule's edits and accept immediately across the chain. On
   export, trailing auto-appended `next-hop:auto`, RFC 4271 Section 5 attribute
-  rules, RFC 1997 well-known community suppression, RFC 9494 `llgr-egress` final
-  judges, and RFC 8893 post-policy RPKI validation still run after acceptance.
+  rules, RFC 9494 `llgr-egress` final judges, and RFC 8893 post-policy RPKI
+  validation still run after acceptance. The
+  [well-known communities](#well-known-communities-rfc-1997) are judged before
+  the export policy, so accepting a route here does not advertise one they hold back.
 - `deny`: drop the route immediately across the chain.
 - `next`: apply the rule's edits (making them visible to later rules in the
   same statement through the route overlay) and step to the next rule, or into
@@ -696,19 +709,35 @@ closed and emits no withdrawal, sparing whatever route holds the prefix
 <!-- source: internal/component/bgp/reactor/policy_reload_reconcile.go -- runExportReconcileWorker, reconcilePeerExportPolicy -->
 <!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- staleChainForBatch, evaluateStaleForwardWholeChain -->
 
-When `bgp-gr` runs, its required `llgr-egress` member answers again on a route
-RFC 9494 Section 4.3 binds, one Ze advertised the LLGR Capability for or attached
-LLGR_STALE to: it runs over a body the export chain rewrote, and puts the community
-back if a member took it off. That holds against an ordinary member. A plugin filter
-that declares `judges-final` runs in the same pass, and one behind `llgr-egress` can
-take the community off again. A route from a neighbor Ze sent no capability
-to is not bound, so an export member may remove the 65535:6 such a neighbor sent. An
-import member runs ahead of it and can still take the community off first.
+No filter takes LLGR_STALE (65535:6) off a route that carries it, whichever
+neighbor sent the route: "The LLGR_STALE community MUST NOT be removed when the
+route is further advertised" (RFC 9494 Section 4.3). A `community` strip, a
+`community-remove`, a `send-community` setting and a filter that sets the whole
+list each apply to the other communities and leave this one. A plugin filter that
+answers a whole UPDATE without it gets it put back, on import and on export. The
+configuration is accepted, with no warning.
+
+The required `llgr-egress` member of `bgp-gr` also answers again over a body the
+export chain rewrote, on each route Ze holds as long-lived stale. A plugin filter
+that declares `judges-final` runs in the same pass, and one behind `llgr-egress`
+can still undo the LOCAL_PREF 0 that member set. On a live forward nothing takes
+off its NO_EXPORT, which Ze attaches when it builds the UPDATE: no later filter,
+and no `send-community` setting. When Ze sends a stale route again, no
+`send-community` setting removes it, but such a filter behind it still can.
+
+`llgr-egress` asks for that NO_EXPORT with the set `attach-no-export`. Only a
+filter of `bgp-gr` may use it. A route on which another plugin's filter sets it
+is decided by that filter's `on-error`, and the log line names the owner.
+<!-- source: internal/component/bgp/policychain/sets_treatment.go -- applyExternalTreatment -->
+<!-- source: internal/component/bgp/reactor/peer_forward_facts.go -- applyTreatmentCommunities -->
+<!-- source: internal/component/bgp/plugins/filter_community/handler.go -- isPreservedValue, keepPreservedValues, genericCommunityHandler -->
+<!-- source: internal/component/bgp/plugins/filter_community/config.go -- newCommunityDef -->
+<!-- source: internal/component/bgp/reactor/filter_raw_preserve.go -- restorePreservedCommunities -->
 <!-- source: internal/component/bgp/reactor/peer_initial_sync.go -- defaultOriginateFilterAccepts, sendDefaultOriginateRoutes -->
 <!-- source: internal/component/bgp/reactor/reactor_api_batch.go -- sendStaleReadvertiseUnit, decideStaleReadvertise -->
 <!-- source: internal/component/bgp/reactor/stale_readvertise_chain.go -- staleChainFor, runStaleChain -->
 <!-- source: internal/component/bgp/reactor/filter_library.go -- runFinalJudges -->
-<!-- source: internal/component/bgp/plugins/gr/gr_filter.go -- evaluateLLGREgress, lostLLGRStale -->
+<!-- source: internal/component/bgp/plugins/gr/gr_filter.go -- evaluateLLGREgress, lacksLLGRStale -->
 
 
 ## Common policy building blocks
@@ -902,18 +931,19 @@ The rule applies to a route ze RECEIVED from a peer. A route ze originates and t
 
 Two properties are worth knowing before you write policy around this.
 
-**The check reads the received route, so an egress policy that strips these values does not restore advertisement.** The value ze reads is the one the route arrived with. Removing `NO_EXPORT` in an export chain changes the bytes on the wire. It does not change what the peer asked for, and RFC 1997 states the prohibition as a MUST NOT. FRR and BIRD also check these communities before the export policy by default, so a strip in the export policy does not restore advertisement there either. An operator policy cannot grant what the RFC refuses. If a route must leave the AS, ask the peer to stop tagging it.
+**The check runs before the export policy, so an egress policy that strips these values does not restore advertisement.** The value ze reads is the one the route holds after the import chain and before the export chain. A value that the import chain removes is not seen, and one that the import chain adds is honored. Removing `NO_EXPORT` in an export chain changes the bytes on the wire. It does not change what the peer asked for, and RFC 1997 states the prohibition as a MUST NOT. FRR and BIRD also check these communities before the export policy by default, so a strip in the export policy does not restore advertisement there either. An export policy cannot grant what the RFC refuses. If a route must leave the AS, ask the peer to stop tagging it.
 
 **Withdrawals are not affected.** All three clauses forbid ADVERTISING the route. One UPDATE can carry withdrawn routes and an announcement together. A peer refused the announcement still receives the withdrawals, so it never keeps a prefix ze can no longer take back.
 
-A refused announcement produces a withdrawal of its destinations as well. The
-forwarding rails do not retain a per-destination advertised inventory, so they
-cannot prove that the peer never held an earlier generation. Withdrawing it
-prevents a newly restricted route from remaining usable. This is not an
+A refused announcement becomes a withdrawal of its destinations as well, so a
+newly restricted route does not stay usable at the peer. The session writer knows
+what it advertised to each peer. It drops the withdrawal for a peer that was never
+sent the route, or that holds a route from another source. A withdrawal is not an
 advertisement: wire assertions must distinguish reachable NLRI from Withdrawn
 Routes and MP_UNREACH_NLRI, rather than reject a prefix anywhere in an UPDATE.
 <!-- source: internal/component/bgp/reactor/reactor_api_forward.go -- forwardUpdateCore -->
 <!-- source: internal/component/bgp/reactor/forward_rs.go -- reactorForwardRSSection -->
+<!-- source: internal/component/bgp/reactor/session_ownership.go -- adjOutWrite.allow -->
 
 Each suppression increments `ze_bgp_wellknown_community_suppressed_total` with the community as its label. Nothing else reports it: there is no per-route log line and no configuration switch, because a switch here would be a switch to violate the RFC.
 
@@ -1058,7 +1088,7 @@ are refused at validation and commit.
 <!-- source: internal/component/bgp/plugins/filter_community/community_filter.go -- communityFilterDecls, evaluateCommunityFilter -->
 <!-- source: internal/component/bgp/plugins/filter_community/filter_community.go -- egressFilter, egressFilterWithCommunities, newCommunityConfigTx, publishCommunityConfig, changedCommunityExports -->
 <!-- source: internal/component/bgp/plugins/filter_community/yang/ze-filter-community.yang -- community-filter-fields -->
-<!-- source: internal/component/bgp/plugins/filter_community/filter.go -- applyIngressFilter, applyRelationTag -->
+<!-- source: internal/component/bgp/plugins/filter_community/filter.go -- applyIngressFilter, applyRelationTagInInstance -->
 <!-- source: internal/component/bgp/plugins/filter_community/scrub.go -- scrubOwnGACommunities -->
 <!-- source: internal/component/bgp/plugins/filter_community/blackhole.go -- blackholePropagationGuard -->
 
@@ -1110,8 +1140,13 @@ loud rather than silently: `OTC` (RFC 9234 Section 5) and `ORIGINATOR_ID` (RFC
 4456 Section 8) must be preserved unchanged once set, so a suppression of either
 is logged and not applied.
 
+Two standard communities also stay when `standard` is not selected: LLGR_STALE on
+any route that carries it, and the NO_EXPORT that Ze attaches to a long-lived stale
+route for an internal neighbor without LLGR.
+
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- session/community/send -->
-<!-- source: internal/component/bgp/reactor/peer_forward_facts.go -- applyFactsSendCommunity -->
+<!-- source: internal/component/bgp/reactor/peer_forward_facts.go -- applyFactsSendCommunity, applyTreatmentCommunities -->
+<!-- source: internal/component/bgp/plugins/filter_community/handler.go -- isPreservedValue, keepPreservedValues -->
 
 ## Route-server control communities
 

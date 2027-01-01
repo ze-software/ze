@@ -153,7 +153,7 @@ Source: [data/rfc/rfc7440.json](../../../../../data/rfc/rfc7440.json).
 
 | Requirement | Text | Level | Section | Tests |
 |---|---|---|---|---|
-| `RFC7440-3-1` | Note that all fields except "opc" MUST be ASCII strings followed by a single-byte NULL character. (§3) | MUST | 3 | **positive:** `unit/verify` [`TestRFC7440ClientRequestFieldsAreNULTerminatedASCII`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L153). **positive:** `unit/verify` [`TestRFC7440FieldsAreNULTerminatedASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L264). **positive:** `unit/verify` [`TestTFTPParseRRQ`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L105). **negative:** `unit/verify` [`TestRFC7440ClientRequestFieldsAreNULTerminatedASCII`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L156). **negative:** `unit/verify` [`TestRFC7440FieldsAreNULTerminatedASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L268). **negative:** `unit/verify` [`TestTFTPParseRRQInvalid`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L133) |
+| `RFC7440-3-1` | Note that all fields except "opc" MUST be ASCII strings followed by a single-byte NULL character. (§3) | MUST | 3 | **positive:** `unit/verify` [`TestRFC7440ClientRequestFieldsAreNULTerminatedASCII`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L153). **positive:** `unit/verify` [`TestRFC7440FieldsAreNULTerminatedASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L264). **positive:** `unit/verify` [`TestTFTPParseRRQ`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L106). **negative:** `unit/verify` [`TestRFC7440ClientRequestFieldsAreNULTerminatedASCII`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L156). **negative:** `unit/verify` [`TestRFC7440FieldsAreNULTerminatedASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L268). **negative:** `unit/verify` [`TestTFTPParseRRQInvalid`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L134) |
 | `RFC7440-3-2` | The valid values range MUST be between 1 and 65535 blocks, inclusive. (§3) | MUST | 3 | **positive:** `unit/verify` [`TestRFC7440ClientWindowsize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L20). **negative:** `unit/verify` [`TestRFC7440ClientWindowsize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L29) |
 | `RFC7440-3-3` | If the server is willing to accept the windowsize option, it sends an Option Acknowledgment (OACK) to the client. The specified value MUST be less than or equal to the value specified by the client. (§3) | MUST | 3 | **positive:** `unit/verify` [`TestRFC7440ServerAcknowledgesWindowsize`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L60). **negative:** `unit/verify` [`TestRFC7440ServerAcknowledgesWindowsize`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L63) |
 | `RFC7440-3-4` | The client MUST then either use the size specified in the OACK or send an ERROR packet, with error code 8, to terminate the transfer. (§3) | MUST | 3 | **positive:** `unit/verify` [`TestRFC7440ClientWindowsize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L18). **negative:** `unit/verify` [`TestRFC7440ClientWindowsize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L27) |
@@ -185,12 +185,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7440ClientRequestFieldsAreNULTerminatedASCII`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L156) | unit/verify | revert, verified |
-| negative | [`TestTFTPParseRRQInvalid`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L133) | unit/verify | revert, verified |
-| negative | [`TestRFC7440FieldsAreNULTerminatedASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L268) | unit/verify | revert, verified |
-| positive | [`TestRFC7440ClientRequestFieldsAreNULTerminatedASCII`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L153) | unit/verify | revert, verified |
-| positive | [`TestTFTPParseRRQ`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L105) | unit/verify | revert, verified |
-| positive | [`TestRFC7440FieldsAreNULTerminatedASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L264) | unit/verify | revert, verified |
+| negative | [`TestRFC7440ClientRequestFieldsAreNULTerminatedASCII`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L156) | unit/verify | mutant, verified |
+| negative | [`TestTFTPParseRRQInvalid`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L134) | unit/verify | mutant, verified |
+| negative | [`TestRFC7440FieldsAreNULTerminatedASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L268) | unit/verify | mutant, verified |
+| positive | [`TestRFC7440ClientRequestFieldsAreNULTerminatedASCII`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L153) | unit/verify | mutant, verified |
+| positive | [`TestTFTPParseRRQ`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/handler_test.go#L106) | unit/verify | mutant, verified |
+| positive | [`TestRFC7440FieldsAreNULTerminatedASCIIStrings`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2347_2348_transfer_test.go#L264) | unit/verify | mutant, verified |
 
 ### [`RFC7440-3-2`](#rfc7440-3-2)
 
@@ -200,8 +200,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7440ClientWindowsize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L29) | unit/verify | revert, verified |
-| positive | [`TestRFC7440ClientWindowsize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L20) | unit/verify | revert, verified |
+| negative | [`TestRFC7440ClientWindowsize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L29) | unit/verify | mutant, verified |
+| positive | [`TestRFC7440ClientWindowsize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L20) | unit/verify | mutant, verified |
 
 ### [`RFC7440-3-3`](#rfc7440-3-3)
 
@@ -211,8 +211,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7440ServerAcknowledgesWindowsize`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L63) | unit/verify | revert, verified |
-| positive | [`TestRFC7440ServerAcknowledgesWindowsize`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L60) | unit/verify | revert, verified |
+| negative | [`TestRFC7440ServerAcknowledgesWindowsize`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L63) | unit/verify | mutant, verified |
+| positive | [`TestRFC7440ServerAcknowledgesWindowsize`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L60) | unit/verify | mutant, verified |
 
 ### [`RFC7440-3-4`](#rfc7440-3-4)
 
@@ -222,8 +222,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7440ClientWindowsize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L27) | unit/verify | revert, verified |
-| positive | [`TestRFC7440ClientWindowsize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L18) | unit/verify | revert, verified |
+| negative | [`TestRFC7440ClientWindowsize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L27) | unit/verify | mutant, verified |
+| positive | [`TestRFC7440ClientWindowsize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L18) | unit/verify | mutant, verified |
 
 ### [`RFC7440-4-1`](#rfc7440-4-1)
 
@@ -233,8 +233,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7440ServerSendsWindow`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L108) | unit/verify | revert, verified |
-| positive | [`TestRFC7440ServerSendsWindow`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L105) | unit/verify | revert, verified |
+| negative | [`TestRFC7440ServerSendsWindow`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L108) | unit/verify | mutant, verified |
+| positive | [`TestRFC7440ServerSendsWindow`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L105) | unit/verify | mutant, verified |
 
 ### [`RFC7440-4-2`](#rfc7440-4-2)
 
@@ -244,8 +244,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7440ClientWindowsize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L25) | unit/verify | revert, verified |
-| positive | [`TestRFC7440ClientWindowsize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L22) | unit/verify | revert, verified |
+| negative | [`TestRFC7440ClientWindowsize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L25) | unit/verify | mutant, verified |
+| positive | [`TestRFC7440ClientWindowsize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L22) | unit/verify | mutant, verified |
 
 ### [`RFC7440-4-3`](#rfc7440-4-3)
 
@@ -255,10 +255,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7440ClientWindowOneIsLockstep`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L84) | unit/verify | revert, verified |
-| negative | [`TestRFC7440ServerWindowOneIsLockstep`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L140) | unit/verify | revert, verified |
-| positive | [`TestRFC7440ClientWindowOneIsLockstep`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L80) | unit/verify | revert, verified |
-| positive | [`TestRFC7440ServerWindowOneIsLockstep`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L137) | unit/verify | revert, verified |
+| negative | [`TestRFC7440ClientWindowOneIsLockstep`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L84) | unit/verify | mutant, verified |
+| negative | [`TestRFC7440ServerWindowOneIsLockstep`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L140) | unit/verify | mutant, verified |
+| positive | [`TestRFC7440ClientWindowOneIsLockstep`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L80) | unit/verify | mutant, verified |
+| positive | [`TestRFC7440ServerWindowOneIsLockstep`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L137) | unit/verify | mutant, verified |
 
 ### [`RFC7440-4-4`](#rfc7440-4-4)
 
@@ -268,8 +268,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7440ServerTimeoutRestartsWindow`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L175) | unit/verify | revert, verified |
-| positive | [`TestRFC7440ServerTimeoutRestartsWindow`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L171) | unit/verify | revert, verified |
+| negative | [`TestRFC7440ServerTimeoutRestartsWindow`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L175) | unit/verify | mutant, verified |
+| positive | [`TestRFC7440ServerTimeoutRestartsWindow`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L171) | unit/verify | mutant, verified |
 
 ### [`RFC7440-4-5`](#rfc7440-4-5)
 
@@ -279,8 +279,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7440ServerInWindowACKRestartsWindow`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L216) | unit/verify | revert, verified |
-| positive | [`TestRFC7440ServerInWindowACKRestartsWindow`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L213) | unit/verify | revert, verified |
+| negative | [`TestRFC7440ServerInWindowACKRestartsWindow`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L216) | unit/verify | mutant, verified |
+| positive | [`TestRFC7440ServerInWindowACKRestartsWindow`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc7440_window_send_test.go#L213) | unit/verify | mutant, verified |
 
 ### [`RFC7440-4-6`](#rfc7440-4-6)
 
@@ -290,8 +290,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7440ClientSequenceError`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L120) | unit/verify | revert, verified |
-| positive | [`TestRFC7440ClientSequenceError`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L117) | unit/verify | revert, verified |
+| negative | [`TestRFC7440ClientSequenceError`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L120) | unit/verify | mutant, verified |
+| positive | [`TestRFC7440ClientSequenceError`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc7440_client_test.go#L117) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

@@ -62,7 +62,7 @@
                 <details class="reading-outline" open>
                 <summary class="blog-article-toc-label">In this article</summary>
                 <ol>
-                    <li><a href="#why-test-a-home-router-when-the-first-release-targets-bgp-and-bmp">Why test a home router when the first release targets BGP and BMP</a></li>
+                    <li><a href="#why-test-a-home-router">Why test a home router</a></li>
                     <li><a href="#step-1-getting-the-mini-pc-booted-and-reachable-on-my-desk">Step 1: Getting the mini PC booted and reachable on my desk</a></li>
                     <li><a href="#what-happened-when-i-logged-in-over-ssh">What happened when I logged in over SSH</a></li>
                     <li><a href="#step-2-plugging-into-a-live-fttp-line-on-7-december">Step 2: Plugging into a live FTTP line on 7 December</a></li>
@@ -83,8 +83,8 @@
 <p>Unit tests, interoperability labs and chaos runs all run in virtual machines and containers. In those environments, the disk layout, Ethernet port order and terminal output stay tidy. Months ago, around my <a href="../../talks/linx-2026-06/">June LINX presentation</a>, I tried putting Ze on a physical box. It was not ready yet, so I stopped and kept all our testing in VMs and labs.</p>
 <p>In early December I decided to try again in two steps. First, I got my migrated VyOS home router configuration installed and reachable on an Intel-based mini PC on my desk, and spent time using the CLI over SSH. Then, on 7 December, I plugged that box into a new second FTTP line at home. It gave me working internet on the first try, and the CLI session before it showed clearly how many bugs still need fixing before release.</p>
 <p><em>This article was drafted with Gemini. The hardware testing, experience and conclusions are mine. Gemini helped sanitise the configuration, collect the upstream patch references, draw the diagram and draft the text.</em></p>
-<h2 id="why-test-a-home-router-when-the-first-release-targets-bgp-and-bmp">Why test a home router when the first release targets BGP and BMP</h2>
-<p>Ze started as a replacement for ExaBGP, so the first release supports BGP and BMP. Every other capability in the <a href="../../release/master/features/">feature catalogue</a> ships marked experimental. That includes PPPoE, nftables firewalling, the DHCP server, IKEv2 IPsec, L2TP and WireGuard.</p>
+<h2 id="why-test-a-home-router">Why test a home router</h2>
+<p>Ze started as a replacement for ExaBGP, but the first release is not limited to BGP. It also includes OSPF, IS-IS, PPPoE, nftables firewalling, the DHCP server, IKEv2 IPsec, L2TP and WireGuard. We have not implemented every part of every specification, so the <a href="../../release/master/features/">feature catalogue</a> says how far each one goes, and most are still marked experimental.</p>
 <p>My longer-term aim for Ze goes further than BGP. At Exa Networks, I want to replace our Faros customer-premises appliances with Ze. I am also interested to see whether Ze can serve as an L2TP Network Server (LNS).</p>
 <p>Testing my home router configuration on bare metal checks that appliance goal directly. It also stresses the core that every BGP operator relies on. One home configuration exercises the appliance builder, disk installer, YANG engine, SSH server, CLI, web interface and <code>ze doctor</code> together on physical network cards and an NVMe drive. When a diff command breaks or <code>show doctor</code> prints bad advice on a read-only appliance, that bug affects BGP routers as much as a home gateway.</p>
 <h2 id="step-1-getting-the-mini-pc-booted-and-reachable-on-my-desk">Step 1: Getting the mini PC booted and reachable on my desk</h2>
@@ -119,7 +119,7 @@
 <li><strong>Go runtime and standard library:</strong> Crash-dump tests under <code>-race</code> hit a <code>SIGQUIT</code> hang and crash in the Go runtime, which we reported in <a href="https://github.com/golang/go/issues/83101" target="_blank" rel="noopener"><code>golang/go#83101</code></a> with a proposed fix in <a href="https://github.com/golang/go/pull/83102" target="_blank" rel="noopener"><code>golang/go#83102</code></a>. We also carry a build-time diff in <code>crypto/tls</code> for RFC 5216 EAP-TLS session IDs (<a href="https://github.com/ze-software/ze/blob/main/docs/contributing/patching-the-standard-library.md" target="_blank" rel="noopener">patching the standard library</a>).</li>
 <li><strong><code>vishvananda/netlink</code>:</strong> IPsec dataplane tests turned up 13 patches for XFRM state, replay-window and address-family bugs, including three reported in <a href="https://github.com/vishvananda/netlink/issues/1213" target="_blank" rel="noopener"><code>vishvananda/netlink#1213</code></a>.</li>
 <li><strong><code>openconfig/goyang</code>:</strong> YANG RFC 7950 tests found five bugs, with fixes proposed in <a href="https://github.com/openconfig/goyang/pull/317" target="_blank" rel="noopener"><code>openconfig/goyang#317</code></a> and <a href="https://github.com/openconfig/goyang/pull/318" target="_blank" rel="noopener"><code>openconfig/goyang#318</code></a>.</li>
-<li><strong>VPP and <code>go.fd.io/govpp</code>:</strong> Alongside our own VPP features (PPPoE, IPsec and policer extensions), testing led to patches in both VPP (<a href="https://github.com/ze-software/ze/tree/main/third_party/vpp-patches" target="_blank" rel="noopener"><code>third_party/vpp-patches/</code></a>) and <code>govpp</code> socket handling.</li>
+<li><strong>VPP and <code>go.fd.io/govpp</code>:</strong> Alongside our own VPP features (PPPoE, IPsec and policer extensions), testing led to patches in both VPP (<a href="https://github.com/ze-software/ze/tree/main/third_party/vpp-patches" target="_blank" rel="noopener"><code>third_party/vpp-patches/</code></a>) and <code>govpp</code> socket handling. <!-- doc-links: ignore (historical directory consolidated into third_party/vpp-patches-v26.06/) --></li>
 <li><strong>Charm (<code>charm.land/ssh</code>), <code>insomniacslk/dhcp</code>, <code>runc</code> and <code>gokrazy</code>:</strong> We carry fixes for SSH shutdown error handling in Charm, <code>runc</code> and <code>gokrazy</code>, and keep a regression guard for a short-packet panic we hit in <code>insomniacslk/dhcp</code> before upstream fixed it.</li>
 <li><strong>Interop peers and Linux kernel:</strong> L2TP interop tests caught a concurrent map crash in <code>katalix/go-l2tp</code> (<a href="https://github.com/katalix/go-l2tp/pull/11" target="_blank" rel="noopener"><code>katalix/go-l2tp#11</code></a>) and a reload issue in GoBGP, and our appliance kernel carries 22 patches under <a href="https://github.com/ze-software/ze/tree/main/deploy/kernel/runtime/patches" target="_blank" rel="noopener"><code>deploy/kernel/runtime/patches/</code></a> for SRv6, MPLS, XFRM and PPP gaps found by our tests.</li>
 </ul>
@@ -331,7 +331,7 @@ set telemetry prometheus netdata enabled enable
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 · Updated 27 December 2026 11:48 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 · Updated 31 December 2026 21:04 UTC</span>
                 </div>
             </div>
         </footer>

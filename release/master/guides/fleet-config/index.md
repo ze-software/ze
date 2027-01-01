@@ -7,8 +7,8 @@ hub, the hub tells that client, and the client fetches and applies the change.
 <!-- source: cmd/ze/hub/managed_server.go -- startManagedServer -->
 <!-- source: internal/component/managed/client.go -- RunManagedClient -->
 
-> **Status:** Implemented (Experimental / post-release). The first release
-> supports BGP and BMP. Fleet Management ships as an Experimental capability.
+> **Status:** Implemented (Experimental / post-release). Fleet Management
+> ships as an Experimental capability.
 > The hub serves each client its configuration, and a client fetches, applies,
 > caches, and reconnects.
 
@@ -267,7 +267,20 @@ ze --system-name-server "192.0.2.53 source-address auto" start
 
 When the first start lacks a value, it stops and names the value and the flag
 that gives it.
+
+A hub can answer that it has no configuration for this client. `ze start` then
+prints the reason, stays connected and waits. Correct the cause on the hub: the
+client starts by itself when the hub has a configuration for it. Press Ctrl+C to
+stop the wait. No configuration was written, and `ze start` asks the hub again.
+With `--hub-trust-first-use`, the client keeps the authority it accepted. If that
+was the wrong hub, run `ze init --managed --force` again before `ze start`.
+
+A hub of this version does not send that answer yet. When it has no
+configuration for the client, it answers with an error, and the first start
+stops with it. Give the hub the client's configuration, then run `ze start`
+again.
 <!-- source: cmd/ze/ze_core_start.go -- cmdStartManaged, readManagedBootstrap, fetchInitialConfig -->
+<!-- source: cmd/ze/ze_core_start_wait.go -- waitForFirstConfig -->
 
 ## Change a Client's Configuration
 
@@ -381,9 +394,13 @@ A client does not need its hub to run.
 | The client starts and the hub is down | It starts from the copy it kept, and tries the hub in the background |
 | The hub comes back | The client reconnects and fetches the configuration if it changed |
 | The first start, with no copy yet, and the hub is down | It stops with an error: it has no configuration to run |
+| The hub goes down while a first start waits for a configuration | It keeps waiting and tries the hub again |
 
 The client waits 1 second before the first new attempt, then twice as long
-each time, up to 60 seconds.
+each time, up to 60 seconds. The wait starts again from 1 second once the hub
+has answered the client's request for its configuration. A hub that accepts the
+connection and answers nothing, or answers with an error, does not shorten it.
+<!-- source: internal/component/managed/client.go -- fetchAnswered -->
 <!-- source: internal/component/managed/reconnect.go -- newBackoff -->
 <!-- source: internal/component/managed/client.go -- RunManagedClient -->
 
@@ -508,10 +525,16 @@ connection of a running client:
 | `chain-hash` | `<40-hex>`, `none` | The client's persisted or runtime SHA-1 configuration hash chain head (`meta/managed/chain-state`), or `none` before an anchor is recorded |
 | `chain-state` | `in-sync`, `mismatched`, `uninitialized`, `no-daemon` | Whether the client's hash chain agrees with its hub (`mismatched` when resync failed to converge) |
 | `last-resync` | `none`, `diff`, `full-replay` | How the client applied its most recent hub-driven configuration change in this daemon run |
+| `relay-grant` | `granted`, `not-granted` | Whether the configuration the client runs lets its hub run commands on it |
+| `relay-profile` | `<profile>`, `none` | The authorization profile that limits those commands |
+| `relay-held` | `0` to `4` | How many commands of the hub were ended and have not stopped. Each keeps one of the four places for commands of the hub until it stops. `ze show system goroutines \| limit mode blocked` on the client shows what they wait for, and a restart of `ze` ends them |
 
-When the client is stopped, `client`, `connection`, `holding`, and `chain-state`
-say `no-daemon`, `last-resync` says `none`, and `chain-hash` still reports the
-persisted chain head from the store (or `none`).
+A client that was started outside the fleet says `not-granted`, `none` and `0`.
+
+When no daemon runs on the client, `client`, `connection`, `holding`,
+`chain-state`, `relay-grant`, `relay-profile` and `relay-held` say `no-daemon`, `last-resync`
+says `none`, and `chain-hash` still reports the persisted chain head from the
+store (or `none`).
 
 Use the two commands to leave and to rejoin. Another write of
 `meta/instance/managed`, with `update data key` or `ze data write`, decides
@@ -646,10 +669,46 @@ The list gives each client whose copy the hub keeps, its two hashes, when the
 client's configuration was written and when the hub received the copy, and
 `declared` false for an orphaned copy. The show of one client adds the
 changes from the hub's configuration to the client's, every secret masked,
-and their count. It never shows either configuration's text. When the client's
-configuration holds a section of an external plugin the hub did not start, the
-hub cannot compare the two: the show says so and names the plugins, and adopt
-and revert still work.
+those inside a template too, and their count. A change marked `secret-changed`
+is a template in which a secret changed and the masked texts do not show it. The
+answer never shows either configuration's text. When the client's configuration
+holds a section of an external plugin the hub did not start, the hub cannot
+compare the two: the show says so and names the plugins, and adopt and revert
+still work.
+
+#### Which Devices an Account Sees
+
+In a running hub, the list, the show, adopt and revert act only on the devices
+your account may read: the ones for which its profile allows
+`show fleet device | limit name <device>`. This profile lets its users see and
+resolve the devices whose name starts with `edge-`, and no other:
+
+```ze
+system {
+    authorization {
+        profile edge-operator {
+            run {
+                default-action deny;
+                entry 10 { action allow; match "show fleet divergence"; }
+                entry 20 { action allow; regex true; match "^show fleet device [|] limit name edge-"; }
+            }
+            edit {
+                default-action deny;
+                entry 10 { action allow; regex true; match "^(update|request) fleet divergence name edge-"; }
+            }
+        }
+    }
+}
+```
+
+The list leaves out every other device. The show, adopt and revert of another
+device are refused as if the device did not exist, and nothing changes. An
+account whose profile allows every command sees every device, and so does every
+account when no authorization is configured. When `ze show` reads the store
+itself on the hub's host, the permissions of the store's files decide instead.
+<!-- source: internal/component/managed/cmd_divergence.go -- DivergenceTarget.servesVisible -->
+<!-- source: internal/component/managed/hub/fleet_visibility.go -- ResolveFleetDeviceScope, FleetDeviceScope.AllowsDevice -->
+<!-- test: test/managed/fleet-divergence-scope.ci -->
 <!-- source: internal/component/managed/doctor.go -- checkManagedDiverged, managedDivergedFix, checkHubClientsDiverged -->
 <!-- source: internal/component/managed/cmd_divergence_show.go -- readDivergenceList, readDivergenceDetail, divergenceParseRefusal -->
 <!-- source: internal/component/managed/cmd_fleet.go -- readFleetStatus, reportOf, hubAnswerOf -->
@@ -683,6 +742,8 @@ Adopt is refused, and writes nothing, when:
   `show fleet divergence list`
 - no server block declares the client. Add the client entry with
   `ze config edit`
+- your account may not read the device. The refusal is the one of a client no
+  server block declares ("Which Devices an Account Sees")
 - a change to `client-edge-01.conf` is staged. Commit or discard it with
   `ze config edit client-edge-01.conf`
 
@@ -798,7 +859,14 @@ it is changed.
 On the hub, `show fleet devices` lists every declared device plus any removed
 device whose history record still exists. Each row shows connection state,
 configuration state (`in-sync`, `pending`, `rejected`, `diverged`,
-`never-fetched`), labels, versions, fetch timestamps, and remote address. Managed devices also push bounded hardware inventory
+`never-fetched`), labels, versions, fetch timestamps, and remote address.
+`running-version` is the version the device last said it runs, on a fetch or
+when it acknowledged a configuration as applied. `unreadable` is true when the
+hub cannot read its saved record of the device, so an empty time in that row
+does not mean that the device never connected. `relay-grant` and `relay-profile`
+say what the device last stated that this hub may run on it: `granted` with the
+name of the profile, `not-granted` with `none`, or `not-known` twice for a device
+that stated nothing. Managed devices also push bounded hardware inventory
 summaries (on connect and every 24 hours, excluding raw SMART data and
 block-device serials), per-component health reports (on connect and every 5
 minutes, matching `/health`), and a fixed set of 15 operational metric figures
@@ -809,7 +877,7 @@ byte caps). The hub continuously derives open fleet alarms and bounded closed
 episode history from those facts (`device-offline`, `component-down`,
 `component-degraded`, `config-diverged`, `config-rejected`,
 `config-resync-failed`, `resource-high`,
-`software-behind`, and `history-full`), tuned under `bus { hub { alarms { ... } } }`,
+`software-behind`, `history-full`, and `relay-not-granted`), tuned under `bus { hub { alarms { ... } } }`,
 and records fleet lifecycle events in a centralized fleet audit log (`show fleet
 audit`), tuned under `bus { hub { audit { ... } } }`.
 All eleven hub commands work on every command surface (CLI, SSH,
@@ -820,13 +888,17 @@ authenticated operator is authorized to read:
 show fleet devices
 show fleet devices | limit label site=lon
 show fleet device | limit name edge-01
+show fleet device inventory
 show fleet device inventory | limit name edge-01
+show fleet device health
 show fleet device health | limit name edge-01
 show fleet health
 show fleet sample latest
 show fleet sample latest | limit rank cpu-used | first 10
 show fleet sample latest | limit label site=lon | reduce
-show fleet sample series | limit figure cpu-used | limit label site=lon | limit from 2026-11-24T00:00:00Z | limit until 2026-11-25T00:00:00Z | reduce | points 300
+show fleet sample series | limit declared true | limit figure cpu-used | limit label site=lon | limit from 2026-11-24T00:00:00Z | limit until 2026-11-25T00:00:00Z | reduce | points 300
+show fleet sample series | limit declared true | limit label-absent site | limit figure traffic-in | reduce
+show fleet sample series | limit declared true | limit version 1.3.9 | limit label site=lon | limit figure traffic-in | reduce
 show fleet sample storage
 show fleet alarm
 show fleet alarm | limit hidden false
@@ -838,7 +910,23 @@ show fleet alarm history | limit name edge-01 | first 50
 show fleet audit
 show fleet audit | limit device edge-01 | limit type config.fetch
 show fleet audit | limit since 2026-11-28T00:00:00Z | limit until 2026-11-29T00:00:00Z
+show fleet audit | limit actor device:edge-01 | first 100
+show fleet audit | limit outcome rejected | count
 ```
+
+`show fleet device inventory` and `show fleet device health` each list every
+device you may read, one row for each, in the order of `show fleet devices`. A
+device that sent no report reads `not-reported`, and a device the hub only
+remembers is marked `removed`. With `| limit name <name>` the answer is the same
+list with the row of that device, so a script reads the row under `data` in the
+JSON answer. `show fleet device` needs a name.
+<!-- source: internal/component/managed/cmd_reports.go -- handleFleetDeviceInventory, handleFleetDeviceHealth -->
+
+`show doctor` and `show errors` report on the whole hub, so they can name
+devices that an account limited to some devices may not read. Allow them only to
+an account that may know the name of every device.
+<!-- source: internal/component/plugin/doctor/check_managed_runtime.go -- managedRejectedRow, managedCertRefusedRows -->
+<!-- source: internal/component/managed/hub/managed_doctor.go -- deviceConfigUnreadable -->
 
 The pipe form above is the canonical spelling. Each of these commands also
 takes one word typed after it as the value of its default `| limit` key, and
@@ -892,6 +980,86 @@ bus {
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- container history -->
 <!-- source: pkg/fleet/sample.go -- DefaultSampleIntervalSeconds, DefaultHistoryRetentionDays, DefaultHistoryPerDeviceBytes, DefaultHistoryHubBytes -->
 
+#### What a set total covers and known limits
+
+When `show fleet sample series` runs with `| reduce`, periods are a whole
+number of UTC sampling slots folded from per-minute readings using the longest
+sampling interval in range (`bus hub history interval`, each device's
+`last-interval-sec`, and any retained `earlier-interval-sec`). Each contributor's
+slot-mean readings count in full when present in at least `K - 1` of the `K`
+active slots in the period, or weighted by `k / K` when present in fewer.
+Reduced set rows carry `whole-period` (contributors present in at least `S - 1`
+of all `S` sampling slots of the period, including empty slots where no device
+reported), `part-period`, `contributors`, and `missing`, and omit `max`
+whenever any active minute lacks a contributor.
+
+What stays inexact:
+
+- A total can be lower than real traffic when any device is missing or
+  reported for only a part of the period, because the hub cannot tell a stopped
+  device from one that still forwards without a session.
+- Forgiving one missing sampling slot can make a total slightly higher than real
+  traffic when that device truly carried less during the missed slot.
+- A device whose samples arrive near the edge of a sampling slot can land two
+  samples in one slot (the second is rate-limited) and none in the next; missing
+  two or more slots marks the device as `part-period` and weights its share.
+
+Known limits of set totals (L-1 to L-6) and single-device charts (R-3):
+
+- **L-1:** `Ingest` records the hub's configured interval at receipt rather than
+  the client's timer. After lowering the interval, a device whose config fetch
+  fails keeps sending at its older slower rate and reads low with `part-period`
+  or `missing` marks until it fetches the new interval.
+- **L-2:** When sampling is turned off (`interval 0`) after hourly samples,
+  queries ending on a whole minute inside an hourly slot can read low in the
+  first or last boundary period while middle whole-slot periods stay exact.
+- **L-3:** Single-slot periods (`S = 1`, such as bare `| reduce` at a 1-minute
+  interval) cannot forgive a missed slot, so a late or lost sample drops that
+  device from that row (`missing`).
+- **L-4:** Long-offline declared devices, devices that do not emit the figure,
+  and newly declared devices count as `missing` across earlier periods, keeping
+  partial coverage marks visible without indicating a new fault.
+- **L-5:** If an interval was lowered from 1 hour to 1 minute, any range still
+  reaching back to an hourly sample uses 1-hour slots across the range and can
+  mask an outage under three hours because one missed slot is forgiven.
+- **L-6:** Samples recorded before upgrading to retained `earlier-interval-sec`
+  metadata lack saved earlier intervals, so lowering the interval across those
+  pre-upgrade samples can read low with partial marks until they expire (up to
+  7 days).
+- **R-3:** Single-device charts request points derived from the hub's current
+  interval (`interval 0` uses 1 minute); older periods after lowering the
+  interval or disabling sampling can display gaps where no sample was missed,
+  whereas set queries widen periods automatically.
+<!-- source: internal/component/managed/hub/managed_history.go -- QuerySeries, buildReducedBucketsOnePassSliced -->
+<!-- source: internal/component/managed/cmd_history.go -- handleFleetSampleSeries, applySeriesLimit -->
+
+#### Set-query concurrency and measured dashboard capacity
+
+Across all command and web surfaces, the hub admits at most two set queries (no
+`| limit device`) at once, queues up to ten initial waiters for up to 5 seconds,
+and limits any single authenticated account (plus all anonymous callers as one
+shared account) to one running and three waiting queries. When all slots are
+occupied or an account hits its queue limit, the hub fails with `"the hub is
+busy with other history queries"` and tells callers to ask again in 10 seconds.
+Unfiltered queries across multiple figures yield their slot and requeue between
+figures without counting against the waiting caps or busy timeout once
+admitted.
+
+Measured on a 16-core Mac (`./le test integration stress-fleet`,
+`TestFleetHistorySetQueryCost`, 4,096 devices with 4 labels each and 1 full week
+of 1-minute history): one reduced week-long estate query holds
+`ManagedHistoryStore.mu` for `305.8 ms` in total in slices of at most
+`1.18 ms`, holds `ManagedServer.mu` for `0.62 ms` to copy device metadata, and
+allocates `1.70 MiB` (`1,787,664 B`). With two estate-query streams running
+concurrently against `5,205` arriving sample reports over `6.26 s`, arriving
+samples waited at most `8.02 ms` for the store lock, server-lock probes waited
+at most `0.57 ms`, and the hub answered `191.8` set queries per minute. At three
+set queries per estate or group dashboard refreshing no faster than every
+60 seconds, that throughput sustains up to `63` concurrently open estate/group
+dashboards (above the 50 queries/minute / 16-dashboard design floor).
+<!-- source: internal/component/managed/hub/managed_history.go -- ManagedHistorySeries, historySetQueryMaxRunning, historySetQueryWaitTimeout -->
+<!-- source: internal/component/managed/hub/managed_history_perf_test.go -- TestFleetHistorySetQueryCost -->
+
 ### Centralized Fleet Audit Log
 
 The hub records fleet lifecycle events in an append-only, bounded audit log
@@ -912,7 +1080,7 @@ bus {
 |------|-------|---------|-------------|
 | `max-entries` | `100..100000` | `10000` | Maximum fleet audit entries retained in the hub store before oldest entries are pruned on publication. |
 
-Query the log on any command surface with `show fleet audit`. Four pipe filters
+Query the log on any command surface with `show fleet audit`. These pipe filters
 narrow results, and every query is scoped to devices the caller is authorized to
 read:
 
@@ -922,8 +1090,30 @@ read:
 - `| limit type <event-type>` selects entries by dot-separated event type.
 - `| limit since <rfc3339>` selects entries with `event-time` at or after the timestamp.
 - `| limit until <rfc3339>` selects entries with `event-time` at or before the timestamp.
+- `| limit actor <name>` selects entries by who acted: `service:managed-hub` for
+  what the hub records itself, `device:<name>` for a receipt a device delivered,
+  or the user name of an operator.
+- `| limit outcome <outcome>` selects entries by outcome: `success`, `error`,
+  `denied`, `holding` or `rejected`.
+- `| limit task <task-id>` selects the entries of one [fleet task](#fleet-tasks),
+  such as `task-12`.
 
-The hub records twelve built-in fleet audit event types:
+One answer holds at most 1,000 entries, or fewer with `| first <n>`. When older
+entries match, the answer has `has-more` true and a `cursor`. Repeat the command
+with the same filters and `| limit cursor <cursor>` to read the next page:
+
+```
+show fleet audit | limit device edge-01
+show fleet audit | limit device edge-01 | limit cursor 48213
+```
+
+`| count` counts every matching entry, not only one page of them. Entries that
+`max-entries` pruned are no longer in the log, so neither a page nor a count
+includes them.
+<!-- source: internal/component/managed/cmd_audit.go -- handleFleetAudit, pageFleetAudit, countFleetAudit -->
+<!-- source: internal/component/managed/hub/audit.go -- FleetAuditOutcomes -->
+
+The hub records fifteen built-in fleet audit event types:
 
 | Event type | Meaning |
 |------------|---------|
@@ -939,6 +1129,9 @@ The hub records twelve built-in fleet audit event types:
 | `fleet.disable` | Device left the fleet (`request fleet disable`), delivered via receipt outbox |
 | `fleet.enable` | Device rejoined the fleet (`request fleet enable`), delivered via receipt outbox |
 | `fleet.receipt.gap` | Device reported an overflow gap in its offline receipt outbox |
+| `command.relay` | Hub command relay attempt (allowed, failed, or denied), plus counted summary entries past the 24/hour pre-dispatch refusal limit |
+| `task.cancel` | Operator canceled a fleet task, one entry for each device it stopped |
+| `task.retry` | Operator retried a fleet task, one entry for each device of the new task |
 
 Offline `request fleet disable` and `request fleet enable` transitions are
 recorded locally in the device's bounded receipt outbox
@@ -950,9 +1143,86 @@ the device reports the sequence gap (`fleet.receipt.gap`) on reconnect.
 
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- container audit -->
 <!-- source: internal/component/managed/cmd_audit.go -- handleFleetAudit, parseAuditPipeQuery -->
-<!-- source: internal/component/managed/hub/audit.go -- ManagedAuditStore, FleetAuditEntry, FleetAuditDeviceConnect, FleetAuditReceiptGap -->
+<!-- source: internal/component/managed/hub/audit.go -- ManagedAuditStore, FleetAuditEntry, FleetAuditDeviceConnect, FleetAuditReceiptGap, FleetAuditCommandRelay, FleetAuditTaskCancel, FleetAuditTaskRetry -->
 <!-- source: internal/component/managed/audit_receipts.go -- executeManagedModeChange, drainAuditReceipts, auditReceiptOutboxHealth -->
 <!-- source: pkg/fleet/envelope.go -- FleetAuditReceiptsOutboxMax, FleetAuditReceiptsBatchMax, VerbFleetAuditReceipts -->
+
+### Fleet Tasks
+
+The hub keeps a task for each piece of work it does on its devices, with one
+result for each device. Three kinds of work open a task:
+
+| Kind | Opened by |
+|------|-----------|
+| `config-push` | A new version of a device's configuration on the hub. Changes to several devices within five minutes can share one task |
+| `divergence-resolution` | `update fleet divergence name <client> adopt` and `request fleet divergence name <client> revert` |
+| `relayed-command` | `request fleet command label <key=value> run`, recorded when the devices have answered |
+
+List the tasks, newest first, or open one to read its result for each device:
+
+```
+show fleet task
+show fleet task | limit state waiting
+show fleet task | limit id task-12
+```
+
+`show fleet task task-12` is the short form of the last line. The `| limit` keys are
+`actor`, `cursor`, `device`, `id`, `kind` and `state`. One answer holds the results of
+at most 128 devices. When `has-more` is true, repeat the command with `| limit id` and
+`| limit cursor <cursor>`. You see a task only when you may read one of its devices,
+and its counts cover only the devices you may read. The answers of a
+`relayed-command` task also need the right to run read commands on the device.
+
+A task is `pending`, `running`, `waiting`, `succeeded`, `failed`, `partly-failed` or
+`canceled`. A configuration push to a device that is not connected is `waiting`: the
+device takes the version when it connects. A connected device that gives no answer
+within 120 seconds makes its result `failed`.
+<!-- source: internal/component/managed/cmd_tasks.go -- handleFleetTask, handleFleetTaskDetail, parseTaskPipeQuery -->
+<!-- source: internal/component/managed/hub/managed_tasks.go -- DeriveTaskState, defaultTaskKinds -->
+<!-- source: internal/component/managed/hub/managed_tasks_push.go -- FleetPushTaskOpenWindow, FleetPushAnswerTimeout -->
+<!-- source: internal/component/managed/hub/managed_tasks_divergence.go -- StartDivergenceDecisionTask -->
+<!-- source: internal/component/managed/cmd_tasks_actions.go -- startRelayedLabelTask -->
+<!-- test: test/managed/fleet-task-show.ci -->
+
+To repeat the work on the devices that failed, or whose result is not known, retry the
+task. Ze opens a new task that names the first one in `retry-of`:
+
+```
+request fleet task id task-12 retry
+```
+
+You need the right to do the same work on each device again. The answer lists the
+devices it left out and why. A device that a newer retry already covers is not tried
+twice. A divergence is retried only while the device and the hub still hold the
+versions that the decision named.
+
+Do not retry a `relayed-command` task: Ze opens the new task and sends no command, so it
+stays `pending`. That part is not built yet. Type the `request fleet command label` line
+again. `request fleet task id <id> cancel` ends such a task. It does not stop a
+configuration push or a divergence decision.
+<!-- source: internal/component/managed/cmd_tasks_actions.go -- handleFleetTaskRetry, handleFleetTaskCancel, checkRetryDeviceRightAndPrecondition, executeRetrySideEffect -->
+<!-- source: internal/component/managed/hub/managed_tasks.go -- RetryTask, CancelTaskForDevices, IsRetryable -->
+
+The hub saves its tasks in its store. Set how many finished tasks it keeps under
+`bus { hub { tasks { ... } } }`. A reload applies the value, and removes the oldest
+finished tasks above it:
+
+```ze
+bus {
+    hub {
+        tasks {
+            max-finished 200;
+        }
+    }
+}
+```
+
+| Leaf | Range | Default | Description |
+|------|-------|---------|-------------|
+| `max-finished` | `1..384` | `200` | Finished fleet tasks the hub keeps |
+
+<!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- container tasks -->
+<!-- source: internal/component/plugin/types.go -- HubTasksConfig, ValidateHubTasksConfig -->
 
 ### Fleet Alarm Settings
 
@@ -987,7 +1257,11 @@ offline, its stale `component-down`, `component-degraded`,
 `config-resync-failed`, and `resource-high`
 alarms stay open and carry `hidden-behind` naming the open `device-offline`
 alarm identifier, whereas `config-diverged`, `config-rejected`,
-`software-behind`, and `history-full` remain visible. `config-resync-failed`
+`software-behind`, `history-full`, and `relay-not-granted` remain visible.
+`relay-not-granted` (**Device lets its hub run no command**, Informational) is for
+a declared device that can run commands for its hub and names no usable
+`relay-profile`. It clears when the device grants a profile, or states no relay at
+its next fetch. `config-resync-failed`
 (**Configuration resync failed**, Warning) opens when a non-holding device fails
 both diff-based resync and full configuration replay for a non-verify delivery,
 decode, hash, or commit cause (a YANG validation refusal opens
@@ -1027,7 +1301,7 @@ sessions.
 <!-- source: internal/component/managed/cmd_reports.go -- handleFleetDeviceInventory, handleFleetDeviceHealth, handleFleetHealth -->
 <!-- source: internal/component/managed/cmd_history.go -- handleFleetSampleLatest, handleFleetSampleSeries, handleFleetSampleStorage -->
 <!-- source: internal/component/managed/cmd_alarms.go -- handleFleetAlarm, handleFleetAlarmHistory -->
-<!-- source: internal/component/managed/hub/fleet_report.go -- handleReport, FleetHealthSummary -->
+<!-- source: internal/component/managed/hub/fleet_report.go -- handleReport -->
 <!-- source: internal/component/managed/hub/managed_history.go -- ManagedHistoryStore, Ingest, QueryLatest, QuerySeries, QueryStorage -->
 <!-- source: internal/component/managed/hub/managed_alarms.go -- ManagedAlarmStore, QueryOpen, QueryHistory -->
 <!-- source: internal/component/managed/hub/managed_serve.go -- managedMaxHandshakes, managedReadMax -->
@@ -1088,13 +1362,18 @@ Start with `show doctor` on the hub, and `ze doctor` on the client.
 | `doctor-managed-listener-unbound` on the hub | The hub cannot listen on the address of the clients' block | Correct the address or free the port |
 | `doctor-hub-managed-collision` on the hub | The clients' block uses the address of the first `server` block | Give the clients' block its own port |
 | `doctor-managed-client-notify-dropped` on the hub | A connected client did not accept the notice of a change | Nothing in most cases: the hub disconnects that client, and it fetches when it reconnects |
+| `doctor-managed-device-config-unreadable` on the hub, and `show fleet devices` answers `unable to read the device registry` | The hub cannot read the configuration it stores for the device the finding names | Run `ze show data check` to inspect the store. The commands answer again once that configuration can be read |
 | `doctor-hub-unreachable` on the client | The client cannot reach the hub's address | Check the address and the route. The client keeps running and retrying |
 | The client logs `doctor-hub-unreachable` after a change, with `context deadline exceeded` | The hub did not send the configuration within 30 seconds: a large configuration on a slow link, or a hub that stalls. The client keeps the configuration it runs | Check the link to the hub and the hub's load. The client fetches again at the next change, or when it reconnects |
 | The client reconnects again and again, with `fetch: ... context deadline exceeded` in its log | The same, when the client connects: each connection ends when the fetch reaches its 30 seconds | The same. The client keeps running its configuration meanwhile |
 | The first start fails with `context deadline exceeded` after 30 seconds | The hub did not send the first configuration in time. The client writes no configuration | Check the link to the hub, then run `ze start` again |
+| `ze start` prints `managed: the hub has no configuration for this device now` and does not return | The hub has no configuration for this client, which has none of its own to run. The text gives the reason, and the label that is not set when that is the cause | Correct the cause on the hub. The client starts by itself then. Before you run `ze init --managed --force` on the client, stop the wait with Ctrl+C |
+| `ze start` prints `managed: still waiting, and connecting to the hub again in ...` | The connection to the hub ended while the client waited for its first configuration. The lines after it give the cause | Follow the `fix:` line. The client tries again by itself, except when it cannot verify the certificate of the hub: stop the wait first, then run `ze init` as the line says, then `ze start` |
 | `doctor-hub-client-missing` on the client | The client applied a configuration with no `client` block, so it follows no hub | Add the `client` block to its configuration on the hub. Then run `ze init --managed --force` on the client, and start it |
 | `doctor-managed-diverged` on the client | The client runs a configuration that is not the last one its hub gave it, so it holds | See [When a Client Holds](#when-a-client-holds) |
-| `doctor-managed-config-refused` on the client | The configuration the hub sent does not pass the client's checks. The client keeps the configuration it runs | Run `ze show log recent \| limit level warn \| limit component daemon.managed` on the client to read the cause. Then correct the client's configuration on the hub and commit it there. The warning clears when the client accepts the next configuration, or when the hub holds the configuration the client runs |
+| `doctor-managed-config-refused` on the client | The configuration the hub sent does not pass the client's checks. The client keeps the configuration it runs | Run `ze show log recent \| limit level warn \| limit component daemon.managed` on the client to read the cause. Then correct the client's configuration on the hub and commit it there. The warning clears when the client accepts the next configuration, when the hub holds the configuration the client runs, or when the hub has no configuration for the client any more |
+| `doctor-managed-config-waiting` on the client | The hub has no configuration for this client now. The warning says why, and names the label that is not set when that is the cause. The client keeps the configuration it runs and stays connected | Correct the cause on the hub: `ze show fleet assignment` there shows what each device is assigned. Nothing is wrong on the client. It fetches again by itself when the hub has a configuration for it, and the warning clears then |
+| `doctor-managed-relay-profile-invalid` on the client | The `relay-profile` of the client's `client` block names no authorization profile, or its name has more than 256 bytes or a character that does not print. The hub may run no command on the client | On the hub, open the client's configuration with `ze config edit client-<name>.conf`. Name a defined profile, `read-only` or `admin`: `set bus hub client <name> relay-profile read-only`, then commit. A commit on the client is refused, because the hub owns its configuration |
 | `doctor-managed-report-failed` on the client | A periodic `inventory-report` or `health-report` failed to collect, exceeded 64 KiB, timed out after 30 seconds, or was refused by the hub (configuration sync and heartbeats continue) | Run `ze show doctor` and verify hub connectivity and hub version; the warning clears automatically on the next accepted report of that kind |
 | `doctor-managed-history-checkpoint-failed` on the hub | A hub metric history checkpoint or deletion-intent flush failed against the store (dirty samples stay in memory for retry) | Run `ze show data check` and `ze show fleet sample storage` to verify store health and checkpoint age |
 | `doctor-managed-history-capacity-pressure` on the hub | Hub metric history reached `device-budget-bytes` or `hub-budget-bytes` and evicted oldest buckets first (recent samples and latest readings stay kept) | Run `ze show fleet sample storage`, then raise `bus hub history device-budget-bytes` / `hub-budget-bytes` or shorten `retention-days` if needed |
@@ -1165,6 +1444,40 @@ for a first start and for troubleshooting.
 | `secret` | The client's secret on the hub |
 | `ca <name>` | Optional. A `pki ca` entry that holds the hub's root. It replaces the root the client's store keeps |
 | `source-address <ip \| auto>` | Required. The local address the client connects from, or `auto` to let the operating system choose (`0.0.0.0` and `::` are refused). At `ze start`, a client block without a usable source stays in the configuration and is not contacted while the device runs its local configuration; the first start before any configuration exists uses the operating system's choice |
+| `relay-profile <profile>` | Optional. The authorization profile that limits the commands the hub may run on this client: a profile under `system authorization`, or the built-in `read-only` or `admin`. Without it the hub may run none. The client runs at most four of them at once. Operators run commands from the hub via `request fleet command device <name> run|operate|help`, `request fleet command label <k=v> run`, and `monitor fleet command device <name> run`. The leaf changes nothing for the users who log in to the client |
+
+Ze refuses a commit whose `relay-profile` names no profile. It also refuses a name
+of more than 256 bytes, or one with a character that does not print, because the
+client states the name to its hub. To use such a profile, rename it under
+`system authorization`. If the client starts with a name Ze refuses, it keeps its hub connection, takes its configuration as
+before, and reports `doctor-managed-relay-profile-invalid`. Correct the name on
+the hub, in the client's configuration. If the client already holds a change
+made on the client itself, the correction applies only when
+[the hold ends](#end-the-hold).
+<!-- source: internal/component/managed/relay_profile.go -- judgeRelayProfile, relayProfileHubFix, ReportRelayProfile -->
+
+Before you grant a profile that allows `update data key`, such as `admin`, note
+that this command can also write the password of the client's local
+administrator. That password still works after you remove `relay-profile`. To keep
+the hub from it, grant `read-only`, or a profile that denies `update data key`.
+<!-- source: pkg/zefs/keys.go -- KeyLocalAdminPassword -->
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataKeyUpdate -->
+
+On the hub, check `relay-grant` and `relay-profile` in `show fleet devices` or
+`show fleet device | limit name <name>`, then run commands with `request fleet
+command device <name> run "<cmd>"`, `operate "<cmd>"`, `help ["<prefix>"]`,
+`request fleet command label <k=v> run "<cmd>"`, or `monitor fleet command
+device <name> run "<cmd>"` (each execution bounded to 4 concurrent device slots,
+64 hub-wide, 4 MiB total output, and 5 minutes; on-request inner-line Tab
+completion times out at 2 seconds). If a cancelled command ignores cancellation
+or waits in a plugin, Ze answers the operator within the stop grace while the
+unfinished work holds its device slot (`relay-held` in `show fleet | status`;
+inspect with `ze show system goroutines | limit mode blocked` on the device, or
+restart `ze` to end it).
+<!-- source: internal/component/managed/cmd_relay.go -- registerRelayCommands, ExecuteRelayGroupRead -->
+<!-- source: internal/component/managed/hub/managed_relay.go -- HubRelayMaxPerDevice, HubRelayMaxTotal, HubRelayCompletionTimeout -->
+<!-- source: internal/component/managed/relay_pool.go -- RelayPool, RelayPool.Held, relaySlots -->
+<!-- source: pkg/fleet/relay.go -- RelayOutputBytesMax, RelayDurationMax -->
 
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- bus hub client uses zt:endpoint -->
 <!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping endpoint, address and port -->
@@ -1218,6 +1531,7 @@ The design, the protocol and the reasons are in
 - [Choose a TLS certificate](https://ze-software.net/release/master/guides/configuration-model/#tls-certificates-from-the-pki-store) — Refer to a certificate in the PKI store.
 - [Reload configuration](https://ze-software.net/release/master/guides/config-reload/) — Check which changes require a restart.
 - [Check runtime health](https://ze-software.net/release/master/guides/system-readiness/#runtime-show-health) — Find a component reporting a failure.
+- [Watch a fleet in the browser](https://ze-software.net/release/master/guides/fleet-interface/) — See when a hub serves web pages for its devices.
 
 
 ## Feature overview

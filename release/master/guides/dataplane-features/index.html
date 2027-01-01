@@ -66,8 +66,8 @@ the configuration against the declarations listed below.</p>
 <li><a href="#yang-zebackend-feature-gates">YANG ze:backend Feature Gates</a></li>
 <li><a href="#backend-verifier-limits">Backend Verifier Limits</a></li>
 </ol></details></nav><div class="doc-body">
-<p>VPP works, but it is not supported in the first release, which supports only the
-Linux kernel data plane.</p>
+<p>The first release supports both data planes. Each one has features that the
+other refuses.</p>
 <p>For how Ze starts and supervises VPP, see the <a href="../vpp/">VPP guide</a>.</p>
 <h2 id="data-plane-selectors">Data-Plane Selectors</h2>
 <p>Each component with pluggable forwarding backends declares a selector leaf and
@@ -280,10 +280,10 @@ act only on packets punted to Linux, not on packets forwarded by VPP.</p>
 <tr>
 <td><code>network-instance</code></td>
 <td><code>network instance</code></td>
-<td><code>kernel</code></td>
+<td><code>kernel</code>, <code>vpp</code></td>
 <td>no</td>
 <td>predicate matches config</td>
-<td>network instances need the kernel data plane</td>
+<td>network instances need the kernel or vpp data plane</td>
 </tr>
 <tr>
 <td><code>policy-routes</code></td>
@@ -440,11 +440,6 @@ annotation are not restricted by this walk.</p>
 <td><code>kernel</code></td>
 </tr>
 <tr>
-<td><code>/interface/bond/unit/ipv4/vrrp</code></td>
-<td><code>interface backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
 <td><code>/interface/bond/unit/ipv6/accept-ra</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code></td>
@@ -470,11 +465,6 @@ annotation are not restricted by this walk.</p>
 <td><code>kernel</code></td>
 </tr>
 <tr>
-<td><code>/interface/bond/unit/ipv6/vrrp</code></td>
-<td><code>interface backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
 <td><code>/interface/bond/unit/mirror</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code>, <code>vpp</code></td>
@@ -487,15 +477,10 @@ annotation are not restricted by this walk.</p>
 <tr>
 <td><code>/interface/bridge</code></td>
 <td><code>interface backend</code></td>
-<td><code>kernel</code></td>
+<td><code>kernel</code>, <code>vpp</code></td>
 </tr>
 <tr>
 <td><code>/interface/bridge/unit/ipv4/dhcp</code></td>
-<td><code>interface backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
-<td><code>/interface/bridge/unit/ipv4/vrrp</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code></td>
 </tr>
@@ -525,11 +510,6 @@ annotation are not restricted by this walk.</p>
 <td><code>kernel</code></td>
 </tr>
 <tr>
-<td><code>/interface/bridge/unit/ipv6/vrrp</code></td>
-<td><code>interface backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
 <td><code>/interface/bridge/unit/mirror</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code>, <code>vpp</code></td>
@@ -537,7 +517,7 @@ annotation are not restricted by this walk.</p>
 <tr>
 <td><code>/interface/cross-connect</code></td>
 <td><code>interface backend</code></td>
-<td><code>kernel</code></td>
+<td><code>kernel</code>, <code>vpp</code></td>
 </tr>
 <tr>
 <td><code>/interface/cross-connect/port/unit/ipv4/dhcp</code></td>
@@ -580,11 +560,6 @@ annotation are not restricted by this walk.</p>
 <td><code>kernel</code></td>
 </tr>
 <tr>
-<td><code>/interface/dummy/unit/ipv4/vrrp</code></td>
-<td><code>interface backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
 <td><code>/interface/dummy/unit/ipv6/accept-ra</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code></td>
@@ -610,22 +585,12 @@ annotation are not restricted by this walk.</p>
 <td><code>kernel</code></td>
 </tr>
 <tr>
-<td><code>/interface/dummy/unit/ipv6/vrrp</code></td>
-<td><code>interface backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
 <td><code>/interface/dummy/unit/mirror</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code>, <code>vpp</code></td>
 </tr>
 <tr>
 <td><code>/interface/ethernet/unit/ipv4/dhcp</code></td>
-<td><code>interface backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
-<td><code>/interface/ethernet/unit/ipv4/vrrp</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code></td>
 </tr>
@@ -651,11 +616,6 @@ annotation are not restricted by this walk.</p>
 </tr>
 <tr>
 <td><code>/interface/ethernet/unit/ipv6/rpf-check</code></td>
-<td><code>interface backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
-<td><code>/interface/ethernet/unit/ipv6/vrrp</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code></td>
 </tr>
@@ -800,11 +760,6 @@ annotation are not restricted by this walk.</p>
 <td><code>kernel</code></td>
 </tr>
 <tr>
-<td><code>/interface/veth/unit/ipv4/vrrp</code></td>
-<td><code>interface backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
 <td><code>/interface/veth/unit/ipv6/accept-ra</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code></td>
@@ -830,11 +785,6 @@ annotation are not restricted by this walk.</p>
 <td><code>kernel</code></td>
 </tr>
 <tr>
-<td><code>/interface/veth/unit/ipv6/vrrp</code></td>
-<td><code>interface backend</code></td>
-<td><code>kernel</code></td>
-</tr>
-<tr>
 <td><code>/interface/veth/unit/mirror</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code>, <code>vpp</code></td>
@@ -843,6 +793,11 @@ annotation are not restricted by this walk.</p>
 <td><code>/interface/wireguard</code></td>
 <td><code>interface backend</code></td>
 <td><code>kernel</code>, <code>vpp</code></td>
+</tr>
+<tr>
+<td><code>/interface/wireguard/fwmark</code></td>
+<td><code>interface backend</code></td>
+<td><code>kernel</code></td>
 </tr>
 <tr>
 <td><code>/interface/wireguard/source-address</code></td>
@@ -935,6 +890,16 @@ annotation are not restricted by this walk.</p>
 <td><code>kernel</code></td>
 </tr>
 <tr>
+<td><code>/rsvp-te/bypass</code></td>
+<td><code>interface backend</code></td>
+<td><code>kernel</code></td>
+</tr>
+<tr>
+<td><code>/system/conntrack</code></td>
+<td><code>firewall backend</code></td>
+<td><code>kernel</code></td>
+</tr>
+<tr>
 <td><code>/traffic/control/interface/qdisc/rate</code></td>
 <td><code>traffic control backend</code></td>
 <td><code>kernel</code></td>
@@ -986,7 +951,7 @@ backend verifier and stay hand-written beside their source anchors:</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>Teraplane and Ze: Source Comparison - Ze</title>
+        <meta name="description" content="Ze documentation: research/teraplane-source-comparison.md" />
+        <meta property="og:title" content="Teraplane and Ze: Source Comparison - Ze" />
+        <meta property="og:description" content="Ze documentation: research/teraplane-source-comparison.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="Teraplane and Ze: Source Comparison - Ze" />
+        <meta name="twitter:description" content="Ze documentation: research/teraplane-source-comparison.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/compare/source/teraplane/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/compare/source/teraplane/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" tabindex="-1">
+            <section class="md-content reveal cat-platform">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Compare</span>
+    <h1 id="teraplane-and-ze-source-comparison">Teraplane and Ze: Source Comparison</h1>
+    <p>Reviewed 29 December 2026 by Claude Opus 5.6, an AI model, against Teraplane commit 46ab7f6f (2026-12-28), its online manual as published on 29 December 2026, and Ze e01f980f6b. It read source and manuals, and ran neither.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#1-how-to-read-this-page">1. How to read this page</a></li>
+<li><a href="#2-the-two-designs-in-brief">2. The two designs in brief</a></li>
+<li><a href="#3-forwarding">3. Forwarding</a>
+<ol>
+<li><a href="#teraplane">Teraplane</a></li>
+<li><a href="#ze">Ze</a></li>
+<li><a href="#what-it-means-for-an-operator">What it means for an operator</a></li>
+</ol></li>
+<li><a href="#4-routing">4. Routing</a>
+<ol>
+<li><a href="#teraplane_1">Teraplane</a></li>
+<li><a href="#ze_1">Ze</a></li>
+<li><a href="#what-it-means-for-an-operator_1">What it means for an operator</a></li>
+</ol></li>
+<li><a href="#5-firewall-and-application-rules">5. Firewall and application rules</a></li>
+<li><a href="#6-nat-and-load-balancing">6. NAT and load balancing</a></li>
+<li><a href="#7-tunnels-and-vpn">7. Tunnels and VPN</a></li>
+<li><a href="#8-commit">8. Commit</a>
+<ol>
+<li><a href="#teraplane_2">Teraplane</a></li>
+<li><a href="#ze_2">Ze</a></li>
+<li><a href="#what-it-means-for-an-operator_2">What it means for an operator</a></li>
+</ol></li>
+<li><a href="#9-rollback-and-starting-with-a-refused-configuration">9. Rollback and starting with a refused configuration</a></li>
+<li><a href="#10-management-interfaces-and-users">10. Management interfaces and users</a></li>
+<li><a href="#11-finding-a-fault">11. Finding a fault</a></li>
+<li><a href="#12-network-services">12. Network services</a></li>
+<li><a href="#13-installation-and-tests">13. Installation and tests</a></li>
+<li><a href="#14-which-choice-suits-which-need">14. Which choice suits which need</a></li>
+</ol></details></nav><div class="doc-body">
+<p>No test, lab or benchmark was run for this page, so nothing here says which router is faster or that a feature passes today. Neither project has published a release.</p>
+<p>We welcome corrections: <a href="https://github.com/ze-software/ze/issues" target="_blank" rel="noopener">report one on GitHub</a>.</p>
+<h2 id="1-how-to-read-this-page">1. How to read this page</h2>
+<p>Teraplane is a software router for Linux. It takes packets from the network card and forwards them in its own program, without the Linux network stack. Ze is a router that writes its own routing protocols and lets the Linux kernel forward the packets. Both are written in Go, and both use a candidate configuration with commit and rollback.</p>
+<p>This page compares how they are built and what each choice means for the person who runs them. For a list of features, use the <a href="../../nos/">comparison tables</a>.</p>
+<p>Links under "Teraplane" open its manual, or a file at the commit above. The manual has no version, so it can change after this review. Paths under "Ze" are in the Ze repository.</p>
+<p>Teraplane became public on 7 December 2026 and changes daily. Some limits below can disappear soon.</p>
+<h2 id="2-the-two-designs-in-brief">2. The two designs in brief</h2>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Teraplane</th>
+<th>Ze</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Purpose</td>
+<td>Fast packet forwarding on Linux servers</td>
+<td>General router with its own routing protocols</td>
+</tr>
+<tr>
+<td>Structure</td>
+<td>One program and a command-line client</td>
+<td>One program</td>
+</tr>
+<tr>
+<td>Language</td>
+<td>Go. Optional drivers and nDPI use C libraries</td>
+<td>Go</td>
+</tr>
+<tr>
+<td>Routing</td>
+<td>BGP inside, from a fork of GoBGP. FRR or BIRD beside it for other protocols</td>
+<td>Ze's own BGP, OSPF, IS-IS, LDP and RSVP-TE</td>
+</tr>
+<tr>
+<td>Forwarding</td>
+<td>Its own packet engine in user space</td>
+<td>Linux kernel (default) or VPP</td>
+</tr>
+<tr>
+<td>Configuration model</td>
+<td>Text file with its own checks</td>
+<td>YANG</td>
+</tr>
+<tr>
+<td>Management</td>
+<td>Command-line client, REST API on a local socket, read-only web page</td>
+<td>SSH command line, web, REST, gRPC, gNMI and MCP</td>
+</tr>
+<tr>
+<td>Installed system</td>
+<td>Built from source on a Linux system</td>
+<td>gokrazy-based image, or a program on another Linux system</td>
+</tr>
+<tr>
+<td>License</td>
+<td>Apache License 2.0</td>
+<td>AGPL, version 3 only</td>
+</tr>
+</tbody>
+</table>
+<p>The central difference is what each project writes itself. Teraplane writes the forwarding and takes most routing protocols from other software. Ze writes the routing protocols and takes the forwarding from Linux.</p>
+<ul>
+<li><strong>Where the Teraplane choice helps.</strong> One program controls each step of a packet. It can put NAT, filters, load balancing and application names on the same path, and explain what happened to a packet.</li>
+<li><strong>Where the Ze choice helps.</strong> All routing protocols share one configuration and one set of commands. The kernel supports any network card that Linux supports, with no processor core reserved for it.</li>
+</ul>
+<h2 id="3-forwarding">3. Forwarding</h2>
+<h3 id="teraplane">Teraplane</h3>
+<p>A driver connects each interface to its packets (<a href="https://teraplane.mintlify.app/configuration/interfaces#drivers" target="_blank" rel="noopener">manual, interfaces</a>):</p>
+<table>
+<thead>
+<tr>
+<th>Driver</th>
+<th>Where the packets come from</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>afpacket</code></td>
+<td>Any Linux interface</td>
+</tr>
+<tr>
+<td><code>afxdp</code></td>
+<td>The queues of a network card, through AF_XDP</td>
+</tr>
+<tr>
+<td><code>mlx5</code></td>
+<td>NVIDIA ConnectX cards</td>
+</tr>
+<tr>
+<td><code>dpdk</code></td>
+<td>Cards with a DPDK driver, on x86-64</td>
+</tr>
+<tr>
+<td><code>memif</code></td>
+<td>Another program on the same computer, such as VPP</td>
+</tr>
+<tr>
+<td><code>vhostuser</code></td>
+<td>A virtual machine</td>
+</tr>
+</tbody>
+</table>
+<p>Each receive queue has a worker thread, and the operator can give each worker its own processor core (<a href="https://teraplane.mintlify.app/concepts#workers-and-queues" target="_blank" rel="noopener">manual, concepts</a>). Traffic that passes through the router does not enter Linux.</p>
+<p>The project publishes its own speed measurements. Its page about VPP says that VPP forwards plain IPv4 about 1.5 times faster on one core, and gives other cases with other results (<a href="https://teraplane.mintlify.app/performance/vs-vpp#ipv4-bare-forwarding-vpp-is-faster-per-core" target="_blank" rel="noopener">manual, comparison with VPP</a>). We did not repeat these measurements.</p>
+<h3 id="ze">Ze</h3>
+<p>Ze installs its routes in the Linux kernel, and the kernel forwards. The nftables firewall, NAT, IPsec and WireGuard also run in the kernel. Ze can program VPP instead (<code>docs/guide/vpp.md</code>), and the first release supports both.</p>
+<h3 id="what-it-means-for-an-operator">What it means for an operator</h3>
+<ul>
+<li>Teraplane is made for high packet rates on server hardware. It needs a suitable card and driver, and some setup of the host.</li>
+<li>Ze works with the interfaces that Linux already has, and ordinary Linux tools see the traffic. Its speed is the speed of the kernel on that machine.</li>
+</ul>
+<h2 id="4-routing">4. Routing</h2>
+<h3 id="teraplane_1">Teraplane</h3>
+<p>BGP runs inside the program, on a TCP/IP stack of its own (<a href="https://teraplane.mintlify.app/concepts#the-host-stack-the-router%E2%80%99s-control-plane" target="_blank" rel="noopener">manual, concepts</a>). It carries IPv4 and IPv6 unicast routes, for external and internal sessions (<a href="https://teraplane.mintlify.app/configuration/bgp" target="_blank" rel="noopener">manual, BGP</a>). A session has filters on prefixes and AS paths, a limit on received routes, BFD and multipath (<a href="https://teraplane.mintlify.app/configuration/bgp#options" target="_blank" rel="noopener">manual, BGP</a>). A route that no filter accepts is refused (<a href="https://teraplane.mintlify.app/configuration/bgp#filtering-routes" target="_blank" rel="noopener">manual, BGP</a>).</p>
+<p>The built-in BGP has no communities, route reflection or passwords. The manual names FRR or BIRD for these (<a href="https://teraplane.mintlify.app/configuration/bgp#advanced" target="_blank" rel="noopener">manual, BGP</a>). We found no RPKI, graceful restart or ADD-PATH in it.</p>
+<p>FRR or BIRD can run beside Teraplane without changes. Each interface gets a twin in Linux. The daemon talks to its neighbors through the twin, and Teraplane copies the routes that the daemon installs (<a href="https://teraplane.mintlify.app/configuration/linux-control-plane#what-crosses-to-the-twin-and-what-doesn%E2%80%99t" target="_blank" rel="noopener">manual, Linux control plane</a>). This adds OSPF, IS-IS, LDP and EVPN. The operator installs and configures that daemon separately. Project tests cover OSPF (<a href="https://github.com/atoonk/teraplane/blob/46ab7f6f7c3a43c37a889d334bb5019b96fd6932/synthetic-e2e-tests/343-lcp-ospf/run.sh#L2-L9" target="_blank" rel="noopener"><code>synthetic-e2e-tests/343-lcp-ospf/run.sh:2-9</code></a>), IS-IS (<a href="https://github.com/atoonk/teraplane/blob/46ab7f6f7c3a43c37a889d334bb5019b96fd6932/synthetic-e2e-tests/485-lcp-frr-isis/run.sh#L2-L14" target="_blank" rel="noopener"><code>synthetic-e2e-tests/485-lcp-frr-isis/run.sh:2-14</code></a>) and LDP (<a href="https://github.com/atoonk/teraplane/blob/46ab7f6f7c3a43c37a889d334bb5019b96fd6932/synthetic-e2e-tests/403-lcp-mpls-frr/run.sh#L2-L14" target="_blank" rel="noopener"><code>synthetic-e2e-tests/403-lcp-mpls-frr/run.sh:2-14</code></a>).</p>
+<p>The comparison tables mark these features <strong>Partial</strong> for Teraplane. The packet path and the test are part of Teraplane, and the protocol is not.</p>
+<h3 id="ze_1">Ze</h3>
+<p>Ze has its own BGP with more address families, communities, route reflection, RPKI, BMP and MRT (<code>features/bgp-protocol.md</code>). It has OSPF, IS-IS, LDP and RSVP-TE, each with gaps that the comparison tables list. Ze exchanges EVPN routes and does not program VXLAN from them. Teraplane does, with FRR as the source of the routes (<a href="https://teraplane.mintlify.app/configuration/evpn-vxlan#what-gets-programmed" target="_blank" rel="noopener">manual, EVPN</a>).</p>
+<h3 id="what-it-means-for-an-operator_1">What it means for an operator</h3>
+<ul>
+<li>A team that already runs FRR or BIRD can keep it and add Teraplane below it.</li>
+<li>A BGP edge with prefix and AS path filters needs only Teraplane.</li>
+<li>Ze covers more routing roles without a second program, such as a route reflector or an edge that checks RPKI.</li>
+</ul>
+<h2 id="5-firewall-and-application-rules">5. Firewall and application rules</h2>
+<p>Teraplane filters are ordered rules on an interface, in each direction (<a href="https://teraplane.mintlify.app/configuration/acls#attaching-filters" target="_blank" rel="noopener">manual, filters</a>). A rule can match addresses, ports and TCP flags (<a href="https://teraplane.mintlify.app/configuration/acls#match-fields" target="_blank" rel="noopener">manual, filters</a>), or the state of a flow (<a href="https://teraplane.mintlify.app/configuration/application-aware-firewalling#stateful-filtering" target="_blank" rel="noopener">manual, application-aware firewall</a>). It can also match the country or AS number of an address (<a href="https://teraplane.mintlify.app/configuration/application-aware-firewalling#matching-on-country-and-as-number" target="_blank" rel="noopener">manual, application-aware firewall</a>). With the nDPI library, a rule can match an application by name (<a href="https://teraplane.mintlify.app/configuration/application-aware-firewalling" target="_blank" rel="noopener">manual, application-aware firewall</a>). A filter also protects the router itself: it runs before a packet reaches a routing daemon (<a href="https://github.com/atoonk/teraplane/blob/46ab7f6f7c3a43c37a889d334bb5019b96fd6932/synthetic-e2e-tests/351-lcp-acl-before-mirror/run.sh#L2-L13" target="_blank" rel="noopener"><code>synthetic-e2e-tests/351-lcp-acl-before-mirror/run.sh:2-13</code></a>).</p>
+<p>Ze uses nftables for a stateful firewall, with tables, chains, and sets that change at runtime (<code>docs/guide/firewall.md</code>). It can match a country from the lists of the address registries. It does not recognize applications.</p>
+<p>For an operator:</p>
+<ul>
+<li>Teraplane fits a policy that depends on the application, such as sending video over a second uplink.</li>
+<li>Ze fits an operator who knows nftables, or who wants named sets and firewall rules that many interfaces share.</li>
+</ul>
+<h2 id="6-nat-and-load-balancing">6. NAT and load balancing</h2>
+<p>Teraplane has NAT for IPv4, with fixed addresses, port forwarding and shared addresses (<a href="https://teraplane.mintlify.app/configuration/nat#the-four-rule-kinds" target="_blank" rel="noopener">manual, NAT</a>). Its carrier-grade NAT gives subscribers a pool of addresses with limits for each of them (<a href="https://teraplane.mintlify.app/configuration/cgnat" target="_blank" rel="noopener">manual, carrier-grade NAT</a>). It logs who used an address over syslog or IPFIX (<a href="https://teraplane.mintlify.app/configuration/cgnat#attribution-logging-for-dynamic-pools" target="_blank" rel="noopener">manual, carrier-grade NAT</a>). It has no NAT for IPv6 and does not copy sessions to a second router (<a href="https://teraplane.mintlify.app/configuration/nat#scope" target="_blank" rel="noopener">manual, NAT</a>).</p>
+<p>The translation runs in Teraplane's own Go packet engine, and all packet workers share one session table. There are two ways to share ports. A subscriber can take blocks of ports as it needs them, and each block is logged once. Or the configuration fixes the block of each subscriber, so an operator can compute who used a port without a log (<a href="https://teraplane.mintlify.app/configuration/cgnat#deterministic-attribution" target="_blank" rel="noopener">manual, carrier-grade NAT</a>). A change to the addresses or port range of a pool, or to the size of the session table, ends all shared-address sessions (<a href="https://github.com/atoonk/teraplane/blob/46ab7f6f7c3a43c37a889d334bb5019b96fd6932/internal/runner/nat.go#L283-L291" target="_blank" rel="noopener"><code>internal/runner/nat.go:283-291</code></a>).</p>
+<p>Its load balancer spreads TCP and UDP connections over a group of servers (<a href="https://teraplane.mintlify.app/configuration/load-balancing" target="_blank" rel="noopener">manual, load balancing</a>). An external program checks the servers and updates the list, and the project has an example (<a href="https://teraplane.mintlify.app/configuration/load-balancing#backends-static-and-dynamic" target="_blank" rel="noopener">manual, load balancing</a>).</p>
+<p>Ze has NAT for IPv4 and IPv6 through nftables. It has no carrier-grade NAT and no load balancer for servers.</p>
+<p>For an operator:</p>
+<ul>
+<li>A provider that shares IPv4 addresses, or a service behind one address, finds both functions in Teraplane.</li>
+<li>A network that needs NAT for IPv6 finds it in Ze on the Linux kernel.</li>
+</ul>
+<h2 id="7-tunnels-and-vpn">7. Tunnels and VPN</h2>
+<p>Teraplane runs WireGuard inside its packet engine, and a separate driver joins a Tailscale network (<a href="https://teraplane.mintlify.app/configuration/wireguard" target="_blank" rel="noopener">manual, WireGuard</a>). It has GRE for IP packets, and VXLAN with several remote ends (<a href="https://teraplane.mintlify.app/configuration/tunnels#gre-routed-l3-tunnels" target="_blank" rel="noopener">manual, tunnels</a>). MPLS labels work with fixed routes, or with labels that FRR learns (<a href="https://teraplane.mintlify.app/configuration/mpls#working-with-frr-and-ldp" target="_blank" rel="noopener">manual, MPLS</a>). We found no IPsec.</p>
+<p>Ze uses WireGuard in the kernel and has IPsec with IKEv2, which is experimental (<code>docs/guide/ipsec.md</code>). It has more tunnel types, including GRE for Ethernet and L2TP. Its VXLAN tunnel has one remote end.</p>
+<p>For an operator:</p>
+<ul>
+<li>Teraplane fits a VXLAN fabric or a Tailscale network.</li>
+<li>Ze fits a link to equipment that only speaks IPsec.</li>
+</ul>
+<h2 id="8-commit">8. Commit</h2>
+<h3 id="teraplane_2">Teraplane</h3>
+<p>The operator edits one candidate and asks for the difference. The answer is a plan, which marks each change that restarts the ports and gives the reason (<a href="https://teraplane.mintlify.app/configuration/commit-rollback#what-applies-live-vs-what-restarts-a-port" target="_blank" rel="noopener">manual, commit and rollback</a>). A restart of the ports stops forwarding for a time and clears flows and NAT sessions. The manual gives measured times: about 2 seconds with an empty table, and about 16 seconds with a million routes, on one test system.</p>
+<p>All users share the candidate. The manual advises one editor for each router (<a href="https://teraplane.mintlify.app/configuration/commit-rollback#concurrency-and-automation" target="_blank" rel="noopener">manual, commit and rollback</a>). A program can send the version it started from, and the commit fails if the configuration has changed since.</p>
+<h3 id="ze_2">Ze</h3>
+<p>Ze asks every part to verify, then applies the change to all of them. If one fails, Ze asks the others to go back (<code>internal/component/config/transaction/orchestrator.go</code>). Ze warns before a change that can cut off the operator's own session (<code>internal/plugins/static/verify_risk.go</code>). It gives no plan that names each interruption.</p>
+<h3 id="what-it-means-for-an-operator_2">What it means for an operator</h3>
+<ul>
+<li>Teraplane shows the cost of a change before the commit, so the operator can choose a quiet hour.</li>
+<li>In Ze, a part of the router that cannot apply a change takes the whole commit back.</li>
+</ul>
+<h2 id="9-rollback-and-starting-with-a-refused-configuration">9. Rollback and starting with a refused configuration</h2>
+<table>
+<thead>
+<tr>
+<th>Question</th>
+<th>Teraplane</th>
+<th>Ze</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Can a commit undo itself unless I confirm it?</td>
+<td>Yes (<a href="https://teraplane.mintlify.app/configuration/commit-rollback#confirmed-commits-a-safety-net-for-remote-changes" target="_blank" rel="noopener">manual, commit and rollback</a>)</td>
+<td>Yes, over SSH, the web interface and in the shell. <span class="ev-src"><span class="ev-ref"><code>internal/component/config/confirm/confirm.go:4-9</code></span></span></td>
+</tr>
+<tr>
+<td>Can I go back to an older version?</td>
+<td>The last 50 are kept. One command loads a version, and a commit applies it (<a href="https://teraplane.mintlify.app/configuration/commit-rollback#rollback" target="_blank" rel="noopener">manual, commit and rollback</a>)</td>
+<td>One rollback command. <span class="ev-src"><span class="ev-ref"><code>docs/guide/config-editor.md</code></span></span></td>
+</tr>
+<tr>
+<td>What if the saved configuration is no longer valid at start?</td>
+<td>A fault in one object gives a warning and the router starts (<a href="https://github.com/atoonk/teraplane/blob/46ab7f6f7c3a43c37a889d334bb5019b96fd6932/internal/config/validate.go#L204-L221" target="_blank" rel="noopener"><code>internal/config/validate.go:204-221</code></a>). Any other fault stops the program, and systemd tries again (<a href="https://teraplane.mintlify.app/installation#run-it-as-a-service-optional" target="_blank" rel="noopener">manual, installation</a>)</td>
+<td>Ze runs the last version that worked and keeps the refused text. <span class="ev-src"><span class="ev-ref"><code>cmd/ze/hub/rescue.go</code></span></span></td>
+</tr>
+</tbody>
+</table>
+<p>An operator of a remote Teraplane router needs another way in, such as SSH on a separate port of the host.</p>
+<h2 id="10-management-interfaces-and-users">10. Management interfaces and users</h2>
+<p>The Teraplane client is a set of single commands. It has a usage text, and we found no Tab completion (<a href="https://github.com/atoonk/teraplane/blob/46ab7f6f7c3a43c37a889d334bb5019b96fd6932/cmd/teractl/main.go#L267-L300" target="_blank" rel="noopener"><code>cmd/teractl/main.go:267-300</code></a>). The client uses the REST API, so a script can do everything that a person can (<a href="https://teraplane.mintlify.app/operations/rest-api" target="_blank" rel="noopener">manual, REST API</a>). Changes go through a local socket. Over the network, a web page and an API only read (<a href="https://teraplane.mintlify.app/operations/rest-api#the-same-api-over-http" target="_blank" rel="noopener">manual, REST API</a>).</p>
+<p>Everyone with access to the socket can use every command (<a href="https://github.com/atoonk/teraplane/blob/46ab7f6f7c3a43c37a889d334bb5019b96fd6932/internal/server/authz.go#L89-L119" target="_blank" rel="noopener"><code>internal/server/authz.go:89-119</code></a>). We found no RADIUS, TACACS+ or roles.</p>
+<p>Other programs can add routes while they run. A program can hold its routes with a timer, so they disappear if it stops (<a href="https://teraplane.mintlify.app/configuration/dynamic-routes#the-lease-optional" target="_blank" rel="noopener">manual, dynamic routes</a>).</p>
+<p>Ze has an editor over SSH with completion, a web interface, REST, gRPC, gNMI and MCP. It checks its operators with local accounts, RADIUS or TACACS+, and limits the commands of each (<code>features/radius-admin-aaa.md</code>, <code>features/tacacs-aaa.md</code>). It has no NETCONF, and neither has Teraplane.</p>
+<p>For an operator:</p>
+<ul>
+<li>Teraplane fits a team that manages Linux servers with its own tools.</li>
+<li>Ze fits a network team with several people, central logins and different permissions.</li>
+</ul>
+<h2 id="11-finding-a-fault">11. Finding a fault</h2>
+<p>Teraplane counts each dropped packet under a reason (<a href="https://teraplane.mintlify.app/operations/observability#counters-and-drop-reasons" target="_blank" rel="noopener">manual, observability</a>). One command explains what the router would do with a given packet, and another records the steps of real packets (<a href="https://teraplane.mintlify.app/operations/observability#why-isn%E2%80%99t-this-packet-forwarding" target="_blank" rel="noopener">manual, observability</a>). It can write captures to a file, export flow records, and generate test traffic. Its status page shows the last day (<a href="https://teraplane.mintlify.app/operations/web-ui#what-the-page-shows" target="_blank" rel="noopener">manual, web page</a>).</p>
+<p>Ze has Prometheus metrics, a looking glass, a web interface and packet capture. The kernel forwards, so Linux tools also show counters and rules.</p>
+<p>For an operator:</p>
+<ul>
+<li>Teraplane has more help for the question "why did this packet not arrive?"</li>
+<li>Ze has more help for the question "why was this BGP route chosen, or refused?"</li>
+</ul>
+<h2 id="12-network-services">12. Network services</h2>
+<p>Teraplane has VRRP versions 2 and 3 (<a href="https://teraplane.mintlify.app/configuration/vrrp" target="_blank" rel="noopener">manual, VRRP</a>) and a DHCP client for IPv4 (<a href="https://teraplane.mintlify.app/configuration/interfaces#dhcp-client" target="_blank" rel="noopener">manual, interfaces</a>). We found no DHCP server and no DNS server. It sends no IPv6 router advertisements (<a href="https://teraplane.mintlify.app/configuration/vrrp#configure-a-virtual-router" target="_blank" rel="noopener">manual, VRRP</a>). Linux programs on the host can supply some of these.</p>
+<p>Ze has VRRP (<code>docs/guide/vrrp.md</code>). The same configuration covers a DHCP server, a DNS forwarder, router advertisements and a time client. It can also end PPPoE and L2TP sessions, and that part is experimental.</p>
+<p>Teraplane can also be the network of a Kubernetes cluster. The project calls this an experimental preview (<a href="https://teraplane.mintlify.app/how-to/kubernetes-cni" target="_blank" rel="noopener">manual, Kubernetes</a>). Ze has no such function.</p>
+<p>For an operator:</p>
+<ul>
+<li>Ze covers the services of an office or a small provider without other programs.</li>
+<li>Teraplane fits beside servers, virtual machines and containers.</li>
+</ul>
+<h2 id="13-installation-and-tests">13. Installation and tests</h2>
+<p>Teraplane is source code that the operator builds. The manual recommends Ubuntu 24.04, on x86-64 or arm64 (<a href="https://teraplane.mintlify.app/installation" target="_blank" rel="noopener">manual, installation</a>). It has no packages, images or releases yet.</p>
+<p>Ze has published no release either. Its appliance image has two system slots and a test boot that returns to the old slot (<code>docs/guide/appliance.md</code>). It builds for amd64 and arm64.</p>
+<p>Teraplane has 565 labs that run the router between Linux network namespaces (<a href="https://github.com/atoonk/teraplane/blob/46ab7f6f7c3a43c37a889d334bb5019b96fd6932/synthetic-e2e-tests/README.md?plain=1#L1-L12" target="_blank" rel="noopener"><code>synthetic-e2e-tests/README.md:1-12</code></a>). Some use FRR, BIRD or keepalived as the neighbor. Ze has 315 scenarios that exchange routes with other software, in <code>test/interop/scenarios</code>. Two of them run Ze against Teraplane, over IPv4 and IPv6 (<code>docs/architecture/testing/interop.md</code>).</p>
+<p>File counts measure neither quality nor coverage, so the two numbers cannot be compared.</p>
+<h2 id="14-which-choice-suits-which-need">14. Which choice suits which need</h2>
+<table>
+<thead>
+<tr>
+<th>Need</th>
+<th>Where to look first</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Packet rates beyond what the Linux kernel forwards</td>
+<td>Teraplane</td>
+</tr>
+<tr>
+<td>Carrier-grade NAT with logs</td>
+<td>Teraplane</td>
+</tr>
+<tr>
+<td>A load balancer for TCP and UDP services</td>
+<td>Teraplane</td>
+</tr>
+<tr>
+<td>Rules that match an application by name</td>
+<td>Teraplane</td>
+</tr>
+<tr>
+<td>A network for virtual machines, or a Kubernetes experiment</td>
+<td>Teraplane</td>
+</tr>
+<tr>
+<td>Fast forwarding below FRR or BIRD that you already run</td>
+<td>Teraplane</td>
+</tr>
+<tr>
+<td>A permissive license</td>
+<td>Teraplane</td>
+</tr>
+<tr>
+<td>OSPF, IS-IS, LDP and BGP in one configuration</td>
+<td>Ze</td>
+</tr>
+<tr>
+<td>Route reflection, RPKI or BGP communities without another daemon</td>
+<td>Ze</td>
+</tr>
+<tr>
+<td>IPsec, or NAT for IPv6</td>
+<td>Ze</td>
+</tr>
+<tr>
+<td>DHCP and DNS services on the router</td>
+<td>Ze</td>
+</tr>
+<tr>
+<td>Central logins and permissions for operators</td>
+<td>Ze</td>
+</tr>
+<tr>
+<td>An editor with completion, gNMI or a web interface that makes changes</td>
+<td>Ze</td>
+</tr>
+<tr>
+<td>An appliance image</td>
+<td>Ze</td>
+</tr>
+</tbody>
+</table>
+<p>Both projects are young and neither has a release. Test either one in a lab against your own configuration before you rely on any row above.</p>
+</div>
+</div>
+            </section>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

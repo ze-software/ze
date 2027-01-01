@@ -195,10 +195,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMobikeAuthNegotiation`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L652) | unit/verify | revert, verified |
-| negative | [`TestRFC4555NoOwnOfferNoMOBIKE`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc4555_mobike_offer_test.go#L132) | unit/verify | revert, verified |
-| positive | [`TestMobikeAuthNegotiation`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L651) | unit/verify | revert, verified |
-| positive | [`TestRFC4555EAPOfferRidesTheIKEAuthMessageCarryingSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc4555_mobike_offer_test.go#L91) | unit/verify | revert, verified |
+| negative | [`TestMobikeAuthNegotiation`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L652) | unit/verify | mutant, verified |
+| negative | [`TestRFC4555NoOwnOfferNoMOBIKE`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc4555_mobike_offer_test.go#L132) | unit/verify | mutant, verified |
+| positive | [`TestMobikeAuthNegotiation`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L651) | unit/verify | mutant, verified |
+| positive | [`TestRFC4555EAPOfferRidesTheIKEAuthMessageCarryingSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc4555_mobike_offer_test.go#L91) | unit/verify | mutant, verified |
 
 ### [`RFC4555-x-2`](#rfc4555-x-2)
 
@@ -328,8 +328,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMobikeNoNATsDataIsTheSendTuple`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L1826) | unit/verify | revert, verified |
-| positive | [`TestMobikeNoNATsDataIsTheSendTuple`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L1822) | unit/verify | revert, verified |
+| negative | [`TestMobikeNoNATsDataIsTheSendTuple`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L1826) | unit/verify | mutant, verified |
+| positive | [`TestMobikeNoNATsDataIsTheSendTuple`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L1822) | unit/verify | mutant, verified |
 
 ### [`RFC4555-4.2.1-1`](#rfc4555-4.2.1-1)
 
@@ -350,10 +350,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Leng
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMobikeCookie2EchoBounds`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L233) | unit/verify | revert, verified |
-| positive | [`TestMobikeAdvertisementAfterSourceChange`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L544) | unit/verify | revert, verified |
-| positive | [`TestMobikeCookie2EchoBounds`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L232) | unit/verify | revert, verified |
-| positive | [`TestRFC4555Cookie2IsTheRandomSourceOutput`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc4555_cookie2_test.go#L50) | unit/verify | revert, verified |
+| negative | [`TestMobikeCookie2EchoBounds`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L233) | unit/verify | mutant, verified |
+| positive | [`TestMobikeAdvertisementAfterSourceChange`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L544) | unit/verify | mutant, verified |
+| positive | [`TestMobikeCookie2EchoBounds`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L232) | unit/verify | mutant, verified |
+| positive | [`TestRFC4555Cookie2IsTheRandomSourceOutput`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc4555_cookie2_test.go#L50) | unit/verify | mutant, verified |
 
 ### [`RFC4555-3.6-2`](#rfc4555-3.6-2)
 
@@ -363,7 +363,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestMobikeUpdateCarriesItsAddressList`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L1791) | unit/verify | revert, verified |
+| positive | [`TestMobikeUpdateCarriesItsAddressList`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L1791) | unit/verify | mutant, verified |
 
 ### [`RFC4555-3.6-3`](#rfc4555-3.6-3)
 
@@ -373,7 +373,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestMobikeUpdateCarriesItsAddressList`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L1793) | unit/verify | revert, verified |
+| positive | [`TestMobikeUpdateCarriesItsAddressList`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L1793) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

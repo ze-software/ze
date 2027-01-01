@@ -151,13 +151,13 @@ addresses, or report-bus warnings.</p>
 <td></td>
 <td>Cross-connect (a pair of connected ports)</td>
 <td>have</td>
-<td></td>
+<td><code>veth</code> pairs on <code>kernel</code>, <code>pipe</code> pairs on <code>vpp</code> (untagged <code>pipe</code> pairs for ports and per-VLAN <code>pipe</code> pairs for <code>vlan-id</code> units; QoS maps/<code>class-of-service</code> on <code>vlan-id</code> units remain refused on <code>vpp</code>, while joining distinct <code>cross-connect</code> ports into a VPP <code>bridge</code> and terminating BGP/host listeners over unbridged <code>cross-connect</code> ports when <code>vpp.lcp.enabled</code> mirrors to the host netns via BVI-wrapped LCP TAPs are supported)</td>
 </tr>
 <tr>
 <td></td>
 <td>Bridge (basic)</td>
 <td>have</td>
-<td></td>
+<td><code>kernel</code> and <code>vpp</code> (<code>CreateBridge</code> creates a VPP bridge domain with <code>Learn: true</code> + deterministic BVI loopback, adopting via <code>BridgeDomainDump</code> on reconnect; <code>stp true</code> and same-<code>cross-connect</code> loops refused on <code>vpp</code>)</td>
 </tr>
 <tr>
 <td></td>
@@ -187,7 +187,7 @@ addresses, or report-bus warnings.</p>
 <td></td>
 <td>Bonding / LACP</td>
 <td>have</td>
-<td>Kernel backend proven in QEMU on <code>7.3.0-ze</code> (<code>bond_integration_linux_test.go</code> and seven <code>test/plugin/iface-bond-*.ci</code> tests). Post-release VPP backend (<code>ze_vpp</code>) proven against VPP v26.06 by <code>TestVPPBondLACPDeployment</code></td>
+<td>Kernel backend proven in QEMU on <code>7.3.0-ze</code> (<code>bond_integration_linux_test.go</code> and seven <code>test/plugin/iface-bond-*.ci</code> tests). VPP backend (<code>ze_vpp</code>) proven against VPP v26.06 by <code>TestVPPBondLACPDeployment</code></td>
 </tr>
 <tr>
 <td></td>
@@ -841,7 +841,7 @@ addresses, or report-bus warnings.</p>
 <td><strong>VRF</strong></td>
 <td>Network instances (<code>network instance</code>)</td>
 <td>have</td>
-<td>On Linux with the kernel backend. An instance has static routes, IS-IS, OSPF, and unicast BGP (each with per-instance <code>redistribute</code>, with <code>destination bgp</code> accepted when the instance configures <code>bgp</code>), policy routing, and BFD sessions of its own, and all seven remote management services (SSH, web, looking glass, gRPC, gNMI, MCP, and Prometheus) can listen in it. Default-only BGP plugins and non-unicast BGP families, firewall rules, outbound management clients, and default-only services (REST, <code>bus hub</code>, DNS, DHCP, TFTP, L2TP, BMP receiver) run in the default instance only. See <a href="../../guides/network-instances/">Network instances</a></td>
+<td>On Linux with the <code>kernel</code> backend, and on <code>vpp</code> (<code>ze_vpp</code>). An instance has static routes, IS-IS, OSPF, and unicast BGP (each with per-instance <code>redistribute</code>, with <code>destination bgp</code> accepted when the instance configures <code>bgp</code>), policy routing, and BFD sessions of its own; on <code>kernel</code> (and on <code>vpp</code> when <code>vpp.lcp.enabled</code>, empty <code>vpp.lcp.netns</code>, <code>fib kernel</code>, and an LCP-shadowed interface hold), all seven remote management services (SSH, web, looking glass, gRPC, gNMI, MCP, and Prometheus) can listen in it and outbound management clients (RADIUS, TACACS+, NTP, syslog, <code>system name-server</code>, <code>system irr</code>, <code>dns-resolver forward</code>, RPKI <code>cache-server</code>, and BMP sender <code>collector</code>) bind to a named instance via <code>network-instance</code> without falling back to <code>default</code>; top-level <code>firewall {}</code> rules match named instances (<code>input-network-instance</code>/<code>output-network-instance</code>) and enslaved member interfaces (<code>meta sdifname</code> and <code>ze_vrf_conntrack</code> zone isolation on <code>kernel</code>, and stateless per-instance ACLs bound solely to member interfaces on <code>vpp</code>). Default-only BGP plugins, non-unicast BGP families, and default-only services (REST, <code>bus hub</code>, <code>as112</code>, <code>geodns</code>, <code>dns-resolver</code> listeners, DHCP, TFTP, L2TP, BMP receiver) run in the default instance only. See <a href="../../guides/network-instances/">Network instances</a></td>
 </tr>
 <tr>
 <td></td>
@@ -961,7 +961,7 @@ addresses, or report-bus warnings.</p>
 <td></td>
 <td>VPP backend (ifacevpp, via GoVPP)</td>
 <td>have</td>
-<td>Works behind <code>ze_vpp</code>, not supported in the first release. Implements lifecycle, addressing, bridge ports, VLANs, GRE/GRETAP/IPIP/VXLAN tunnels, WireGuard, SPAN mirroring, LCP TAP pairs, IPv4 uRPF, MPLS input, ResetCounters via <code>sw_interface_clear_stats</code>, ListKernelRoutes via <code>ip_route_v2_dump</code>, RouteLookup via <code>IPRouteLookupV2</code> (VPP FIB is authoritative; a named network instance is refused), and ListNeighbors via <code>ip_neighbor_dump</code>. STP and stats-socket readback remain unimplemented</td>
+<td>Built with <code>ze_vpp</code>. Implements lifecycle, addressing, <code>TableInstanceBackend</code> (<code>1000..1999</code> IPv4/IPv6 tables, <code>sw_interface_set_table</code>, address-preserving rebind, teardown, and dump reconcile), untagged and per-VLAN <code>pipe</code> <code>cross-connect</code> pairs, VPP bridge domains (BVI loopbacks, <code>BridgeDomainDump</code> adoption, member readback), VLANs, GRE/GRETAP/IPIP/VXLAN tunnels and WireGuard (with underlay table lookups in <code>fib vpp table-id</code> and <code>fwmark</code> refused as kernel-only), SPAN mirroring, LCP TAP pairs (with conditional Linux VRF mirroring and TAP enslavement), IPv4 uRPF, MPLS input, ResetCounters via <code>sw_interface_clear_stats</code>, <code>ListKernelRoutes</code> via <code>ip_route_v2_dump</code>, <code>RouteLookup</code> and <code>AddressIsLocal</code> via <code>IPRouteLookupV2</code> (across <code>default</code> via <code>fib vpp table-id</code> and named instances <code>1000..1999</code>), and <code>ListNeighbors</code> via <code>ip_neighbor_dump</code>. STP (<code>BridgeSetSTP</code> skipped when <code>BridgeSTPUnreported</code>, explicit <code>stp true</code> refused) and stats-socket readback remain unimplemented</td>
 </tr>
 <tr>
 <td></td>
@@ -1056,7 +1056,7 @@ verification, and Phase 2a apply logic are implemented. The <code>ze doctor</cod
 and Prometheus gauges are also implemented. Unit tests,
 <code>internal/plugins/iface/netlink/bond_integration_linux_test.go</code>, and seven
 <code>test/plugin/iface-bond-*.ci</code> tests cover the kernel path on <code>7.3.0-ze</code>
-(<code>CONFIG_BONDING=y</code>) in QEMU. The post-release VPP backend (<code>backend vpp</code>,
+(<code>CONFIG_BONDING=y</code>) in QEMU. The VPP backend (<code>backend vpp</code>,
 <code>ze_vpp</code>) is implemented with <code>vpp.plugins.lacp</code>, <code>doctor-vpp-lacp</code>, LCP
 pairing on bonds, member role guards, and <code>OnDrain</code> withdrawal on managed VPP
 stops. <code>TestVPPBondLACPDeployment</code> proves an <code>802.3ad</code> bond against real VPP v26.06.
@@ -1185,7 +1185,10 @@ nothing.</p>
 </table>
 <p>A state that cannot be read is written, never taken for one that matches, and
 a backend that does not report a setting (the VPP backend reports no STP state,
-no QoS maps, and no WireGuard fwmark or preshared key) keeps writing it. A
+no QoS maps, and no WireGuard fwmark or preshared key) keeps writing it, except
+for <code>BridgeSetSTP</code> when <code>stpHeld == BridgeSTPUnreported</code> under <code>backend vpp</code>,
+which <code>applyConfigPass</code> skips (while <code>verifyBridgeSTPVPP</code> refuses explicit <code>stp true</code>
+under <code>vpp</code>; <code>backend kernel</code> preserves the <code>BridgeSetSTP(..., false)</code> write). A
 failed read of a device's link state is logged at warning and raised on the
 report bus under <code>doctor-iface-state-unread</code>, so <code>show doctor</code> names the
 device, the backend's answer and <code>ze show interface | limit name &lt;device&gt; | extensive</code>; a
@@ -1211,7 +1214,7 @@ member restores the device's permanent hardware address (<code>IFLA_PERM_ADDRESS
 unless the candidate config keeps an explicit <code>mac { address }</code> on that device
 or moves it into another bond.</p>
 <p>For devices that report no <code>IFLA_PERM_ADDRESS</code> (such as Linux veths and
-post-release VPP interfaces), Ze persists the pre-override MAC before the first
+VPP interfaces), Ze persists the pre-override MAC before the first
 override or first free-port bond enslavement under the registered ZeFS runtime
 key <code>meta/iface/original-mac</code> (<code>zefs.KeyIfaceOriginalMAC</code>), accessed through the
 plugin SDK <code>StateGet</code>/<code>StatePut</code>/<code>StateRemove</code> APIs and scoped to the running
@@ -1560,12 +1563,17 @@ notifications when its monitor starts (<code>StartMonitor</code>). Newly added u
 addresses are pre-marked tentative until VPP reports <code>PREFERRED</code> or <code>DUPLICATE</code>.
 On conflict, the VPP backend marks the address <code>DADFailed</code>, logs an error, and
 removes the duplicate address from VPP (RFC 4862 Section 5.4.5) on a dedicated
-monitor worker so VPP does not leave it configured, while the DHCPv6 client binds
+monitor worker so VPP does not leave it configured. A conflict that VPP reports on a
+loopback, which is what a <code>dummy</code> interface and the address of a <code>bridge</code> are in VPP,
+is ignored and the address stays. The DHCPv6 client binds
 its socket on the interface's settled LCP TAP via <code>iface.ResolveLinuxControl</code> and
 declines the conflicting address (RFC 9915 Section 18.2.10.1 &amp; 18.2.8). While DAD
 monitoring is inactive or if VPP refuses <code>ip6_dad</code> setup, <code>DADReported</code> stays
 false and the client declines nothing, logging one Warn rather than taking an
-unflagged address as unique. When the bound device goes down and comes back up, the client may
+unflagged address as unique; while VPP is connected and monitoring,
+<code>ze show doctor</code> also warns under <code>doctor-iface-vpp-dad-inactive</code> (<code>iface-vpp-dad</code>,
+fix <code>ze request plugin restart interface</code>) and stays silent while <code>ip6_dad</code> is
+active or VPP is stopped or unreachable. When the bound device goes down and comes back up, the client may
 have moved to a new link: with a delegated prefix held it sends a Rebind for every
 lease, on the Confirm timers (RFC 9915 Section 18.2.12), at most once every 30 s,
 and it installs every leased address again with what is left of its lifetimes,
@@ -1928,9 +1936,8 @@ the daemon is down. There is no previous spec to compare against, so the edit
 does not reach the delete-and-recreate path. Ze refuses the config instead of
 running the old encapsulation under the new addresses. Delete the tunnel, or
 give the new encapsulation a new interface name.</p>
-<p>The table above is for the Linux kernel. With <code>interface backend vpp</code>, which is
-not supported in the first release, Ze reads the endpoints of the tunnel that
-holds the name. A tunnel of the configured kind with the same endpoints is kept.
+<p>The table above is for the Linux kernel. With <code>interface backend vpp</code>,
+Ze reads the endpoints of the tunnel that holds the name. A tunnel of the configured kind with the same endpoints is kept.
 Any other interface that Ze made is deleted, and the tunnel is made again. Ze
 refuses to replace an interface that it did not make. The
 <a href="../../guides/vpp/">VPP guide</a> says how Ze recognizes its own interfaces.</p>
@@ -1989,7 +1996,6 @@ interface {
         private-key "$9$..."
         peer site2 {
             public-key "&lt;base64-32-byte-pubkey&gt;"
-            preshared-key "$9$..."
             endpoint {
                 ip 198.51.100.2
                 port 51820
@@ -2014,7 +2020,11 @@ routing uses, and one from 1509949440 to 1510014975 (<code>0x5a000000</code> to
 <code>0x5a00ffff</code>), which the MPLS bypass uses. The kernel would look such a packet up
 in the table of a policy or a bypass, and the tunnel could lose its peer. The
 refusal holds on every router, whether or not it has a policy. Correct it with
-another mark, for example <code>set interface wireguard wg0 fwmark 16</code>.</p>
+another mark, for example <code>set interface wireguard wg0 fwmark 16</code>.
+On <code>interface backend vpp</code>, <code>fwmark</code> is kernel-only (<code>ze:backend "kernel"</code>), and
+any non-zero value is refused at YANG/verify (<code>verifyWireguardFWMarkTree</code>) and
+in <code>CreateWireguardDevice</code>, because VPP routes WireGuard outer packets via
+<code>WireguardPeer.TableID</code> (<code>fib vpp table-id</code>) rather than Linux packet marks.</p>
 <!-- test: internal/component/iface/wireguard_mark_test.go TestWireguardMarkRefused -->
 <h3 id="allowed-ips-and-policy-address-groups">Allowed IPs and policy address groups</h3>
 <p>Each peer's <code>allowed-ips</code> leaf-list uses <code>policy:address-member</code>, accepting
@@ -2990,7 +3000,7 @@ caveat.</p>
 <td></td>
 <td><code>CreateVeth</code></td>
 <td>real</td>
-<td>err (VPP uses memif/TAP)</td>
+<td>real (<code>pipe_create</code> / <code>pipe_delete</code> for untagged VPP <code>cross-connect</code>)</td>
 <td>err</td>
 </tr>
 <tr>
@@ -3123,21 +3133,21 @@ caveat.</p>
 <td></td>
 <td><code>RouteLookup</code></td>
 <td>real (netlink route RouteGet), in each network instance</td>
-<td>real (IPRouteLookupV2 LPM), default instance only</td>
+<td>real (<code>IPRouteLookupV2</code> LPM), in <code>default</code> (<code>fib vpp table-id</code>) and named instances (<code>1000..1999</code>)</td>
 <td>err</td>
 </tr>
 <tr>
 <td></td>
 <td><code>AddressIsLocal</code></td>
 <td>real (netlink route RouteGet), in each network instance</td>
-<td>real (local path in the VPP FIB), default instance only</td>
+<td>real (local path in VPP FIB), in <code>default</code> (<code>fib vpp table-id</code>) and named instances (<code>1000..1999</code>)</td>
 <td>err</td>
 </tr>
 <tr>
 <td></td>
 <td><code>ListKernelRoutes</code></td>
 <td>real, in each network instance</td>
-<td>real (dump of the VPP FIB), default instance only</td>
+<td>real (<code>ip_route_v2_dump</code>), in <code>default</code> (<code>fib vpp table-id</code>) and named instances (<code>1000..1999</code>)</td>
 <td>err</td>
 </tr>
 <tr>
@@ -3242,7 +3252,7 @@ caveat.</p>
 <td></td>
 <td><code>BridgeSetSTP</code></td>
 <td>real (rtnetlink IFLA_BR_STP_STATE; works with a read-only /sys)</td>
-<td>err (VPP STP varies by version)</td>
+<td>err (<code>applyConfigPass</code> skips when <code>BridgeSTPUnreported</code> on <code>vpp</code>; <code>stp true</code> refused)</td>
 <td>err</td>
 </tr>
 <tr>
@@ -3291,7 +3301,14 @@ caveat.</p>
 <td><strong>Network instances</strong></td>
 <td><code>InstanceBackend</code> (optional)</td>
 <td>real (VRF devices, rules and routes; needs <code>CONFIG_NET_VRF</code>)</td>
+<td>absent (conditional Linux VRF mirroring uses <code>OpenBackend("kernel")</code> for LCP shadows)</td>
 <td>absent</td>
+</tr>
+<tr>
+<td></td>
+<td><code>TableInstanceBackend</code> (optional)</td>
+<td>absent</td>
+<td>real (<code>ip_table_add_del</code>, <code>sw_interface_set_table</code>, <code>ListInstanceTables</code>, <code>ListInterfaceTableBindings</code>)</td>
 <td>absent</td>
 </tr>
 </tbody>
@@ -3407,8 +3424,7 @@ and <code>ResetCounters</code> using baseline-delta (both noted above). No
 iproute2 shell-outs. Non-Linux builds of this package compile into the
 stub backend described below.</p>
 <h3 id="vpp-opt-in-via-govpp">VPP (opt-in, via GoVPP)</h3>
-<p>Selected by the <code>backend vpp</code> leaf. It works but is not supported in the first
-release. Most methods drive the VPP binary API through GoVPP; the ones marked
+<p>Selected by the <code>backend vpp</code> leaf. Most methods drive the VPP binary API through GoVPP; the ones marked
 <code>err</code> in the table above return <code>errNotSupported</code> with a string naming the reason. The channel to VPP is acquired
 lazily on first method call; before the first successful acquire, every
 method returns <code>iface.ErrBackendNotReady</code>.</p>
@@ -3544,7 +3560,11 @@ of the two happened, it applies everything. A commit in progress ends first.</p>
 <p>If VPP does not take the config back, the error is logged and
 <code>ze show doctor</code> reports <code>doctor-iface-vpp-restore</code> with the fix. The next apply
 that succeeds clears it. The same finding reports a config that was committed before
-VPP connected and that VPP then refuses.</p>
+VPP connected and that VPP then refuses. While VPP is connected and interfaces are
+configured, if reading VPP's interface table (<code>sw_interface_dump</code>) fails or produces
+an empty name map, <code>ze show doctor</code> reports <code>doctor-iface-vpp-name-map-empty</code>
+(<code>iface-vpp-name-map</code>, fix <code>ze request plugin restart interface</code>), staying silent while
+VPP is stopped or unreachable.</p>
 <p>The firewall, the traffic control and the static routes in named tables follow:
 each is applied again once this pass has ended, even when it failed, because the
 interfaces that exist still need their filters. <code>iface.FollowDataplaneRestored</code>
@@ -3614,11 +3634,29 @@ command before apply modifies any interface. Interfaces with a non-zero
 (including driver <code>UNIMPLEMENTED</code> or <code>INVALID_SW_IF_INDEX</code>) returns a structured
 <code>*opererr.Error</code> naming the interface, VPP device class, requested MAC address,
 named VPP API error, and runnable fix command while rolling back earlier steps.</p>
-<p>VPP works, but it is not supported in the first release, which supports only
-the kernel backend. Use the VPP backend only to try VPP, and use kernel for
-production.
-Routes, stats, counter reset, neighbour table, mirrors, and STP are the
+<p>The first release supports the kernel backend and the VPP backend. On VPP,
+routes, stats, counter reset, neighbour table, mirrors, and STP are the
 main gaps against feature parity.</p>
+<p>Across VPP failure-lifecycle events (<code>docs/guide/vpp.md</code>,
+<code>plan/release/fixes/spec-vpp-failure-lifecycle.md</code>):</p>
+<ul>
+<li>On <code>vpp/withdrawn</code>, the monitor publishes sorted <code>addr-removed</code> /
+<code>instance-addr-removed</code> followed by sorted <code>down</code> events while retaining
+its <code>b.names</code> mapping so connected/static routes withdraw cleanly without
+tearing down connections during brief Form 1/Form 2 restarts (<code>vpp/lost</code> alone
+publishes no interface withdrawal).</li>
+<li>On <code>vpp/recovered</code>, the monitor replays live VPP interface <code>up</code> and
+addresses; on <code>vpp/adopted</code> (Form 1 reconnect with live VPP state intact), the
+monitor renews its GoVPP <code>SwInterfaceEvent</code>/DAD subscription channel without
+emitting false down/withdrawal events, while <code>iface</code> reconciles VPP state
+without requiring a config reload.</li>
+<li><code>iface-vpp</code> registers the <code>iface-vpp</code> VPP presence check and
+<code>iface-vpp-ports</code> recovery condition, and runs <code>runLatePortWorker</code>
+(<code>pollAbsentPorts</code> via <code>AbsentPortTracker</code>): any configured VPP port absent at
+boot/reconnect is polled periodically on <code>sw_interface_dump</code> and emits
+<code>interface/created</code> (<code>"ethernet"</code>) as soon as VPP creates it so <code>iface</code> binds
+and programs it with zero config commit.</li>
+</ul>
 <h3 id="stub-non-linux">Stub (non-Linux)</h3>
 <p>On darwin, macOS, BSD, and Windows the kernel backend package compiles
 to a stub whose constructor succeeds. <code>ListInterfaces</code>, <code>GetInterface</code> and
@@ -3693,7 +3731,7 @@ available through ordinary interface discovery without gaining this lease.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:15 UTC</span>
                 </div>
             </div>
         </footer>

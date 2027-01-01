@@ -65,7 +65,10 @@ pre-release software; start with an isolated lab.</p>
 <li><a href="#automatic-kernel-module-loading-vendor-kernels">Automatic kernel module loading (vendor kernels)</a></li>
 </ol></li>
 </ol></li>
-<li><a href="#upgrading">Upgrading</a></li>
+<li><a href="#upgrading">Upgrading</a>
+<ol>
+<li><a href="#settings-and-commands-renamed-in-december-2026">Settings and commands renamed in December 2026</a></li>
+</ol></li>
 <li><a href="#uninstalling">Uninstalling</a>
 <ol>
 <li><a href="#flags-ze-uninstall-all">Flags (ze uninstall all)</a></li>
@@ -88,6 +91,7 @@ pre-release software; start with an isolated lab.</p>
 <li><a href="#flags_1">Flags</a></li>
 <li><a href="#dhcp-pool">DHCP Pool</a></li>
 <li><a href="#pxe-boot">PXE Boot</a></li>
+<li><a href="#ipxe-boot-files">iPXE boot files</a></li>
 <li><a href="#ssh-credentials">SSH Credentials</a></li>
 <li><a href="#generated-config">Generated Config</a></li>
 <li><a href="#watching-provisioning-activity">Watching Provisioning Activity</a></li>
@@ -210,12 +214,19 @@ to start the service yourself.</p>
 systemctl status ze.service
 </code></pre>
 <p>Package upgrades and downgrades snapshot prior service state atomically into
-<code>/var/lib/ze-package/transaction.json</code> (<code>0600 root:root</code>), preserve <code>/etc/ze</code>,
+<code>/var/lib/ze-package/transaction.json</code> (<code>0600 root:root</code>), record any active
+<code>ze-vpp@&lt;release&gt;.service</code> instance in <code>/var/lib/ze-package/prior-vpp-unit</code>,
+preserve <code>/etc/ze</code>,
 administrator drop-ins under <code>/etc/systemd/system/ze.service.d/</code>, and <code>/dev/null</code>
 masks byte-identically, restart <code>ze.service</code> only if it was active before the
-transaction, and survive interrupted-transaction retries. Removing the package
-(<code>apt remove ze</code> / <code>dnf remove ze</code>) stops the service while keeping <code>/etc/ze</code>
-and user <code>ze</code>; only <code>dpkg --purge ze</code> / <code>apt purge ze</code> removes <code>/etc/ze</code> and
+transaction, wait up to 30 seconds for <code>ze-vpp@&lt;new-release&gt;.service</code> before
+cleaning orphaned <code>&lt;old-release&gt;/vpp</code> directories (leaving old VPP files intact
+if the upgrade or new VPP service start fails), and survive interrupted-transaction
+retries. Removing the package
+(<code>apt remove ze</code> / <code>dnf remove ze</code>) stops <code>ze.service</code> and any active
+<code>ze-vpp@*.service</code> instance, and removes the VPP runtime directories
+(<code>/run/ze-vpp</code>, <code>/var/log/ze-vpp</code>, <code>/run/ze-vpp-cards</code>) and <code>/usr/lib/ze</code>. It keeps
+<code>/etc/ze</code> and the user <code>ze</code>; only <code>dpkg --purge ze</code> / <code>apt purge ze</code> removes <code>/etc/ze</code> and
 <code>/var/lib/ze-package</code>. Because the package manager owns binary upgrades,
 <code>system { update-check { auto-apply true; } }</code> emits
 <code>doctor-update-package-managed</code> and <code>update system firmware</code> refuses in-place
@@ -494,8 +505,13 @@ backtick, or a glob character.</p>
 <p><code>ze install systemd</code> requires <code>&lt;config-dir&gt;/database/</code> and refuses while another
 process owns the store. It creates the <code>ze</code> user and group if missing,
 recursively transfers the store to <code>ze:ze</code>, transfers <code>/usr/local/lib/ze</code> to
-<code>ze:ze</code> on standalone installs, writes <code>/etc/systemd/system/ze.service</code>, runs
-<code>systemctl daemon-reload</code>, and enables the service. Storage ownership is strict
+<code>ze:ze</code> on standalone installs, writes <code>/etc/systemd/system/ze.service</code> along
+with the VPP runtime setup (<code>ze-vpp@.service</code>, <code>/etc/polkit-1/rules.d/50-ze-vpp.rules</code>,
+<code>/etc/tmpfiles.d/ze-vpp.conf</code>, <code>/usr/local/libexec/ze-vhost-net.tmpfiles</code>,
+<code>/usr/local/libexec/ze-vpp-cards</code>, and
+<code>/etc/udev/rules.d/99-ze-vhost-net.rules</code>), runs <code>systemd-tmpfiles --create</code>,
+reloads udev, runs <code>systemctl daemon-reload</code>, and enables <code>ze.service</code> (leaving
+<code>ze-vpp@.service</code> disabled until Ze starts an instance). Storage ownership is strict
 even for root: after transfer, offline maintenance runs as <code>ze</code> with the daemon
 stopped. Use <code>--dry-run</code> to print the unit file without root or systemd,
 <code>--config &lt;dir&gt;</code> to override its config directory, <code>--force</code> to overwrite an
@@ -521,7 +537,12 @@ sudo systemctl restart ze.service
 the version it started with until it restarts, when the launcher runs the new
 latest version. When <code>ze install release</code> replaces the version the service runs
 with a build of the same number, <code>ze show version list</code> prints <code>unknown</code> for the
-daemon until you restart the service. Configuration and credentials in <code>/etc/ze</code> are untouched.
+daemon until you restart the service. The listing and its JSON output also report
+each installed release's embedded VPP bundle (<code>vpp-bundle</code>: <code>none</code>, or
+<code>&lt;vpp-version&gt; commit=&lt;source-commit&gt; patches=&lt;digest&gt;</code>) and whether unpacked VPP
+files sit under <code>&lt;prefix&gt;/lib/ze/&lt;release&gt;/vpp</code> (<code>vpp-on-disk</code>), and
+<code>ze uninstall version &lt;release&gt;</code> deletes <code>&lt;release&gt;/vpp/</code> along with <code>ze</code>
+while leaving all other versions intact. Configuration and credentials in <code>/etc/ze</code> are untouched.
 Inspect installed versions and which one the daemon runs with:</p>
 <pre><code class="language-bash">ze show version list
 ze show version list | ze pipe json
@@ -591,6 +612,140 @@ ssh -p 2222 YOUR_USERNAME@127.0.0.1
 with exit 1 and directs you to <code>ze show version list</code>.</p>
 <p>For configuration rollback and checks before and after a software change, see
 <a href="../lifecycle/#software-updates">Lifecycle</a>.</p>
+<h3 id="settings-and-commands-renamed-in-december-2026">Settings and commands renamed in December 2026</h3>
+<p>A build made after 7 December 2026 refuses the old names in these tables. Before you
+install one, run <code>ze config validate &lt;file&gt;</code> with the new build. It names each refused
+setting. An <code>ssh</code> block starts the service only with <code>enabled true</code>, so add
+<code>set environment ssh enabled true</code> before you upgrade a router that you reach over SSH.</p>
+<table>
+<thead>
+<tr>
+<th>Old setting</th>
+<th>New setting</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>from { ... }</code> in a firewall term or a policy route rule</td>
+<td><code>when { ... }</code></td>
+</tr>
+<tr>
+<td><code>tcp-mss-set</code></td>
+<td><code>tcp-mss</code></td>
+</tr>
+<tr>
+<td><code>firewall domain-group &lt;name&gt;</code>, and <code>set</code> in a firewall table</td>
+<td><code>policy address-group &lt;name&gt;</code>, used as <code>@&lt;name&gt;</code></td>
+</tr>
+<tr>
+<td><code>order</code> in a policy route rule</td>
+<td>Removed. The rules run in the order you write them</td>
+</tr>
+<tr>
+<td><code>routing-table &lt;name&gt;</code></td>
+<td><code>routing { table &lt;name&gt; { ... } }</code></td>
+</tr>
+<tr>
+<td><code>l2tp { shaper { ... } }</code> with rates</td>
+<td><code>policy shaper &lt;name&gt;</code>, then <code>l2tp { shaper &lt;name&gt;; }</code></td>
+</tr>
+<tr>
+<td><code>shared-key</code> of an L2TP RADIUS server</td>
+<td><code>key</code></td>
+</tr>
+<tr>
+<td><code>environment log</code></td>
+<td><code>system log</code></td>
+</tr>
+<tr>
+<td>OSPF <code>timers</code> leaves ending in <code>-ms</code></td>
+<td>The same names without <code>-ms</code>, still in milliseconds</td>
+</tr>
+<tr>
+<td>OSPF <code>enable</code></td>
+<td><code>enabled</code></td>
+</tr>
+<tr>
+<td>BFD profile leaves ending in <code>-us</code></td>
+<td>The same names without <code>-us</code>, still in microseconds</td>
+</tr>
+<tr>
+<td><code>bfd-profile &lt;name&gt;</code> on a static next hop</td>
+<td><code>bfd { profile &lt;name&gt;; }</code></td>
+</tr>
+<tr>
+<td>IS-IS <code>auth-key-chain</code></td>
+<td><code>key-chain</code></td>
+</tr>
+<tr>
+<td><code>private { key ...; }</code> of a PKI certificate</td>
+<td><code>private-key</code></td>
+</tr>
+<tr>
+<td>BGP <code>session irr enable</code></td>
+<td><code>session irr enabled</code></td>
+</tr>
+<tr>
+<td><code>--mcp-token</code>, <code>ze.mcp.token</code></td>
+<td><code>--mcp-secret</code>, <code>ze.mcp.secret</code></td>
+</tr>
+<tr>
+<td>BGP <code>connection md5 ip</code>, <code>vpp external</code>, <code>ntp persist-path</code>, and <code>auth-mode none</code> for MCP and gNMI</td>
+<td>Removed</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Old command</th>
+<th>New command</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>show bgp rib</code></td>
+<td><code>show rib bgp</code></td>
+</tr>
+<tr>
+<td><code>show bgp rib best</code></td>
+<td><code>show rib bgp | best</code></td>
+</tr>
+<tr>
+<td><code>show bgp health</code></td>
+<td><code>show bgp | status</code></td>
+</tr>
+<tr>
+<td><code>show ospf route</code>, <code>show isis route</code>, <code>show static</code></td>
+<td><code>show rib ospf</code>, <code>show rib isis</code>, <code>show rib static</code></td>
+</tr>
+<tr>
+<td><code>show nexthop-table</code></td>
+<td><code>show rib nexthop</code></td>
+</tr>
+<tr>
+<td><code>show ecmp-groups</code></td>
+<td><code>show rib | ecmp</code></td>
+</tr>
+<tr>
+<td><code>show interface brief</code></td>
+<td><code>show interface | summary</code></td>
+</tr>
+<tr>
+<td><code>show l2tp sessions</code>, <code>show l2tp tunnels</code>, <code>show pppoe sessions</code></td>
+<td><code>show l2tp session</code>, <code>show l2tp tunnel</code>, <code>show pppoe session</code></td>
+</tr>
+<tr>
+<td><code>show system triage</code></td>
+<td><code>show system diagnostics</code></td>
+</tr>
+<tr>
+<td><code>| display &lt;fields&gt;</code></td>
+<td><code>| select &lt;fields&gt;</code></td>
+</tr>
+</tbody>
+</table>
+<p>The <a href="../command-reference/">command reference</a> lists every command.</p>
 <h2 id="uninstalling">Uninstalling</h2>
 <p>Bare <code>ze uninstall</code> is refused. Choose explicitly between removing one release
 and removing the entire <code>/usr/local</code> installation:</p>
@@ -605,16 +760,22 @@ sudo ze uninstall all
 holds the store of this prefix (<code>/etc/ze</code> for <code>/usr/local</code>). It does not find a
 manual daemon that uses another configuration directory, so stop such a daemon
 yourself. A refusal changes nothing and ends with <code>sudo systemctl stop ze.service</code>. Once stopped,
-ordinary removal removes the service unit, every version directory under
-<code>&lt;prefix&gt;/lib/ze/</code>, and <code>&lt;prefix&gt;/bin/ze</code>, while keeping <code>/etc/ze</code>, credentials,
-and the <code>ze</code> service account. Pass <code>--purge</code> only when <code>/etc/ze</code> should also be
-removed.</p>
+ordinary removal stops any active <code>ze-vpp@&lt;release&gt;.service</code> instances, returns
+any recorded DPDK cards via the root card helper (<code>/usr/local/libexec/ze-vpp-cards</code>
+on standalone installs; <code>/usr/lib/ze/vpp-cards</code> on package removal), removes
+<code>ze.service</code>, <code>ze-vpp@.service</code>, <code>/usr/local/libexec/ze-vpp-cards</code>, the VPP
+polkit/tmpfiles/udev setup and runtime directories (<code>/run/ze-vpp</code>, <code>/var/log/ze-vpp</code>,
+<code>/run/ze-vpp-cards</code>), every version directory under <code>&lt;prefix&gt;/lib/ze/</code> (both
+<code>ze</code> and unpacked <code>vpp/</code> files), and <code>&lt;prefix&gt;/bin/ze</code>, while keeping <code>/etc/ze</code>,
+credentials, and the <code>ze</code> service account. Pass <code>--purge</code> to also remove <code>/etc/ze</code>
+and remove user and group <code>ze</code> last after all VPP processes have stopped and
+all files are gone.</p>
 <p>The default <code>/usr/local</code> prefix shares <code>/etc/ze</code> with distribution packages.
 Standalone installation and purge refuse while a package owns that shared
 state, including with <code>--no-service</code>. Remove a packaged installation with its
 package manager (<code>sudo apt remove ze</code>, <code>sudo dnf remove ze</code>, or
 <code>brew uninstall ze</code>). On an appliance, version removal is refused and names
-<code>ze appliance push &lt;name&gt;</code>.</p>
+<code>./bin/ze-host appliance push &lt;name&gt;</code>.</p>
 <pre><code class="language-bash">sudo ze uninstall all --dry-run
 sudo ze uninstall all --yes
 </code></pre>
@@ -836,10 +997,9 @@ it:</p>
 <code>accept</code> answer too. On a switch, do not prepare the disk this way, because it
 can remove ONIE. Ze has no installer for a switch that boots ONIE yet.</p>
 <h2 id="installing-on-real-hardware-end-to-end">Installing on Real Hardware (End to End)</h2>
-<p>This bare-metal PXE walkthrough follows the same chain as
-<code>./le test qemu installer</code>: build an image, serve it, boot an installer kernel
-and initrd, write the disk, then log in over SSH. The reference sections below
-describe each piece.</p>
+<p>This walkthrough uses the target's firmware to boot iPXE, then loads
+the installer kernel and initrd. The installer writes the image to disk.
+After the target restarts, log in over SSH.</p>
 <h3 id="1-build-the-disk-image">1. Build the disk image</h3>
 <p>Use the structured appliance builder (full reference:
 <a href="../appliance/">appliance guide</a>, "./bin/ze-host appliance"):</p>
@@ -884,20 +1044,26 @@ kernel. Runtime images currently use the shared <code>runtime</code> profile wit
 physical and virtual drivers. Both builders start from Linux <code>defconfig</code>, so a
 profile fragment is not an exhaustive list of the drivers in the result.</p>
 <h3 id="3-start-the-provisioning-server">3. Start the provisioning server</h3>
-<p>On a ze device on the (isolated) provisioning network:</p>
-<pre><code class="language-bash">sudo ./bin/ze-host install remote \
+<p>Use a Linux host on an isolated provisioning network. Prepare the
+<a href="#ipxe-boot-files">iPXE boot files</a> in <code>./ipxe-boot</code> before you start.
+Set <code>ZE_IMAGE</code> to the image path from step 1.</p>
+<pre><code class="language-bash">ZE_IMAGE="$HOME/.config/ze/appliances/prod/ze-YYYYMMDD-HHMMSS.img"
+sudo ./bin/ze-host install remote \
   --interface eth0 \
   --network 192.168.50.0/24 \
-  --image ~/.config/ze/appliances/prod/ze-&lt;timestamp&gt;.img \
+  --image "$ZE_IMAGE" \
   --kernel build/kernel/Image \
   --initrd build/initrd/initrd.img.gz \
+  --ipxe-dir ./ipxe-boot \
   --ssh-username admin \
-  --ssh-password 'choose-a-strong-one'
+  --ssh-password-stdin
 </code></pre>
-<p><code>--kernel</code> and <code>--initrd</code> copy the installer files to <code>build/pxe/boot/</code>.
-Stock iPXE binaries from <code>third_party/ipxe/</code> are copied to
-<code>build/pxe/tftp/</code> if not already present. If the files are already
-staged from a previous run, omit <code>--kernel</code> and <code>--initrd</code>.</p>
+<p>Ze copies the kernel and initrd to <code>build/pxe/boot/</code>. It copies only missing
+iPXE files to <code>build/pxe/tftp/</code>. If all four files are already in place,
+omit <code>--kernel</code>, <code>--initrd</code> and <code>--ipxe-dir</code>.</p>
+<p>At the prompt, enter a password for the bootstrap database. Ze hides
+what you type. The image from step 1 already has credentials and keeps
+them. See <a href="#ssh-credentials">SSH credentials</a>.</p>
 <p>This runs DHCP (with PXE options and iPXE chainloading), TFTP (bootloaders),
 and the HTTP image server on <code>eth0</code>. It serves the image at
 <code>/install/image/&lt;filename&gt;</code>, a dynamically generated iPXE boot script at
@@ -939,7 +1105,10 @@ TFTP source. A local path (<code>ze init --from ./backup.zefs</code>) imports a 
 place and retires it as <code>.replaced-&lt;stamp&gt;</code>, as the appliance does with its
 seed.</p>
 <h3 id="5-log-in-and-configure">5. Log in and configure</h3>
-<pre><code class="language-bash">ssh admin@&lt;target-ip&gt;      # the password given to --ssh-password
+<p>Use the SSH port, username and credentials configured for the appliance.
+Only a target that imported the bootstrap database uses the username
+and password supplied to <code>install remote</code>.</p>
+<pre><code class="language-bash">ssh -p &lt;ssh-port&gt; &lt;username&gt;@&lt;target-ip&gt;
 </code></pre>
 <p>ze's SSH endpoint is the network-OS CLI. Configure with <code>ze config edit</code> and
 commit; the committed config replaces the bootstrap config on the next restart.</p>
@@ -1061,14 +1230,17 @@ enables DHCP client on each ethernet NIC, and starts SSH for operator
 access.</li>
 </ol>
 <h3 id="quick-start_1">Quick Start</h3>
+<p>This example assumes that the kernel and initrd are in <code>build/pxe/boot/</code>.
+Supply the <a href="#ipxe-boot-files">iPXE boot files</a> in <code>./ipxe-boot</code>.</p>
 <pre><code class="language-bash">sudo ./bin/ze-host install remote \
   --interface eth0 \
   --network 192.168.1.0/24 \
   --image /path/to/gokrazy.img \
+  --ipxe-dir ./ipxe-boot \
   --ssh-username admin \
-  --ssh-password changeme
+  --ssh-password-stdin
 </code></pre>
-<p>This starts three servers on <code>eth0</code>:</p>
+<p>Enter the <a href="#ssh-credentials">bootstrap password</a> at the prompt. Ze then starts three servers on <code>eth0</code>.</p>
 <table>
 <thead>
 <tr>
@@ -1136,10 +1308,10 @@ Use <code>--address</code> to override.</p>
 <td>Admin username for the installed target</td>
 </tr>
 <tr>
-<td><code>--ssh-password</code></td>
+<td><code>--ssh-password-stdin</code></td>
 <td>Yes</td>
 <td></td>
-<td>Admin password (bcrypt-hashed before embedding)</td>
+<td>Read the bootstrap password from standard input. The flag takes no value.</td>
 </tr>
 <tr>
 <td><code>--address</code></td>
@@ -1158,6 +1330,12 @@ Use <code>--address</code> to override.</p>
 <td>No</td>
 <td></td>
 <td>Path to installer initrd (copied to boot directory)</td>
+</tr>
+<tr>
+<td><code>--ipxe-dir</code></td>
+<td>No</td>
+<td>See <a href="#ipxe-boot-files">iPXE boot files</a></td>
+<td>Source directory for missing <code>ipxe.pxe</code> and <code>ipxe.efi</code> files</td>
 </tr>
 <tr>
 <td><code>--reformat</code></td>
@@ -1245,19 +1423,41 @@ with the correct <code>ze.server</code>, <code>ze.image</code> (lexicographicall
 <code>service image-server reformat</code>), and <code>ze.port</code> (when not 80). A static
 <code>boot.ipxe</code> file in the boot directory takes precedence over dynamic generation
 for operator customization; omitting <code>ze.reformat</code> reads as <code>refuse</code>.</p>
-<p>Bootfiles are served from <code>build/pxe/tftp/</code> via TFTP.
-The installer kernel and initrd are served from <code>build/pxe/boot/</code>
-via HTTP. Stock iPXE binaries are bundled in <code>third_party/ipxe/</code> and
-staged automatically by <code>./bin/ze-host install remote</code>.</p>
-<p>The default <code>--pxe-dir build/pxe</code> is relative to the working directory. Run
-<code>./bin/ze-host install remote</code> from the repository root, or pass an absolute
-<code>--pxe-dir</code>. The command stages bundled iPXE files and the explicit
-<code>--kernel</code> and <code>--initrd</code> artifacts under that root.</p>
+<h3 id="ipxe-boot-files">iPXE boot files</h3>
+<p>Supply both <code>ipxe.pxe</code> for BIOS and <code>ipxe.efi</code> for UEFI. The files in
+<code>third_party/ipxe/</code> are text placeholders. To build both files for x86
+from the Ze checkout, start in the repository root.</p>
+<pre><code class="language-bash">git clone https://github.com/ipxe/ipxe.git
+make -C ipxe/src bin/ipxe.pxe bin-x86_64-efi/ipxe.efi
+mkdir -p ipxe-boot
+cp ipxe/src/bin/ipxe.pxe ipxe/src/bin-x86_64-efi/ipxe.efi ipxe-boot/
+</code></pre>
+<p>Use <code>--ipxe-dir ./ipxe-boot</code> to supply the files. If you omit this option,
+Ze looks for <code>third_party/ipxe/</code> one level above the directory that contains
+the executable. Ze does not download boot files.</p>
+<p>By default, Ze serves iPXE from <code>build/pxe/tftp/</code> and the kernel and initrd
+from <code>build/pxe/boot/</code>. These paths start at the working directory.
+Use <code>--pxe-dir</code> to change the root of both directories.</p>
+<p><strong>Files already in the TFTP directory take precedence.</strong> If Ze reports a
+placeholder there, replace that file or choose a new <code>--pxe-dir</code>.
+Changing <code>--ipxe-dir</code> alone leaves the placeholder in place. A symbolic
+link in the TFTP directory must point to a file inside that directory.</p>
+<p>Ze checks the size and format of both files before it starts the servers.
+Only a boot on the target confirms that its firmware accepts the files.</p>
 <h3 id="ssh-credentials">SSH Credentials</h3>
-<p>The <code>--ssh-password</code> is bcrypt-hashed (cost 10) before being embedded
-in the generated config as <code>ssh-password-hash</code>. The plaintext password
-is never written to disk or config. It is visible in the process listing
-(<code>ps aux</code>) while <code>./bin/ze-host install remote</code> is running.</p>
+<p>The password applies when the installer downloads the bootstrap database.
+If the target already has a live store or the image contains a seed database,
+the installer keeps those credentials. The command still requires a password
+for the bootstrap database that it serves.</p>
+<p>Use <code>--ssh-password-stdin</code> without a value. At a terminal, Ze prompts
+for the target password and hides the input. For automation, pipe one line
+from a secret manager or redirect a protected file into the command.
+Keep that file outside the image, boot and TFTP directories.</p>
+<p>Use 1 to 72 bytes without a NUL byte. Ze preserves spaces and reads only
+the first line. The line can end with LF, CRLF or the end of the file.</p>
+<p>Ze refuses the old <code>--ssh-password</code> option. It passes only the bcrypt hash
+of the password to the server through a pipe. The installation database
+uses that hash for SSH and the local administrator.</p>
 <h3 id="generated-config">Generated Config</h3>
 <p><code>./bin/ze-host install remote</code> generates a standard ze config in brace format and
 pipes it to a child <code>ze</code> process. The generated config enables three
@@ -1338,8 +1538,8 @@ interface auto-configuration uses netlink sockets)</li>
 <li>Disk image at the path specified by <code>--image</code></li>
 <li>Installer kernel and initrd: pass <code>--kernel</code> and <code>--initrd</code> on first run,
 or pre-stage files in <code>build/pxe/boot/</code></li>
-<li>iPXE binaries: bundled in <code>third_party/ipxe/</code>, auto-staged to
-<code>build/pxe/tftp/</code> if not present</li>
+<li>Both <a href="#ipxe-boot-files">iPXE boot files</a> in the TFTP directory or a
+source directory selected with <code>--ipxe-dir</code></li>
 </ul>
 <h3 id="shutdown">Shutdown</h3>
 <p>SIGTERM or SIGINT sent to <code>./bin/ze-host install remote</code> is forwarded to the child
@@ -1817,7 +2017,7 @@ real network and <code>./bin/ze-host install remote</code> on port 80.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 11:03 UTC</span>
                 </div>
             </div>
         </footer>

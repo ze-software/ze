@@ -2,6 +2,12 @@
 
 What shipped in Ze, newest first: update reports, mined from git history and posted to Discord's `ze-news`. Each update lists the areas it touched; click an update for the full write-up. Ze is pre-release, so the configuration syntax can still change, and the [roadmap](../roadmap/) tracks the path to a stable release. For the landmark features on a timeline, see [Milestones](../milestones/).
 
+## [2026-12-07 – 2026-12-31 (25 days)](2026-12-07/index.md)
+
+This update covers more than three weeks, up to the last day of 2026, and it is the largest so far. One Ze router can now keep several networks apart, Ze manages its own VPP data plane, and it runs containers without Docker. The CLI is drawn on your own machine, and an AI assistant can help on a router which has no Internet access. All of these are experimental, and people running `main` should read "Changes to check" before upgrading, starting with the one about SSH.
+
+Areas: BGP, OSPF, IS-IS, MPLS, LDP, RSVP-TE, BFD, BMP, VRRP, Graceful Restart, Route Server, Redistribution, L2TP, PPPoE, DHCP, NTP, DNS, RADIUS, TACACS+, VPP, Interfaces, Firewall, IPsec, AAA, RBAC, Security, API, MCP, gNMI, Plugins, ExaBGP Migration, Flow Export, Telemetry, Looking Glass, Diagnostics, CLI, Config, Config Editor, Web UI, Appliance, Installer, Kernel, Interop, RFC Compliance, Milestone
+
 ## [2026-11-30 – 2026-12-07 (8 days)](2026-11-30/index.md)
 
 This week reshaped route policy, CLI filtering, service authentication and signing keys, and added coordinated routing drain on shutdown, so please review the changes below and run `ze config validate` before upgrading. There are 152 release work items left before the first release, down from 199 last week. 31 items were completed or dropped, 20 moved to after the release, and 4 new ones were added. That leaves 515 items planned for after the release. These numbers compare the list at both ends of the week, so anything added and finished in between does not appear, and they count items rather than release readiness. The full list is on the roadmap: https://ze-software.net/project/roadmap/

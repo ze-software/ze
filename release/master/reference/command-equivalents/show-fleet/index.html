@@ -59,13 +59,13 @@
 <div><dt>Wire method</dt><dd><code>ze-managed:show-fleet</code></dd></div>
 <div><dt>Backends</dt><dd>any backend</dd></div>
 <div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
-<div><dt>Subcommands</dt><dd><code>alarm</code> <code>audit</code> <code>device</code> <code>devices</code> <code>divergence</code> <code>health</code> <code>sample</code></dd></div>
+<div><dt>Subcommands</dt><dd><code>alarm</code> <code>audit</code> <code>device</code> <code>devices</code> <code>divergence</code> <code>health</code> <code>sample</code> <code>task</code></dd></div>
 <div><dt>Pipes, always</dt><dd>json, ndjson, table, text, yaml, raw, transpose, vertical, wide, no-more, save, status, summary, get, depth, recursive</dd></div>
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
 <div><dt>Command pipes</dt><dd><code>status</code>: Show full local fleet status document<br><code>summary</code>: Show compact local fleet status overview</dd></div>
 <div><dt>Answer shape</dt><dd>doc</dd></div>
-<div><dt>Column order</dt><dd>managed, frozen, hub-declared, hub-name, hub-address, baseline-recorded, baseline-hash, active-recorded, active-hash, diverged, daemon-answered, client, connection, holding, held-by-hub, revert-offered, chain-hash, chain-state, last-resync</dd></div>
+<div><dt>Column order</dt><dd>managed, frozen, hub-declared, hub-name, hub-address, baseline-recorded, baseline-hash, active-recorded, active-hash, diverged, daemon-answered, client, connection, holding, held-by-hub, revert-offered, chain-hash, chain-state, last-resync, relay-grant, relay-profile, relay-held</dd></div>
 </dl>
 <h3>Description</h3><p>Reports whether this device is managed and frozen, the hub its<br>configuration declares, the hash of the last configuration the hub<br>gave it (the baseline), the hash of the configuration it runs, and<br>whether the two differ. It reads the store and changes nothing, so<br>ze show fleet answers with no daemon too, and the answer says<br>whether a running daemon gave it. Use | status for the full status<br>document or | summary for a compact overview.</p>
 <h3>Arguments</h3>
@@ -134,7 +134,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:41 UTC</span>
+                    <span class="footer-published">Published 28 December 2026 00:22 UTC · Updated 31 December 2026 21:09 UTC</span>
                 </div>
             </div>
         </footer>

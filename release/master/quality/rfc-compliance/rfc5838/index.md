@@ -222,10 +222,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5838NonConformingExternalPrefixNotInRouteComputation`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_af_test.go#L117) | unit/verify | revert, verified |
-| negative | [`TestRFC5838NonConformingInterAreaPrefixNotInRouteComputation`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_af_test.go#L93) | unit/verify | revert, verified |
-| negative | [`TestRFC5838NonConformingPrefixNotInRouteComputation`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_af_test.go#L23) | unit/verify | revert, verified |
-| positive | [`TestIPv4OverV3BuildRoutes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_afstrategy_v6_test.go#L283) | unit/verify | revert, verified |
+| negative | [`TestRFC5838NonConformingExternalPrefixNotInRouteComputation`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_af_test.go#L117) | unit/verify | mutant, verified |
+| negative | [`TestRFC5838NonConformingInterAreaPrefixNotInRouteComputation`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_af_test.go#L93) | unit/verify | mutant, verified |
+| negative | [`TestRFC5838NonConformingPrefixNotInRouteComputation`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_af_test.go#L23) | unit/verify | mutant, verified |
+| positive | [`TestIPv4OverV3BuildRoutes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_afstrategy_v6_test.go#L283) | unit/verify | mutant, verified |
 
 ### [`RFC5838-2.4-1`](#rfc5838-2.4-1)
 
@@ -268,10 +268,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5838IPv4AFNSSANeverEncodesIPv6ForwardingAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_forwarding_test.go#L84) | unit/verify | revert, verified |
-| negative | [`TestRFC5838IPv4AFTranslatorRefusesIPv6ForwardingAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_translate_test.go#L71) | unit/verify | revert, verified |
-| positive | [`TestRFC5838IPv4AFNSSAForwardingAddressIsIPv4`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_forwarding_test.go#L63) | unit/verify | revert, verified |
-| positive | [`TestRFC5838IPv4AFTranslatedForwardingAddressIsIPv4`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_translate_test.go#L51) | unit/verify | revert, verified |
+| negative | [`TestRFC5838IPv4AFNSSANeverEncodesIPv6ForwardingAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_forwarding_test.go#L84) | unit/verify | mutant, verified |
+| negative | [`TestRFC5838IPv4AFTranslatorRefusesIPv6ForwardingAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_translate_test.go#L71) | unit/verify | mutant, verified |
+| positive | [`TestRFC5838IPv4AFNSSAForwardingAddressIsIPv4`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_forwarding_test.go#L63) | unit/verify | mutant, verified |
+| positive | [`TestRFC5838IPv4AFTranslatedForwardingAddressIsIPv4`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_translate_test.go#L51) | unit/verify | mutant, verified |
 
 ### [`RFC5838-2.6-2`](#rfc5838-2.6-2)
 
@@ -281,9 +281,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5838IPv4AFTranslatorRefusesNonZeroTrailingBits`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_translate_test.go#L85) | unit/verify | revert, verified |
-| positive | [`TestRFC5838IPv4AFNSSAForwardingAddressIsIPv4`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_forwarding_test.go#L66) | unit/verify | revert, verified |
-| positive | [`TestRFC5838IPv4AFTranslatedForwardingAddressIsIPv4`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_translate_test.go#L54) | unit/verify | revert, verified |
+| negative | [`TestRFC5838IPv4AFTranslatorRefusesNonZeroTrailingBits`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_translate_test.go#L85) | unit/verify | mutant, verified |
+| positive | [`TestRFC5838IPv4AFNSSAForwardingAddressIsIPv4`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_forwarding_test.go#L66) | unit/verify | mutant, verified |
+| positive | [`TestRFC5838IPv4AFTranslatedForwardingAddressIsIPv4`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_translate_test.go#L54) | unit/verify | mutant, verified |
 
 ### [`RFC5838-2.7-1`](#rfc5838-2.7-1)
 
@@ -341,9 +341,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5838VirtualLinkRequiresLocalGlobalAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_af_test.go#L143) | unit/verify | revert, verified |
-| negative | [`TestV6VirtualEndpointRequiresGlobalAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/virtual_link_test.go#L556) | unit/verify | revert, verified |
-| positive | [`TestV6VirtualEndpointResolvesGlobalAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/virtual_link_test.go#L520) | unit/verify | revert, verified |
+| negative | [`TestRFC5838VirtualLinkRequiresLocalGlobalAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5838_af_test.go#L143) | unit/verify | mutant, verified |
+| negative | [`TestV6VirtualEndpointRequiresGlobalAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/virtual_link_test.go#L556) | unit/verify | mutant, verified |
+| positive | [`TestV6VirtualEndpointResolvesGlobalAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/virtual_link_test.go#L520) | unit/verify | mutant, verified |
 
 ### [`RFC5838-4-1`](#rfc5838-4-1)
 

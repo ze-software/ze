@@ -47,7 +47,7 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Guide</span>
     <h1 id="cli-reference">CLI Reference</h1>
-    <p>Ze provides an interactive CLI and single-command execution for runtime queries and control. <code>ze cli</code> reaches the daemon through its SSH server. <code>ze start --cli</code> attaches a console to the daemon it starts, in the same process.</p>
+    <p>Ze provides an interactive CLI and single-command execution for runtime queries and control. Interactive <code>ze cli</code> connects over the <code>ze-cli</code> SSH subsystem and renders <code>cli.Model</code> locally on your terminal, <code>ze ssh</code> (and plain <code>ssh user@router</code>) opens a server-hosted SSH PTY terminal rendered on the daemon, and <code>ze start --cli</code> attaches a console to the daemon it starts, in the same process.</p>
 </div>
 <div class="doc-layout">
 <nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
@@ -92,6 +92,7 @@
 </ol></details></nav><div class="doc-body">
 <h2 id="usage">Usage</h2>
 <pre><code class="language-bash">ze cli                                                          # Interactive CLI with tab completion
+ze ssh --remote router --user admin                             # Server-hosted interactive SSH PTY terminal
 ze cli -c "show bgp peer"                                       # Execute single command and exit
 ze cli -c "show bgp peer | limit name Ze2"                     # Select the configured name
 ze cli -c "show bgp peer Ze2"                                  # Shortcut for the same peer
@@ -111,7 +112,12 @@ ze start --cli                                                  # Start the daem
 <tr>
 <td><code>ze cli</code></td>
 <td>Interactive, full</td>
-<td>Exploring, monitoring, operating</td>
+<td>Local-render terminal over <code>ze-cli</code> (<code>cli.Model</code> runs locally)</td>
+</tr>
+<tr>
+<td><code>ze ssh</code></td>
+<td>Interactive, full</td>
+<td>Server-hosted interactive SSH PTY terminal</td>
 </tr>
 <tr>
 <td><code>ze show &lt;cmd&gt;</code></td>
@@ -121,7 +127,7 @@ ze start --cli                                                  # Start the daem
 <tr>
 <td><code>ze cli -c &lt;cmd&gt;</code></td>
 <td>Full</td>
-<td>Automation, route injection</td>
+<td>Automation, route injection (one-shot SSH <code>exec</code>)</td>
 </tr>
 <tr>
 <td><code>ze start --cli</code></td>
@@ -130,6 +136,10 @@ ze start --cli                                                  # Start the daem
 </tr>
 </tbody>
 </table>
+<p>Interactive <code>ze cli</code> and live stored <code>ze config edit</code> authenticate once over SSH, open the <code>ze-cli</code> subsystem (<code>sshclient.OpenCLISubsystem</code>), and run Bubble Tea (<code>cli.Model</code>) locally on <code>/dev/tty</code> (<code>localclient.RunLocalInteractiveSession</code> -&gt; <code>cli.NewRemoteModelSession</code>). Keystrokes, terminal resizing, viewport scrolling, diff gutters, static Tab completion, and live views/countdowns render locally with zero SSH round trips, while the daemon executes commands, enforces validation, secret masking, RBAC, and audit logging.</p>
+<p>If the target router does not support <code>ze-cli</code> (an older Ze release), <code>ze cli</code> and live stored <code>ze config edit</code> fail closed before opening Bubble Tea with a 3-part <code>opererr</code> telling you to run <code>ze ssh</code> (such as <code>ze ssh --remote &lt;host[:port]&gt;</code>), never silently falling back to a server PTY.</p>
+<p>On connect, <code>ze cli</code> sends its compiled schema bundle hash in <code>hello</code> and caches fetched bundles under <code>$XDG_CACHE_HOME/ze/schemas/&lt;hash&gt;.json.gz</code> (default <code>~/.cache/ze/schemas/&lt;hash&gt;.json.gz</code>), verifying content hashes atomically on disk and falling back to an in-memory session copy if the cache directory is unwritable.</p>
+<p><code>ze ssh</code> (and plain <code>ssh user@router</code>) opens the server-hosted interactive SSH PTY terminal using the same connection and AI flags as <code>ze cli</code> (<code>--remote</code>/<code>--host</code>, <code>--user</code>/<code>-u</code>, <code>--ai-profile</code>, <code>--no-ai</code>, <code>--ai-endpoint</code>, <code>--ai-model</code>). It refuses <code>-c</code> and unexpected positional arguments with a message pointing to <code>ze cli -c "&lt;command&gt;"</code> and <code>ze ssh --remote &lt;host[:port]&gt;</code>.</p>
 <p>With <code>ze.cli.transcript</code> enabled, <code>ze cli -c</code> records the command and its rendered
 answer under <code>$XDG_DATA_HOME/ze/transcripts/</code>. This includes commands served
 locally, which need no SSH credentials or running daemon. See
@@ -1013,11 +1023,10 @@ date is later than the shipped table's. The refresh is all or nothing: a
 registry that does not answer leaves the previous table in place and the error
 names the file it could not read. The same lookup runs on the host with no
 daemon, as <code>ze resolve rir &lt;asn&gt;</code>.</p>
-<p>An appliance behind a mirror names where each file is read from, under
-<code>system/rir</code>, one <code>delegation-source</code> block per registry. A registry with no
-block is read from the file it publishes, so mirroring one blocked registry
-takes one block. A mirror is HTTPS, or plain HTTP when it runs on the router
-itself.</p>
+<p>Ze contacts no registry that the configuration does not name. <code>update resolve rir</code>
+needs one <code>delegation-source</code> block for each of the five registries under
+<code>system/rir</code>, with a <code>url</code> and a <code>source-address</code>. The URL can name a mirror, which
+is HTTPS, or plain HTTP when it runs on the router itself.</p>
 <h2 id="daemon-control">Daemon Control</h2>
 <table>
 <thead>
@@ -1089,9 +1098,11 @@ itself.</p>
 <ul>
 <li>
 <p><strong>Tab completion</strong> for commands, peer names, address families, and log levels.
-A command whose argument only the running daemon knows asks the daemon at
-each Tab: <code>request plugin restart</code> offers every configured plugin, each
-marked as running or not running</p>
+In local-render <code>ze cli</code>, <code>RemoteCompleter</code> serves static operational, pipe,
+and YANG config completions locally from the cached schema bundle and shadow
+candidate tree with zero round trips, and asks the daemon (<code>cmd.complete</code>)
+only for dynamic runtime values: <code>request plugin restart</code> offers every
+configured plugin, each marked as running or not running</p>
 </li>
 <li>
 <p><strong>Pipe operators</strong> with per-command availability, and Tab completion after
@@ -1288,7 +1299,7 @@ none says so.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:30 UTC</span>
                 </div>
             </div>
         </footer>

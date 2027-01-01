@@ -25,6 +25,13 @@ None
 - Required dependency for: None
 - Optional dependency for: None
 
+## Startup ordering
+
+Order only when both plugins are selected; never auto-loads a plugin.
+
+- Start after: None
+- Starts before: [`ntp`](../ntp/index.md)
+
 ## Repository artifacts
 
 Package: `internal/plugins/iface/dhcp`

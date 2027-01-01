@@ -84,8 +84,8 @@ into the protocol RIB.</p>
 <li><a href="#prometheus-metrics">Prometheus metrics</a>
 <ol>
 <li><a href="#aggregate-gauges">Aggregate gauges</a></li>
-<li><a href="#per-session-counters-labels-username-session-id-interface">Per-session counters (labels: username, session_id, interface)</a></li>
-<li><a href="#cqm-metrics-labels-username">CQM metrics (labels: username)</a></li>
+<li><a href="#session-totals">Session totals</a></li>
+<li><a href="#echo-quality">Echo quality</a></li>
 <li><a href="#relay-counter-labels-kind-outcome">Relay counter (labels: kind, outcome)</a></li>
 <li><a href="#session-establishment-counter-labels-proxy-lcp">Session establishment counter (labels: proxy_lcp)</a></li>
 <li><a href="#ppp-negotiation-counters-labels-reason">PPP negotiation counters (labels: reason)</a></li>
@@ -134,7 +134,7 @@ live under <code>environment { l2tp { server ... } }</code>:</p>
     hello-retries 2;             # unanswered HELLO intervals before dead-peer teardown (0 disables)
     max-retransmit 5;            # retransmissions of an unacknowledged message before the tunnel is cleared
     max-tunnels 1024;            # 0 explicitly means unbounded
-    max-sessions 1024;           # per-tunnel, 0 explicitly means unbounded
+    max-sessions 8192;           # per-tunnel, 0 explicitly means unbounded
 }
 
 environment {
@@ -696,10 +696,16 @@ Set <code>l2tp mru</code> to the requested receive MRU (68..1500, default 1500),
 example 1492 behind a PPPoE LAC. It does not cap receive buffers or describe
 the peer's receive MRU. <code>show l2tp config</code> reports the effective <code>mru</code> and
 <code>authentication-allow</code> policy, not negotiated session values.</p>
-<p>PPP descriptors use blocking <code>os.File</code> I/O rather than the runtime epoll path.
-Closing a session prevents new operations while an in-flight blocking syscall
-retains its descriptor reference. This keeps a late read or repeated close
-from using a descriptor number the process has since recycled.</p>
+<p>A PPP reader waits in Go's runtime poller, so an idle line holds no OS thread.
+Linux wakes a poller only when the <code>/dev/ppp</code> file was already attached to its
+channel or unit when the poller started to watch it. Ze therefore reads through
+a second descriptor that it makes after the attach. Closing a session ends the
+read, closes that descriptor and then closes the original file, so the kernel
+releases the channel or unit at the close that Ze records.
+When many lines end at the same moment, at most 64 of their disconnects run in
+the kernel at once and the others wait without a thread. On Ze's own kernel, Ze also
+removes their <code>pppN</code> interfaces in groups of up to 64. On a kernel without that
+request, it removes them one at a time.</p>
 <p>Each session reads both descriptors, one long-lived reader for each. LCP,
 authentication and the first NCP negotiation all run on the channel, because
 Ze connects the channel to the unit (<code>PPPIOCCONNECT</code>) only once NCP is up.
@@ -1856,36 +1862,42 @@ through the traffic backend the daemon loaded. A commit refuses
 <code>process separate;</code> for it, <code>ze doctor</code> reports an <code>external</code> block that runs it,
 and <code>ze plugin l2tp-shaper</code> says why it stops. Each gives the endpoint to write:
 <code>bus { endpoint l2tp-shaper { internal l2tp-shaper; } }</code>.</p>
-<p>A subscriber session is shaped in both directions, and each direction uses a
-different mechanism.</p>
+<p>A subscriber session is shaped in both directions under a named <code>policy shaper</code>
+entry (<code>mode tbf</code>, <code>htb</code>, or <code>policer</code>):</p>
 <table>
 <thead>
 <tr>
-<th>Direction</th>
+<th>Mode / Direction</th>
 <th>On the <code>pppN</code> interface</th>
 <th>Mechanism</th>
-<th>Config leaf</th>
+<th>Policy leaf</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Download, toward the subscriber</td>
+<td>Download (<code>mode tbf</code> or <code>htb</code>)</td>
 <td>egress</td>
-<td>the configured queueing discipline (<code>tbf</code> or <code>htb</code>)</td>
-<td><code>default-rate</code></td>
+<td>queueing discipline (<code>tbf</code> or <code>htb</code>)</td>
+<td><code>download-rate</code></td>
 </tr>
 <tr>
-<td>Upload, from the subscriber</td>
+<td>Download (<code>mode policer</code>)</td>
+<td>egress hook</td>
+<td><code>clsact</code> matchall + police</td>
+<td><code>download-rate</code></td>
+</tr>
+<tr>
+<td>Upload (all modes)</td>
 <td>ingress hook</td>
 <td>a token-bucket policer that drops traffic above the rate</td>
 <td><code>upload-rate</code></td>
 </tr>
 </tbody>
 </table>
-<p>The upload direction uses a policer because the ingress hook holds no queue. A
+<p>The upload direction (and <code>mode policer</code> download) uses a policer because the ingress hook holds no queue. A
 queueing discipline shapes by delaying a packet, and there is nothing to delay
 into on that hook, so the enforcement available is to drop what exceeds the
-rate. The policer attaches at traffic-control priority 200 on the shared <code>clsact</code> qdisc, so
+rate. On kernel, policers attach at traffic-control priority 200 on the shared <code>clsact</code> qdisc, so
 interface mirroring (priority 1) and flow-export sampling (priority 100) keep
 working on the same interface.</p>
 <p>For TBF, the download rate is a classless root rate; the shaper creates no
@@ -1896,8 +1908,10 @@ rate. A <code>10mbit</code> download therefore programs 1,250,000 bytes/s, not
 Invalid or unrepresentable rates are refused before replacing the root, so a
 bad rate cannot install a download qdisc and then abort before upload policing.
 See <a href="../traffic-control/#kernel-backend-tbf-root-rate">TBF root rates and bounds</a>.</p>
-<p>A PPPoE subscriber gets the same pair of mechanisms. Both access types
-terminate on a <code>pppN</code>, so one implementation serves them both.</p>
+<p>A kernel PPPoE subscriber gets the same policy lookup (<code>pppoe shaper &lt;name&gt;</code>
+with optional per-interface <code>pppoe interface &lt;if&gt; { shaper &lt;name&gt; | none; }</code>).
+Both kernel transports terminate on a <code>pppN</code>, so one implementation serves them
+both; VPP PPPoE enforces <code>mode policer</code> per-session policers directly in VPP.</p>
 <p>When the traffic backend refuses to shape a session, the session stays up.
 At session-up it runs unshaped. At a rate change the shaper puts the previous rate
 back, and the session runs unshaped only when the backend refuses that rate too.
@@ -1927,27 +1941,36 @@ that program clears the warning. It is also cleared when traffic control loads a
 backend, because the restore is tried again then. When that fails too, traffic
 control reports the interface as <code>doctor-traffic-left-behind</code>. <code>ze show doctor</code>
 reports both shaper warnings through the <code>l2tp-shaper-apply</code> check.</p>
-<p>Configured under the <code>l2tp</code> config tree:</p>
-<pre><code class="language-ze">l2tp {
-    shaper {
-        qdisc-type tbf;            # tbf or htb
-        default-rate 10mbit;       # download rate for new sessions
-        upload-rate 2mbit;         # upload rate (defaults to default-rate)
+<p>Configured under <code>policy shaper</code> and referenced by the transport:</p>
+<pre><code class="language-ze">policy {
+    shaper broadband-10m {
+        mode tbf;                  # tbf (default), htb, or policer
+        download-rate 10mbit;      # mandatory router -&gt; subscriber
+        upload-rate 2mbit;         # optional subscriber -&gt; router (defaults to download-rate)
     }
 }
+l2tp {
+    shaper broadband-10m;
+}
 </code></pre>
-<p>A commit that changes this block applies to the sessions that start after it. A
-session that is up keeps its rate and its <code>qdisc-type</code>, and a RADIUS CoA can change
-the rate. After a commit that deletes the block, a new session gets no limit. A
-session that comes up while a commit runs gets the settings from before it, also
-when the commit is refused.</p>
+<p>A commit that changes a policy or reference applies to the sessions that start
+after it. A session that is up keeps its rate and its <code>mode</code>, and a RADIUS CoA
+can change the rate (or select another <code>shaper:&lt;name&gt;</code> policy). After a commit
+that removes <code>l2tp shaper</code>, a new session gets no limit. A session that comes up
+while a commit runs gets the settings from before it, also when the commit is
+refused.</p>
 <!-- test: internal/component/l2tp/plugins/shaper/config_apply_test.go TestShaperCommitChangesTheRateOfNewSessions, TestShaperCommitThatDeletesTheBlockLimitsNoNewSession, TestShaperRefusedCommitReachesNoSession -->
-<p>RADIUS <code>Filter-Id</code> can override the default shaping rate when it contains a
-parseable rate, otherwise Ze keeps the configured default rate. The forms
-<code>10mbit</code>, <code>20mbit/5mbit</code>, <code>rate:10mbit</code> and <code>rate:20mbit/5mbit</code> are accepted, at
-Access-Accept and in a CoA-Request alike. A MikroTik <code>Mikrotik-Rate-Limit</code> of
-<code>10M/5M</code> is read the same way. The two-value forms set the download rate and the
-upload rate separately. <code>Session-Timeout</code>
+<p>RADIUS can select a named <code>policy shaper</code> via <code>Filter-Id = "shaper:&lt;name&gt;"</code>
+(coexisting with <code>"cos:&lt;profile&gt;"</code> in multi-valued <code>Filter-Id</code>), or override
+rates directly via <code>Filter-Id</code> (<code>10mbit</code>, <code>20mbit/5mbit</code>, <code>rate:10mbit</code>,
+<code>rate:20mbit/5mbit</code>), <code>Mikrotik-Rate-Limit</code> (<code>10M/5M</code>), or <code>WISPr-Bandwidth-Max-Up</code>
+(Vendor 14122, Type 7) and <code>WISPr-Bandwidth-Max-Down</code> (Vendor 14122, Type 8)
+4-byte integer bps attributes in both Access-Accept and CoA. One-sided WISPr
+attributes keep the omitted direction from the configured <code>policy shaper</code> (or
+unlimited when none is configured). Unknown policy names, incompatible modes,
+or conflicting shaper/rate attributes in the same packet are refused (<code>CoA-NAK</code>
+407; Access-Accept refused before forwarding opens). Otherwise Ze keeps the
+configured policy rate. <code>Session-Timeout</code>
 and <code>Idle-Timeout</code> start per-session teardown timers. The <code>Idle-Timeout</code> timer
 reads the receive byte counter of the session's <code>pppN</code> every second (every half
 second for an <code>Idle-Timeout</code> of 1), and ends the session once it has received
@@ -1984,6 +2007,9 @@ original <code>tunnel-id</code>.</p>
 <li>Session state (established, negotiating, down)</li>
 <li>Retention: 24h by default (864 buckets)</li>
 </ul>
+<p>Ze takes the memory of both rings in blocks of about 1 MiB, when sessions and logins
+need it. It keeps the blocks for reuse, so the memory follows the highest number of
+sessions, and an idle router takes none.</p>
 <p>CQM data feeds:</p>
 <ul>
 <li>LCP echo probes measure RTT; lost echoes contribute to loss ratio</li>
@@ -2061,12 +2087,16 @@ The existing pending-cleanup refusal remains in force before replacement Start.<
 </tr>
 </tbody>
 </table>
-<h3 id="per-session-counters-labels-username-session-id-interface">Per-session counters (labels: username, session_id, interface)</h3>
+<h3 id="session-totals">Session totals</h3>
+<p>These metrics add up all sessions, so their number does not grow with your
+subscribers, and none of them names a session or a subscriber. For the state,
+uptime, interface, login and address of one session, use <code>show l2tp session</code>.</p>
 <table>
 <thead>
 <tr>
 <th>Metric</th>
 <th>Type</th>
+<th>Labels</th>
 <th>Description</th>
 </tr>
 </thead>
@@ -2074,41 +2104,48 @@ The existing pending-cleanup refusal remains in force before replacement Start.<
 <tr>
 <td><code>ze_l2tp_session_state</code></td>
 <td>gauge</td>
-<td>FSM state as integer</td>
-</tr>
-<tr>
-<td><code>ze_l2tp_session_uptime_seconds</code></td>
-<td>gauge</td>
-<td>Seconds since session creation</td>
+<td><code>state</code></td>
+<td>Sessions in each state: <code>idle</code>, <code>wait-tunnel</code>, <code>wait-reply</code>, <code>wait-connect</code>, <code>wait-cs-answer</code> or <code>established</code></td>
 </tr>
 <tr>
 <td><code>ze_l2tp_session_rx_bytes_total</code></td>
 <td>counter</td>
-<td>RX bytes on pppN interface</td>
+<td>none</td>
+<td>Bytes received on the pppN interfaces of all sessions</td>
 </tr>
 <tr>
 <td><code>ze_l2tp_session_tx_bytes_total</code></td>
 <td>counter</td>
-<td>TX bytes on pppN interface</td>
+<td>none</td>
+<td>Bytes sent on the pppN interfaces of all sessions</td>
 </tr>
 <tr>
 <td><code>ze_l2tp_session_rx_packets_total</code></td>
 <td>counter</td>
-<td>RX packets on pppN interface</td>
+<td>none</td>
+<td>Packets received on the pppN interfaces of all sessions</td>
 </tr>
 <tr>
 <td><code>ze_l2tp_session_tx_packets_total</code></td>
 <td>counter</td>
-<td>TX packets on pppN interface</td>
+<td>none</td>
+<td>Packets sent on the pppN interfaces of all sessions</td>
 </tr>
 </tbody>
 </table>
-<h3 id="cqm-metrics-labels-username">CQM metrics (labels: username)</h3>
+<p>Ze reads the interfaces every 30 seconds. The traffic of a session that ended
+stays in the totals, except for what it carried after the last reading.</p>
+<!-- test: internal/component/l2tp/metrics_sessions_test.go TestSessionMetricsNameNoCustomerAndStayBounded, TestSessionTrafficAddsUpAcrossSessions, TestSessionStateCountsSessions -->
+<h3 id="echo-quality">Echo quality</h3>
+<p>These metrics add up all logins too, and need CQM to be enabled. They show
+whether lines go bad, not which ones. For the quality of each line, use
+<code>show l2tp health</code> and <code>show l2tp echo</code>.</p>
 <table>
 <thead>
 <tr>
 <th>Metric</th>
 <th>Type</th>
+<th>Labels</th>
 <th>Description</th>
 </tr>
 </thead>
@@ -2116,20 +2153,33 @@ The existing pending-cleanup refusal remains in force before replacement Start.<
 <tr>
 <td><code>ze_l2tp_lcp_echo_rtt_seconds</code></td>
 <td>histogram</td>
-<td>LCP echo round-trip time</td>
+<td>none</td>
+<td>Average round-trip time of each finished 100-second bucket with an answered echo</td>
 </tr>
 <tr>
 <td><code>ze_l2tp_lcp_echo_loss_ratio</code></td>
-<td>gauge</td>
-<td>Current 100s bucket echo loss ratio</td>
+<td>histogram</td>
+<td>none</td>
+<td>Echo loss of each finished 100-second bucket, from 0 (no loss) to 1 (no answer). The bounds are 0, 0.01, 0.05, 0.1, 0.25, 0.5 and 1</td>
 </tr>
 <tr>
 <td><code>ze_l2tp_bucket_state</code></td>
 <td>gauge</td>
-<td>CQM bucket state (established=0, negotiating=1, down=2)</td>
+<td><code>state</code></td>
+<td>Logins by the state of their last finished bucket: <code>established</code>, <code>negotiating</code> or <code>down</code></td>
 </tr>
 </tbody>
 </table>
+<p>This query gives the share of buckets that lost more than 5% of their echoes in
+the last hour:</p>
+<pre><code class="language-promql">1 - sum(increase(ze_l2tp_lcp_echo_loss_ratio_bucket{le="0.05"}[1h]))
+  / sum(increase(ze_l2tp_lcp_echo_loss_ratio_count[1h]))
+</code></pre>
+<p>Only an answered echo finishes a bucket. A line that goes silent therefore adds
+nothing until it answers again, and a login that went away stays in its last state
+until newer logins take its place. When a login comes back, the time it had no
+session is not counted as loss.</p>
+<!-- test: internal/component/l2tp/metrics_quality_test.go TestQualityMetricsNameNoLoginAndStayBounded, TestLossHistogramLeavesOutTheTimeWithoutASession, TestBucketStateCountsTrackedLogins -->
 <h3 id="relay-counter-labels-kind-outcome">Relay counter (labels: kind, outcome)</h3>
 <table>
 <thead>
@@ -2679,7 +2729,7 @@ bypasses only the modprobe and still needs the data plane.</li>
 <p>The subsystem uses a reactor pattern: a single reactor goroutine reads
 the shared UDP socket and dispatches to tunnel state machines. A
 separate timer goroutine handles retransmission and HELLO keepalive.
-PPP negotiation runs on a worker pool for blocking <code>/dev/ppp</code> I/O. No
+PPP negotiation runs on goroutines for each session, which wait in Go's poller. No
 goroutine-per-tunnel.</p>
 <pre><code>UDP socket ---&gt; Reactor goroutine ---&gt; Tunnel FSM ---&gt; Session FSM
                                                          |
@@ -2758,7 +2808,7 @@ goroutine-per-tunnel.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:15 UTC</span>
                 </div>
             </div>
         </footer>

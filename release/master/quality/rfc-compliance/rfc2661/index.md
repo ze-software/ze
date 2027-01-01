@@ -165,22 +165,22 @@ Source: [data/rfc/rfc2661.json](../../../../../data/rfc/rfc2661.json).
 |---|---|---|---|---|
 | `RFC2661-x-1` | All reserved bits MUST be set to 0 on outgoing messages and ignored on incoming messages. (§3.1) | MUST | 3.1 | **positive:** `unit/verify` [`TestRFC2661ReservedHeaderBitsSentZero`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L26). **positive:** `unit/verify` [`TestWriteControlHeader`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_header_test.go#L230). **negative:** `unit/verify` [`TestRFC2661ReservedHeaderBitsIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L58). **positive:** `functional/verify` [`rfc2661-emitted-control-shape.ci`](https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-emitted-control-shape.ci#L27) |
 | `RFC2661-4.1-1` | Reserved bits MUST be set to 0. An AVP received with a reserved bit set to 1 MUST be treated as an unrecognized AVP. (§4.1) | MUST | 4.1 | **positive:** `unit/verify` [`TestAVPCatalogRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_avp_test.go#L180). **positive:** `unit/verify` [`TestUnrecognizedMandatoryAVPInHelloClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L114). **negative:** `unit/verify` [`TestAVPIteratorReservedBits`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_avp_test.go#L107). **negative:** `unit/verify` [`TestRFC2661ReservedAVPBitTreatedAsUnrecognized`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L100). **positive:** `functional/verify` [`rfc2661-emitted-control-shape.ci`](https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-emitted-control-shape.ci#L29) |
-| `RFC2661-4.1-2` | The Message Type AVP MUST be the first AVP in a message, immediately following the control message header (defined in section 3.1). (§4.4.1) | MUST | 4.4.1 | **positive:** `unit/verify` [`TestRFC2661EveryEmittedMessageOpensWithMessageType`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L177). **positive:** `unit/verify` [`TestWriteICRPBody`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L968). **negative:** `unit/verify` [`TestReactor_MalformedSCCRQCreatesNoTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_test.go#L256). **positive:** `functional/verify` [`rfc2661-emitted-control-shape.ci`](https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-emitted-control-shape.ci#L24) |
+| `RFC2661-4.1-2` | The Message Type AVP MUST be the first AVP in a message, immediately following the control message header (defined in section 3.1). (§4.4.1) | MUST | 4.4.1 | **positive:** `unit/verify` [`TestRFC2661EveryEmittedMessageOpensWithMessageType`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L177). **positive:** `unit/verify` [`TestWriteICRPBody`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L975). **negative:** `unit/verify` [`TestReactor_MalformedSCCRQCreatesNoTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_test.go#L256). **positive:** `functional/verify` [`rfc2661-emitted-control-shape.ci`](https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-emitted-control-shape.ci#L24) |
 | `RFC2661-4.1-3` | If the M bit is set on an unrecognized AVP within a message associated with a particular session, the session associated with this message MUST be terminated. (§4.1) | MUST | 4.1 | **positive:** `unit/verify` [`TestRFC2661UnrecognizedMandatoryAVPInEverySessionParserTerminatesSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_session_messages_test.go#L123). **positive:** `unit/verify` [`TestRFC2661UnrecognizedMandatoryAVPInWENOrSLITerminatesSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_session_messages_test.go#L86). **positive:** `unit/verify` [`TestSession_IncomingLNS_ICRQ`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L126). **positive:** `unit/verify` [`TestSession_UnknownMandatoryAVP`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L578). **positive:** `unit/verify` [`TestUnrecognizedMandatoryIETFAVPInICRQTerminatesSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L36). **negative:** `unit/verify` [`TestRFC2661UnrecognizedMandatoryAVPInWENOrSLIEndsOnlyThatSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_session_messages_test.go#L177). **negative:** `unit/verify` [`TestSession_UnknownMandatoryAVP`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L576). **negative:** `unit/verify` [`TestUnrecognizedMandatoryIETFAVPInICRQTerminatesSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L40) |
-| `RFC2661-4.1-4` | If the M bit is set on an unrecognized AVP within a message associated with the overall tunnel, the entire tunnel (and all sessions within) MUST be terminated. (§4.1) | MUST | 4.1 | **positive:** `unit/verify` [`TestTunnelInitiatorHandshake`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L134). **positive:** `unit/verify` [`TestUnrecognizedMandatoryAVPInHelloClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L106). **negative:** `unit/verify` [`TestTunnelSCCCNUnknownMandatoryAVP_StopCCN`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L255). **negative:** `unit/verify` [`TestUnrecognizedMandatoryAVPInHelloClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L111) |
+| `RFC2661-4.1-4` | If the M bit is set on an unrecognized AVP within a message associated with the overall tunnel, the entire tunnel (and all sessions within) MUST be terminated. (§4.1) | MUST | 4.1 | **positive:** `unit/verify` [`TestTunnelInitiatorHandshake`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L146). **positive:** `unit/verify` [`TestUnrecognizedMandatoryAVPInHelloClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L106). **negative:** `unit/verify` [`TestTunnelSCCCNUnknownMandatoryAVP_StopCCN`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L267). **negative:** `unit/verify` [`TestUnrecognizedMandatoryAVPInHelloClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L111) |
 | `RFC2661-5.8-1` | Each subsequent retransmission of a message MUST employ an exponential backoff interval. (§5.8) | MUST | 5.8 | **positive:** `unit/verify` [`TestRFC2661RetransmitBackoffDoubles`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L516). **positive:** `unit/verify` [`TestTickBackoffSchedule`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L374). **negative:** no negative test. **{single-polarity}:** the engine doubles the retransmit timeout on each expiry, and exponential growth is a positive behavior with no meaningful negation on a correct implementation (internal/component/l2tp/reliable.go:591-595) |
 | `RFC2661-5.8-2` | This cap MUST be no less than 8 seconds per retransmission. (§5.8) | MUST | 5.8 | **positive:** `unit/verify` [`TestBackoffCapAtLeast8Seconds`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_seq_test.go#L94). **negative:** no negative test. **{single-polarity}:** the default backoff cap is the 16s constant and the reactor always constructs engines with RTimeoutCap unset, so the cap is always at least 8s with no config path or floor guard to test negatively (internal/component/l2tp/reliable_seq.go:19, reliable.go:291-292) |
-| `RFC2661-5.8-3` | If no peer response is detected after several retransmissions, (a recommended default is 5, but SHOULD be configurable), the tunnel and all sessions within MUST be cleared. (§5.8) | MUST | 5.8 | **positive:** `unit/verify` [`TestRFC2661RetransmitExhaustionClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go#L17). **positive:** `unit/verify` [`TestTickMaxAttempts`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L414). **negative:** `unit/verify` [`TestRFC2661RetransmitExhaustionClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go#L21). **negative:** `unit/verify` [`TestTickMaxAttempts`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L417) |
+| `RFC2661-5.8-3` | If no peer response is detected after several retransmissions, (a recommended default is 5, but SHOULD be configurable), the tunnel and all sessions within MUST be cleared. (§5.8) | MUST | 5.8 | **positive:** `unit/verify` [`TestRFC2661RetransmitExhaustionClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go#L17). **positive:** `unit/verify` [`TestTickMaxAttempts`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L418). **negative:** `unit/verify` [`TestRFC2661RetransmitExhaustionClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go#L21). **negative:** `unit/verify` [`TestTickMaxAttempts`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L421) |
 | `RFC2661-5.8-4` | The retransmitted message contains the same Ns value, but the Nr value MUST be updated with the sequence number of the next expected message. (§5.8) | MUST | 5.8 | **positive:** `unit/verify` [`TestTickRetransmit`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L339). **negative:** `unit/verify` [`TestTickRetransmit`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L342) |
 | `RFC2661-5.8-5` | Such a message would be considered a duplicate of a message already received and ignored from processing. However, in order to ensure that all messages are acknowledged properly (particularly in the case of a lost ZLB ACK message), receipt of duplicate messages MUST be acknowledged by the reliable transport. This acknowledgement may either piggybacked on a message in queue, or explicitly via a ZLB ACK. (§5.8) | MUST | 5.8 | **positive:** `unit/verify` [`TestOnReceiveDuplicate`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L146). **negative:** `unit/verify` [`TestOnReceiveDuplicate`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L148) |
 | `RFC2661-5.8-6` | An implementation may support a receive window of only 1 (i.e., by sending out a Receive Window Size AVP with a value of 1), but MUST accept a window of up to 4 from its peer (e.g. have the ability to send 4 messages before backing off). (§5.8) | MUST | 5.8 | **positive:** `unit/verify` [`TestRFC2661PeerWindowOfFourAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L544). **positive:** `unit/verify` [`TestWindowAvailable`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_window_test.go#L183). **negative:** `unit/verify` [`TestRFC2661PeerWindowOfFourAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L547). **negative:** `unit/verify` [`TestWindowPeerRWSZero`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_window_test.go#L112) |
-| `RFC2661-5.8-7` | When a tunnel is being shut down for reasons other than loss of connectivity, the state and reliable delivery mechanisms MUST be maintained and operated for the full retransmission interval after the final message exchange has occurred. (§5.8) | MUST | 5.8 | **positive:** `unit/verify` [`TestExpired`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L560). **positive:** `unit/verify` [`TestPostTeardownAckRetention`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_integration_test.go#L191). **positive:** `unit/verify` [`TestRFC2661ClosedTunnelKeptForRetransmissionInterval`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L568). **negative:** `unit/verify` [`TestExpired`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L563). **negative:** `unit/verify` [`TestPostTeardownAckRetention`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_integration_test.go#L195). **negative:** `unit/verify` [`TestRFC2661ClosedTunnelKeptForRetransmissionInterval`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L572) |
+| `RFC2661-5.8-7` | When a tunnel is being shut down for reasons other than loss of connectivity, the state and reliable delivery mechanisms MUST be maintained and operated for the full retransmission interval after the final message exchange has occurred. (§5.8) | MUST | 5.8 | **positive:** `unit/verify` [`TestExpired`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L564). **positive:** `unit/verify` [`TestPostTeardownAckRetention`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_integration_test.go#L191). **positive:** `unit/verify` [`TestRFC2661ClosedTunnelKeptForRetransmissionInterval`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L568). **negative:** `unit/verify` [`TestExpired`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L567). **negative:** `unit/verify` [`TestPostTeardownAckRetention`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_integration_test.go#L195). **negative:** `unit/verify` [`TestRFC2661ClosedTunnelKeptForRetransmissionInterval`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L572) |
 | `RFC2661-4.3-1` | If the H bit is set in any AVP(s) in a given control message, a Random Vector AVP must also be present in the message and MUST precede the first AVP having an H bit of 1. (§4.3) | MUST | 4.3 | **positive:** `unit/verify` [`TestWriteICCNBodyHiddenAVP33`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L198). **negative:** `unit/verify` [`TestHiddenAVPNotRevealedRefusesICRQ`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_hidden_avp_receive_test.go#L163) |
 | `RFC2661-6.1-1` | The following AVPs MUST be present in the SCCRQ: Message Type AVP Protocol Version Host Name Framing Capabilities Assigned Tunnel ID (§6.1) | MUST | 6.1 | **positive:** `unit/verify` [`TestRFC2661SCCRQCarriesSection61AVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L239). **positive:** `unit/verify` [`TestSCCRQWithEveryMandatoryAVPEstablishes`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_mandatory_avp_test.go#L108). **negative:** `unit/verify` [`TestSCCRQMissingMandatoryAVPIsAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_mandatory_avp_test.go#L45). **negative:** `unit/verify` [`TestSCCRQWithShortFramingCapabilitiesIsAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_mandatory_avp_test.go#L149). **positive:** `functional/verify` [`rfc2661-sccrq-mandatory-avp.ci`](https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-sccrq-mandatory-avp.ci#L28). **negative:** `functional/verify` [`rfc2661-sccrq-mandatory-avp.ci`](https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-sccrq-mandatory-avp.ci#L24) |
 | `RFC2661-6.2-1` | The following AVPs MUST be present in the SCCRP: Message Type Protocol Version Framing Capabilities Host Name Assigned Tunnel ID (§6.2) | MUST | 6.2 | **positive:** `unit/verify` [`TestRFC2661SCCRPCarriesSection62AVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L254). **positive:** `unit/verify` [`TestSCCRPWithEveryMandatoryAVPEstablishes`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_sccrp_mandatory_avp_test.go#L108). **negative:** `unit/verify` [`TestRFC2661SCCRPWithoutMessageTypeRefused`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L269). **negative:** `unit/verify` [`TestSCCRPMissingMandatoryAVPTearsTheTunnelDown`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_sccrp_mandatory_avp_test.go#L58) |
 | `RFC2661-10-1` | The Call-Disconnect-Notify (CDN) message is an L2TP control message sent by either the LAC or LNS to request disconnection of a specific call within the tunnel. Its purpose is to inform the peer of the disconnection and the reason why the disconnection occurred. The peer MUST clean up any resources, and does not send back any indication of success or failure for such cleanup. (§6.12) | MUST | 6.12 | **positive:** `unit/verify` [`TestRFC2661CDNCleansUpAndSendsNothing`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L392). **positive:** `unit/verify` [`TestRFC2661CDNCleansUpSilently`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L701). **positive:** `unit/verify` [`TestSession_CDN_AnyState`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L359). **positive:** `unit/verify` [`TestSession_CDN_EstablishedSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L330). **negative:** `unit/verify` [`TestRFC2661CDNCleansUpSilently`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L704). **negative:** `unit/verify` [`TestSession_CDN_UnknownSessionDropped`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L383) |
 | `RFC2661-9-1` | Stop-Control-Connection-Notification (StopCCN) is a control message sent by either the LAC or LNS to inform its peer that the tunnel is being shutdown and the control connection should be closed. In addition, all active sessions are implicitly cleared (without sending any explicit call control messages). (§6.4) | MUST | 6.4 | **positive:** `unit/verify` [`TestRFC2661StopCCNClearsSessionsSilently`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L352). **positive:** `unit/verify` [`TestSession_StopCCN_CascadeSessions`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L420). **negative:** `unit/verify` [`TestStopCCNQueuesAllTeardowns`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L837) |
-| `RFC2661-10-2` | The value of 0 for Session ID and Tunnel ID is special and MUST NOT be used as an Assigned Session ID or Assigned Tunnel ID. (§5.3) | MUST NOT | 5.3 | **positive:** `unit/verify` [`TestRFC2661LocalIDsNeverZero`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L289). **positive:** `unit/verify` [`TestSCCRQWithNonZeroAssignedTunnelIDEstablishes`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_zero_tid_test.go#L112). **positive:** `unit/verify` [`TestSession_SIDBoundary_MaxUint16`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L1070). **positive:** `unit/verify` [`TestTunnelInitiatorHandshake`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L137). **negative:** `unit/verify` [`TestParseSCCRP_Rejects`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L109). **negative:** `unit/verify` [`TestRFC2661PeerZeroTunnelIDRefused`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L320). **negative:** `unit/verify` [`TestSCCRQWithZeroAssignedTunnelIDIsAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_zero_tid_test.go#L70). **negative:** `unit/verify` [`TestSession_SIDBoundary_Zero`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L1084). **positive:** `functional/verify` [`rfc2661-sccrq-tunnel-id-zero.ci`](https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci#L24). **negative:** `functional/verify` [`rfc2661-sccrq-tunnel-id-zero.ci`](https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci#L21) |
+| `RFC2661-10-2` | The value of 0 for Session ID and Tunnel ID is special and MUST NOT be used as an Assigned Session ID or Assigned Tunnel ID. (§5.3) | MUST NOT | 5.3 | **positive:** `unit/verify` [`TestRFC2661LocalIDsNeverZero`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L289). **positive:** `unit/verify` [`TestSCCRQWithNonZeroAssignedTunnelIDEstablishes`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_zero_tid_test.go#L112). **positive:** `unit/verify` [`TestSession_SIDBoundary_MaxUint16`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L1077). **positive:** `unit/verify` [`TestTunnelInitiatorHandshake`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L149). **negative:** `unit/verify` [`TestParseSCCRP_Rejects`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L109). **negative:** `unit/verify` [`TestRFC2661PeerZeroTunnelIDRefused`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L320). **negative:** `unit/verify` [`TestSCCRQWithZeroAssignedTunnelIDIsAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_zero_tid_test.go#L70). **negative:** `unit/verify` [`TestSession_SIDBoundary_Zero`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L1091). **positive:** `functional/verify` [`rfc2661-sccrq-tunnel-id-zero.ci`](https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci#L24). **negative:** `functional/verify` [`rfc2661-sccrq-tunnel-id-zero.ci`](https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci#L21) |
 | `RFC2661-3.1-1` | This bit MUST be set to 1 for control messages (§3.1) | MUST | 3.1 | **positive:** `unit/verify` [`TestRFC2661HeaderFlagWord`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L19). **negative:** no negative test. **{single-polarity}:** a received word with T=0 is a data message by definition (header.go::ParseMessageHeader sets IsControl false and reactor.go::handle drops it), so no violating control input exists |
 | `RFC2661-3.1-2` | The S bit MUST be set to 1 for control messages (§3.1) | MUST | 3.1 | **positive:** `unit/verify` [`TestRFC2661HeaderFlagWord`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L21). **negative:** `unit/verify` [`TestRFC2661ControlHeaderWithoutSequenceRefused`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L77) |
 | `RFC2661-3.1-3` | The O bit MUST be set to 0 (zero) for control messages (§3.1) | MUST | 3.1 | **positive:** `unit/verify` [`TestRFC2661HeaderFlagWord`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L23). **negative:** no negative test. **{single-polarity}:** the RFC states a sender obligation and no receiver refusal, so the only assertable behavior is the O=0 header.go::WriteControlHeader stamps |
@@ -201,7 +201,7 @@ Source: [data/rfc/rfc2661.json](../../../../../data/rfc/rfc2661.json).
 | `RFC2661-4.4.3-3` | The lower value "wins", and the "loser" MUST silently discard its tunnel (§4.4.3) | MUST | 4.4.3 | **positive:** `unit/verify` [`TestTieBreakerLoserDiscardsItsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tiebreaker_test.go#L32). **negative:** `unit/verify` [`TestTieBreakerWinnerKeepsItsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tiebreaker_test.go#L45) |
 | `RFC2661-4.4.3-4` | In the case where a tie breaker is present on both sides, and the value is equal, both sides MUST discard their tunnels (§4.4.3) | MUST | 4.4.3 | **positive:** `unit/verify` [`TestTieBreakerEqualDiscardsBoth`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tiebreaker_test.go#L59). **negative:** `unit/verify` [`TestTieBreakerUnequalKeepsOneTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tiebreaker_test.go#L72) |
 | `RFC2661-4.4-2` | The M-bit for this AVP MUST be set to 0. (§4.4) | MUST | 4.4 | **positive:** `unit/verify` [`TestRFC2661WrittenAVPFlags`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L207). **negative:** no negative test. **{single-polarity}:** a sender obligation on the M=0 AVPs Ze emits (Tie Breaker; the proxy AVPs of a realm call are RFC2661-4.4.5-7); the RFC states no receiver refusal of an optional AVP received with M=1 |
-| `RFC2661-4.4.3-5` | The Host Name is of arbitrary length, but MUST be at least 1 octet (§4.4.3) | MUST | 4.4.3 | **positive:** `unit/verify` [`TestRFC2661HostNameAtLeastOneOctet`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L443). **negative:** `unit/verify` [`TestRFC2661HostNameAtLeastOneOctet`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L445) |
+| `RFC2661-4.4.3-5` | The Host Name is of arbitrary length, but MUST be at least 1 octet (§4.4.3) | MUST | 4.4.3 | **positive:** `unit/verify` [`TestRFC2661HostNameAtLeastOneOctet`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L447). **negative:** `unit/verify` [`TestRFC2661HostNameAtLeastOneOctet`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L449) |
 | `RFC2661-4.4.3-6` | The L2TP peer MUST place this value in the Tunnel ID header field of all control and data messages that it subsequently transmits over the associated tunnel (§4.4.3) | MUST | 4.4.3 | **positive:** `unit/verify` [`TestRFC2661HeaderTunnelIDBeforeAndAfterAssignment`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L183). **negative:** `unit/verify` [`TestRFC2661HeaderTunnelIDNeverWrong`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L211) |
 | `RFC2661-4.4.3-7` | Before the Assigned Tunnel ID AVP is received from a peer, messages MUST be sent to that peer with a Tunnel ID value of 0 in the header of all control messages (§4.4.3) | MUST | 4.4.3 | **positive:** `unit/verify` [`TestRFC2661HeaderTunnelIDBeforeAndAfterAssignment`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L177). **negative:** `unit/verify` [`TestRFC2661HeaderTunnelIDNeverWrong`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L206) |
 | `RFC2661-4.4.3-8` | In the StopCCN control message, the Assigned Tunnel ID AVP MUST be the same as the Assigned Tunnel ID AVP first sent to the receiving peer, permitting the peer to identify the appropriate tunnel even if a StopCCN is sent before an Assigned Tunnel ID AVP is received (§4.4.3) | MUST | 4.4.3 | **positive:** `unit/verify` [`TestRFC2661StopCCNRepeatsFirstAssignedTunnelID`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L241). **negative:** `unit/verify` [`TestRFC2661StopCCNRepeatsFirstAssignedTunnelID`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L243) |
@@ -218,7 +218,7 @@ Source: [data/rfc/rfc2661.json](../../../../../data/rfc/rfc2661.json).
 | `RFC2661-4.4.5-5` | The Proxy Authen ID AVP MUST be present for Proxy authen types 2, 3 and 5 (§4.4.5) | MUST | 4.4.5 | **positive:** `unit/verify` [`TestWriteICCNBodyProxyAVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L122). **negative:** no negative test. **{single-polarity}:** a LAC sender obligation: writeICCNProxyCHAP (type 2) and writeICCNProxyPAP (type 3) write AVP 32; the LNS half (consuming the AVP) is plan/post-release/features/spec-l2tp-proxy-authentication.md |
 | `RFC2661-4.4.5-6` | This AVP MUST be present for Proxy authen types 1, 2, 3 and 5 (§4.4.5) | MUST | 4.4.5 | **positive:** `unit/verify` [`TestWriteICCNBodyProxyAVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L123). **negative:** no negative test. **{single-polarity}:** a LAC sender obligation: writeICCNProxyCHAP writes AVP 33 in clear, writeICCNProxyPAP writes it hidden; Ze never sends type 1; the LNS half (consuming the AVP) is plan/post-release/features/spec-l2tp-proxy-authentication.md |
 | `RFC2661-4.4.5-7` | The M-bit for this AVP MUST be set to 0. (§4.4.5) | MUST | 4.4.5 | **positive:** `unit/verify` [`TestWriteICCNBodyProxyAVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L124). **negative:** no negative test. **{single-polarity}:** a sender obligation stated for each of AVPs 26 to 33: iccn_proxy.go writeICCNProxyAVPs writes every one with M=0; the RFC states no receiver refusal of an optional AVP received with M=1 |
-| `RFC2661-4.4.6-1` | Reserved - Not used, MUST be 0 CRC Errors - Number of PPP frames received with CRC errors since call was established Framing Errors - Number of improperly framed PPP packets received Hardware Overruns - Number of receive buffer over-runs since call was established Buffer Overruns - Number of buffer over-runs detected since call was established Time-out Errors - Number of time-outs since call was established Alignment Errors - Number of alignment errors since call was established (§4.4.6) | MUST | 4.4.6 | **positive:** `unit/verify` [`TestRFC2661CallErrorsReservedZero`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L462). **negative:** no negative test. **{single-polarity}:** a sender obligation on avp_compound.go::writeAVPCallErrors; the RFC states no receiver refusal of a non-zero reserved field and readCallErrors ignores it |
+| `RFC2661-4.4.6-1` | Reserved - Not used, MUST be 0 CRC Errors - Number of PPP frames received with CRC errors since call was established Framing Errors - Number of improperly framed PPP packets received Hardware Overruns - Number of receive buffer over-runs since call was established Buffer Overruns - Number of buffer over-runs detected since call was established Time-out Errors - Number of time-outs since call was established Alignment Errors - Number of alignment errors since call was established (§4.4.6) | MUST | 4.4.6 | **positive:** `unit/verify` [`TestRFC2661CallErrorsReservedZero`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L466). **negative:** no negative test. **{single-polarity}:** a sender obligation on avp_compound.go::writeAVPCallErrors; the RFC states no receiver refusal of a non-zero reserved field and readCallErrors ignores it |
 | `RFC2661-5.0-1` | The Tunnel and corresponding Control Connection MUST be established before an incoming or outgoing call is initiated (§5.0) | MUST | 5.0 | **positive:** `unit/verify` [`TestRFC2661CallNeedsEstablishedTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L489). **negative:** `unit/verify` [`TestRFC2661CallNeedsEstablishedTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L491) |
 | `RFC2661-5.0-2` | An L2TP Session MUST be established before L2TP can begin to tunnel PPP frames (§5.0) | MUST | 5.0 | **positive:** `unit/verify` [`TestKernelSessionRequestedOnlyOnceEstablished`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L71). **negative:** `unit/verify` [`TestKernelSessionRequestedOnlyOnceEstablished`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L72) |
 | `RFC2661-5.1.1-1` | If a Challenge AVP is received in an SCCRQ or SCCRP, a Challenge Response AVP MUST be sent in the following SCCRP or SCCCN, respectively (§5.1.1) | MUST | 5.1.1 | **positive:** `unit/verify` [`TestRFC2661InitiatorAnswersChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L263). **negative:** `unit/verify` [`TestRFC2661AnsweringSideVerifiesChallengeResponse`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L319) |
@@ -234,20 +234,20 @@ Source: [data/rfc/rfc2661.json](../../../../../data/rfc/rfc2661.json).
 | `RFC2661-6.0-1` | Any "reserved" or "empty" fields MUST be sent as 0 values to allow for protocol extensibility (§6.0) | MUST | 6.0 | **positive:** no positive test. **negative:** no negative test. **{rollup}:** RFC2661-x-1, RFC2661-4.1-1, RFC2661-4.4.6-1; the sentence restates the reserved-field sender obligations those rows carry and asserts nothing of its own. **derived:** met |
 | `RFC2661-6.3-1` | The following AVP MUST be present in the SCCCN: (§6.3) | MUST | 6.3 | **positive:** `unit/verify` [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L288). **negative:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L379) |
 | `RFC2661-6.4-1` | The following AVPs MUST be present in the StopCCN: (§6.4) | MUST | 6.4 | **positive:** `unit/verify` [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L290). **negative:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L382) |
-| `RFC2661-6.5-1` | A peer MUST NOT expect HELLO messages at any time or interval (§6.5) | MUST NOT | 6.5 | **positive:** `unit/verify` [`TestDeadPeerZLBAckKeepsTunnelUp`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_test.go#L1294). **negative:** no negative test. **{single-polarity}:** the violation would be a teardown keyed on the absence of a peer HELLO, and reactor.go::handleTick keys teardown on lastLiveness alone, so no timer exists to drive |
-| `RFC2661-6.5-2` | The Session ID in a HELLO message MUST be 0 (§6.5) | MUST | 6.5 | **positive:** `unit/verify` [`TestRFC2661HelloShape`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L492). **negative:** no negative test. **{single-polarity}:** a sender obligation on tunnel_fsm.go::handleHelloTimer; the RFC states no receiver refusal of a HELLO whose Session ID is not 0 |
-| `RFC2661-6.5-3` | The Following AVP MUST be present in the HELLO message: (§6.5) | MUST | 6.5 | **positive:** `unit/verify` [`TestRFC2661HelloShape`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L494). **negative:** no negative test. **{single-polarity}:** a HELLO without a Message Type AVP is a malformed control message handled generically (tunnel_fsm.go::handleMessage), so no HELLO-specific negative exists |
-| `RFC2661-6.6-1` | The following AVPs MUST be present in the ICRQ: (§6.6) | MUST | 6.6 | **positive:** `unit/verify` [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L292). **negative:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L385) |
-| `RFC2661-6.7-1` | The following AVPs MUST be present in the ICRP: (§6.7) | MUST | 6.7 | **positive:** `unit/verify` [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L294). **negative:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L389) |
-| `RFC2661-6.8-1` | The following AVPs MUST be present in the ICCN: (§6.8) | MUST | 6.8 | **positive:** `unit/verify` [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L296). **negative:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L392) |
+| `RFC2661-6.5-1` | A peer MUST NOT expect HELLO messages at any time or interval (§6.5) | MUST NOT | 6.5 | **positive:** `unit/verify` [`TestDeadPeerZLBAckKeepsTunnelUp`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_test.go#L1296). **negative:** no negative test. **{single-polarity}:** the violation would be a teardown keyed on the absence of a peer HELLO, and reactor.go::handleTick keys teardown on lastLiveness alone, so no timer exists to drive |
+| `RFC2661-6.5-2` | The Session ID in a HELLO message MUST be 0 (§6.5) | MUST | 6.5 | **positive:** `unit/verify` [`TestRFC2661HelloShape`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L496). **negative:** no negative test. **{single-polarity}:** a sender obligation on tunnel_fsm.go::handleHelloTimer; the RFC states no receiver refusal of a HELLO whose Session ID is not 0 |
+| `RFC2661-6.5-3` | The Following AVP MUST be present in the HELLO message: (§6.5) | MUST | 6.5 | **positive:** `unit/verify` [`TestRFC2661HelloShape`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L498). **negative:** no negative test. **{single-polarity}:** a HELLO without a Message Type AVP is a malformed control message handled generically (tunnel_fsm.go::handleMessage), so no HELLO-specific negative exists |
+| `RFC2661-6.6-1` | The following AVPs MUST be present in the ICRQ: (§6.6) | MUST | 6.6 | **positive:** `unit/verify` [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L292). **negative:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L387) |
+| `RFC2661-6.7-1` | The following AVPs MUST be present in the ICRP: (§6.7) | MUST | 6.7 | **positive:** `unit/verify` [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L294). **negative:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L391) |
+| `RFC2661-6.8-1` | The following AVPs MUST be present in the ICCN: (§6.8) | MUST | 6.8 | **positive:** `unit/verify` [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L296). **negative:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L394) |
 | `RFC2661-6.9-1` | An LNS MUST have received a Bearer Capabilities AVP during tunnel establishment from an LAC in order to request an outgoing call to that LAC (§6.9) | MUST | 6.9 | **positive:** `unit/verify` [`TestRFC2661CallCapabilitiesChecked`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L419). **negative:** `unit/verify` [`TestRFC2661CallCapabilitiesChecked`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L421) |
-| `RFC2661-6.9-2` | The following AVPs MUST be present in the OCRQ: (§6.9) | MUST | 6.9 | **positive:** `unit/verify` [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L298). **negative:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L396) |
-| `RFC2661-6.10-1` | The following AVPs MUST be present in the OCRP: (§6.10) | MUST | 6.10 | **positive:** `unit/verify` [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L300). **negative:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L399) |
-| `RFC2661-6.11-1` | The following AVPs MUST be present in the OCCN: (§6.11) | MUST | 6.11 | **positive:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L405). **negative:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L402) |
-| `RFC2661-6.12-2` | The following AVPs MUST be present in the CDN: (§6.12) | MUST | 6.12 | **positive:** `unit/verify` [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L302). **negative:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L407) |
-| `RFC2661-6.13-1` | The following AVPs MUST be present in the WEN: (§6.13) | MUST | 6.13 | **positive:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L412). **negative:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L410) |
+| `RFC2661-6.9-2` | The following AVPs MUST be present in the OCRQ: (§6.9) | MUST | 6.9 | **positive:** `unit/verify` [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L298). **negative:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L398) |
+| `RFC2661-6.10-1` | The following AVPs MUST be present in the OCRP: (§6.10) | MUST | 6.10 | **positive:** `unit/verify` [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L300). **negative:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L401) |
+| `RFC2661-6.11-1` | The following AVPs MUST be present in the OCCN: (§6.11) | MUST | 6.11 | **positive:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L407). **negative:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L404) |
+| `RFC2661-6.12-2` | The following AVPs MUST be present in the CDN: (§6.12) | MUST | 6.12 | **positive:** `unit/verify` [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L302). **negative:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L409) |
+| `RFC2661-6.13-1` | The following AVPs MUST be present in the WEN: (§6.13) | MUST | 6.13 | **positive:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L416). **negative:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L414) |
 | `RFC2661-6.14-1` | These options can change at any time during the life of the call, thus the LAC MUST be able to update its internal call information and behavior on an active PPP session (§6.14) | MUST | 6.14 | **positive:** `unit/verify` [`TestRFC2661SLIUpdatesACCM`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L766). **negative:** `unit/verify` [`TestRFC2661SLIUpdatesACCM`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L768) |
-| `RFC2661-6.14-2` | The following AVPs MUST be present in the SLI: (§6.14) | MUST | 6.14 | **positive:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L416). **negative:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L414) |
+| `RFC2661-6.14-2` | The following AVPs MUST be present in the SLI: (§6.14) | MUST | 6.14 | **positive:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L420). **negative:** `unit/verify` [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L418) |
 | `RFC2661-7.1-1` | Receipt of an invalid or unrecoverable malformed control message should be logged appropriately and the control connection cleared to ensure recovery to a known state. (§7.1) | SHOULD | 7.1 | **positive:** `unit/verify` [`TestRFC2661InvalidOrMalformedMessageClearsControlConnection`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L470). **positive:** `unit/verify` [`TestRFC2661OutOfOrderSCCCNClearsControlConnection`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_scccn_wrong_order_test.go#L27). **positive:** `unit/verify` [`TestRFC2661OutOfOrderSCCRQOrSCCRPClearsControlConnection`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_sccrq_sccrp_wrong_order_test.go#L53). **positive:** `unit/verify` [`TestRFC2661StraySCCRPInIdleSendsStopCCN`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_sccrq_sccrp_wrong_order_test.go#L137). **negative:** `unit/verify` [`TestRFC2661InSequenceSCCRQAndSCCRPKeepControlConnection`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_sccrq_sccrp_wrong_order_test.go#L90). **negative:** `unit/verify` [`TestRFC2661InvalidOrMalformedMessageClearsControlConnection`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L475). **negative:** `unit/verify` [`TestRFC2661OutOfOrderSCCCNClearsControlConnection`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_scccn_wrong_order_test.go#L31) |
 | `RFC2661-7.2.1-1` | If the version is earlier and not supported, a StopCCN MUST be sent to the peer and the originator cleans up and terminates the tunnel (§7.2.1) | MUST | 7.2.1 | **positive:** `unit/verify` [`TestSCCRQAtAnUnsupportedProtocolVersionIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_protocol_version_test.go#L37). **negative:** `unit/verify` [`TestSCCRQAtTheSupportedProtocolVersionEstablishes`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_protocol_version_test.go#L93) |
 | `RFC2661-7.2.1-2` | In the event of a local termination, the originator MUST send a Stop-Control-Connection-Notification and clean up the tunnel (§7.2.1) | MUST | 7.2.1 | **positive:** `unit/verify` [`TestRFC2661LocalTerminationSendsStopCCN`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L536). **negative:** `unit/verify` [`TestRFC2661LocalTerminationSendsStopCCN`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L539) |
@@ -288,9 +288,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661ReservedHeaderBitsIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L58) | unit/verify | revert, verified |
-| positive | [`TestWriteControlHeader`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_header_test.go#L230) | unit/verify | revert, verified |
-| positive | [`TestRFC2661ReservedHeaderBitsSentZero`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L26) | unit/verify | revert, verified |
+| negative | [`TestRFC2661ReservedHeaderBitsIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L58) | unit/verify | mutant, verified |
+| positive | [`TestWriteControlHeader`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_header_test.go#L230) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661ReservedHeaderBitsSentZero`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L26) | unit/verify | mutant, verified |
 | positive | [`rfc2661-emitted-control-shape.ci`](https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-emitted-control-shape.ci#L27) | functional/verify | mutant, verified |
 
 ### [`RFC2661-4.1-1`](#rfc2661-4.1-1)
@@ -301,23 +301,23 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAVPIteratorReservedBits`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_avp_test.go#L107) | unit/verify | revert, verified |
-| negative | [`TestRFC2661ReservedAVPBitTreatedAsUnrecognized`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L100) | unit/verify | revert, verified |
-| positive | [`TestAVPCatalogRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_avp_test.go#L180) | unit/verify | revert, verified |
-| positive | [`TestUnrecognizedMandatoryAVPInHelloClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L114) | unit/verify | revert, verified |
+| negative | [`TestAVPIteratorReservedBits`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_avp_test.go#L107) | unit/verify | mutant, verified |
+| negative | [`TestRFC2661ReservedAVPBitTreatedAsUnrecognized`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L100) | unit/verify | mutant, verified |
+| positive | [`TestAVPCatalogRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_avp_test.go#L180) | unit/verify | mutant, verified |
+| positive | [`TestUnrecognizedMandatoryAVPInHelloClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L114) | unit/verify | mutant, verified |
 | positive | [`rfc2661-emitted-control-shape.ci`](https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-emitted-control-shape.ci#L29) | functional/verify | mutant, verified |
 
 ### [`RFC2661-4.1-2`](#rfc2661-4.1-2)
 
 The Message Type AVP MUST be the first AVP in a message, immediately following the control message header (defined in section 3.1). (§4.4.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Rejudged at HEAD after test/l2tp/rfc2661-emitted-control-shape.ci moved expect=stderr:contains=tunnel now established up to the background ze daemon command (foreground fixture assertions unchanged). Re-read RFC 2661 Section 4.4.1: 'The Message Type AVP MUST be the first AVP in a message, immediately following the control message header (defined in section 3.1).' Positive TestRFC2661EveryEmittedMessageOpensWithMessageType checks all 11 control message body writers (SCCRQ, SCCRP, SCCCN, StopCCN, ICRQ, ICRP, ICCN, OCRQ, OCRP, CDN, HELLO), TestWriteICRPBody checks ICRP, and the .ci fixture independently reads offset 12 of a live UDP SCCRP and asserts attribute type 0. Negative TestReactor_MalformedSCCRQCreatesNoTunnel sends an SCCRQ opening with Host Name before Message Type and asserts it is dropped with zero tunnels created; ReliableEngine.makeRecvEntry enforces the same rule for established tunnels. Verdict stands.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 2661 Section 4.4.1 ("The Message Type AVP MUST be the first AVP in a message, immediately following the control message header (defined in section 3.1)."). Positive TestRFC2661EveryEmittedMessageOpensWithMessageType checks all 11 control body writers (plus HELLO), TestWriteICRPBody checks ICRP, and test/l2tp/rfc2661-emitted-control-shape.ci verifies offset 12 on a live UDP SCCRP via an external parser. Strengthened negative TestReactor_MalformedSCCRQCreatesNoTunnel now includes AVPProtocolVersion and AVPFramingCapabilities alongside HostName, MessageType (second), and AssignedTunnelID, isolating the Message-Type-first check in tunnel_fsm.go::parseSCCRQ from missing-AVP errors and failing when that check is weakened. All four covers carry verified mutant records.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestReactor_MalformedSCCRQCreatesNoTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_test.go#L256) | unit/verify | revert, verified |
-| positive | [`TestRFC2661EveryEmittedMessageOpensWithMessageType`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L177) | unit/verify | revert, verified |
-| positive | [`TestWriteICRPBody`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L968) | unit/verify | revert, verified |
+| negative | [`TestReactor_MalformedSCCRQCreatesNoTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_test.go#L256) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661EveryEmittedMessageOpensWithMessageType`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L177) | unit/verify | mutant, verified |
+| positive | [`TestWriteICRPBody`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L975) | unit/verify | mutant, verified |
 | positive | [`rfc2661-emitted-control-shape.ci`](https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-emitted-control-shape.ci#L24) | functional/verify | mutant, verified |
 
 ### [`RFC2661-4.1-3`](#rfc2661-4.1-3)
@@ -328,14 +328,14 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSession_UnknownMandatoryAVP`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L576) | unit/verify | revert, verified |
-| negative | [`TestRFC2661UnrecognizedMandatoryAVPInWENOrSLIEndsOnlyThatSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_session_messages_test.go#L177) | unit/verify | revert, verified |
-| negative | [`TestUnrecognizedMandatoryIETFAVPInICRQTerminatesSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L40) | unit/verify | revert, verified |
-| positive | [`TestSession_IncomingLNS_ICRQ`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L126) | unit/verify | revert, verified |
-| positive | [`TestSession_UnknownMandatoryAVP`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L578) | unit/verify | revert, verified |
-| positive | [`TestRFC2661UnrecognizedMandatoryAVPInEverySessionParserTerminatesSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_session_messages_test.go#L123) | unit/verify | revert, verified |
-| positive | [`TestRFC2661UnrecognizedMandatoryAVPInWENOrSLITerminatesSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_session_messages_test.go#L86) | unit/verify | revert, verified |
-| positive | [`TestUnrecognizedMandatoryIETFAVPInICRQTerminatesSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L36) | unit/verify | revert, verified |
+| negative | [`TestSession_UnknownMandatoryAVP`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L576) | unit/verify | mutant, verified |
+| negative | [`TestRFC2661UnrecognizedMandatoryAVPInWENOrSLIEndsOnlyThatSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_session_messages_test.go#L177) | unit/verify | mutant, verified |
+| negative | [`TestUnrecognizedMandatoryIETFAVPInICRQTerminatesSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L40) | unit/verify | mutant, verified |
+| positive | [`TestSession_IncomingLNS_ICRQ`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L126) | unit/verify | mutant, verified |
+| positive | [`TestSession_UnknownMandatoryAVP`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L578) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661UnrecognizedMandatoryAVPInEverySessionParserTerminatesSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_session_messages_test.go#L123) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661UnrecognizedMandatoryAVPInWENOrSLITerminatesSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_session_messages_test.go#L86) | unit/verify | mutant, verified |
+| positive | [`TestUnrecognizedMandatoryIETFAVPInICRQTerminatesSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L36) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.1-4`](#rfc2661-4.1-4)
 
@@ -345,21 +345,21 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestTunnelSCCCNUnknownMandatoryAVP_StopCCN`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L255) | unit/verify | revert, verified |
-| negative | [`TestUnrecognizedMandatoryAVPInHelloClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L111) | unit/verify | revert, verified |
-| positive | [`TestTunnelInitiatorHandshake`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L134) | unit/verify | revert, verified |
-| positive | [`TestUnrecognizedMandatoryAVPInHelloClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L106) | unit/verify | revert, verified |
+| negative | [`TestTunnelSCCCNUnknownMandatoryAVP_StopCCN`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L267) | unit/verify | mutant, verified |
+| negative | [`TestUnrecognizedMandatoryAVPInHelloClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L111) | unit/verify | mutant, verified |
+| positive | [`TestTunnelInitiatorHandshake`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L146) | unit/verify | mutant, verified |
+| positive | [`TestUnrecognizedMandatoryAVPInHelloClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_unrecognized_mandatory_avp_test.go#L106) | unit/verify | mutant, verified |
 
 ### [`RFC2661-5.8-1`](#rfc2661-5.8-1)
 
 Each subsequent retransmission of a message MUST employ an exponential backoff interval. (§5.8)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. TestRFC2661RetransmitBackoffDoubles ticks 1ns before and at 1s, 3s and 7s: a constant 1s interval fires before the 3s deadline and goes red, a missing retransmit goes red. Single-polarity marker accepted.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 2661 Section 5.8 ("Each subsequent retransmission of a message MUST employ an exponential backoff interval."). Both positive units (TestRFC2661RetransmitBackoffDoubles and strengthened TestTickBackoffSchedule) now tick 1ns before each doubled deadline as well as at the deadline (1s, 2s, 4s up to cap), so a constant 1s retransmit interval fires early and fails as verified by the updated e.rtimeout *= 1 mutant on reliable.go::Tick. Single-polarity marker remains valid.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC2661RetransmitBackoffDoubles`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L516) | unit/verify | revert, verified |
-| positive | [`TestTickBackoffSchedule`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L374) | unit/verify | revert, verified |
+| positive | [`TestRFC2661RetransmitBackoffDoubles`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L516) | unit/verify | mutant, verified |
+| positive | [`TestTickBackoffSchedule`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L374) | unit/verify | mutant, verified |
 
 ### [`RFC2661-5.8-2`](#rfc2661-5.8-2)
 
@@ -379,10 +379,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestTickMaxAttempts`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L417) | unit/verify | revert, verified |
-| negative | [`TestRFC2661RetransmitExhaustionClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go#L21) | unit/verify | revert, verified |
-| positive | [`TestTickMaxAttempts`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L414) | unit/verify | revert, verified |
-| positive | [`TestRFC2661RetransmitExhaustionClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go#L17) | unit/verify | revert, verified |
+| negative | [`TestTickMaxAttempts`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L421) | unit/verify | mutant, verified |
+| negative | [`TestRFC2661RetransmitExhaustionClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go#L21) | unit/verify | mutant, verified |
+| positive | [`TestTickMaxAttempts`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L418) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661RetransmitExhaustionClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go#L17) | unit/verify | mutant, verified |
 
 ### [`RFC2661-5.8-4`](#rfc2661-5.8-4)
 
@@ -414,10 +414,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661PeerWindowOfFourAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L547) | unit/verify | revert, verified |
-| negative | [`TestWindowPeerRWSZero`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_window_test.go#L112) | unit/verify | revert, verified |
-| positive | [`TestRFC2661PeerWindowOfFourAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L544) | unit/verify | revert, verified |
-| positive | [`TestWindowAvailable`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_window_test.go#L183) | unit/verify | revert, verified |
+| negative | [`TestRFC2661PeerWindowOfFourAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L547) | unit/verify | mutant, verified |
+| negative | [`TestWindowPeerRWSZero`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_window_test.go#L112) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661PeerWindowOfFourAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L544) | unit/verify | mutant, verified |
+| positive | [`TestWindowAvailable`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_window_test.go#L183) | unit/verify | mutant, verified |
 
 ### [`RFC2661-5.8-7`](#rfc2661-5.8-7)
 
@@ -427,12 +427,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661ClosedTunnelKeptForRetransmissionInterval`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L572) | unit/verify | revert, verified |
-| negative | [`TestPostTeardownAckRetention`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_integration_test.go#L195) | unit/verify | revert, verified |
-| negative | [`TestExpired`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L563) | unit/verify | revert, verified |
-| positive | [`TestRFC2661ClosedTunnelKeptForRetransmissionInterval`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L568) | unit/verify | revert, verified |
-| positive | [`TestPostTeardownAckRetention`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_integration_test.go#L191) | unit/verify | revert, verified |
-| positive | [`TestExpired`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L560) | unit/verify | revert, verified |
+| negative | [`TestRFC2661ClosedTunnelKeptForRetransmissionInterval`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L572) | unit/verify | mutant, verified |
+| negative | [`TestPostTeardownAckRetention`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_integration_test.go#L195) | unit/verify | mutant, verified |
+| negative | [`TestExpired`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L567) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661ClosedTunnelKeptForRetransmissionInterval`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L568) | unit/verify | mutant, verified |
+| positive | [`TestPostTeardownAckRetention`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_integration_test.go#L191) | unit/verify | mutant, verified |
+| positive | [`TestExpired`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reliable_test.go#L564) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.3-1`](#rfc2661-4.3-1)
 
@@ -442,8 +442,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestHiddenAVPNotRevealedRefusesICRQ`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_hidden_avp_receive_test.go#L163) | unit/verify | revert, verified |
-| positive | [`TestWriteICCNBodyHiddenAVP33`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L198) | unit/verify | revert, verified |
+| negative | [`TestHiddenAVPNotRevealedRefusesICRQ`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_hidden_avp_receive_test.go#L163) | unit/verify | mutant, verified |
+| positive | [`TestWriteICCNBodyHiddenAVP33`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L198) | unit/verify | mutant, verified |
 
 ### [`RFC2661-6.1-1`](#rfc2661-6.1-1)
 
@@ -453,11 +453,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Send
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSCCRQMissingMandatoryAVPIsAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_mandatory_avp_test.go#L45) | unit/verify | revert, verified |
-| negative | [`TestSCCRQWithShortFramingCapabilitiesIsAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_mandatory_avp_test.go#L149) | unit/verify | revert, verified |
+| negative | [`TestSCCRQMissingMandatoryAVPIsAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_mandatory_avp_test.go#L45) | unit/verify | mutant, verified |
+| negative | [`TestSCCRQWithShortFramingCapabilitiesIsAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_mandatory_avp_test.go#L149) | unit/verify | mutant, verified |
 | negative | [`rfc2661-sccrq-mandatory-avp.ci`](https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-sccrq-mandatory-avp.ci#L24) | functional/verify | revert, verified |
-| positive | [`TestRFC2661SCCRQCarriesSection61AVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L239) | unit/verify | revert, verified |
-| positive | [`TestSCCRQWithEveryMandatoryAVPEstablishes`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_mandatory_avp_test.go#L108) | unit/verify | revert, verified |
+| positive | [`TestRFC2661SCCRQCarriesSection61AVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L239) | unit/verify | mutant, verified |
+| positive | [`TestSCCRQWithEveryMandatoryAVPEstablishes`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_mandatory_avp_test.go#L108) | unit/verify | mutant, verified |
 | positive | [`rfc2661-sccrq-mandatory-avp.ci`](https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-sccrq-mandatory-avp.ci#L28) | functional/verify | revert, verified |
 
 ### [`RFC2661-6.2-1`](#rfc2661-6.2-1)
@@ -468,10 +468,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Send
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661SCCRPWithoutMessageTypeRefused`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L269) | unit/verify | revert, verified |
-| negative | [`TestSCCRPMissingMandatoryAVPTearsTheTunnelDown`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_sccrp_mandatory_avp_test.go#L58) | unit/verify | revert, verified |
-| positive | [`TestRFC2661SCCRPCarriesSection62AVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L254) | unit/verify | revert, verified |
-| positive | [`TestSCCRPWithEveryMandatoryAVPEstablishes`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_sccrp_mandatory_avp_test.go#L108) | unit/verify | revert, verified |
+| negative | [`TestRFC2661SCCRPWithoutMessageTypeRefused`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L269) | unit/verify | mutant, verified |
+| negative | [`TestSCCRPMissingMandatoryAVPTearsTheTunnelDown`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_sccrp_mandatory_avp_test.go#L58) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661SCCRPCarriesSection62AVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L254) | unit/verify | mutant, verified |
+| positive | [`TestSCCRPWithEveryMandatoryAVPEstablishes`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_sccrp_mandatory_avp_test.go#L108) | unit/verify | mutant, verified |
 
 ### [`RFC2661-10-1`](#rfc2661-10-1)
 
@@ -481,42 +481,42 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Clea
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSession_CDN_UnknownSessionDropped`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L383) | unit/verify | revert, verified |
-| negative | [`TestRFC2661CDNCleansUpSilently`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L704) | unit/verify | revert, verified |
-| positive | [`TestRFC2661CDNCleansUpAndSendsNothing`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L392) | unit/verify | revert, verified |
-| positive | [`TestSession_CDN_AnyState`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L359) | unit/verify | revert, verified |
-| positive | [`TestSession_CDN_EstablishedSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L330) | unit/verify | revert, verified |
-| positive | [`TestRFC2661CDNCleansUpSilently`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L701) | unit/verify | revert, verified |
+| negative | [`TestSession_CDN_UnknownSessionDropped`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L383) | unit/verify | mutant, verified |
+| negative | [`TestRFC2661CDNCleansUpSilently`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L704) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661CDNCleansUpAndSendsNothing`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L392) | unit/verify | mutant, verified |
+| positive | [`TestSession_CDN_AnyState`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L359) | unit/verify | mutant, verified |
+| positive | [`TestSession_CDN_EstablishedSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L330) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661CDNCleansUpSilently`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L701) | unit/verify | mutant, verified |
 
 ### [`RFC2661-9-1`](#rfc2661-9-1)
 
 Stop-Control-Connection-Notification (StopCCN) is a control message sent by either the LAC or LNS to inform its peer that the tunnel is being shutdown and the control connection should be closed. In addition, all active sessions are implicitly cleared (without sending any explicit call control messages). (§6.4)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. TestRFC2661StopCCNClearsSessionsSilently clears an established and a wait-connect session and now asserts sendQueue does not grow beside no datagram and nextSendSeq unchanged, which removes the cwnd-1 confound the earlier verdict named: a CDN handleStopCCN enqueued behind the unacknowledged ICRP now turns it red. Clearing also held by TestSession_StopCCN_CascadeSessions, and TestStopCCNQueuesAllTeardowns is the negative.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 2661 Section 6.4 (StopCCN closes the control connection and implicitly clears all active sessions without sending explicit call control messages). Positive TestRFC2661StopCCNClearsSessionsSilently clears an established and a wait-connect session with zero datagrams emitted, nextSendSeq unchanged, and sendQueue unchanged even when cwnd is full; TestSession_StopCCN_CascadeSessions confirms sessions drop to zero and tunnel transitions to Closed. Strengthened negative TestStopCCNQueuesAllTeardowns now verifies a valid non-StopCCN control message (handleHello) triggers zero teardowns and preserves all 3 established sessions before StopCCN queues all 3 teardowns, isolating StopCCN as the cascade trigger.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestStopCCNQueuesAllTeardowns`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L837) | unit/verify | revert, verified |
-| positive | [`TestRFC2661StopCCNClearsSessionsSilently`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L352) | unit/verify | revert, verified |
-| positive | [`TestSession_StopCCN_CascadeSessions`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L420) | unit/verify | revert, verified |
+| negative | [`TestStopCCNQueuesAllTeardowns`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L837) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661StopCCNClearsSessionsSilently`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L352) | unit/verify | mutant, verified |
+| positive | [`TestSession_StopCCN_CascadeSessions`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L420) | unit/verify | mutant, verified |
 
 ### [`RFC2661-10-2`](#rfc2661-10-2)
 
 The value of 0 for Session ID and Tunnel ID is special and MUST NOT be used as an Assigned Session ID or Assigned Tunnel ID. (§5.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Tags merged from retired RFC2661-24.10-1 (same sentence, section 5.3). Sender: TestRFC2661LocalIDsNeverZero (tunnel ID across the 0xFFFF wrap, session ID over 2^20 draws). Receiver, tunnel: TestRFC2661PeerZeroTunnelIDRefused, TestSCCRQWithZeroAssignedTunnelIDIsAnswered (StopCCN code 3, no tunnel) against TestSCCRQWithNonZeroAssignedTunnelIDEstablishes, the .ci over the wire both ways, and TestParseSCCRP_Rejects against TestTunnelInitiatorHandshake for the SCCRP half. Receiver, session: TestSession_SIDBoundary_Zero/MaxUint16.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 2661 Section 5.3 ("The value of 0 for Session ID and Tunnel ID is special and MUST NOT be used as an Assigned Session ID or Assigned Tunnel ID."). Local allocation: TestRFC2661LocalIDsNeverZero covers TID across 0xFFFF wrap and SID over 2^20 draws. Peer TID (SCCRQ): TestRFC2661PeerZeroTunnelIDRefused, TestSCCRQWithZeroAssignedTunnelIDIsAnswered vs TestSCCRQWithNonZeroAssignedTunnelIDEstablishes, and test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci. Peer TID (SCCRP): TestTunnelInitiatorHandshake and strengthened TestParseSCCRP_Rejects, which now supplies all other Section 6.2 mandatory AVPs (ProtocolVersion, FramingCapabilities, HostName) in both noTID and zeroTID and requires "non-zero" on zeroTID, curing the earlier missing-AVP confound so tunnel_initiator.go::parseSCCRP's info.AssignedTunnelID == 0 check is directly isolated. Peer SID: TestSession_SIDBoundary_Zero vs TestSession_SIDBoundary_MaxUint16.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661PeerZeroTunnelIDRefused`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L320) | unit/verify | revert, verified |
-| negative | [`TestSCCRQWithZeroAssignedTunnelIDIsAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_zero_tid_test.go#L70) | unit/verify | revert, verified |
-| negative | [`TestSession_SIDBoundary_Zero`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L1084) | unit/verify | revert, verified |
-| negative | [`TestParseSCCRP_Rejects`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L109) | unit/verify | revert, verified |
+| negative | [`TestRFC2661PeerZeroTunnelIDRefused`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L320) | unit/verify | mutant, verified |
+| negative | [`TestSCCRQWithZeroAssignedTunnelIDIsAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_zero_tid_test.go#L70) | unit/verify | mutant, verified |
+| negative | [`TestSession_SIDBoundary_Zero`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L1091) | unit/verify | mutant, verified |
+| negative | [`TestParseSCCRP_Rejects`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L109) | unit/verify | mutant, verified |
 | negative | [`rfc2661-sccrq-tunnel-id-zero.ci`](https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci#L21) | functional/verify | revert, verified |
-| positive | [`TestRFC2661LocalIDsNeverZero`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L289) | unit/verify | revert, verified |
-| positive | [`TestSCCRQWithNonZeroAssignedTunnelIDEstablishes`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_zero_tid_test.go#L112) | unit/verify | revert, verified |
-| positive | [`TestSession_SIDBoundary_MaxUint16`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L1070) | unit/verify | revert, verified |
-| positive | [`TestTunnelInitiatorHandshake`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L137) | unit/verify | revert, verified |
+| positive | [`TestRFC2661LocalIDsNeverZero`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L289) | unit/verify | mutant, verified |
+| positive | [`TestSCCRQWithNonZeroAssignedTunnelIDEstablishes`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_sccrq_zero_tid_test.go#L112) | unit/verify | mutant, verified |
+| positive | [`TestSession_SIDBoundary_MaxUint16`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_fsm_test.go#L1077) | unit/verify | mutant, verified |
+| positive | [`TestTunnelInitiatorHandshake`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_initiator_test.go#L149) | unit/verify | mutant, verified |
 | positive | [`rfc2661-sccrq-tunnel-id-zero.ci`](https://github.com/ze-software/ze/blob/main/test/l2tp/rfc2661-sccrq-tunnel-id-zero.ci#L24) | functional/verify | revert, verified |
 
 ### [`RFC2661-3.1-1`](#rfc2661-3.1-1)
@@ -527,7 +527,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC2661HeaderFlagWord`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L19) | unit/verify | revert, verified |
+| positive | [`TestRFC2661HeaderFlagWord`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L19) | unit/verify | mutant, verified |
 
 ### [`RFC2661-3.1-2`](#rfc2661-3.1-2)
 
@@ -537,8 +537,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661ControlHeaderWithoutSequenceRefused`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L77) | unit/verify | revert, verified |
-| positive | [`TestRFC2661HeaderFlagWord`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L21) | unit/verify | revert, verified |
+| negative | [`TestRFC2661ControlHeaderWithoutSequenceRefused`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L77) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661HeaderFlagWord`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L21) | unit/verify | mutant, verified |
 
 ### [`RFC2661-3.1-3`](#rfc2661-3.1-3)
 
@@ -548,7 +548,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC2661HeaderFlagWord`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L23) | unit/verify | revert, verified |
+| positive | [`TestRFC2661HeaderFlagWord`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L23) | unit/verify | mutant, verified |
 
 ### [`RFC2661-3.1-4`](#rfc2661-3.1-4)
 
@@ -558,7 +558,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC2661HeaderFlagWord`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L25) | unit/verify | revert, verified |
+| positive | [`TestRFC2661HeaderFlagWord`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L25) | unit/verify | mutant, verified |
 
 ### [`RFC2661-3.1-5`](#rfc2661-3.1-5)
 
@@ -568,8 +568,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661UnknownVersionRefused`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L95) | unit/verify | revert, verified |
-| positive | [`TestRFC2661HeaderFlagWord`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L27) | unit/verify | revert, verified |
+| negative | [`TestRFC2661UnknownVersionRefused`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L95) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661HeaderFlagWord`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L27) | unit/verify | mutant, verified |
 
 ### [`RFC2661-3.1-6`](#rfc2661-3.1-6)
 
@@ -579,8 +579,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661KnownVersionAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L114) | unit/verify | revert, verified |
-| positive | [`TestRFC2661UnknownVersionRefused`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L97) | unit/verify | revert, verified |
+| negative | [`TestRFC2661KnownVersionAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L114) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661UnknownVersionRefused`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L97) | unit/verify | mutant, verified |
 
 ### [`RFC2661-3.1-7`](#rfc2661-3.1-7)
 
@@ -601,8 +601,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661UnrecognizedOptionalAVPIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L641) | unit/verify | revert, verified |
-| positive | [`TestRFC2661UnrecognizedOptionalAVPIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L637) | unit/verify | revert, verified |
+| negative | [`TestRFC2661UnrecognizedOptionalAVPIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L641) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661UnrecognizedOptionalAVPIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L637) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.2-2`](#rfc2661-4.2-2)
 
@@ -620,8 +620,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC2661WrittenAVPFlags`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L210) | unit/verify | revert, verified |
-| positive | [`TestWriteICCNBodyPAPProxyHiddenOrAbsent`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L164) | unit/verify | revert, verified |
+| positive | [`TestRFC2661WrittenAVPFlags`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L210) | unit/verify | mutant, verified |
+| positive | [`TestWriteICCNBodyPAPProxyHiddenOrAbsent`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L164) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.1-1`](#rfc2661-4.4.1-1)
 
@@ -631,8 +631,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestUnknownMessageTypeClearsTunnelWhenMandatory`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_type_test.go#L31) | unit/verify | revert, verified |
-| positive | [`TestUnknownMessageTypeClearsTunnelWhenMandatory`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_type_test.go#L30) | unit/verify | revert, verified |
+| negative | [`TestUnknownMessageTypeClearsTunnelWhenMandatory`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_type_test.go#L31) | unit/verify | mutant, verified |
+| positive | [`TestUnknownMessageTypeClearsTunnelWhenMandatory`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_type_test.go#L30) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.1-2`](#rfc2661-4.4.1-2)
 
@@ -642,7 +642,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC2661WrittenAVPFlags`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L202) | unit/verify | revert, verified |
+| positive | [`TestRFC2661WrittenAVPFlags`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L202) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4-3`](#rfc2661-4.4-3)
 
@@ -653,7 +653,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | positive | [`TestRFC2661ProxyICCNAVPFlags`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_iccn_proxy_flags_test.go#L42) | unit/verify | mutant, verified |
-| positive | [`TestRFC2661WrittenAVPFlags`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L208) | unit/verify | revert, verified |
+| positive | [`TestRFC2661WrittenAVPFlags`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L208) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4-1`](#rfc2661-4.4-1)
 
@@ -664,8 +664,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | positive | [`TestRFC2661ProxyICCNAVPFlags`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_iccn_proxy_flags_test.go#L38) | unit/verify | mutant, verified |
-| positive | [`TestRFC2661WrittenAVPFlags`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L204) | unit/verify | revert, verified |
-| positive | [`TestRFC2661HelloAVPMandatoryBits`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L197) | unit/verify | revert, verified |
+| positive | [`TestRFC2661WrittenAVPFlags`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L204) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661HelloAVPMandatoryBits`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L197) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.2-1`](#rfc2661-4.4.2-1)
 
@@ -675,7 +675,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC2661ResultCodeMessageUTF8`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L664) | unit/verify | revert, verified |
+| positive | [`TestRFC2661ResultCodeMessageUTF8`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L664) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.3-1`](#rfc2661-4.4.3-1)
 
@@ -685,8 +685,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661CallCapabilitiesChecked`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L433) | unit/verify | revert, verified |
-| positive | [`TestRFC2661CallCapabilitiesChecked`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L431) | unit/verify | revert, verified |
+| negative | [`TestRFC2661CallCapabilitiesChecked`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L433) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661CallCapabilitiesChecked`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L431) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.3-2`](#rfc2661-4.4.3-2)
 
@@ -696,7 +696,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC2661BearerCapabilitiesEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L477) | unit/verify | revert, verified |
+| positive | [`TestRFC2661BearerCapabilitiesEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L477) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.3-3`](#rfc2661-4.4.3-3)
 
@@ -706,8 +706,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestTieBreakerWinnerKeepsItsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tiebreaker_test.go#L45) | unit/verify | revert, verified |
-| positive | [`TestTieBreakerLoserDiscardsItsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tiebreaker_test.go#L32) | unit/verify | revert, verified |
+| negative | [`TestTieBreakerWinnerKeepsItsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tiebreaker_test.go#L45) | unit/verify | mutant, verified |
+| positive | [`TestTieBreakerLoserDiscardsItsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tiebreaker_test.go#L32) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.3-4`](#rfc2661-4.4.3-4)
 
@@ -717,8 +717,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestTieBreakerUnequalKeepsOneTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tiebreaker_test.go#L72) | unit/verify | revert, verified |
-| positive | [`TestTieBreakerEqualDiscardsBoth`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tiebreaker_test.go#L59) | unit/verify | revert, verified |
+| negative | [`TestTieBreakerUnequalKeepsOneTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tiebreaker_test.go#L72) | unit/verify | mutant, verified |
+| positive | [`TestTieBreakerEqualDiscardsBoth`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tiebreaker_test.go#L59) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4-2`](#rfc2661-4.4-2)
 
@@ -728,7 +728,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC2661WrittenAVPFlags`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L207) | unit/verify | revert, verified |
+| positive | [`TestRFC2661WrittenAVPFlags`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L207) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.3-5`](#rfc2661-4.4.3-5)
 
@@ -738,8 +738,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661HostNameAtLeastOneOctet`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L445) | unit/verify | revert, verified |
-| positive | [`TestRFC2661HostNameAtLeastOneOctet`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L443) | unit/verify | revert, verified |
+| negative | [`TestRFC2661HostNameAtLeastOneOctet`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L449) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661HostNameAtLeastOneOctet`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L447) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.3-6`](#rfc2661-4.4.3-6)
 
@@ -749,8 +749,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661HeaderTunnelIDNeverWrong`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L211) | unit/verify | revert, verified |
-| positive | [`TestRFC2661HeaderTunnelIDBeforeAndAfterAssignment`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L183) | unit/verify | revert, verified |
+| negative | [`TestRFC2661HeaderTunnelIDNeverWrong`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L211) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661HeaderTunnelIDBeforeAndAfterAssignment`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L183) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.3-7`](#rfc2661-4.4.3-7)
 
@@ -760,8 +760,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661HeaderTunnelIDNeverWrong`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L206) | unit/verify | revert, verified |
-| positive | [`TestRFC2661HeaderTunnelIDBeforeAndAfterAssignment`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L177) | unit/verify | revert, verified |
+| negative | [`TestRFC2661HeaderTunnelIDNeverWrong`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L206) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661HeaderTunnelIDBeforeAndAfterAssignment`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L177) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.3-8`](#rfc2661-4.4.3-8)
 
@@ -771,8 +771,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661StopCCNRepeatsFirstAssignedTunnelID`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L243) | unit/verify | revert, verified |
-| positive | [`TestRFC2661StopCCNRepeatsFirstAssignedTunnelID`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L241) | unit/verify | revert, verified |
+| negative | [`TestRFC2661StopCCNRepeatsFirstAssignedTunnelID`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L243) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661StopCCNRepeatsFirstAssignedTunnelID`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L241) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.3-9`](#rfc2661-4.4.3-9)
 
@@ -782,8 +782,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661AnsweringSideVerifiesChallengeResponse`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L316) | unit/verify | revert, verified |
-| positive | [`TestRFC2661InitiatorAnswersChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L260) | unit/verify | revert, verified |
+| negative | [`TestRFC2661AnsweringSideVerifiesChallengeResponse`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L316) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661InitiatorAnswersChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L260) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.4-1`](#rfc2661-4.4.4-1)
 
@@ -793,8 +793,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661HeaderSessionIDNeverWrong`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L395) | unit/verify | revert, verified |
-| positive | [`TestRFC2661HeaderSessionIDBeforeAndAfterAssignment`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L363) | unit/verify | revert, verified |
+| negative | [`TestRFC2661HeaderSessionIDNeverWrong`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L395) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661HeaderSessionIDBeforeAndAfterAssignment`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L363) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.4-2`](#rfc2661-4.4.4-2)
 
@@ -804,8 +804,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661HeaderSessionIDNeverWrong`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L391) | unit/verify | revert, verified |
-| positive | [`TestRFC2661HeaderSessionIDBeforeAndAfterAssignment`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L357) | unit/verify | revert, verified |
+| negative | [`TestRFC2661HeaderSessionIDNeverWrong`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L391) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661HeaderSessionIDBeforeAndAfterAssignment`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L357) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.4-3`](#rfc2661-4.4.4-3)
 
@@ -815,8 +815,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661CallCapabilitiesChecked`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L425) | unit/verify | revert, verified |
-| positive | [`TestRFC2661CallCapabilitiesChecked`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L423) | unit/verify | revert, verified |
+| negative | [`TestRFC2661CallCapabilitiesChecked`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L425) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661CallCapabilitiesChecked`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L423) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.4-4`](#rfc2661-4.4.4-4)
 
@@ -826,8 +826,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661CallCapabilitiesChecked`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L429) | unit/verify | revert, verified |
-| positive | [`TestRFC2661CallCapabilitiesChecked`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L427) | unit/verify | revert, verified |
+| negative | [`TestRFC2661CallCapabilitiesChecked`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L429) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661CallCapabilitiesChecked`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L427) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.4-5`](#rfc2661-4.4.4-5)
 
@@ -837,8 +837,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSequencingRequiredReachesKernelSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L100) | unit/verify | revert, verified |
-| positive | [`TestSequencingRequiredReachesKernelSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L99) | unit/verify | revert, verified |
+| negative | [`TestSequencingRequiredReachesKernelSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L100) | unit/verify | mutant, verified |
+| positive | [`TestSequencingRequiredReachesKernelSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L99) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.5-1`](#rfc2661-4.4.5-1)
 
@@ -848,7 +848,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestWriteICCNBodyProxyAVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L118) | unit/verify | revert, verified |
+| positive | [`TestWriteICCNBodyProxyAVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L118) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.5-2`](#rfc2661-4.4.5-2)
 
@@ -858,7 +858,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestWriteICCNBodyProxyAVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L119) | unit/verify | revert, verified |
+| positive | [`TestWriteICCNBodyProxyAVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L119) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.5-3`](#rfc2661-4.4.5-3)
 
@@ -868,7 +868,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestWriteICCNBodyProxyAVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L120) | unit/verify | revert, verified |
+| positive | [`TestWriteICCNBodyProxyAVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L120) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.5-4`](#rfc2661-4.4.5-4)
 
@@ -878,7 +878,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestWriteICCNBodyProxyAVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L121) | unit/verify | revert, verified |
+| positive | [`TestWriteICCNBodyProxyAVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L121) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.5-5`](#rfc2661-4.4.5-5)
 
@@ -888,7 +888,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestWriteICCNBodyProxyAVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L122) | unit/verify | revert, verified |
+| positive | [`TestWriteICCNBodyProxyAVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L122) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.5-6`](#rfc2661-4.4.5-6)
 
@@ -898,7 +898,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestWriteICCNBodyProxyAVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L123) | unit/verify | revert, verified |
+| positive | [`TestWriteICCNBodyProxyAVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L123) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.5-7`](#rfc2661-4.4.5-7)
 
@@ -908,7 +908,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestWriteICCNBodyProxyAVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L124) | unit/verify | revert, verified |
+| positive | [`TestWriteICCNBodyProxyAVPs`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_session_initiator_test.go#L124) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.4.6-1`](#rfc2661-4.4.6-1)
 
@@ -918,7 +918,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC2661CallErrorsReservedZero`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L462) | unit/verify | revert, verified |
+| positive | [`TestRFC2661CallErrorsReservedZero`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L466) | unit/verify | mutant, verified |
 
 ### [`RFC2661-5.0-1`](#rfc2661-5.0-1)
 
@@ -928,8 +928,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661CallNeedsEstablishedTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L491) | unit/verify | revert, verified |
-| positive | [`TestRFC2661CallNeedsEstablishedTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L489) | unit/verify | revert, verified |
+| negative | [`TestRFC2661CallNeedsEstablishedTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L491) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661CallNeedsEstablishedTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L489) | unit/verify | mutant, verified |
 
 ### [`RFC2661-5.0-2`](#rfc2661-5.0-2)
 
@@ -939,8 +939,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestKernelSessionRequestedOnlyOnceEstablished`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L72) | unit/verify | revert, verified |
-| positive | [`TestKernelSessionRequestedOnlyOnceEstablished`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L71) | unit/verify | revert, verified |
+| negative | [`TestKernelSessionRequestedOnlyOnceEstablished`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L72) | unit/verify | mutant, verified |
+| positive | [`TestKernelSessionRequestedOnlyOnceEstablished`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L71) | unit/verify | mutant, verified |
 
 ### [`RFC2661-5.1.1-1`](#rfc2661-5.1.1-1)
 
@@ -950,8 +950,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661AnsweringSideVerifiesChallengeResponse`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L319) | unit/verify | revert, verified |
-| positive | [`TestRFC2661InitiatorAnswersChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L263) | unit/verify | revert, verified |
+| negative | [`TestRFC2661AnsweringSideVerifiesChallengeResponse`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L319) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661InitiatorAnswersChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L263) | unit/verify | mutant, verified |
 
 ### [`RFC2661-5.1.1-2`](#rfc2661-5.1.1-2)
 
@@ -961,8 +961,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661AnsweringSideVerifiesChallengeResponse`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L313) | unit/verify | revert, verified |
-| positive | [`TestRFC2661AnsweringSideVerifiesChallengeResponse`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L311) | unit/verify | revert, verified |
+| negative | [`TestRFC2661AnsweringSideVerifiesChallengeResponse`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L313) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661AnsweringSideVerifiesChallengeResponse`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L311) | unit/verify | mutant, verified |
 
 ### [`RFC2661-5.1.1-3`](#rfc2661-5.1.1-3)
 
@@ -972,8 +972,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661InitiatorWithoutSecretRefusesChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L282) | unit/verify | revert, verified |
-| positive | [`TestRFC2661InitiatorAnswersChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L265) | unit/verify | revert, verified |
+| negative | [`TestRFC2661InitiatorWithoutSecretRefusesChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L282) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661InitiatorAnswersChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L265) | unit/verify | mutant, verified |
 
 ### [`RFC2661-5.3-1`](#rfc2661-5.3-1)
 
@@ -983,8 +983,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661HeaderSessionIDNeverWrong`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L393) | unit/verify | revert, verified |
-| positive | [`TestRFC2661HeaderSessionIDBeforeAndAfterAssignment`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L360) | unit/verify | revert, verified |
+| negative | [`TestRFC2661HeaderSessionIDNeverWrong`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L393) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661HeaderSessionIDBeforeAndAfterAssignment`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L360) | unit/verify | mutant, verified |
 
 ### [`RFC2661-5.3-2`](#rfc2661-5.3-2)
 
@@ -994,8 +994,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661HeaderTunnelIDNeverWrong`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L209) | unit/verify | revert, verified |
-| positive | [`TestRFC2661HeaderTunnelIDBeforeAndAfterAssignment`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L180) | unit/verify | revert, verified |
+| negative | [`TestRFC2661HeaderTunnelIDNeverWrong`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L209) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661HeaderTunnelIDBeforeAndAfterAssignment`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L180) | unit/verify | mutant, verified |
 
 ### [`RFC2661-5.4-1`](#rfc2661-5.4-1)
 
@@ -1005,8 +1005,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSequencingRequiredReachesKernelSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L102) | unit/verify | revert, verified |
-| positive | [`TestSequencingRequiredReachesKernelSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L101) | unit/verify | revert, verified |
+| negative | [`TestSequencingRequiredReachesKernelSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L102) | unit/verify | mutant, verified |
+| positive | [`TestSequencingRequiredReachesKernelSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L101) | unit/verify | mutant, verified |
 
 ### [`RFC2661-5.4-2`](#rfc2661-5.4-2)
 
@@ -1016,8 +1016,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestLACKernelSessionFollowsPeerSequencing`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L139) | unit/verify | revert, verified |
-| positive | [`TestLACKernelSessionFollowsPeerSequencing`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L138) | unit/verify | revert, verified |
+| negative | [`TestLACKernelSessionFollowsPeerSequencing`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L139) | unit/verify | mutant, verified |
+| positive | [`TestLACKernelSessionFollowsPeerSequencing`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L138) | unit/verify | mutant, verified |
 
 ### [`RFC2661-5.4-3`](#rfc2661-5.4-3)
 
@@ -1027,8 +1027,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestLACKernelSessionFollowsPeerSequencing`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L141) | unit/verify | revert, verified |
-| positive | [`TestLACKernelSessionFollowsPeerSequencing`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L140) | unit/verify | revert, verified |
+| negative | [`TestLACKernelSessionFollowsPeerSequencing`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L141) | unit/verify | mutant, verified |
+| positive | [`TestLACKernelSessionFollowsPeerSequencing`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L140) | unit/verify | mutant, verified |
 
 ### [`RFC2661-5.7-1`](#rfc2661-5.7-1)
 
@@ -1038,8 +1038,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661StopCCNAcknowledged`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L519) | unit/verify | revert, verified |
-| positive | [`TestRFC2661StopCCNAcknowledged`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L515) | unit/verify | revert, verified |
+| negative | [`TestRFC2661StopCCNAcknowledged`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L519) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661StopCCNAcknowledged`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L515) | unit/verify | mutant, verified |
 
 ### [`RFC2661-5.8-10`](#rfc2661-5.8-10)
 
@@ -1049,8 +1049,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661AckNotWithheldUnderFlowControl`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L602) | unit/verify | revert, verified |
-| positive | [`TestRFC2661AckNotWithheldUnderFlowControl`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L599) | unit/verify | revert, verified |
+| negative | [`TestRFC2661AckNotWithheldUnderFlowControl`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L602) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661AckNotWithheldUnderFlowControl`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L599) | unit/verify | mutant, verified |
 
 ### [`RFC2661-6.0-1`](#rfc2661-6.0-1)
 
@@ -1068,8 +1068,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L379) | unit/verify | revert, verified |
-| positive | [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L288) | unit/verify | revert, verified |
+| negative | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L379) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L288) | unit/verify | mutant, verified |
 
 ### [`RFC2661-6.4-1`](#rfc2661-6.4-1)
 
@@ -1079,8 +1079,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L382) | unit/verify | revert, verified |
-| positive | [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L290) | unit/verify | revert, verified |
+| negative | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L382) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L290) | unit/verify | mutant, verified |
 
 ### [`RFC2661-6.5-1`](#rfc2661-6.5-1)
 
@@ -1090,7 +1090,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestDeadPeerZLBAckKeepsTunnelUp`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_test.go#L1294) | unit/verify | revert, verified |
+| positive | [`TestDeadPeerZLBAckKeepsTunnelUp`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_reactor_test.go#L1296) | unit/verify | mutant, verified |
 
 ### [`RFC2661-6.5-2`](#rfc2661-6.5-2)
 
@@ -1100,7 +1100,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC2661HelloShape`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L492) | unit/verify | revert, verified |
+| positive | [`TestRFC2661HelloShape`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L496) | unit/verify | mutant, verified |
 
 ### [`RFC2661-6.5-3`](#rfc2661-6.5-3)
 
@@ -1110,7 +1110,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC2661HelloShape`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L494) | unit/verify | revert, verified |
+| positive | [`TestRFC2661HelloShape`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L498) | unit/verify | mutant, verified |
 
 ### [`RFC2661-6.6-1`](#rfc2661-6.6-1)
 
@@ -1120,8 +1120,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L385) | unit/verify | revert, verified |
-| positive | [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L292) | unit/verify | revert, verified |
+| negative | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L387) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L292) | unit/verify | mutant, verified |
 
 ### [`RFC2661-6.7-1`](#rfc2661-6.7-1)
 
@@ -1131,8 +1131,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L389) | unit/verify | revert, verified |
-| positive | [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L294) | unit/verify | revert, verified |
+| negative | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L391) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L294) | unit/verify | mutant, verified |
 
 ### [`RFC2661-6.8-1`](#rfc2661-6.8-1)
 
@@ -1142,8 +1142,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L392) | unit/verify | revert, verified |
-| positive | [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L296) | unit/verify | revert, verified |
+| negative | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L394) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L296) | unit/verify | mutant, verified |
 
 ### [`RFC2661-6.9-1`](#rfc2661-6.9-1)
 
@@ -1153,8 +1153,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661CallCapabilitiesChecked`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L421) | unit/verify | revert, verified |
-| positive | [`TestRFC2661CallCapabilitiesChecked`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L419) | unit/verify | revert, verified |
+| negative | [`TestRFC2661CallCapabilitiesChecked`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L421) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661CallCapabilitiesChecked`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L419) | unit/verify | mutant, verified |
 
 ### [`RFC2661-6.9-2`](#rfc2661-6.9-2)
 
@@ -1164,8 +1164,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L396) | unit/verify | revert, verified |
-| positive | [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L298) | unit/verify | revert, verified |
+| negative | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L398) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L298) | unit/verify | mutant, verified |
 
 ### [`RFC2661-6.10-1`](#rfc2661-6.10-1)
 
@@ -1175,8 +1175,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L399) | unit/verify | revert, verified |
-| positive | [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L300) | unit/verify | revert, verified |
+| negative | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L401) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L300) | unit/verify | mutant, verified |
 
 ### [`RFC2661-6.11-1`](#rfc2661-6.11-1)
 
@@ -1186,8 +1186,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L402) | unit/verify | revert, verified |
-| positive | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L405) | unit/verify | revert, verified |
+| negative | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L404) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L407) | unit/verify | mutant, verified |
 
 ### [`RFC2661-6.12-2`](#rfc2661-6.12-2)
 
@@ -1197,8 +1197,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L407) | unit/verify | revert, verified |
-| positive | [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L302) | unit/verify | revert, verified |
+| negative | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L409) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661MandatoryAVPSetsEmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L302) | unit/verify | mutant, verified |
 
 ### [`RFC2661-6.13-1`](#rfc2661-6.13-1)
 
@@ -1208,8 +1208,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L410) | unit/verify | revert, verified |
-| positive | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L412) | unit/verify | revert, verified |
+| negative | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L414) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L416) | unit/verify | mutant, verified |
 
 ### [`RFC2661-6.14-1`](#rfc2661-6.14-1)
 
@@ -1219,8 +1219,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661SLIUpdatesACCM`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L768) | unit/verify | revert, verified |
-| positive | [`TestRFC2661SLIUpdatesACCM`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L766) | unit/verify | revert, verified |
+| negative | [`TestRFC2661SLIUpdatesACCM`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L768) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661SLIUpdatesACCM`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L766) | unit/verify | mutant, verified |
 
 ### [`RFC2661-6.14-2`](#rfc2661-6.14-2)
 
@@ -1230,8 +1230,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L414) | unit/verify | revert, verified |
-| positive | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L416) | unit/verify | revert, verified |
+| negative | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L418) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661MandatoryAVPSetsParsed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L420) | unit/verify | mutant, verified |
 
 ### [`RFC2661-7.1-1`](#rfc2661-7.1-1)
 
@@ -1241,13 +1241,13 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661InvalidOrMalformedMessageClearsControlConnection`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L475) | unit/verify | revert, verified |
-| negative | [`TestRFC2661OutOfOrderSCCCNClearsControlConnection`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_scccn_wrong_order_test.go#L31) | unit/verify | revert, verified |
-| negative | [`TestRFC2661InSequenceSCCRQAndSCCRPKeepControlConnection`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_sccrq_sccrp_wrong_order_test.go#L90) | unit/verify | revert, verified |
-| positive | [`TestRFC2661InvalidOrMalformedMessageClearsControlConnection`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L470) | unit/verify | revert, verified |
-| positive | [`TestRFC2661OutOfOrderSCCCNClearsControlConnection`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_scccn_wrong_order_test.go#L27) | unit/verify | revert, verified |
-| positive | [`TestRFC2661OutOfOrderSCCRQOrSCCRPClearsControlConnection`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_sccrq_sccrp_wrong_order_test.go#L53) | unit/verify | revert, verified |
-| positive | [`TestRFC2661StraySCCRPInIdleSendsStopCCN`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_sccrq_sccrp_wrong_order_test.go#L137) | unit/verify | revert, verified |
+| negative | [`TestRFC2661InvalidOrMalformedMessageClearsControlConnection`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L475) | unit/verify | mutant, verified |
+| negative | [`TestRFC2661OutOfOrderSCCCNClearsControlConnection`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_scccn_wrong_order_test.go#L31) | unit/verify | mutant, verified |
+| negative | [`TestRFC2661InSequenceSCCRQAndSCCRPKeepControlConnection`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_sccrq_sccrp_wrong_order_test.go#L90) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661InvalidOrMalformedMessageClearsControlConnection`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_obligations_test.go#L470) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661OutOfOrderSCCCNClearsControlConnection`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_scccn_wrong_order_test.go#L27) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661OutOfOrderSCCRQOrSCCRPClearsControlConnection`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_sccrq_sccrp_wrong_order_test.go#L53) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661StraySCCRPInIdleSendsStopCCN`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_sccrq_sccrp_wrong_order_test.go#L137) | unit/verify | mutant, verified |
 
 ### [`RFC2661-7.2.1-1`](#rfc2661-7.2.1-1)
 
@@ -1257,8 +1257,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSCCRQAtTheSupportedProtocolVersionEstablishes`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_protocol_version_test.go#L93) | unit/verify | revert, verified |
-| positive | [`TestSCCRQAtAnUnsupportedProtocolVersionIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_protocol_version_test.go#L37) | unit/verify | revert, verified |
+| negative | [`TestSCCRQAtTheSupportedProtocolVersionEstablishes`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_protocol_version_test.go#L93) | unit/verify | mutant, verified |
+| positive | [`TestSCCRQAtAnUnsupportedProtocolVersionIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_protocol_version_test.go#L37) | unit/verify | mutant, verified |
 
 ### [`RFC2661-7.2.1-2`](#rfc2661-7.2.1-2)
 
@@ -1268,8 +1268,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661LocalTerminationSendsStopCCN`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L539) | unit/verify | revert, verified |
-| positive | [`TestRFC2661LocalTerminationSendsStopCCN`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L536) | unit/verify | revert, verified |
+| negative | [`TestRFC2661LocalTerminationSendsStopCCN`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L539) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661LocalTerminationSendsStopCCN`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L536) | unit/verify | mutant, verified |
 
 ### [`RFC2661-7.2.1-3`](#rfc2661-7.2.1-3)
 
@@ -1279,8 +1279,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661OriginatorCleansUpOnStopCCN`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L575) | unit/verify | revert, verified |
-| positive | [`TestRFC2661OriginatorCleansUpOnStopCCN`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L573) | unit/verify | revert, verified |
+| negative | [`TestRFC2661OriginatorCleansUpOnStopCCN`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L575) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661OriginatorCleansUpOnStopCCN`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L573) | unit/verify | mutant, verified |
 
 ### [`RFC2661-7.5-1`](#rfc2661-7.5-1)
 
@@ -1290,8 +1290,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661OCRQAnsweredWithOCRP`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L798) | unit/verify | revert, verified |
-| positive | [`TestRFC2661OCRQAnsweredWithOCRP`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L795) | unit/verify | revert, verified |
+| negative | [`TestRFC2661OCRQAnsweredWithOCRP`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L798) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661OCRQAnsweredWithOCRP`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L795) | unit/verify | mutant, verified |
 
 ### [`RFC2661-7.5.1-1`](#rfc2661-7.5.1-1)
 
@@ -1301,8 +1301,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661CDNCleansUpSilently`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L709) | unit/verify | revert, verified |
-| positive | [`TestRFC2661CDNCleansUpSilently`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L706) | unit/verify | revert, verified |
+| negative | [`TestRFC2661CDNCleansUpSilently`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L709) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661CDNCleansUpSilently`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L706) | unit/verify | mutant, verified |
 
 ### [`RFC2661-7.5.1-2`](#rfc2661-7.5.1-2)
 
@@ -1312,7 +1312,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC2661LACSendsCDNOnDisconnect`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L742) | unit/verify | revert, verified |
+| positive | [`TestRFC2661LACSendsCDNOnDisconnect`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L742) | unit/verify | mutant, verified |
 
 ### [`RFC2661-8.1-1`](#rfc2661-8.1-1)
 
@@ -1322,7 +1322,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC2661LocalTerminationSendsStopCCN`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L541) | unit/verify | revert, verified |
+| positive | [`TestRFC2661LocalTerminationSendsStopCCN`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L541) | unit/verify | mutant, verified |
 
 ### [`RFC2661-8.1-2`](#rfc2661-8.1-2)
 
@@ -1332,7 +1332,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestControlSocketKeepsUDPChecksums`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L167) | unit/verify | revert, verified |
+| positive | [`TestControlSocketKeepsUDPChecksums`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_lower_layer_linux_test.go#L167) | unit/verify | mutant, verified |
 
 ### [`RFC2661-8.1-3`](#rfc2661-8.1-3)
 
@@ -1342,8 +1342,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661KnownVersionAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L116) | unit/verify | revert, verified |
-| positive | [`TestRFC2661UnknownVersionRefused`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L100) | unit/verify | revert, verified |
+| negative | [`TestRFC2661KnownVersionAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L116) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661UnknownVersionRefused`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_message_test.go#L100) | unit/verify | mutant, verified |
 
 ### [`RFC2661-8.2-1`](#rfc2661-8.2-1)
 
@@ -1353,7 +1353,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC2661UDPEncapsulationOffered`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L829) | unit/verify | revert, verified |
+| positive | [`TestRFC2661UDPEncapsulationOffered`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_tunnel_test.go#L829) | unit/verify | mutant, verified |
 
 ### [`RFC2661-9.5-2`](#rfc2661-9.5-2)
 
@@ -1371,8 +1371,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2661ConfiguredMaxRetransmitClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go#L81) | unit/verify | revert, verified |
-| positive | [`TestRFC2661ConfiguredMaxRetransmitClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go#L78) | unit/verify | revert, verified |
+| negative | [`TestRFC2661ConfiguredMaxRetransmitClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go#L81) | unit/verify | mutant, verified |
+| positive | [`TestRFC2661ConfiguredMaxRetransmitClearsTunnel`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_retransmit_exhaustion_test.go#L78) | unit/verify | mutant, verified |
 
 ### [`RFC2661-4.3-2`](#rfc2661-4.3-2)
 
@@ -1382,7 +1382,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestHiddenAVPsRevealedOnICRQ`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_hidden_avp_receive_test.go#L107) | unit/verify | revert, verified |
+| positive | [`TestHiddenAVPsRevealedOnICRQ`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2661_hidden_avp_receive_test.go#L107) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

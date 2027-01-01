@@ -275,7 +275,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: IP Fast Reroute: Loop-Free Alternates (LFA): six MUST-level requirements, computed in OSPF only (internal/plugins/ospf/spf/lfa.go). x-1 (Inequality 1 strict loop-free criterion), x-2 (no alternate over a link with forward/reverse cost LSInfinity), and x-3 (OSPF: exclude a neighbor whose every reverse link is LSInfinity) each carry positive+negative tags. x-4 (IS-IS overload-bit exclusion) is {gap}: ze has no IS-IS LFA code path. x-5 (alternate only for shortest-path traffic) and x-6 (bound the alternate&#39;s lifetime) are {gap}: the backup is attached to every SPF route with no address-family guard so an OSPFv3 multicast AF route inherits it, and ze programs no alternate into the Linux kernel, so none is used after a primary failure (only SPF reconvergence), and has no RFC 5286 Section 4.1 hold-down/termination timer. Disclosed in the docs/features/rfc-status.md RFC 5286 row.</p>
+<p>Included in automatic checks: IP Fast Reroute: Loop-Free Alternates (LFA): six MUST-level requirements, computed in OSPF only (internal/plugins/ospf/spf/lfa.go). x-1 (Inequality 1 strict loop-free criterion), x-2 (no alternate over a link with forward/reverse cost LSInfinity), and x-3 (OSPF: exclude a neighbor whose every reverse link is LSInfinity) each carry positive+negative tags. x-4 (IS-IS overload-bit exclusion) is {gap}: ze has no IS-IS LFA code path. x-5 (alternate only for shortest-path traffic) and x-6 (bound the alternate&#39;s lifetime) are {gap}: the backup is attached to every SPF route with no address-family guard so an OSPFv3 multicast AF route inherits it, and ze programs no alternate into the Linux kernel (`fib-kernel`), while the post-release `fib-vpp` backend programs `FibPath.Preference` backups (`internal/plugins/fib/vpp/backend.go`) until OSPF SPF reconvergence updates the route and has no RFC 5286 Section 4.1 hold-down/termination timer. Disclosed in the docs/features/rfc-status.md RFC 5286 row.</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> Loop-Free Alternate FRR</p>
@@ -487,7 +487,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5286-x-6">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze computes the alternate (internal/plugins/ospf/spf/lfa.go) and carries it on the Loc-RIB Path through sysrib to fib-kernel&#39;s own state, but fib-kernel does not program it into the Linux kernel (buildRichRoute in internal/plugins/fib/kernel/nexthop_linux.go sends the primary next-hops only), so no alternate is ever in use after a primary failure and traffic recovers only through SPF reconvergence (internal/plugins/ospf/spf/install.go). There is nothing to time-limit yet: the requirement becomes meaningful once a backup is activated on primary failure, and ze then also owes a Section 4.1 hold-down or termination condition. Disclosed in the docs/features/rfc-status.md RFC 5286 row</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze computes the alternate (internal/plugins/ospf/spf/lfa.go) and carries it on the Loc-RIB Path through sysrib to fib-kernel and fib-vpp. On Linux, fib-kernel does not program it into the kernel (buildRichRoute in internal/plugins/fib/kernel/nexthop_linux.go sends primary next-hops only), so no alternate is used on Linux after a primary failure and traffic recovers only through SPF reconvergence (internal/plugins/ospf/spf/install.go). On the post-release VPP backend, fib-vpp (govppBackend.addRichRoute in internal/plugins/fib/vpp/backend.go) installs primary (Preference 0) and backup (Preference 1) paths via ip_route_add_del_v2 so VPP forwards over the backup on primary failure until SPF reconvergence removes or updates the route, with no RFC 5286 Section 4.1 hold-down or termination timer. Disclosed in the docs/features/rfc-status.md RFC 5286 row</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc5286-x-7">RFC5286-x-7</code></td><td colspan="3"><span class="rfc-subject">Since the functionality of link-and-node-protecting LFAs is greater than that of link-protecting downstream paths, a router SHOULD select a link-and-node-protecting LFA over a link-protecting downstream path. (§1.1)</span></td></tr>
 <tr><td></td>
@@ -724,7 +724,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tr>
 <tr><td><a href="#rfc5286-x-6"><code>RFC5286-x-6</code></a> A router MUST limit the amount of time an alternate next-hop is used after the primary next-hop has become unavailable. (§4.1)</td>
 <td>{gap}, no test</td>
-<td>ze computes the alternate (internal/plugins/ospf/spf/lfa.go) and carries it on the Loc-RIB Path through sysrib to fib-kernel&#39;s own state, but fib-kernel does not program it into the Linux kernel (buildRichRoute in internal/plugins/fib/kernel/nexthop_linux.go sends the primary next-hops only), so no alternate is ever in use after a primary failure and traffic recovers only through SPF reconvergence (internal/plugins/ospf/spf/install.go). There is nothing to time-limit yet: the requirement becomes meaningful once a backup is activated on primary failure, and ze then also owes a Section 4.1 hold-down or termination condition. Disclosed in the docs/features/rfc-status.md RFC 5286 row</td>
+<td>ze computes the alternate (internal/plugins/ospf/spf/lfa.go) and carries it on the Loc-RIB Path through sysrib to fib-kernel and fib-vpp. On Linux, fib-kernel does not program it into the kernel (buildRichRoute in internal/plugins/fib/kernel/nexthop_linux.go sends primary next-hops only), so no alternate is used on Linux after a primary failure and traffic recovers only through SPF reconvergence (internal/plugins/ospf/spf/install.go). On the post-release VPP backend, fib-vpp (govppBackend.addRichRoute in internal/plugins/fib/vpp/backend.go) installs primary (Preference 0) and backup (Preference 1) paths via ip_route_add_del_v2 so VPP forwards over the backup on primary failure until SPF reconvergence removes or updates the route, with no RFC 5286 Section 4.1 hold-down or termination timer. Disclosed in the docs/features/rfc-status.md RFC 5286 row</td>
 </tr>
 </tbody>
 </table>
@@ -762,7 +762,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc5286_costed_out_test.go#L32" title="internal/plugins/ospf/spf/rfc5286_costed_out_test.go" target="_blank" rel="noopener"><code>TestRFC5286CostedOutLinkMetric</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc5286_lfa_test.go#L66" title="internal/plugins/ospf/spf/rfc5286_lfa_test.go" target="_blank" rel="noopener"><code>TestRFC5286CostReverseCostGate</code></a></td>
@@ -772,12 +772,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc5286_parallel_links_test.go#L386" title="internal/plugins/ospf/spf/rfc5286_parallel_links_test.go" target="_blank" rel="noopener"><code>TestParallelLinkReverseCostIsItsOwn</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc5286_costed_out_test.go#L26" title="internal/plugins/ospf/spf/rfc5286_costed_out_test.go" target="_blank" rel="noopener"><code>TestRFC5286CostedOutLinkMetric</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc5286_lfa_test.go#L60" title="internal/plugins/ospf/spf/rfc5286_lfa_test.go" target="_blank" rel="noopener"><code>TestRFC5286CostReverseCostGate</code></a></td>
@@ -797,32 +797,32 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc5286_costed_out_test.go#L72" title="internal/plugins/ospf/spf/rfc5286_costed_out_test.go" target="_blank" rel="noopener"><code>TestRFC5286AllReverseLinksCostedOut</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc5286_lfa_test.go#L114" title="internal/plugins/ospf/spf/rfc5286_lfa_test.go" target="_blank" rel="noopener"><code>TestRFC5286ReverseCostAllInfinite</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc5286_transit_reverse_test.go#L85" title="internal/plugins/ospf/spf/rfc5286_transit_reverse_test.go" target="_blank" rel="noopener"><code>TestRFC5286TransitNeighborCostedOutReverseNotAlternate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc5286_costed_out_test.go#L59" title="internal/plugins/ospf/spf/rfc5286_costed_out_test.go" target="_blank" rel="noopener"><code>TestRFC5286AllReverseLinksCostedOut</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc5286_lfa_test.go#L99" title="internal/plugins/ospf/spf/rfc5286_lfa_test.go" target="_blank" rel="noopener"><code>TestRFC5286ReverseCostAllInfinite</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc5286_transit_reverse_test.go#L70" title="internal/plugins/ospf/spf/rfc5286_transit_reverse_test.go" target="_blank" rel="noopener"><code>TestRFC5286TransitNeighborFiniteReverseIsAlternate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1120,7 +1120,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 29 December 2026 18:32 UTC</span>
                 </div>
             </div>
         </footer>

@@ -16,6 +16,7 @@ what Ze has
 | Partial test coverage | 0 | of 9 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 9 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
 | Tests shown to detect a fault | 19 | 19 of 26 tests linked to requirements, 7 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
+| Audit verdicts | 9 | of 9 mandatory requirements reviewed | 0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -54,7 +55,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Optional feature declined | neutral | no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC's own status row, as an implementation gap a later scope decision can revisit |
 | Linux cannot do this | neutral | neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption |
 | Tests shown to detect a fault | ok | green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above |
-| Audit verdicts | warn | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
+| Audit verdicts | ok | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
 | Mandatory requirements (MUST level) | outlined | outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad |
 
 ## At a glance
@@ -186,70 +187,68 @@ A test reads not verified when no record shows it failing after a deliberate fau
 
 The message MUST contain the capability or capabilities that cause the speaker to send the message. (§3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/session_test.go::TestSessionAcceptsRequiredCapability moved. Forbidden: an Unsupported Capability NOTIFICATION that omits a causing capability or lists one that did not cause it. TestRFC5492UnsupportedCapabilityDataListsTheCausingSet drives handleOpen on a session requiring Route Refresh and Extended Message and reads the wire: none sent -> one 2/7 NOTIFICATION with Data exactly 02 00 06 00; Route Refresh plus unknown 254 sent -> Data exactly 06 00 (sent and unknown capabilities excluded); both sent -> no NOTIFICATION, OpenConfirm.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Forbidden: an Unsupported Capability NOTIFICATION that omits a causing capability or lists one that did not cause it. TestRFC5492UnsupportedCapabilityDataListsTheCausingSet drives handleOpen on a session requiring Route Refresh and Extended Message and reads the wire: none sent -> one 2/7 NOTIFICATION with Data exactly 02 00 06 00; Route Refresh plus unknown 254 sent -> Data exactly 06 00 (sent and unknown capabilities excluded); both sent -> no NOTIFICATION, OpenConfirm.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5492UnsupportedCapabilityDataListsTheCausingSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_reactor_b_test.go#L62) | unit/verify | revert, verified |
+| negative | [`TestRFC5492UnsupportedCapabilityDataListsTheCausingSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_reactor_b_test.go#L62) | unit/verify | mutant, verified |
 | negative | [`TestSessionAcceptsRequiredCapability`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_test.go#L1326) | unit/verify | not verified |
-| positive | [`TestRFC5492UnsupportedCapabilityDataListsTheCausingSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_reactor_b_test.go#L61) | unit/verify | revert, verified |
+| positive | [`TestRFC5492UnsupportedCapabilityDataListsTheCausingSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_reactor_b_test.go#L61) | unit/verify | mutant, verified |
 | positive | [`TestBuildUnsupportedCapabilityData`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_validate_test.go#L359) | unit/verify | not verified |
 
 ### [`RFC5492-5-1`](#rfc5492-5-1)
 
 The Data field in the NOTIFICATION message MUST list the set of capabilities that causes the speaker to send the message. Each such capability is encoded in the same way as it would be encoded in the OPEN message. (§5)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/session_test.go::TestBuildUnsupportedCapabilityDataCodes moved. Independent re-judgement 2026-12-06 against RFC 5492 Section 5 ("The Data field in the NOTIFICATION message MUST list the set of capabilities that causes the speaker to send the message. Each such capability is encoded in the same way as it would be encoded in the OPEN message."). Commit 40389717a9 updated TestUnsupportedAddPathNotificationPreservesFamilyTuples (required-repeated-family-grouping leg) to unpack the actual coalesced local OPEN written on the wire, assert its single coalesced ADD-PATH capability carrying IPv4/Send and IPv6/Both, and assert the exact 27-octet NOTIFICATION listing the causing IPv4 tuple [69, 4, 0, 1, 1, 2], while the peer-refused leg still asserts the exact 3771-octet NOTIFICATION preserving the peer's 15 repeated capability tuples and excluding the noncausing family. Both legs match RFC 5492 Section 5's requirement that each causing capability is encoded as in the OPEN message. All other tagged units (TestUnsupportedCapabilityNotificationPreservesOpenTuples, TestRFC5492UnsupportedCapabilityDataListsTheCausingSet, TestBuildUnsupportedCapabilityDataCodes, _Empty, _MultipleCodes) are unchanged in body.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2026-12-06 against RFC 5492 Section 5 ("The Data field in the NOTIFICATION message MUST list the set of capabilities that causes the speaker to send the message. Each such capability is encoded in the same way as it would be encoded in the OPEN message."). Commit 40389717a9 updated TestUnsupportedAddPathNotificationPreservesFamilyTuples (required-repeated-family-grouping leg) to unpack the actual coalesced local OPEN written on the wire, assert its single coalesced ADD-PATH capability carrying IPv4/Send and IPv6/Both, and assert the exact 27-octet NOTIFICATION listing the causing IPv4 tuple [69, 4, 0, 1, 1, 2], while the peer-refused leg still asserts the exact 3771-octet NOTIFICATION preserving the peer's 15 repeated capability tuples and excluding the noncausing family. Both legs match RFC 5492 Section 5's requirement that each causing capability is encoded as in the OPEN message. All other tagged units (TestUnsupportedCapabilityNotificationPreservesOpenTuples, TestRFC5492UnsupportedCapabilityDataListsTheCausingSet, TestBuildUnsupportedCapabilityDataCodes, _Empty, _MultipleCodes) are unchanged in body.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestUnsupportedAddPathNotificationPreservesFamilyTuples`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_open_session_test.go#L321) | unit/verify | revert, verified |
-| negative | [`TestUnsupportedCapabilityNotificationPreservesOpenTuples`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_open_session_test.go#L231) | unit/verify | revert, verified |
-| negative | [`TestRFC5492UnsupportedCapabilityDataListsTheCausingSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_reactor_b_test.go#L64) | unit/verify | revert, verified |
-| negative | [`TestBuildUnsupportedCapabilityDataCodes_Empty`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_validate_test.go#L413) | unit/verify | revert, verified |
-| positive | [`TestUnsupportedAddPathNotificationPreservesFamilyTuples`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_open_session_test.go#L320) | unit/verify | revert, verified |
-| positive | [`TestUnsupportedCapabilityNotificationPreservesOpenTuples`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_open_session_test.go#L230) | unit/verify | revert, verified |
-| positive | [`TestRFC5492UnsupportedCapabilityDataListsTheCausingSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_reactor_b_test.go#L63) | unit/verify | revert, verified |
-| positive | [`TestBuildUnsupportedCapabilityDataCodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_test.go#L1172) | unit/verify | revert, verified |
-| positive | [`TestBuildUnsupportedCapabilityDataCodes_MultipleCodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_validate_test.go#L389) | unit/verify | revert, verified |
+| negative | [`TestUnsupportedAddPathNotificationPreservesFamilyTuples`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_open_session_test.go#L321) | unit/verify | mutant, verified |
+| negative | [`TestUnsupportedCapabilityNotificationPreservesOpenTuples`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_open_session_test.go#L231) | unit/verify | mutant, verified |
+| negative | [`TestRFC5492UnsupportedCapabilityDataListsTheCausingSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_reactor_b_test.go#L64) | unit/verify | mutant, verified |
+| negative | [`TestBuildUnsupportedCapabilityDataCodes_Empty`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_validate_test.go#L413) | unit/verify | mutant, verified |
+| positive | [`TestUnsupportedAddPathNotificationPreservesFamilyTuples`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_open_session_test.go#L320) | unit/verify | mutant, verified |
+| positive | [`TestUnsupportedCapabilityNotificationPreservesOpenTuples`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_open_session_test.go#L230) | unit/verify | mutant, verified |
+| positive | [`TestRFC5492UnsupportedCapabilityDataListsTheCausingSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_reactor_b_test.go#L63) | unit/verify | mutant, verified |
+| positive | [`TestBuildUnsupportedCapabilityDataCodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_test.go#L1172) | unit/verify | mutant, verified |
+| positive | [`TestBuildUnsupportedCapabilityDataCodes_MultipleCodes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_validate_test.go#L389) | unit/verify | mutant, verified |
 
 ### [`RFC5492-4-1`](#rfc5492-4-1)
 
 Note, however, that processing of multiple instances of such capability does not require special handling, as additional instances do not change the meaning of the announced capability; thus, a BGP speaker MUST be prepared to accept such multiple instances. (§4)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/core/bgp/capability/capability_test.go::TestParseAcceptsMultipleIdenticalCapabilityInstances moved. Row single-polarity positive. TestRFC5492RepeatedCapabilityInstancesAcceptedAtTheSession sends Route Refresh x3 and each MP TLV twice through handleOpen -> OpenConfirm, one KEEPALIVE, all negotiated; closes the session-level gap. Parser-level tag kept as supplementary.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited at HEAD after doc-comment-only symbol-name edit in capability_test.go (commit 19522b471a; test bodies and assertions unchanged). Row annotation {single-polarity: positive} is justified because RFC 5492 Section 4 mandates accepting repeated identical (Code, Length, Value) instances and defines no conforming rejection case under this clause. TestRFC5492RepeatedCapabilityInstancesAcceptedAtTheSession sends Route Refresh three times and MP IPv4/IPv6 unicast twice each through handleOpen and requires OpenConfirm, exactly one KEEPALIVE, and all capabilities negotiated. Supplemental parser positive TestParseAcceptsMultipleIdenticalCapabilityInstances confirms capability.go::Parse returns both identical MP TLVs without error. Producer path verified in capability.go::Parse, negotiated.go::Negotiate, and session_handlers.go::handleOpen.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5492RepeatedCapabilityInstancesAcceptedAtTheSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_open_session_test.go#L147) | unit/verify | revert, verified |
+| positive | [`TestRFC5492RepeatedCapabilityInstancesAcceptedAtTheSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_open_session_test.go#L147) | unit/verify | mutant, verified |
 | positive | [`TestParseAcceptsMultipleIdenticalCapabilityInstances`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/capability_test.go#L307) | unit/verify | not verified |
 
 ### [`RFC5492-4-2`](#rfc5492-4-2)
 
 However, for backward compatibility, a BGP speaker MUST be prepared to receive an OPEN message that contains multiple Capabilities Optional Parameters, each of which contains one or more capabilities TLVs. (§4)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/core/bgp/capability/capability_test.go::TestOptionalParamRejectsTruncatedCapabilityTLV, internal/core/bgp/capability/capability_test.go::TestParseFromOptionalParamsMultipleCapabilitiesParameters moved. RFC 5492 §4, rfc/full/rfc5492.txt:201-211: 'However, for backward compatibility, a BGP speaker MUST be prepared to receive an OPEN message that contains multiple Capabilities Optional Parameters, each of which contains one or more capabilities TLVs.' The next sentence requires processing the capability set the same way whether combined or split. Read all four units. internal/core/bgp/capability/capability_test.go::TestParseFromOptionalParamsMultipleCapabilitiesParameters requires exactly two decoded capabilities, first Multiprotocol IPv4/unicast and second ASN4=65002. ::TestOptionalParamRejectsTruncatedCapabilityTLV requires ErrShortRead, but its outer parameter length is itself truncated: this supplementary unit does NOT independently isolate inner-TLV validation and its prose must not be credited as doing so. internal/component/bgp/reactor/rfc5492_open_session_test.go::TestRFC5492CapabilitiesSpreadOverSeveralParameters sends RR, Extended Message and unknown 254 in three parameters and requires OpenConfirm, exactly one KEEPALIVE, RR and both ExtendedMessageRecv/Send flags. ::TestRFC5492EveryCapabilitiesParameterReadBeforeRefusing varies which required capability is present across two parameters and requires Idle and exact NOTIFICATION 2/7 Data [6,0] or [2,0], naming only the capability absent from the entire parameter population.
-Producer path read: capability.go::ParseFromOptionalParams bounds-checks and loops over every parameter, appending Parse results; session_open_as.go::validateOpenPeerAS returns the full list; session_handlers.go::handleOpen passes it to session_negotiate.go::negotiateWith, then validates required modes and advances. Unknown code 254 remains external protocol input, not an impossible closed-enum value. Q1 yes collectively; Q2 yes: returning after the first parameter changes negotiated flags and exact missing-capability Data; Q3 yes for the session pair, with the confounded supplemental malformed parser fixture disclosed; Q4 yes for split-parameter acceptance. The missing-capability negatives are policy-boundary controls, not a claim that multiple parameters themselves warrant rejection. No current semantic overlay was executed.
-Pending note: retain enforced with the exact session assertions and parser-fixture limitation above; no claim of newly observed discrimination or live-peer acceptance.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited at HEAD after doc-comment-only symbol-name edits in capability_test.go (commit 19522b471a; test bodies and assertions unchanged). Session pair via handleOpen enforces RFC 5492 Section 4 multi-parameter acceptance: TestRFC5492CapabilitiesSpreadOverSeveralParameters splits Route Refresh, Extended Message, and unknown 254 across three Type-2 optional parameters and requires OpenConfirm, exactly one KEEPALIVE, RouteRefresh, and both ExtendedMessageRecv/Send; TestRFC5492EveryCapabilitiesParameterReadBeforeRefusing places one required capability in parameter 1 or parameter 2 with unknown 254 in the other and requires Idle plus exact NOTIFICATION 2/7 Data [6,0] or [2,0] naming only the capability absent from all parameters. Supplemental parser positive TestParseFromOptionalParamsMultipleCapabilitiesParameters confirms both capabilities from two Type-2 parameters are decoded. Disclosed limitation: supplemental parser negative TestOptionalParamRejectsTruncatedCapabilityTLV passes {0x02,0x04,0x01,0x04}, which trips WalkOptionalParams outer parameter-length bounds (2+4>4) before inner Parse runs and does not independently isolate inner-TLV validation. Producer path verified in optional_params.go::WalkOptionalParams/ParseFromOptionalParams, session_open_as.go::validateOpenPeerAS, session_handlers.go::handleOpen, and session_negotiate.go::prepareNegotiation.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5492EveryCapabilitiesParameterReadBeforeRefusing`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_open_session_test.go#L205) | unit/verify | revert, verified |
+| negative | [`TestRFC5492EveryCapabilitiesParameterReadBeforeRefusing`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_open_session_test.go#L205) | unit/verify | mutant, verified |
 | negative | [`TestOptionalParamRejectsTruncatedCapabilityTLV`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/capability_test.go#L264) | unit/verify | not verified |
-| positive | [`TestRFC5492CapabilitiesSpreadOverSeveralParameters`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_open_session_test.go#L177) | unit/verify | revert, verified |
+| positive | [`TestRFC5492CapabilitiesSpreadOverSeveralParameters`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_open_session_test.go#L177) | unit/verify | mutant, verified |
 | positive | [`TestParseFromOptionalParamsMultipleCapabilitiesParameters`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/capability_test.go#L338) | unit/verify | not verified |
 
 ### [`RFC5492-3-2`](#rfc5492-3-2)
 
 If a BGP speaker receives from its peer a capability that it does not itself support or recognize, it MUST ignore that capability. (§3)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/core/bgp/capability/capability_test.go::TestParseRejectsMalformedKnownCapabilityLength, internal/core/bgp/capability/capability_test.go::TestParseUnknownCapability moved. Session level via handleOpen. Positive: unrecognized codes 253/254 interleaved with MP IPv4 and required Route Refresh -> OpenConfirm, one KEEPALIVE, known capabilities negotiated. Negative (R1(b)): code 254 carrying the MP IPv6 value -> accepted but IPv6 not negotiated. Judge breaks: unrecognized 4-octet value parsed as Multiprotocol turned the negative red; unrecognized capability refused turned the positive red. HEAD negative TestParseRejectsMalformedKnownCapabilityLength concerns known capabilities and is supplementary.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited at HEAD after doc-comment-only symbol-name edits in capability_test.go (commit 19522b471a; test bodies and assertions unchanged). Session pair via handleOpen enforces RFC 5492 Section 3: TestRFC5492UnrecognizedCapabilitiesIgnoredAtTheSession interleaves unrecognized codes 253 (empty) and 254 (2 octets) with MP IPv4 unicast and required Route Refresh and requires OpenConfirm, exactly one KEEPALIVE, and both known capabilities negotiated; TestRFC5492UnrecognizedCapabilityNeverReadAsKnown sends code 254 carrying the 4-octet MP IPv6 unicast value and requires OpenConfirm, one KEEPALIVE, IPv4 negotiated, and IPv6 not negotiated. Producer path verified in capability.go::Parse/parseCapability, negotiated.go::Negotiate, and session_handlers.go::handleOpen. Supplemental parser pair TestParseUnknownCapability and TestParseRejectsMalformedKnownCapabilityLength covers parser preservation and malformed known zero-length rejection. Note: session tests exercise unrecognized codes (253, 254) rather than a known-but-locally-disabled capability.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5492UnrecognizedCapabilityNeverReadAsKnown`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_open_session_test.go#L121) | unit/verify | revert, verified |
+| negative | [`TestRFC5492UnrecognizedCapabilityNeverReadAsKnown`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_open_session_test.go#L121) | unit/verify | mutant, verified |
 | negative | [`TestParseRejectsMalformedKnownCapabilityLength`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/capability_test.go#L230) | unit/verify | not verified |
-| positive | [`TestRFC5492UnrecognizedCapabilitiesIgnoredAtTheSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_open_session_test.go#L94) | unit/verify | revert, verified |
+| positive | [`TestRFC5492UnrecognizedCapabilitiesIgnoredAtTheSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5492_open_session_test.go#L94) | unit/verify | mutant, verified |
 | positive | [`TestParseUnknownCapability`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/capability_test.go#L181) | unit/verify | not verified |
 
 ### [`RFC5492-4-3`](#rfc5492-4-3)
@@ -268,7 +267,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestOpenIgnoresUnknownCapability`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_handlers_test.go#L123) | unit/verify | revert, verified |
+| positive | [`TestOpenIgnoresUnknownCapability`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_handlers_test.go#L123) | unit/verify | mutant, verified |
 
 ### [`RFC5492-3-4`](#rfc5492-3-4)
 
@@ -278,7 +277,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Quot
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestOpenIgnoresUnknownCapability`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_handlers_test.go#L126) | unit/verify | revert, verified |
+| positive | [`TestOpenIgnoresUnknownCapability`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_handlers_test.go#L126) | unit/verify | mutant, verified |
 
 ### [`RFC5492-5-2`](#rfc5492-5-2)
 
@@ -288,7 +287,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Clau
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestOpenIgnoresUnknownCapability`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_handlers_test.go#L128) | unit/verify | revert, verified |
+| positive | [`TestOpenIgnoresUnknownCapability`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_handlers_test.go#L128) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

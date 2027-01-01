@@ -184,10 +184,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. D2 r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9085OSPFSourceReservedNeverOriginated`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L96) | unit/verify | revert, verified |
-| positive | [`TestRFC9085SRCapabilitiesIgnoresReservedAndUndefinedFlags`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/attr_test.go#L956) | unit/verify | revert, verified |
-| positive | [`TestRFC9085CapabilitiesReceiptIgnoresFlagsAndReserved`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9085_capabilities_receipt_test.go#L42) | unit/verify | revert, verified |
-| positive | [`TestRFC9085OSPFOriginatedCapabilitiesFlagsReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L78) | unit/verify | revert, verified |
+| negative | [`TestRFC9085OSPFSourceReservedNeverOriginated`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L96) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085SRCapabilitiesIgnoresReservedAndUndefinedFlags`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/attr_test.go#L956) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085CapabilitiesReceiptIgnoresFlagsAndReserved`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9085_capabilities_receipt_test.go#L42) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085OSPFOriginatedCapabilitiesFlagsReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L78) | unit/verify | mutant, verified |
 
 ### [`RFC9085-2.1.2-2`](#rfc9085-2.1.2-2)
 
@@ -197,12 +197,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. D2 r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9085ISISAllOnesSourceNeverReachesReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_test.go#L96) | unit/verify | revert, verified |
-| negative | [`TestRFC9085OSPFSourceReservedNeverOriginated`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L97) | unit/verify | revert, verified |
-| positive | [`TestRFC9085SRCapabilitiesIgnoresReservedAndUndefinedFlags`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/attr_test.go#L966) | unit/verify | revert, verified |
-| positive | [`TestRFC9085CapabilitiesReceiptIgnoresFlagsAndReserved`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9085_capabilities_receipt_test.go#L43) | unit/verify | revert, verified |
-| positive | [`TestRFC9085ISISOriginatedCapabilitiesReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_test.go#L78) | unit/verify | revert, verified |
-| positive | [`TestRFC9085OSPFOriginatedCapabilitiesFlagsReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L79) | unit/verify | revert, verified |
+| negative | [`TestRFC9085ISISAllOnesSourceNeverReachesReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_test.go#L96) | unit/verify | mutant, verified |
+| negative | [`TestRFC9085OSPFSourceReservedNeverOriginated`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L97) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085SRCapabilitiesIgnoresReservedAndUndefinedFlags`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/attr_test.go#L966) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085CapabilitiesReceiptIgnoresFlagsAndReserved`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9085_capabilities_receipt_test.go#L43) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085ISISOriginatedCapabilitiesReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_test.go#L78) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085OSPFOriginatedCapabilitiesFlagsReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L79) | unit/verify | mutant, verified |
 
 ### [`RFC9085-2.1.4-1`](#rfc9085-2.1.4-1)
 
@@ -212,9 +212,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. D2 r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9085OSPFSourceReservedNeverOriginated`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L98) | unit/verify | revert, verified |
-| positive | [`TestRFC9085CapabilitiesReceiptIgnoresFlagsAndReserved`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9085_capabilities_receipt_test.go#L44) | unit/verify | revert, verified |
-| positive | [`TestRFC9085OSPFOriginatedCapabilitiesFlagsReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L80) | unit/verify | revert, verified |
+| negative | [`TestRFC9085OSPFSourceReservedNeverOriginated`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L98) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085CapabilitiesReceiptIgnoresFlagsAndReserved`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9085_capabilities_receipt_test.go#L44) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085OSPFOriginatedCapabilitiesFlagsReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L80) | unit/verify | mutant, verified |
 
 ### [`RFC9085-2.1.4-2`](#rfc9085-2.1.4-2)
 
@@ -224,11 +224,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. D2 r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9085ISISAllOnesSourceNeverReachesReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_test.go#L97) | unit/verify | revert, verified |
-| negative | [`TestRFC9085OSPFSourceReservedNeverOriginated`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L99) | unit/verify | revert, verified |
-| positive | [`TestRFC9085CapabilitiesReceiptIgnoresFlagsAndReserved`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9085_capabilities_receipt_test.go#L45) | unit/verify | revert, verified |
-| positive | [`TestRFC9085ISISOriginatedCapabilitiesReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_test.go#L79) | unit/verify | revert, verified |
-| positive | [`TestRFC9085OSPFOriginatedCapabilitiesFlagsReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L81) | unit/verify | revert, verified |
+| negative | [`TestRFC9085ISISAllOnesSourceNeverReachesReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_test.go#L97) | unit/verify | mutant, verified |
+| negative | [`TestRFC9085OSPFSourceReservedNeverOriginated`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L99) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085CapabilitiesReceiptIgnoresFlagsAndReserved`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9085_capabilities_receipt_test.go#L45) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085ISISOriginatedCapabilitiesReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_test.go#L79) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085OSPFOriginatedCapabilitiesFlagsReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L81) | unit/verify | mutant, verified |
 
 ### [`RFC9085-2.2.1-1`](#rfc9085-2.2.1-1)
 
@@ -238,11 +238,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9085ISISAllOnesSourceNeverReachesSIDReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_sid_test.go#L119) | unit/verify | revert, verified |
-| negative | [`TestRFC9085OSPFSourceReservedNeverReachesSIDReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L259) | unit/verify | revert, verified |
-| positive | [`TestRFC9085SIDReceiptIgnoresReserved`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9085_capabilities_receipt_test.go#L72) | unit/verify | revert, verified |
-| positive | [`TestRFC9085ISISOriginatedSIDReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_sid_test.go#L97) | unit/verify | revert, verified |
-| positive | [`TestRFC9085OSPFOriginatedSIDReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L245) | unit/verify | revert, verified |
+| negative | [`TestRFC9085ISISAllOnesSourceNeverReachesSIDReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_sid_test.go#L119) | unit/verify | mutant, verified |
+| negative | [`TestRFC9085OSPFSourceReservedNeverReachesSIDReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L259) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085SIDReceiptIgnoresReserved`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9085_capabilities_receipt_test.go#L72) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085ISISOriginatedSIDReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_sid_test.go#L97) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085OSPFOriginatedSIDReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L245) | unit/verify | mutant, verified |
 
 ### [`RFC9085-2.2.2-1`](#rfc9085-2.2.2-1)
 
@@ -252,11 +252,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9085ISISAllOnesSourceNeverReachesSIDReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_sid_test.go#L120) | unit/verify | revert, verified |
-| negative | [`TestRFC9085OSPFSourceReservedNeverReachesSIDReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L260) | unit/verify | revert, verified |
-| positive | [`TestRFC9085UndecodedSIDReceiptKeepsReserved`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9085_capabilities_receipt_test.go#L108) | unit/verify | revert, verified |
-| positive | [`TestRFC9085ISISOriginatedSIDReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_sid_test.go#L98) | unit/verify | revert, verified |
-| positive | [`TestRFC9085OSPFOriginatedSIDReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L246) | unit/verify | revert, verified |
+| negative | [`TestRFC9085ISISAllOnesSourceNeverReachesSIDReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_sid_test.go#L120) | unit/verify | mutant, verified |
+| negative | [`TestRFC9085OSPFSourceReservedNeverReachesSIDReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L260) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085UndecodedSIDReceiptKeepsReserved`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9085_capabilities_receipt_test.go#L108) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085ISISOriginatedSIDReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_sid_test.go#L98) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085OSPFOriginatedSIDReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L246) | unit/verify | mutant, verified |
 
 ### [`RFC9085-2.3.1-1`](#rfc9085-2.3.1-1)
 
@@ -266,11 +266,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9085ISISAllOnesSourceNeverReachesSIDReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_sid_test.go#L121) | unit/verify | revert, verified |
-| negative | [`TestRFC9085OSPFSourceReservedNeverReachesSIDReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L261) | unit/verify | revert, verified |
-| positive | [`TestRFC9085SIDReceiptIgnoresReserved`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9085_capabilities_receipt_test.go#L73) | unit/verify | revert, verified |
-| positive | [`TestRFC9085ISISOriginatedSIDReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_sid_test.go#L99) | unit/verify | revert, verified |
-| positive | [`TestRFC9085OSPFOriginatedSIDReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L247) | unit/verify | revert, verified |
+| negative | [`TestRFC9085ISISAllOnesSourceNeverReachesSIDReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_sid_test.go#L121) | unit/verify | mutant, verified |
+| negative | [`TestRFC9085OSPFSourceReservedNeverReachesSIDReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L261) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085SIDReceiptIgnoresReserved`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9085_capabilities_receipt_test.go#L73) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085ISISOriginatedSIDReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_sid_test.go#L99) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085OSPFOriginatedSIDReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L247) | unit/verify | mutant, verified |
 
 ### [`RFC9085-2.3.5-1`](#rfc9085-2.3.5-1)
 
@@ -280,11 +280,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9085ISISAllOnesSourceNeverReachesSIDReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_sid_test.go#L122) | unit/verify | revert, verified |
-| negative | [`TestRFC9085OSPFSourceReservedNeverReachesSIDReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L262) | unit/verify | revert, verified |
-| positive | [`TestRFC9085UndecodedSIDReceiptKeepsReserved`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9085_capabilities_receipt_test.go#L109) | unit/verify | revert, verified |
-| positive | [`TestRFC9085ISISOriginatedSIDReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_sid_test.go#L100) | unit/verify | revert, verified |
-| positive | [`TestRFC9085OSPFOriginatedSIDReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L248) | unit/verify | revert, verified |
+| negative | [`TestRFC9085ISISAllOnesSourceNeverReachesSIDReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_sid_test.go#L122) | unit/verify | mutant, verified |
+| negative | [`TestRFC9085OSPFSourceReservedNeverReachesSIDReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L262) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085UndecodedSIDReceiptKeepsReserved`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9085_capabilities_receipt_test.go#L109) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085ISISOriginatedSIDReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_sid_test.go#L100) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085OSPFOriginatedSIDReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L248) | unit/verify | mutant, verified |
 
 ### [`RFC9085-2.1.1-1`](#rfc9085-2.1.1-1)
 
@@ -294,9 +294,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9085OriginatedSRGBLabelHighBitsCleared`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_test.go#L125) | unit/verify | revert, verified |
+| negative | [`TestRFC9085OriginatedSRGBLabelHighBitsCleared`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_test.go#L125) | unit/verify | mutant, verified |
 | positive | [`TestRFC9085SIDLabelMasksLeftmostFourBits`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/attr_test.go#L914) | unit/verify | not verified |
-| positive | [`TestRFC9085OriginatedSRGBLabelTwentyBits`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_test.go#L112) | unit/verify | revert, verified |
+| positive | [`TestRFC9085OriginatedSRGBLabelTwentyBits`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_test.go#L112) | unit/verify | mutant, verified |
 
 ### [`RFC9085-2.1-1`](#rfc9085-2.1-1)
 
@@ -306,10 +306,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9085ISISCapabilitiesOnNoOtherNLRI`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_placement_test.go#L89) | unit/verify | revert, verified |
-| negative | [`TestRFC9085OSPFCapabilitiesOnNoOtherNLRI`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L286) | unit/verify | revert, verified |
-| positive | [`TestRFC9085ISISCapabilitiesOnOriginatorNode`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_placement_test.go#L64) | unit/verify | revert, verified |
-| positive | [`TestRFC9085OSPFCapabilitiesOnOriginatorNode`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L271) | unit/verify | revert, verified |
+| negative | [`TestRFC9085ISISCapabilitiesOnNoOtherNLRI`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_placement_test.go#L89) | unit/verify | mutant, verified |
+| negative | [`TestRFC9085OSPFCapabilitiesOnNoOtherNLRI`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L286) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085ISISCapabilitiesOnOriginatorNode`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_export_placement_test.go#L64) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085OSPFCapabilitiesOnOriginatorNode`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_export_test.go#L271) | unit/verify | mutant, verified |
 
 ### [`RFC9085-2.2-1`](#rfc9085-2.2-1)
 
@@ -319,12 +319,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9085NativeExportAttributePlacement`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9085_export_placement_test.go#L27) | unit/verify | revert, verified |
-| negative | [`TestRFC9085ISISLinkPlacement`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_object_placement_test.go#L23) | unit/verify | revert, verified |
-| negative | [`TestRFC9085OSPFLinkPlacement`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_object_placement_test.go#L24) | unit/verify | revert, verified |
-| positive | [`TestRFC9085NativeExportAttributePlacement`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9085_export_placement_test.go#L26) | unit/verify | revert, verified |
-| positive | [`TestRFC9085ISISLinkPlacement`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_object_placement_test.go#L22) | unit/verify | revert, verified |
-| positive | [`TestRFC9085OSPFLinkPlacement`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_object_placement_test.go#L23) | unit/verify | revert, verified |
+| negative | [`TestRFC9085NativeExportAttributePlacement`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9085_export_placement_test.go#L27) | unit/verify | mutant, verified |
+| negative | [`TestRFC9085ISISLinkPlacement`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_object_placement_test.go#L23) | unit/verify | mutant, verified |
+| negative | [`TestRFC9085OSPFLinkPlacement`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_object_placement_test.go#L24) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085NativeExportAttributePlacement`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9085_export_placement_test.go#L26) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085ISISLinkPlacement`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_object_placement_test.go#L22) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085OSPFLinkPlacement`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_object_placement_test.go#L23) | unit/verify | mutant, verified |
 
 ### [`RFC9085-2.3-1`](#rfc9085-2.3-1)
 
@@ -334,12 +334,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9085NativeExportAttributePlacement`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9085_export_placement_test.go#L29) | unit/verify | revert, verified |
-| negative | [`TestRFC9085ISISPrefixPlacement`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_object_placement_test.go#L102) | unit/verify | revert, verified |
-| negative | [`TestRFC9085OSPFPrefixPlacement`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_object_placement_test.go#L103) | unit/verify | revert, verified |
-| positive | [`TestRFC9085NativeExportAttributePlacement`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9085_export_placement_test.go#L28) | unit/verify | revert, verified |
-| positive | [`TestRFC9085ISISPrefixPlacement`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_object_placement_test.go#L101) | unit/verify | revert, verified |
-| positive | [`TestRFC9085OSPFPrefixPlacement`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_object_placement_test.go#L102) | unit/verify | revert, verified |
+| negative | [`TestRFC9085NativeExportAttributePlacement`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9085_export_placement_test.go#L29) | unit/verify | mutant, verified |
+| negative | [`TestRFC9085ISISPrefixPlacement`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_object_placement_test.go#L102) | unit/verify | mutant, verified |
+| negative | [`TestRFC9085OSPFPrefixPlacement`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_object_placement_test.go#L103) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085NativeExportAttributePlacement`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9085_export_placement_test.go#L28) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085ISISPrefixPlacement`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9085_bgpls_object_placement_test.go#L101) | unit/verify | mutant, verified |
+| positive | [`TestRFC9085OSPFPrefixPlacement`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc9085_bgpls_object_placement_test.go#L102) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

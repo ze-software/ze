@@ -8,7 +8,13 @@ Ze is a pre-release network OS. Use one CLI to configure BGP, OSPF, IS-IS, firew
 
 Self-contained YANG-defined configuration Built-in SSH Extend with plugins Appliance option ExaBGP compatible AI-friendly [And more](https://ze-software.net/release/master/features/)
 
- Try Ze in your browser Get the nightly build **Routing**BGP · BMP · OSPF · IS-IS
+ Try Ze in your browser Get the nightly build Watch the film
+
+## Meet Ze in less than five minutes.
+
+Zeledon, Ze’s mascot, shows you what Ze does, from your home to the edge of your network.
+
+ The film is on YouTube. This page loads nothing from there until you press play. [![Meet Ze: an operating system for routers, built by an operator, for operators](https://ze-software.net/assets/meet-ze.webp)](https://www.youtube.com/watch?v=fHR7_jaz3ew) **Routing**BGP · BMP · OSPF · IS-IS
 
 ## Run BGP at the edge and OSPF or IS-IS in the core.
 
@@ -93,7 +99,7 @@ Browse features by category or check the [maturity record](https://ze-software.n
 [Open page](https://ze-software.net/release/master/reference/configuration/)
 **Commands**
 
-**554 CLI commands** Syntax, arguments and pipe operators →
+**565 CLI commands** Syntax, arguments and pipe operators →
 
 [Open page](https://ze-software.net/release/master/reference/cli/)
 **Plugins**
@@ -106,11 +112,11 @@ The configuration and command references come from the definitions used by Ze it
 
 ### Explore features by category
 
- [Operate (12)](https://ze-software.net/release/master/features/#operate) [Routing (16)](https://ze-software.net/release/master/features/#routing) [Services (11)](https://ze-software.net/release/master/features/#services) [Automate (9)](https://ze-software.net/release/master/features/#automate) [Observe (15)](https://ze-software.net/release/master/features/#observe) [Secure (14)](https://ze-software.net/release/master/features/#secure) [Setup (8)](https://ze-software.net/release/master/features/#platform)
+ [Operate (13)](https://ze-software.net/release/master/features/#operate) [Routing (16)](https://ze-software.net/release/master/features/#routing) [Services (13)](https://ze-software.net/release/master/features/#services) [Automate (9)](https://ze-software.net/release/master/features/#automate) [Observe (15)](https://ze-software.net/release/master/features/#observe) [Secure (15)](https://ze-software.net/release/master/features/#secure) [Setup (8)](https://ze-software.net/release/master/features/#platform)
 
 ### Operate
 
- [Output Formatting](https://ze-software.net/release/master/guides/cli/#choose-an-output-format) [Web Workbench](https://ze-software.net/release/master/guides/web-interface/) [Looking Glass](https://ze-software.net/release/master/guides/looking-glass/) [SSH CLI](https://ze-software.net/release/master/guides/cli/) [YANG Configuration](https://ze-software.net/release/master/guides/configuration-model/) [System Readiness](https://ze-software.net/release/master/guides/system-readiness/) [Configuration Reload](https://ze-software.net/release/master/guides/config-reload/) [Configuration Archives](https://ze-software.net/release/master/guides/config-archive/) [Backup and Restore](https://ze-software.net/release/master/guides/operations/#offline-data-access) [Inactive Configuration](https://ze-software.net/release/master/guides/config-deactivate/) [Shutdown Drain](https://ze-software.net/release/master/guides/operations/#draining-before-stop) [AS Number Lookup](https://ze-software.net/release/master/guides/command-reference/#show-resolve-rir) [View operate features →](https://ze-software.net/release/master/features/#operate)
+ [Output Formatting](https://ze-software.net/release/master/guides/cli/#choose-an-output-format) [Web Workbench](https://ze-software.net/release/master/guides/web-interface/) [Looking Glass](https://ze-software.net/release/master/guides/looking-glass/) [SSH CLI](https://ze-software.net/release/master/guides/cli/) [YANG Configuration](https://ze-software.net/release/master/guides/configuration-model/) [System Readiness](https://ze-software.net/release/master/guides/system-readiness/) [Configuration Reload](https://ze-software.net/release/master/guides/config-reload/) [Configuration Archives](https://ze-software.net/release/master/guides/config-archive/) [Backup and Restore](https://ze-software.net/release/master/guides/operations/#offline-data-access) [Inactive Configuration](https://ze-software.net/release/master/guides/config-deactivate/) [Shutdown Drain](https://ze-software.net/release/master/guides/operations/#draining-before-stop) [AS Number Lookup](https://ze-software.net/release/master/guides/command-reference/#show-resolve-rir) [Configuration Rescue](https://ze-software.net/release/master/guides/operations/#daemon-wont-start) [View operate features →](https://ze-software.net/release/master/features/#operate)
 
 ### Routing
 
@@ -118,7 +124,7 @@ The configuration and command references come from the definitions used by Ze it
 
 ### Services
 
- [L2TPv2 BNG](https://ze-software.net/release/master/guides/l2tp/) [PPPoE Access](https://ze-software.net/release/master/guides/pppoe/) [Interface Management](https://ze-software.net/release/master/guides/configuration-model/#interface-configuration) [Policy Routing](https://ze-software.net/release/master/guides/policy-routing/) [VPP Data Plane](https://ze-software.net/release/master/guides/vpp/) [AS112 Anycast DNS](https://ze-software.net/release/master/guides/as112/) [Router DNS Resolver](https://ze-software.net/release/master/guides/configuration-model/#dns-name-servers) [LAN DNS Resolver](https://ze-software.net/release/master/guides/dns-resolver/) [GeoDNS](https://ze-software.net/release/master/guides/configuration-model/#serve-different-dns-answers-by-client-address) [DHCP Server](https://ze-software.net/release/master/guides/configuration-model/#dhcp-server) [Traffic Control](https://ze-software.net/release/master/guides/traffic-control/) [View services features →](https://ze-software.net/release/master/features/#services)
+ [L2TPv2 BNG](https://ze-software.net/release/master/guides/l2tp/) [PPPoE Access](https://ze-software.net/release/master/guides/pppoe/) [Interface Management](https://ze-software.net/release/master/guides/configuration-model/#interface-configuration) [Policy Routing](https://ze-software.net/release/master/guides/policy-routing/) [VPP Data Plane](https://ze-software.net/release/master/guides/vpp/) [AS112 Anycast DNS](https://ze-software.net/release/master/guides/as112/) [Router DNS Resolver](https://ze-software.net/release/master/guides/configuration-model/#dns-name-servers) [LAN DNS Resolver](https://ze-software.net/release/master/guides/dns-resolver/) [GeoDNS](https://ze-software.net/release/master/guides/configuration-model/#serve-different-dns-answers-by-client-address) [DHCP Server](https://ze-software.net/release/master/guides/configuration-model/#dhcp-server) [Traffic Control](https://ze-software.net/release/master/guides/traffic-control/) [Containers on the Router](https://ze-software.net/release/master/guides/containers/) [Network Instances (VRF)](https://ze-software.net/release/master/guides/network-instances/) [View services features →](https://ze-software.net/release/master/features/#services)
 
 ### Automate
 
@@ -130,7 +136,7 @@ The configuration and command references come from the definitions used by Ze it
 
 ### Secure
 
- [Audit Trail](https://ze-software.net/release/master/guides/audit/) [PKI Store](https://ze-software.net/release/master/guides/configuration-model/#pki-certificate-store) [IPsec VPN](https://ze-software.net/release/master/guides/ipsec/) [Firewall](https://ze-software.net/release/master/guides/firewall/) [DDoS and Anomaly Detection](https://ze-software.net/release/master/guides/anomaly/) [IRR Route Filtering](https://ze-software.net/release/master/guides/irr-filtering/) [Operator Access](https://ze-software.net/release/master/guides/operator-access-rbac/) [TACACS+ AAA](https://ze-software.net/release/master/guides/tacacs/) [Service Access Lists](https://ze-software.net/release/master/guides/source-access-lists/) [Service Listeners](https://ze-software.net/release/master/guides/configuration-model/#named-listeners) [Operator Authentication](https://ze-software.net/release/master/guides/authentication/) [RADIUS Login](https://ze-software.net/release/master/guides/radius/) [Control Plane Policing](https://ze-software.net/release/master/guides/firewall/#control-plane-protection-copp) [RPKI and ASPA](https://ze-software.net/release/master/guides/rpki/) [View secure features →](https://ze-software.net/release/master/features/#secure)
+ [Audit Trail](https://ze-software.net/release/master/guides/audit/) [PKI Store](https://ze-software.net/release/master/guides/configuration-model/#pki-certificate-store) [IPsec VPN](https://ze-software.net/release/master/guides/ipsec/) [Firewall](https://ze-software.net/release/master/guides/firewall/) [DDoS and Anomaly Detection](https://ze-software.net/release/master/guides/anomaly/) [IRR Route Filtering](https://ze-software.net/release/master/guides/irr-filtering/) [Operator Access](https://ze-software.net/release/master/guides/operator-access-rbac/) [TACACS+ AAA](https://ze-software.net/release/master/guides/tacacs/) [Service Access Lists](https://ze-software.net/release/master/guides/source-access-lists/) [Service Listeners](https://ze-software.net/release/master/guides/configuration-model/#named-listeners) [Operator Authentication](https://ze-software.net/release/master/guides/authentication/) [RADIUS Login](https://ze-software.net/release/master/guides/radius/) [Control Plane Policing](https://ze-software.net/release/master/guides/firewall/#control-plane-protection-copp) [RPKI and ASPA](https://ze-software.net/release/master/guides/rpki/) [Address Groups](https://ze-software.net/release/master/guides/configuration-model/#address-groups) [View secure features →](https://ze-software.net/release/master/features/#secure)
 
 ### Setup
 
@@ -259,15 +265,15 @@ Ze began on 19 December 2025 as a reimplementation of ExaBGP in Go and YANG. A y
 
 We previously listed Q4 2026, and then December, as our release target on this site. We are sorry for setting dates we could not keep. As we fix known bugs, code review keeps turning up more bugs that we want to fix and test before anyone runs Ze in production. Ze’s creator, Thomas Mangin, explains [why the first release is late](https://ze-software.net/project/first-release/), and the countdown below shows the remaining release tasks.
 
- [Explore the activity charts](https://ze-software.net/project/activity/) [Commit history](https://github.com/ze-software/ze/commits/main/) [A year of building Ze with AI](https://ze-software.net/blog/a-year-of-building-ze-with-ai/)
+ [What Ze can do after one year](https://ze-software.net/blog/ze-is-one-year-old/) [What we fixed and added in Linux and VPP](https://ze-software.net/blog/the-work-beneath-ze/) [Explore the activity charts](https://ze-software.net/project/activity/) [Commit history](https://github.com/ze-software/ze/commits/main/) [A year of building Ze with AI](https://ze-software.net/blog/a-year-of-building-ze-with-ai/)
 
-**23,268 commits** in the last 365 days, with at least one every day. One line is one day. The arrow marks the latest, 27 December 2026.
+**24,565 commits** in the last 365 days, with at least one every day. One line is one day. The arrow marks the latest, 31 December 2026.
 
  [![](https://ze-software.net/assets/zeledon.svg)](https://ze-software.net/zeledon/)
 
 ### Ze by the numbers.
 
- [**2.77 million** lines of Go source code](https://ze-software.net/project/activity/) [**3.36 million** lines of Go test code](https://ze-software.net/project/activity/) [**2.73 million** lines of third-party Go code](https://ze-software.net/project/activity/) [Core shared by all protocols](https://ze-software.net/release/master/architecture/) [Configuration models in YANG](https://ze-software.net/release/master/reference/configuration/) [BGP, interfaces, FIB](https://ze-software.net/release/master/features/#routing) [CLI, SSH, web, API, MCP](https://ze-software.net/release/master/features/cli-commands/) [Compiled or external plugins](https://ze-software.net/release/master/reference/plugins/) [AGPLv3 source](https://ze-software.net/license/)
+ [**3.02 million** lines of Go source code](https://ze-software.net/project/activity/) [**3.60 million** lines of Go test code](https://ze-software.net/project/activity/) [**2.74 million** lines of third-party Go code](https://ze-software.net/project/activity/) [Core shared by all protocols](https://ze-software.net/release/master/architecture/) [Configuration models in YANG](https://ze-software.net/release/master/reference/configuration/) [BGP, interfaces, FIB](https://ze-software.net/release/master/features/#routing) [CLI, SSH, web, API, MCP](https://ze-software.net/release/master/features/cli-commands/) [Compiled or external plugins](https://ze-software.net/release/master/reference/plugins/) [AGPLv3 source](https://ze-software.net/license/)
 
 **ExaBGP**
 
@@ -393,9 +399,9 @@ The two-peer quickstart checks BGP sessions and routes. The netlab example also 
 
 ## Inside Ze
 
-Ze is one program. This map shows how much of it each part takes, down to a single source file.
+Ze is one program. This map shows the compiled code of a full build by area, down to a single source file (excluding static data and Go’s symbol tables). Optional subsystems such as the AI provider SDKs or VPP can be compiled out.
 
-72 MB of compiled code.
+66 MB of compiled code.
 
 ### Our workshop: a separate program, le
 
@@ -450,20 +456,20 @@ Protocol standards called RFCs use **MUST** to say what an implementation is req
 
 #### Requirements for features Ze ships
 
-**98.7%** 3,332 of 3,375 verified by tests
+**98.7%** 3,339 of 3,383 verified by tests
 
-- Ze verified 3,110
-- OS verified 222
-- Tests awaiting verification 22
+- Ze verified 3,111
+- OS verified 228
+- Tests awaiting verification 23
 - Exclusion unchecked 21
 
 #### All RFC requirements that apply to Ze
 
-**71.0%** 3,332 of 4,693 verified by tests
+**71.1%** 3,339 of 4,693 verified by tests
 
-- Not built 1,318
+- Not built 1,310
 
-The larger total includes 1,318 requirements for features Ze has yet to build. We will test those requirements when Ze implements the features.
+The larger total includes 1,310 requirements for features Ze has yet to build. We will test those requirements when Ze implements the features.
 
  [See requirements and test results](https://ze-software.net/release/master/quality/rfc-compliance/?rfc=rfc1071,rfc1195,rfc1332,rfc1334,rfc1350,rfc1661,rfc1877,rfc1994,rfc1997,rfc2003,rfc2131,rfc2132,rfc2181,rfc2205,rfc2308,rfc2328,rfc2347,rfc2349,rfc2385,rfc2473,rfc2516,rfc2545,rfc2661,rfc2759,rfc2782,rfc2784,rfc2865,rfc2866,rfc2869,rfc2890,rfc2918,rfc2966,rfc3031,rfc3032,rfc3101,rfc3162,rfc3209,rfc3579,rfc3623,rfc3630,rfc3748,rfc3765,rfc3768,rfc3787,rfc3948,rfc3954,rfc4035,rfc4090,rfc4106,rfc4213,rfc4271,rfc4301,rfc4302,rfc4303,rfc4360,rfc4364,rfc4456,rfc4486,rfc4552,rfc4555,rfc4576,rfc4577,rfc4578,rfc4632,rfc4638,rfc4659,rfc4684,rfc4724,rfc4739,rfc4754,rfc4760,rfc4761,rfc4787,rfc4861,rfc4862,rfc5036,rfc5072,rfc5082,rfc5176,rfc5187,rfc5216,rfc5250,rfc5280,rfc5282,rfc5286,rfc5301,rfc5303,rfc5304,rfc5305,rfc5308,rfc5310,rfc5340,rfc5382,rfc5392,rfc5443,rfc5492,rfc5549,rfc5561,rfc5575,rfc5625,rfc5635,rfc5701,rfc5709,rfc5798,rfc5838,rfc5880,rfc5881,rfc5882,rfc5883,rfc5905,rfc5998,rfc6286,rfc6396,rfc6397,rfc6549,rfc6585,rfc6608,rfc6793,rfc6810,rfc6811,rfc6891,rfc7011,rfc7012,rfc7084,rfc7166,rfc7235,rfc7296,rfc7311,rfc7313,rfc7432,rfc7440,rfc7474,rfc7534,rfc7535,rfc7606,rfc7607,rfc7611,rfc7617,rfc7634,rfc7684,rfc7705,rfc7752,rfc7770,rfc7854,rfc7858,rfc7871,rfc7911,rfc7947,rfc7950,rfc7999,rfc8050,rfc8092,rfc8097,rfc8106,rfc8203,rfc8210,rfc8212,rfc8221,rfc8247,rfc8277,rfc8326,rfc8414,rfc8484,rfc8522,rfc8654,rfc8665,rfc8666,rfc8669,rfc8671,rfc8707,rfc8893,rfc8907,rfc8950,rfc8955,rfc8956,rfc9003,rfc9012,rfc905,rfc9069,rfc9072,rfc9085,rfc9086,rfc9117,rfc9136,rfc9234,rfc9252,rfc9256,rfc9494,rfc9514,rfc9552,rfc9568,rfc9582,rfc9687,rfc9728,rfc9774,rfc9830,rfc9915#rfc-list) [Explore the RFC coverage map](https://ze-software.net/release/master/quality/rfc-map/)
 
@@ -473,7 +479,7 @@ The report lists the evidence and gaps for each of the 197 RFCs covered here.
 
 We aim to test every applicable mandatory requirement wherever testing is possible. Each test names the requirement it checks. When we write or change a test of Ze's own code, we deliberately break the behavior it checks and confirm that the test fails. When the Linux kernel or a library Ze uses performs the behavior, a test shows that it happens with the settings Ze installs.
 
-We follow the requirements as later RFCs update or replace them. The 71.0% figure tracks progress towards that goal across all applicable requirements. The test results show the evidence for each requirement and where coverage is missing.
+We follow the requirements as later RFCs update or replace them. The 71.1% figure tracks progress towards that goal across all applicable requirements. The test results show the evidence for each requirement and where coverage is missing.
 
 **How the percentages have changed**
 
@@ -499,15 +505,15 @@ A percentage can change even when the software stays the same. For example, remo
 
  [Explore the BGP lab →](https://ze-software.net/release/master/labs/bgp-interop/)
 
-489
+509
 
- 8lab suites 21protocols and test areas +284scenarios added since 1 October
+ 8lab suites 21protocols and test areas +304scenarios added since 1 October
 
 **15** test images in `test/interop/`
 
  Interoperability targets[Docker scenarios and peer checks →](https://ze-software.net/release/master/quality/qemu-interop-release/#docker-interop)
 
-**Daily scenario counts · 1 October to 27 December**
+**Daily scenario counts · 1 October to 31 December**
 
 - Routing
 - Access
@@ -517,10 +523,10 @@ A percentage can change even when the software stays the same. For example, remo
 
 Protocol or test areaScenariosWhat the cases cover
 
-1. BGP193
+1. BGP205
 
  Route exchange, path attributes, graceful restart, route reflection, route-server and session cases.
-2. IPsec94
+2. IPsec98
 
  Tunnel negotiation, authentication and recovery scenarios.
 3. OSPFv238
@@ -529,15 +535,15 @@ Protocol or test areaScenariosWhat the cases cover
 4. OSPFv323
 
  IPv6 adjacencies, address families, IPv4 over OSPFv3, IPsec protection and recovery.
-5. L2TP20
+5. L2TP21
 
  Access tunnels, sessions and PPP cases.
-6. Multi-node topologies18
-
- Links, routes and service interactions between nodes.
-7. PPPoE18
+6. PPPoE19
 
  Client and access-session scenarios.
+7. Multi-node topologies18
+
+ Links, routes and service interactions between nodes.
 8. IS-IS17
 
  Adjacencies, authentication, levels, metrics, route policy and convergence.
@@ -550,12 +556,12 @@ Protocol or test areaScenariosWhat the cases cover
 11. BFD8
 
  Sessions, link-local peers and simple-password authentication.
-12. AS1126
-
- Anycast route announcements, communities, origin attributes and redistribution.
-13. Other protocols6
+12. Other protocols8
 
  Scenarios whose primary protocol is outside the named rows.
+13. AS1126
+
+ Anycast route announcements, communities, origin attributes and redistribution.
 14. BMP4
 
  Route monitoring, local-RIB export, receivers and statistics.
@@ -581,15 +587,15 @@ Protocol or test areaScenariosWhat the cases cover
 
  TTL protection for ICMP errors related to a protected BGP session.
 
-**All scenarios** 489 Each scenario counts toward one category only. If it tests several protocols, we group it only under the main one it tests.
+**All scenarios** 509 Each scenario counts toward one category only. If it tests several protocols, we group it only under the main one it tests.
 
  Package behavior
 
 ### Go tests
 
-66,300+
+69,400+
 
-+32,718 since 1 October
++35,785 since 1 October
 
 Check encoded bytes and parsed values. Verify configuration, state transitions and plugins. Mutation checks with gomu examine whether tests catch code changes.
 
@@ -597,9 +603,9 @@ Check encoded bytes and parsed values. Verify configuration, state transitions a
 
 ### End-to-end tests
 
-4,200+
+4,400+
 
-+2,132 since 1 October
++2,343 since 1 October
 
 Start sessions and exchange route updates. Run editor commands, commits and reloads. Check output, errors and saved state.
 
@@ -607,15 +613,15 @@ Start sessions and exchange route updates. Run editor commands, commits and relo
 
 ### Fuzz targets
 
-120+
+130+
 
-+38 since 1 October
++43 since 1 October
 
 Generate inputs for parsers and decoders. Probe packets and configuration text for crashes. Replay saved failures as regression cases.
 
 [Fuzz inputs and regression cases →](https://ze-software.net/release/master/quality/unit-fuzz-mutation/#fuzz-targets-are-still-tests)
 
-Each graph shows its count at the last commit of each day, from 1 October to 27 December, drawn from its lowest day to its highest. The figure above each graph counts the tree this site was built from.
+Each graph shows its count at the last commit of each day, from 1 October to 31 December, drawn from its lowest day to its highest. The figure above each graph counts the tree this site was built from.
 
 Ze is written with AI agents working under a quality process based on ISO management systems. [How Ze is developed with AI](https://ze-software.net/project/ai-development/) explains the process.
 
@@ -629,36 +635,69 @@ Our tests connect Ze to these programs and check what each side does.
 
 Specs to the first release · counting down
 
-156
+162
 
-Last closed on 27 December:
+Last closed on 31 December:
 
- 199open on 1 October +406added since −317closed since −132moved after the release
+ 199open on 1 October +431added since −336closed since −132moved after the release
 
 Work closed since 1 October, by component · Hover or select a component for what works today
 
-1. Subscribers100%0 left · 13 closed25 post-release
+1. Subscribers100%0 left · 13 closed31 post-release
 2. OSPF100%0 left · 5 closed9 post-release
 3. MPLS100%0 left · 4 closed36 post-release
 4. IS-IS100%0 left · 1 closed3 post-release
-5. BFD &amp; VRRP100%0 left · 1 closed8 post-release
-6. IPsec &amp; IKE94%1 left · 17 closed47 post-release
+5. BFD &amp; VRRP100%0 left · 1 closed6 post-release
+6. Containers100%0 left · 0 closed
 7. System services91%1 left · 11 closed30 post-release
-8. APIs &amp; web75%2 left · 6 closed7 post-release
-9. BMP71%2 left · 5 closed
-10. Access &amp; security87%3 left · 21 closed16 post-release
-11. Appliance52%8 left · 9 closed14 post-release
-12. Kernel forwarding53%19 left · 22 closed62 post-release
-13. Daemon &amp; plugins69%21 left · 48 closed37 post-release
-14. Config &amp; CLI56%26 left · 34 closed30 post-release
-15. BGP62%35 left · 58 closed50 post-release
-16. Release evidence62%38 left · 62 closed99 post-release
+8. Access &amp; security91%2 left · 22 closed16 post-release
+9. IPsec &amp; IKE89%2 left · 17 closed45 post-release
+10. APIs &amp; web75%2 left · 6 closed7 post-release
+11. BMP71%2 left · 5 closed
+12. VPP data plane16%5 left · 1 closed
+13. Appliance50%9 left · 9 closed14 post-release
+14. Daemon &amp; plugins74%18 left · 52 closed38 post-release
+15. Kernel forwarding56%19 left · 25 closed60 post-release
+16. Config &amp; CLI61%24 left · 38 closed29 post-release
+17. BGP64%34 left · 63 closed51 post-release
+18. Release evidence58%44 left · 63 closed100 post-release
 
-### 317 specs closed since 1 October
+### 336 specs closed since 1 October
 
-#### 27 December 3 closed
+#### 31 December 5 closed
+
+- BGPbgp-graceful-restart-rfc-defects
+- BGPbgp-graceful-restart-rfc-defects-1-deferral-forwarding
+- BGPbgp-graceful-restart-rfc-defects-2-restart-marker
+- VPP data planedoctor-coverage-10-forwarding-vpp
+- Daemon &amp; pluginsplugin-startup-stall-covers-stage-work
+
+#### 30 December 2 closed
+
+- Config &amp; CLIcommit-asks-about-implied-creation
+- Config &amp; CLIconfig-draft-replay-marker
+
+#### 29 December 4 closed
+
+- Release evidencea-gate-reports-the-population-it-judged
+- BGPbgp-graceful-restart-rfc-defects-2-llgr-egress
+- Daemon &amp; pluginsdaemon-runtime-one-off-defects-6-provision-ipxe
+- Access &amp; securityradius-failed-send-uses-no-retry
+
+#### 28 December 5 closed
+
+- Kernel forwardingbridge-member-removal-never-detaches-port
+- Config &amp; CLIconfig-restore-filter-inputs
+- Kernel forwardingiface-delete-parent-before-vlan-rolls-back
+- Kernel forwardinginterface-monitor-container-names-no-behavior
+- Daemon &amp; pluginssingle-owner-reload-reconcile-1-tx-conformance
+
+#### 27 December 6 closed
 
 - APIs &amp; webapi-config-session-commit-conflicts
+- BGPbgp-otc-internet-facing-edge
+- Config &amp; CLIconfig-verify-rejects-unknown-keys
+- Daemon &amp; pluginsdaemon-runtime-one-off-defects-5-api-surfaces
 - Access &amp; securitytacacs-refusal-survives-invalid-text
 - Config &amp; CLIyang-feature-opt-in-missing-build-refusal
 
@@ -1161,13 +1200,26 @@ Work closed since 1 October, by component · Hover or select a component for wha
 
 [Every spec left, by priority, is on the release roadmap →](https://ze-software.net/project/roadmap/)
 
- Planned for after the first release [**VPP data plane**Partial kernel parity, unsupported7 specs](https://ze-software.net/project/roadmap/) [**Containers**0 specs](https://ze-software.net/project/roadmap/) [**Fleet**10 specs](https://ze-software.net/project/roadmap/) [**Switch data plane**1 spec](https://ze-software.net/project/roadmap/) [**Multicast**1 spec](https://ze-software.net/project/roadmap/)
+ Planned for after the first release [**Fleet**Planned for after the first release8 specs](https://ze-software.net/project/roadmap/) [**Switch data plane**Planned for after the first release1 spec](https://ze-software.net/project/roadmap/) [**Multicast**Planned for after the first release1 spec](https://ze-software.net/project/roadmap/)
 
 ## Recent development updates.
 
 The update reports describe changes recorded in git and shared in Discord's `ze-news` channel.
 
  01
+
+2026-12-07 – 2026-12-31 (25 days)
+
+### [Separate networks on one router, a managed VPP data plane, containers and a CLI drawn on your machine.](https://ze-software.net/project/changes/2026-12-07/)
+
+- **Network instances** Routing One router keeps several customers apart, even when they use the same addresses.
+- **VPP** Services Ze now starts, watches and configures its own VPP, and many more features work on it.
+- **CLI** Operate The terminal is drawn on your own machine, so a slow link no longer slows your typing.
+- **Containers** Setup Ze runs container images itself, without Docker.
+- **AI assistant** Automate Ask questions on a router that has no Internet access. It never commits a change.
+- **Access** Secure SSH now has to be enabled explicitly, and 18 services accept a list of allowed sources.
+
+ BGP L2TP TACACS+ API 02
 
 2026-11-30 – 2026-12-07 (8 days)
 
@@ -1180,7 +1232,7 @@ The update reports describe changes recorded in git and shared in Discord's `ze-
 - **Install** Setup There are .deb and .rpm packages, and several versions can be installed side by side.
 - **Health** Observe "ze doctor" now also checks BGP and the plugins while they run.
 
- BGP ExaBGP Migration Firewall PPPoE 02
+ BGP ExaBGP Migration Firewall PPPoE 03
 
 2026-11-23 – 2026-11-30 (8 days)
 
@@ -1193,20 +1245,7 @@ The update reports describe changes recorded in git and shared in Discord's `ze-
 - **Fleet (experimental)** Observe The hub shows the health, history and alarms of each device.
 - **Logins** Operate You choose which services each account can use.
 
- BGP IPsec PPPoE Fleet 03
-
-2026-11-09 – 2026-11-23 (15 days)
-
-### [Several BGP defaults now follow the RFCs, and remote management needs encryption.](https://ze-software.net/project/changes/2026-11-09/)
-
-- **RPKI** Routing Ze drops an Invalid route only when you ask for it, so check your configuration.
-- **BGP** Routing Ze sets itself as the next hop towards other networks, and ignores routes it cannot reach.
-- **Management** Automate Remote access over gNMI or MCP now needs TLS.
-- **VPN** Secure A revoked certificate is refused, and traffic that matches no rule is dropped by default.
-- **Broadband** Services PPPoE also runs on VPP, without rate limits for now.
-- **Checks** Operate "ze config validate" lists each refused setting and how to fix it.
-
- BGP IPsec L2TP gNMI - [See all updates](https://ze-software.net/project/changes/)
+ BGP IPsec PPPoE Fleet - [See all updates](https://ze-software.net/project/changes/)
 - [Read the engineering blog](https://ze-software.net/blog/)
 - [View the release roadmap](https://ze-software.net/project/roadmap/)
 

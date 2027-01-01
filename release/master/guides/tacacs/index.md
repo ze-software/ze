@@ -13,8 +13,8 @@ TACACS+ AAA is experimental.
 | Function | Behaviour |
 |----------|-----------|
 | Authentication | PAP login followed by shell-session authorization for profile assignment (RFC 8907 sections 5 and 9). |
-| Accounting | `accounting true` enables START and STOP records for every entered command, including denied and unknown commands. |
-| Authorization | `authorization true` enables per-command authorization. ERROR tries configured backups before local fallback. With `strict-fallback true`, Ze denies authorization when all servers are unavailable. |
+| Accounting | `accounting true` enables START and STOP records for every command an operator enters, including denied and unknown commands. Commands of [Ze's own plugins](#zes-own-plugins) leave none. |
+| Authorization | `authorization true` enables authorization of each command an operator gives. ERROR tries configured backups before local fallback. With `strict-fallback true`, Ze denies authorization when all servers are unavailable. |
 
 <!-- source: internal/component/tacacs/authenticator.go -- TacacsAuthenticator.Authenticate -->
 <!-- source: internal/component/tacacs/accounting.go -- TacacsAccountant.CommandStart/Stop -->
@@ -46,6 +46,7 @@ system {
 | `tacacs.server <ip>.port` | uint16 | 49 | TCP |
 | `tacacs.server <ip>.key` | string (`ze:sensitive`) | required | Shared secret. A configuration with a server that has no key is refused |
 | `tacacs.server <ip>.source-address` | ip-address \| `auto` | required | Local source IP for outbound TACACS+ TCP to this server, or `auto` to let the kernel choose. `0.0.0.0` and `::` are refused; use `auto` instead. At `ze start`, a server without a usable source stays in the config and is never contacted |
+| `tacacs.server <ip>.network-instance` | string | `default` | Network instance whose VRF device connects to this server (`SO_BINDTODEVICE` without falling back to `default`). Determines which instance owns `source-address` |
 | `tacacs.timeout` | uint16 (1-300) | 5 | Per-server connection timeout in seconds |
 | `tacacs.authorization` | boolean | false | Enable per-command TACACS+ authorization |
 | `tacacs.strict-fallback` | boolean | false | Deny authorization when TACACS+ is unavailable instead of falling back to local RBAC |
@@ -54,6 +55,8 @@ system {
 | `tacacs-profile <N>.login-service` | leafref | none | Optional `system authorization login-service` set restricting which doors this privilege level can use |
 
 <!-- source: internal/component/tacacs/yang/ze-tacacs-conf.yang -- system.authentication.tacacs -->
+<!-- source: internal/component/tacacs/config.go -- ExtractConfig, normalizeNetworkInstance -->
+<!-- source: internal/component/tacacs/register_interface_use.go -- init -->
 
 Enabling authorization or accounting requires at least one server. A selected
 capability with no destination is refused at build, rather than silently omitted.
@@ -240,19 +243,47 @@ Usernames are width-mapped and NFC-normalized without case folding under the
 RFC 8265 UsernameCasePreserved profile. PAP passwords and other text fields use
 printable US-ASCII; invalid fields are refused without sending them.
 
-Internal plugin/RPC and shared-token API callers keep their trusted local
-identities, but use printable wire usernames of the form
-`~ze~r:<base64url identity bytes>` without padding. Human usernames beginning
+A caller that Ze admits with a shared secret, such as a REST, gRPC or gNMI client with
+the shared token, has no username of its own. The server sees
+`~ze~r:AHplOnNoYXJlZC1hcGk` for each of them, so write the server policy for these
+callers under this name. It has the form `~ze~r:<base64url identity bytes>` without
+padding. Human usernames beginning
 `~ze~` after normalization use the separate form
 `~ze~u:<base64url username bytes>` in authentication, authorization and accounting.
-Configure server policy for these wire names; a human lookalike cannot acquire
-the internal caller's identity. The wire username limit is 255 bytes, so either
+A human lookalike cannot acquire the identity of a shared-secret caller.
+The wire username limit is 255 bytes, so either
 encoded form accepts at most 186 input bytes. Longer names are refused rather
 than hashed or truncated.
 <!-- source: internal/component/tacacs/text.go -- prepareWireUsername -->
 
 <!-- source: internal/component/aaa/aaa.go -- ChainAuthenticator, ErrAuthRejected -->
 <!-- source: internal/component/tacacs/authenticator.go -- handlePass, AuthenStatusFail handling -->
+
+### Ze's own plugins
+
+Ze never asks the TACACS+ server about a command that one of its plugins gives, and
+sends no accounting record for it. No person or AI entered that command. A plugin here
+is each endpoint of the `bus` block, also an external program that you run there. Your
+server needs no rule for them.
+
+What limits a plugin instead is its `send` filter in the `bus` block: it can give only
+the commands that its `cli:` messages allow
+([Enforcement at the Bus](../plugins/index.md#enforcement-at-the-bus)). The route updates of a
+plugin are limited by the messages `bgp:update` and `bgp:refresh`, not by `cli:` messages.
+Ze judges this itself. It does so also when no TACACS+ server answers, and with
+`strict-fallback true`. For a command outside the filter, Ze logs
+`doctor-plugin-request-refused` with the plugin and the command.
+
+The plugin debug session (`ze bgp plugin cli`) is different, because a person gives its
+commands. Ze asks the server whether the user may run `plugin protocol`, and then about
+each command of the session, and sends the accounting records under the login name
+([Who may open it](../plugins/index.md#who-may-open-it-and-what-it-may-do)).
+<!-- source: internal/component/plugin/server/operator_session.go -- admitAdHocSession, identifyCommand -->
+<!-- source: internal/component/aaa/reserved.go -- IsInternalCaller -->
+<!-- source: internal/component/tacacs/authorizer.go -- tacacsAuthorizer.authorize -->
+<!-- source: internal/component/tacacs/accounting.go -- TacacsAccountant.commandStart, TacacsAccountant.commandStop -->
+<!-- source: internal/component/authz/authz.go -- authorizePluginIdentity -->
+<!-- test: internal/component/tacacs/internal_caller_test.go TestInternalCallerIsJudgedLocallyAlone, TestInternalCallerLeavesNoAccountingRecord -->
 
 ## Privilege level mapping
 
@@ -317,8 +348,8 @@ for everyone, so it passes whatever the mapping says and proves nothing.
 <!-- source: internal/component/tacacs/authorizer.go -- per-command authorization when `authorization true` -->
 
 Setting `authorization true` moves the per-command decision to the TACACS+ server
-itself: Ze sends an AUTHOR REQUEST per command, and the profiles above apply only
-as the fallback when the server is unreachable, unless `strict-fallback true`
+itself: Ze sends an AUTHOR REQUEST for each command that an operator gives, and the
+profiles above apply only as the fallback when the server is unreachable, unless `strict-fallback true`
 makes that case deny.
 
 A command typed for one [network instance](../network-instances/index.md) is the exception. For
@@ -373,8 +404,9 @@ reply arrives and adds no fields to TACACS+ packets.
 
 ## Accounting
 
-When `accounting true` is set, each command entering dispatch or the API/SSH
-streaming path emits a paired record set:
+When `accounting true` is set, each command that an operator gives, on the API/SSH
+streaming path too, emits a paired record set. A command of
+[Ze's own plugins](#zes-own-plugins) emits none.
 
 | Flag | When | Args |
 |------|------|------|
@@ -464,9 +496,13 @@ local bcrypt user accepted the credentials.
 - **Shared secrets** are sensitive data. A committed configuration holds them as
   `$9$` values, which are obfuscated, not encrypted.
   `ze config dump --strip-private` replaces secrets with `/* SECRET-DATA */`.
-- **VRF**: SSH and TACACS+ work in the default [network instance](../network-instances/index.md)
-  only. A TACACS+ server must be reachable from there. `source-address` sets the source
-  IP address only.
+- **VRF**: Both SSH listeners and TACACS+ servers support `network-instance` (default
+  `"default"`). A TACACS+ server entry with a named `network-instance` binds its
+  TCP socket to that VRF's device via `SO_BINDTODEVICE` without falling back to
+  `default`; when the VRF device is absent, that server counts as unreachable and
+  fails over to the next configured server, including servers in other network
+  instances. `source-address` is validated against that server's
+  `network-instance`.
   <!-- source: internal/component/tacacs/client.go -- TacacsClient.dialContext -->
 - **Single-connect mode** (RFC 8907 section 4.3) is tested via `tacacs-singleconnect.ci`.
 - **Operational tooling**: `ze tacacs show <config>` probes every TACACS+ server the config names from that server's configured `source-address` and reports whether it answers, with no daemon running. Runtime `ze show aaa accounting` counts the accounting records Ze refused because the accountant had already stopped. A full queue drops nothing: the command waits for space.

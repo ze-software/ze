@@ -65,7 +65,7 @@
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
 </dl>
-<h3>Description</h3><p>Ze completes a command NAME from the partial text. Write &#39;args&#39; before the<br>command name to complete an ARGUMENT of that command instead, in the form<br>&#39;system command complete args &lt;cmd&gt; [&lt;completed&gt;...] [&lt;partial&gt;]&#39;. With no partial<br>it lists every candidate. A builtin answers from the daemon&#39;s own state, a plugin<br>command from the plugin that registered it.</p>
+<h3>Description</h3><p>Ze completes a command NAME from the partial text. Write &#39;args&#39; before the<br>command name to complete an ARGUMENT or a path value of that command instead, in<br>the form &#39;system command complete args &lt;cmd&gt; [&lt;completed&gt;...] [&lt;partial&gt;]&#39;. The<br>command name can hold values typed inside the command path, written as the<br>invocation grammar writes them, or stop at a keyword that awaits a path value.<br>With no partial it lists every candidate. A builtin answers from the daemon&#39;s own<br>state, a plugin command from the plugin that registered it.</p>
 <h3>Arguments</h3>
 <table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
 <tr><td><code>partial</code></td><td>string</td><td>yes</td><td>any value of this type</td><td>Partial command text</td><td>The text typed so far: every word after complete, or after the keyword
@@ -137,7 +137,7 @@ an empty list.</td></tr>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:41 UTC</span>
+                    <span class="footer-published">Published 28 December 2026 00:22 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

@@ -269,6 +269,11 @@ its reversible <code>$9$</code> form, the form <code>ze config fmt</code> and th
 config file. A value the config file already holds in <code>$9$</code> form is answered
 with that same text. The echo goes to every subscriber, so the key one client sent
 is never shown to another.</p>
+<p>A leaf marked <code>ze:config-template</code> holds the text of a configuration, which can
+hold secrets. The answer keeps the <code>$9$</code> text in it and shows
+<code>/* SECRET-DATA */</code> in place of a password hash or a clear secret. A Set that
+sends this placeholder back is refused, with the line that holds it. No shipped
+module has such a leaf yet.</p>
 <p>Set accepts a sensitive value either in clear or in the <code>$9$</code> form a Get
 returned. A <code>$9$</code> value is decoded to the key the daemon uses, and the config
 keeps the <code>$9$</code> text exactly as written, so a value read with Get and sent
@@ -430,7 +435,7 @@ and <code>ze_gnmi_errors_total{code="Internal"}</code>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

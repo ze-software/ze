@@ -312,8 +312,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5340DBDescOptionsBits`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_test.go#L160) | unit/verify | revert, verified |
-| positive | [`TestRFC5340DBDescOptionsBits`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_test.go#L154) | unit/verify | revert, verified |
+| negative | [`TestRFC5340DBDescOptionsBits`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_test.go#L160) | unit/verify | mutant, verified |
+| positive | [`TestRFC5340DBDescOptionsBits`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_test.go#L154) | unit/verify | mutant, verified |
 
 ### [`RFC5340-4.2.2-1`](#rfc5340-4.2.2-1)
 
@@ -379,10 +379,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5340ReservedHeaderOctetZeroOnSend`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_reserved_send_test.go#L29) | unit/verify | revert, verified |
-| negative | [`TestRFC5340ReservedOctetNeverReachesDecodedHeader`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/v3/packet/rfc5340_header_test.go#L173) | unit/verify | revert, verified |
-| positive | [`TestRFC5340ReservedHeaderOctetZeroOnSend`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_reserved_send_test.go#L25) | unit/verify | revert, verified |
-| positive | [`TestRFC5340ReservedHeaderOctetIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_test.go#L373) | unit/verify | revert, verified |
+| negative | [`TestRFC5340ReservedHeaderOctetZeroOnSend`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_reserved_send_test.go#L29) | unit/verify | mutant, verified |
+| negative | [`TestRFC5340ReservedOctetNeverReachesDecodedHeader`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/v3/packet/rfc5340_header_test.go#L173) | unit/verify | mutant, verified |
+| positive | [`TestRFC5340ReservedHeaderOctetZeroOnSend`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_reserved_send_test.go#L25) | unit/verify | mutant, verified |
+| positive | [`TestRFC5340ReservedHeaderOctetIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_test.go#L373) | unit/verify | mutant, verified |
 
 ### [`RFC5340-A.4.7-1`](#rfc5340-a.4.7-1)
 
@@ -394,7 +394,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 |---|---|---|---|
 | negative | [`TestRFC5340TranslatorNeverAdvertisesLinkLocalForwarding`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_nssa_translate_test.go#L56) | unit/verify | mutant, verified |
 | negative | [`TestRFC5340ForwardingAddressIsGlobal`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_test.go#L300) | unit/verify | not verified |
-| positive | [`TestRFC5340TranslatorNeverAdvertisesLinkLocalForwarding`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_nssa_translate_test.go#L45) | unit/verify | revert, verified |
+| positive | [`TestRFC5340TranslatorNeverAdvertisesLinkLocalForwarding`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_nssa_translate_test.go#L45) | unit/verify | mutant, verified |
 | positive | [`TestRFC5340ForwardingAddressIsGlobal`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_test.go#L298) | unit/verify | not verified |
 
 ### [`RFC5340-A.4.7-2`](#rfc5340-a.4.7-2)
@@ -407,7 +407,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 |---|---|---|---|
 | negative | [`TestRFC5340TranslatorAdvertisesGlobalForwarding`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_nssa_translate_test.go#L74) | unit/verify | mutant, verified |
 | negative | [`TestRFC5340ForwardingAddressIsGlobal`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_test.go#L310) | unit/verify | not verified |
-| positive | [`TestRFC5340TranslatorAdvertisesGlobalForwarding`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_nssa_translate_test.go#L67) | unit/verify | revert, verified |
+| positive | [`TestRFC5340TranslatorAdvertisesGlobalForwarding`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_nssa_translate_test.go#L67) | unit/verify | mutant, verified |
 | positive | [`TestRFC5340ForwardingAddressIsGlobal`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_test.go#L306) | unit/verify | not verified |
 
 ### [`RFC5340-A.4.8-1`](#rfc5340-a.4.8-1)
@@ -418,11 +418,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5340NSSAForwardingAddressFromKernelInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_nssa_fa_iface_linux_test.go#L68) | unit/verify | revert, verified |
-| negative | [`TestRFC5340NSSAForwardingAddressSelectsGlobal`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_nssa_fa_select_test.go#L50) | unit/verify | revert, verified |
+| negative | [`TestRFC5340NSSAForwardingAddressFromKernelInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_nssa_fa_iface_linux_test.go#L68) | unit/verify | mutant, verified |
+| negative | [`TestRFC5340NSSAForwardingAddressSelectsGlobal`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_nssa_fa_select_test.go#L50) | unit/verify | mutant, verified |
 | negative | [`TestRFC5340NSSAPropagationNeedsGlobalForwardingAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_test.go#L345) | unit/verify | mutant, verified |
-| positive | [`TestRFC5340NSSAForwardingAddressFromKernelInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_nssa_fa_iface_linux_test.go#L78) | unit/verify | revert, verified |
-| positive | [`TestRFC5340NSSAForwardingAddressSelectsGlobal`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_nssa_fa_select_test.go#L62) | unit/verify | revert, verified |
+| positive | [`TestRFC5340NSSAForwardingAddressFromKernelInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_nssa_fa_iface_linux_test.go#L78) | unit/verify | mutant, verified |
+| positive | [`TestRFC5340NSSAForwardingAddressSelectsGlobal`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_nssa_fa_select_test.go#L62) | unit/verify | mutant, verified |
 | positive | [`TestRFC5340NSSAPropagationNeedsGlobalForwardingAddress`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_test.go#L342) | unit/verify | mutant, verified |
 
 ### [`RFC5340-C.3-1`](#rfc5340-c.3-1)
@@ -444,10 +444,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5340FloodIncrementsAgeByInfTransDelay`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_flood_age_test.go#L73) | unit/verify | revert, verified |
-| negative | [`TestRFC5340IPv6InterfaceTransmitDelay`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_test.go#L487) | unit/verify | revert, verified |
-| positive | [`TestRFC5340FloodIncrementsAgeByInfTransDelay`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_flood_age_test.go#L66) | unit/verify | revert, verified |
-| positive | [`TestRFC5340IPv6InterfaceTransmitDelay`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_test.go#L483) | unit/verify | revert, verified |
+| negative | [`TestRFC5340FloodIncrementsAgeByInfTransDelay`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_flood_age_test.go#L73) | unit/verify | mutant, verified |
+| negative | [`TestRFC5340IPv6InterfaceTransmitDelay`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_test.go#L487) | unit/verify | mutant, verified |
+| positive | [`TestRFC5340FloodIncrementsAgeByInfTransDelay`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_flood_age_test.go#L66) | unit/verify | mutant, verified |
+| positive | [`TestRFC5340IPv6InterfaceTransmitDelay`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5340_test.go#L483) | unit/verify | mutant, verified |
 
 ### [`RFC5340-C.3-3`](#rfc5340-c.3-3)
 

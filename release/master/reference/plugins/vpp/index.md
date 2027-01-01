@@ -17,13 +17,20 @@ VPP data plane lifecycle management
 
 ## Dependencies
 
-- Required: None
+- Required: [`sysctl`](../sysctl/index.md)
 - Optional: None
 
 ## Used by
 
 - Required dependency for: [`fib-vpp`](../fib-vpp/index.md)
 - Optional dependency for: [`firewall`](../firewall/index.md), [`ike`](../ike/index.md), [`interface`](../interface/index.md), [`traffic`](../traffic/index.md)
+
+## Startup ordering
+
+Order only when both plugins are selected; never auto-loads a plugin.
+
+- Start after: None
+- Starts before: [`vrrp`](../vrrp/index.md)
 
 ## Repository artifacts
 

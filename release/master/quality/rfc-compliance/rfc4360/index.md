@@ -184,8 +184,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4360ExtendedCommunitiesDoNotAlterBestPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4360_bestpath_test.go#L35) | unit/verify | revert, verified |
-| positive | [`TestRFC4360ExtendedCommunitiesDoNotAlterBestPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4360_bestpath_test.go#L31) | unit/verify | revert, verified |
+| negative | [`TestRFC4360ExtendedCommunitiesDoNotAlterBestPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4360_bestpath_test.go#L35) | unit/verify | mutant, verified |
+| positive | [`TestRFC4360ExtendedCommunitiesDoNotAlterBestPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4360_bestpath_test.go#L31) | unit/verify | mutant, verified |
 
 ### [`RFC4360-7-1`](#rfc4360-7-1)
 
@@ -211,9 +211,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4360ExtendedCommunitiesEqualOnlyOnAllEightOctets`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4360_equality_test.go#L23) | unit/verify | revert, verified |
+| negative | [`TestRFC4360ExtendedCommunitiesEqualOnlyOnAllEightOctets`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4360_equality_test.go#L23) | unit/verify | mutant, verified |
 | negative | [`TestExtendedCommunityEquality`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/community_test.go#L302) | unit/verify | not verified |
-| positive | [`TestRFC4360ExtendedCommunitiesEqualOnlyOnAllEightOctets`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4360_equality_test.go#L22) | unit/verify | revert, verified |
+| positive | [`TestRFC4360ExtendedCommunitiesEqualOnlyOnAllEightOctets`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4360_equality_test.go#L22) | unit/verify | mutant, verified |
 | positive | [`TestExtendedCommunityEquality`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/community_test.go#L300) | unit/verify | not verified |
 
 ### [`RFC4360-x-1`](#rfc4360-x-1)
@@ -225,9 +225,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestExtendedCommunitiesParseRejectsBadLength`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/community_test.go#L290) | unit/verify | not verified |
-| negative | [`TestRFC4360ExtendedCommunitiesAreWholeEightOctetQuantities`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc4360_length_test.go#L21) | unit/verify | revert, verified |
+| negative | [`TestRFC4360ExtendedCommunitiesAreWholeEightOctetQuantities`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc4360_length_test.go#L21) | unit/verify | mutant, verified |
 | positive | [`TestExtendedCommunitiesParse`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/community_test.go#L280) | unit/verify | not verified |
-| positive | [`TestRFC4360ExtendedCommunitiesAreWholeEightOctetQuantities`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc4360_length_test.go#L20) | unit/verify | revert, verified |
+| positive | [`TestRFC4360ExtendedCommunitiesAreWholeEightOctetQuantities`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc4360_length_test.go#L20) | unit/verify | mutant, verified |
 
 ### [`RFC4360-6-2`](#rfc4360-6-2)
 

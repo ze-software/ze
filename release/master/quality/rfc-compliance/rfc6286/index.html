@@ -134,6 +134,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 4 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 4 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
 <article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>18</strong><b>18 of 18 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Audit verdicts</span><strong>5</strong><b>of 4 mandatory requirements reviewed</b><p>0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -201,7 +202,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
 </tr>
 <tr><td>Audit verdicts</td>
-<td><span class="rfc-swatch rfc-warn"></span> warn</td>
+<td><span class="rfc-swatch rfc-ok"></span> ok</td>
 <td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
 </tr>
 <tr><td>Mandatory requirements (MUST level)</td>
@@ -496,17 +497,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc6286_router_id_test.go#L39" title="internal/component/bgp/reactor/rfc6286_router_id_test.go" target="_blank" rel="noopener"><code>TestRFC6286GlobalZeroRouterIDRejected</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc6286_router_id_test.go#L10" title="internal/component/bgp/reactor/rfc6286_router_id_test.go" target="_blank" rel="noopener"><code>TestRFC6286NonZeroRouterIDAccepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/config_test.go#L199" title="internal/component/bgp/reactor/config_test.go" target="_blank" rel="noopener"><code>TestParsePeerFromTreeInvalid</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc6286_default_identifier_test.go#L30" title="internal/component/bgp/reactor/rfc6286_default_identifier_test.go" target="_blank" rel="noopener"><code>TestRFC6286DefaultIdentifierSharedOnWire</code></a></td>
@@ -521,7 +522,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc6286_router_id_test.go#L35" title="internal/component/bgp/reactor/rfc6286_router_id_test.go" target="_blank" rel="noopener"><code>TestRFC6286GlobalZeroRouterIDRejected</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -541,14 +542,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc6286_unique_within_as_test.go#L24" title="internal/component/bgp/reactor/rfc6286_unique_within_as_test.go" target="_blank" rel="noopener"><code>TestRFC6286LocalIdentifierUniqueWithinItsAS</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc6286-2.2-1"><code>RFC6286-2.2-1</code></a></h3>
 <p>If the BGP Identifier field of the OPEN message is zero, or if it is the same as the BGP Identifier of the local BGP speaker and the message is from an internal peer, then the Error Subcode is set to &#34;Bad BGP Identifier&#34;. (Section 2.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/message/open_test.go::TestOpenValidateBGPIdentifier, internal/component/bgp/message/open_test.go::TestOpenValidateBGPIdentifier#2 moved. Section 2.2&#39;s zero-identifier condition is isolated by TestOpenValidateBGPIdentifier: zero from internal and external peers requires OPEN Message Error / Bad BGP Identifier with empty data, while valid boundary identifiers 1 and 0xffffffff are accepted. The current recorded clause breaks disable only zero rejection or reject every nonzero identifier and demonstrate the corresponding exact assertions. TestHandleOpenRejectsBadBGPIdentifier repeats refusal through handleOpen and asserts the error, exact transmitted NOTIFICATION and lack of OpenConfirm; its valid cases retain nil error and OpenConfirm and now close/drain the recorded connection to assert no NOTIFICATION. TestProcessOpenRejectsBadBGPIdentifier verifies exact zero refusal through the collision-winner rail. The two OPEN rails call validateOpenIdentifier and cannot bypass this condition.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Section 2.2&#39;s zero-identifier condition is isolated by TestOpenValidateBGPIdentifier: zero from internal and external peers requires OPEN Message Error / Bad BGP Identifier with empty data, while valid boundary identifiers 1 and 0xffffffff are accepted. The current recorded clause breaks disable only zero rejection or reject every nonzero identifier and demonstrate the corresponding exact assertions. TestHandleOpenRejectsBadBGPIdentifier repeats refusal through handleOpen and asserts the error, exact transmitted NOTIFICATION and lack of OpenConfirm; its valid cases retain nil error and OpenConfirm and now close/drain the recorded connection to assert no NOTIFICATION. TestProcessOpenRejectsBadBGPIdentifier verifies exact zero refusal through the collision-winner rail. The two OPEN rails call validateOpenIdentifier and cannot bypass this condition.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -578,7 +579,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc6286-2.2-2"><code>RFC6286-2.2-2</code></a></h3>
 <p>If the BGP Identifier field of the OPEN message is zero, or if it is the same as the BGP Identifier of the local BGP speaker and the message is from an internal peer, then the Error Subcode is set to &#34;Bad BGP Identifier&#34;. (Section 2.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/message/open_test.go::TestOpenValidateBGPIdentifier, internal/component/bgp/message/open_test.go::TestOpenValidateBGPIdentifier#2 moved. Section 2.2&#39;s self-identifier condition is isolated by TestOpenValidateBGPIdentifier: an internal peer presenting the local nonzero identifier requires exact error 2/3, an external peer presenting that identifier is accepted, and internal peers with localID-1 or localID+1 are accepted. Current clause-break records remove internal-self refusal or remove the internal-peer guard and expose the corresponding wrong outcomes. TestHandleOpenRejectsBadBGPIdentifier repeats both sides through handleOpen; its strengthened valid arm additionally closes/drains the captured connection and asserts no NOTIFICATION. validateOpenIdentifier judges the peer AS through the prepared proposal and isIBGPWith; the selected ASN4 reader tests cover the AS_TRANS/capability distinction. Zero-input cases separately cover the sentence&#39;s first condition and do not substitute for the nonzero self-identifier cases.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Section 2.2&#39;s self-identifier condition is isolated by TestOpenValidateBGPIdentifier: an internal peer presenting the local nonzero identifier requires exact error 2/3, an external peer presenting that identifier is accepted, and internal peers with localID-1 or localID+1 are accepted. Current clause-break records remove internal-self refusal or remove the internal-peer guard and expose the corresponding wrong outcomes. TestHandleOpenRejectsBadBGPIdentifier repeats both sides through handleOpen; its strengthened valid arm additionally closes/drains the captured connection and asserts no NOTIFICATION. validateOpenIdentifier judges the peer AS through the prepared proposal and isIBGPWith; the selected ASN4 reader tests cover the AS_TRANS/capability distinction. Zero-input cases separately cover the sentence&#39;s first condition and do not substitute for the nonzero self-identifier cases.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -608,7 +609,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc6286-2.3-1"><code>RFC6286-2.3-1</code></a></h3>
 <p>If the BGP Identifiers of the peers involved in the connection collision are identical, then the connection initiated by the BGP speaker with the larger AS number is preserved. (Section 2.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/collision_test.go::TestDetectCollisionEqualIdentifierPrefersLargerAS, internal/component/bgp/reactor/collision_test.go::TestDetectCollisionEqualIdentifierPrefersLargerAS#2 moved. Section 2.3 preserves the connection initiated by the larger-AS speaker when identifiers are identical. TestDetectCollisionEqualIdentifierPrefersLargerAS requires accept-and-close-existing when the remote AS is larger and reject-and-keep-existing when the local AS is larger, both with equal identifiers. Its negative rows use the same AS ordering but unequal identifiers and require the RFC 4271 identifier comparison in both directions. Thus blanket local or remote preference and applying the AS rule to unequal identifiers fail exact assertions. Session.detectCollision reads the frozen local proposal and judged peer AS. TestASN4DisabledSessionReadersJudgeMyAS additionally drives this consumer with AS_TRANS below the local AS and the four-octet capability ASN above it, requiring opposite collision winners, so four-octet AS support is not inferred solely from a uint32 field.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Section 2.3 preserves the connection initiated by the larger-AS speaker when identifiers are identical. TestDetectCollisionEqualIdentifierPrefersLargerAS requires accept-and-close-existing when the remote AS is larger and reject-and-keep-existing when the local AS is larger, both with equal identifiers. Its negative rows use the same AS ordering but unequal identifiers and require the RFC 4271 identifier comparison in both directions. Thus blanket local or remote preference and applying the AS rule to unequal identifiers fail exact assertions. Session.detectCollision reads the frozen local proposal and judged peer AS. TestASN4DisabledSessionReadersJudgeMyAS additionally drives this consumer with AS_TRANS below the local AS and the four-octet capability ASN above it, requiring opposite collision winners, so four-octet AS support is not inferred solely from a uint32 field.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -796,7 +797,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

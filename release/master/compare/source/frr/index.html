@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>FRR and Ze: a source comparison - Ze</title>
+        <meta name="description" content="Ze documentation: research/frr-source-comparison.md" />
+        <meta property="og:title" content="FRR and Ze: a source comparison - Ze" />
+        <meta property="og:description" content="Ze documentation: research/frr-source-comparison.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="FRR and Ze: a source comparison - Ze" />
+        <meta name="twitter:description" content="Ze documentation: research/frr-source-comparison.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/compare/source/frr/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/compare/source/frr/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" tabindex="-1">
+            <section class="md-content reveal cat-routing">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Compare</span>
+    <h1 id="frr-and-ze-a-source-comparison">FRR and Ze: a source comparison</h1>
+    <p>Reviewed 28 December 2026 by Claude Opus 5.6, an AI model, against FRR 10.7.1 (release tag frr-10.7.1) and Ze 171c10d1f0. It read source and ran neither.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#how-to-read-this-document">How to read this document</a></li>
+<li><a href="#summary">Summary</a></li>
+<li><a href="#process-model">Process model</a>
+<ol>
+<li><a href="#what-it-means-for-you">What it means for you</a></li>
+</ol></li>
+<li><a href="#bgp-engine-and-attribute-storage">BGP engine and attribute storage</a>
+<ol>
+<li><a href="#what-it-means-for-you_1">What it means for you</a></li>
+</ol></li>
+<li><a href="#update-generation">Update generation</a>
+<ol>
+<li><a href="#what-it-means-for-you_2">What it means for you</a></li>
+</ol></li>
+<li><a href="#policy">Policy</a>
+<ol>
+<li><a href="#what-it-means-for-you_3">What it means for you</a></li>
+</ol></li>
+<li><a href="#configuration-and-commit">Configuration and commit</a>
+<ol>
+<li><a href="#what-it-means-for-you_4">What it means for you</a></li>
+</ol></li>
+<li><a href="#extension">Extension</a>
+<ol>
+<li><a href="#what-it-means-for-you_5">What it means for you</a></li>
+</ol></li>
+<li><a href="#igps">IGPs</a>
+<ol>
+<li><a href="#what-it-means-for-you_6">What it means for you</a></li>
+</ol></li>
+<li><a href="#forwarding">Forwarding</a>
+<ol>
+<li><a href="#what-it-means-for-you_7">What it means for you</a></li>
+</ol></li>
+<li><a href="#tests">Tests</a>
+<ol>
+<li><a href="#what-it-means-for-you_8">What it means for you</a></li>
+</ol></li>
+<li><a href="#which-choice-helps-where">Which choice helps where</a></li>
+<li><a href="#limits-of-this-review">Limits of this review</a></li>
+</ol></details></nav><div class="doc-body">
+<h2 id="how-to-read-this-document">How to read this document</h2>
+<p>FRR and Ze both turn a Linux machine into a router. They are built in different ways. This document describes those
+differences and what each one means for the person who runs the router.</p>
+<ul>
+<li>FRR is a suite of C daemons. It was packaged as version 2.0 in January 2017, as a fork of Quagga (FRR
+<code>debian/changelog:339-343</code>).</li>
+<li>Ze is one Go program. Its first commit (<code>ea3969d578</code>) dates from 19 December 2025. It is pre-release software, so
+nothing here is evidence from production.</li>
+</ul>
+<p>Paths marked FRR are relative to the FRR source tree. Paths marked Ze are relative to this repository. A path without
+a line number covers the whole file or directory. Statements about speed are absent on purpose, because nothing was
+measured.</p>
+<p>The <a href="https://github.com/ze-software/ze/blob/main/docs/comparison.md" target="_blank" rel="noopener">feature comparison</a> lists what each product supports. Older notes on FRR internals are in the
+<a href="https://github.com/ze-software/ze/blob/main/docs/research/isis-frr-reference.md" target="_blank" rel="noopener">IS-IS reference</a>, the <a href="https://github.com/ze-software/ze/blob/main/docs/research/ospf-implementation-guide.md" target="_blank" rel="noopener">OSPF guide</a> and the <a href="https://github.com/ze-software/ze/blob/main/docs/research/bgp-implementations-analysis.md" target="_blank" rel="noopener">BGP
+analysis</a>. They read earlier releases, so check a detail against the release you run.</p>
+<h2 id="summary">Summary</h2>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>FRR 10.7.1</th>
+<th>Ze</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Processes</td>
+<td>One daemon for each protocol, plus zebra and a supervisor</td>
+<td>One daemon, with optional plugin processes</td>
+</tr>
+<tr>
+<td>Concurrency</td>
+<td>One event loop in each daemon, with a few helper threads</td>
+<td>Many goroutines, including several for each BGP peer</td>
+</tr>
+<tr>
+<td>BGP attributes</td>
+<td>One shared record for a whole attribute set</td>
+<td>One pool for each attribute type</td>
+</tr>
+<tr>
+<td>Update generation</td>
+<td>Update groups with a shared packet queue</td>
+<td>Received bytes reused, with one worker for each destination</td>
+</tr>
+<tr>
+<td>Policy</td>
+<td>Route maps and lists</td>
+<td>Ordered chains of typed filters</td>
+</tr>
+<tr>
+<td>Configuration</td>
+<td>Commands that act at once, with transactions in some paths</td>
+<td>A candidate that is verified and committed as one unit</td>
+</tr>
+<tr>
+<td>Extension</td>
+<td>C modules, Lua, gRPC and an OSPF API</td>
+<td>Compiled Go plugins or external programs</td>
+</tr>
+<tr>
+<td>Forwarding</td>
+<td>Zebra with dataplane providers, and FPM</td>
+<td>A shared route table with kernel and VPP writers</td>
+</tr>
+<tr>
+<td>Platforms</td>
+<td>Linux and the BSDs</td>
+<td>Linux for forwarding</td>
+</tr>
+</tbody>
+</table>
+<h2 id="process-model">Process model</h2>
+<p><strong>FRR.</strong> Each protocol has its own daemon. The default list has separate entries for <code>bgpd</code>, <code>ospfd</code>, <code>ospf6d</code>,
+<code>isisd</code>, <code>ldpd</code> and others, all off until you turn them on. <code>watchfrr</code>, <code>zebra</code> and <code>staticd</code> always start (FRR
+<code>tools/etc/frr/daemons:16-30</code>). <!-- doc-links: ignore (FRR upstream repository path) --> <code>watchfrr</code> restarts a daemon that stops (FRR <code>watchfrr/watchfrr.c:3</code>).</p>
+<p>Inside a daemon, one event loop runs most of the work. The developer guide describes the event system and the helper
+threads that some daemons add (FRR <code>doc/developer/process-architecture.rst</code>). The helpers have narrow jobs:</p>
+<ul>
+<li><code>bgpd</code> has one thread for socket I/O and one for keepalives (FRR <code>bgpd/bgpd.c:9319-9334</code>).</li>
+<li><code>zebra</code> has one thread for each client daemon (FRR <code>zebra/zserv.c:836-851</code>) and one for the dataplane (FRR
+<code>zebra/zebra_dplane.c:8500-8507</code>).</li>
+</ul>
+<p><strong>Ze.</strong> It is one binary. Protocols are plugins that are compiled in and selected by build tags, for example OSPF (Ze
+<code>internal/component/plugin/all/all_ze_ospf.go</code>). By default they run inside the daemon.</p>
+<p>Some plugins can also run in their own process with the <code>process separate</code> setting. Others refuse it, because they
+need state that only the daemon holds. The <code>RunsInProcessOnly</code> field marks them (Ze
+<code>docs/architecture/plugin/plugin-system.md:184</code>).</p>
+<p>Work is spread over goroutines. A BGP peer has a read loop, a delivery worker (Ze
+<code>internal/component/bgp/reactor/peer_run.go:807</code>) and a forwarding worker for its outgoing updates (Ze
+<code>internal/component/bgp/reactor/forward_pool.go:10-16</code>).</p>
+<p>A panic in a BGP session task is caught at the edge of that task. The session closes and reconnects (Ze
+<code>internal/component/bgp/reactor/panic_guard.go</code>). A plugin that fails can be started again, up to 5 times in 60
+seconds (Ze <code>internal/component/plugin/process/manager.go:33-38</code>).</p>
+<h3 id="what-it-means-for-you">What it means for you</h3>
+<ul>
+<li><strong>Fault separation.</strong> In FRR the operating system separates protocols, so an <code>ospfd</code> crash leaves <code>bgpd</code> running. In
+Ze the separation inside the daemon is done by the program, and only a plugin in its own process has the stronger
+kind.</li>
+<li><strong>Restarting one protocol.</strong> In FRR you can restart one daemon. The integrated configuration must then be loaded
+again with <code>vtysh -b</code> (FRR <code>doc/user/vtysh.rst:211-213</code>).</li>
+<li><strong>Processor use.</strong> FRR keeps best path and policy on the main thread of <code>bgpd</code>, which makes the order of events
+simple to follow. Ze spreads peers over cores, and needs locks and ordering rules between them.</li>
+<li><strong>Operations.</strong> Ze has one process, one log and one configuration to manage. FRR has several processes, and you run
+only those you need.</li>
+</ul>
+<h2 id="bgp-engine-and-attribute-storage">BGP engine and attribute storage</h2>
+<p><strong>FRR.</strong> <code>struct attr</code> holds all the attributes of a route (FRR <code>bgpd/bgp_attr.h:177</code>). <code>bgp_attr_intern</code> stores one
+copy of each distinct set in a hash table and counts the references (FRR <code>bgpd/bgp_attr.c:1316</code>,
+<code>bgpd/bgp_attr.c:1182-1186</code>). Parts such as the AS path and the communities have their own shared copies.</p>
+<p>Routes that need a new best path go into a work queue on the main thread (FRR <code>bgpd/bgp_route.c:5125-5131</code>). The queue
+has several priority levels and gives way to other work when many peers wait (FRR <code>bgpd/bgp_route.c:4905</code>).</p>
+<p>Two stores are kept apart from the main table: what a neighbor sent, and what was sent to a neighbor (FRR
+<code>bgpd/bgp_advertise.h:57</code>, <code>bgpd/bgp_advertise.h:87</code>).</p>
+<p><strong>Ze.</strong> It keeps attributes in the byte form that BGP uses on the wire. There are 13 pools, one for each attribute
+type and one for the attributes without their own pool (Ze <code>internal/component/bgp/plugins/rib/pool/attributes.go:61-75</code>). Two routes
+that differ only in their MED share every other value.</p>
+<p>A route entry does not repeat 13 references. It points to a shared bundle that groups 12 of them, and holds the AS
+path on its own (Ze <code>internal/component/bgp/plugins/rib/storage/routeentry.go:110-117</code>).</p>
+<p>Pools with many different values are split into 16 parts to reduce lock waits. Pools with few values have one (Ze
+<code>internal/component/bgp/plugins/rib/pool/attributes.go:52-59</code>).</p>
+<p>The route table is a BGP plugin, not part of the session code. It has separate storage for prefixes, for prefixes with
+several paths, and for families whose keys are not prefixes, such as FlowSpec (Ze
+<code>internal/component/bgp/plugins/rib/storage/familyrib.go:44-54</code>).</p>
+<h3 id="what-it-means-for-you_1">What it means for you</h3>
+<ul>
+<li><strong>Tables where many routes share a whole attribute set.</strong> FRR stores the set once and a route needs one pointer.
+This is compact, and comparing two sets is a pointer comparison.</li>
+<li><strong>Tables where one attribute varies.</strong> Ze shares the parts that stay the same. The cost is more pools and more
+bookkeeping for each new combination.</li>
+</ul>
+<h2 id="update-generation">Update generation</h2>
+<p><strong>FRR.</strong> It puts neighbors with the same outbound settings into an update group. The grouping looks at flags, address
+family options and capabilities (FRR <code>bgpd/bgp_updgrp.h:39-66</code>). A group has subgroups for neighbors that are at the
+same point in the table (FRR <code>bgpd/bgp_updgrp.h:109-124</code>).</p>
+<p>FRR formats a packet once for a subgroup and puts it on a shared queue. It copies the packet for each neighbor and
+adjusts fields such as the next hop (FRR <code>bgpd/bgp_updgrp_packet.c:334</code>).</p>
+<p>A new subgroup waits between 1 and 10 seconds before it sends, so that more neighbors can join. The delay grows with
+the number of neighbors (FRR <code>bgpd/bgp_updgrp.h:17-37</code>).</p>
+<p><strong>Ze.</strong> It tries to send the bytes it received. A route that needs no change can go from one neighbor to another
+without being built again. When a change is needed, Ze copies and edits the message (Ze
+<code>internal/component/bgp/reactor/forward_pool.go:1-2</code>).</p>
+<p>Neighbors with the same encoding settings share a built message. Grouping is on by default and can be turned off (Ze
+<code>internal/component/bgp/reactor/update_group.go:17-27</code>, Ze <code>internal/component/config/environment.go:94</code>). The
+forwarding path groups again with finer keys at the moment it sends (Ze
+<code>internal/component/bgp/reactor/update_group.go:41-44</code>).</p>
+<p>Each destination has a worker with a bounded queue. When the queue is full, the messages go to a shared overflow pool.
+As the shared buffers fill, Ze first refuses extra buffers, then may close the worst session (Ze
+<code>internal/component/bgp/reactor/forward_pool_congestion.go:22-31</code>).</p>
+<h3 id="what-it-means-for-you_2">What it means for you</h3>
+<ul>
+<li><strong>Many neighbors with one policy.</strong> FRR's groups fit this case well: one table walk and one packet serve the whole
+group. Ze also shares the built message, and still queues it for each neighbor.</li>
+<li><strong>Route servers and transit with few changes.</strong> Ze's reuse of received bytes fits this case. It helps less when
+policy edits every route.</li>
+<li><strong>Slow neighbors.</strong> In Ze a slow neighbor fills its own queue first, then the shared overflow pool. In FRR it shares
+a packet queue with the rest of its subgroup.</li>
+<li><strong>First advertisement.</strong> FRR trades a short delay for better grouping. The constants are in the source, with a
+warning about their effect on convergence.</li>
+</ul>
+<h2 id="policy">Policy</h2>
+<p><strong>FRR.</strong> BGP policy uses route maps, prefix lists and filter lists. Each neighbor can have one of each, in each
+direction (FRR <code>doc/user/bgp.rst:2439-2443</code>). A route map can call another map, continue at a later entry, or jump
+(FRR <code>doc/user/routemap.rst:387-411</code>).
+Route maps also serve redistribution, and a <code>table-map</code> filters what BGP hands to zebra (FRR <code>doc/user/bgp.rst:1674</code>).</p>
+<p>With the traditional defaults, an EBGP session needs a policy in each direction before it exchanges routes. The
+datacenter defaults turn that off (FRR <code>doc/user/bgp.rst:504-512</code>).</p>
+<p>A build with scripting enabled adds a <code>match script</code> command that runs a Lua function (FRR
+<code>bgpd/bgp_routemap.c:5685-5690</code>, FRR <code>doc/user/scripting.rst:30</code>).</p>
+<p><strong>Ze.</strong> Policy is an ordered chain of named filters. Each filter has a type and answers pass, reject, withdraw or
+accept, with the fields it changes. The chain applies the changes in order and ends with a final action (Ze
+<code>internal/component/bgp/policychain/chain.go:43-60</code>).</p>
+<p>A filter declares the fields it may change. If it fails, sets another field or panics, its <code>on-error</code> setting decides
+what happens to the route (Ze <code>internal/component/bgp/policychain/chain.go:5-13</code>).</p>
+<p>A filter in the chain can also be an external plugin. Ze sends it the fields it declared and merges its answer with
+the others (Ze <code>internal/component/bgp/policychain/chain.go:14-16</code>).</p>
+<p>EBGP sessions without a policy exchange no routes. Ze reports this when it checks the configuration and when the
+session starts (Ze <code>internal/component/bgp/reactor/rfc8212_warning.go:19-41</code>).</p>
+<h3 id="what-it-means-for-you_3">What it means for you</h3>
+<ul>
+<li><strong>One language or several types.</strong> A route map is general, and its order numbers let you insert an entry. A Ze chain
+is a list of small filters that you can name and reuse between neighbors.</li>
+<li><strong>Custom logic.</strong> Lua runs inside <code>bgpd</code>, close to the route. An external Ze filter can use any language and has the
+cost of a message to another process.</li>
+<li><strong>Datacenter use.</strong> FRR's profile gives short configurations for trusted fabrics. Ze asks for an explicit policy on
+every EBGP session.</li>
+</ul>
+<h2 id="configuration-and-commit">Configuration and commit</h2>
+<p><strong>FRR.</strong> The usual tool is <code>vtysh</code>, which sends each command to the daemons that know it. Commands take effect as you
+type them. One <code>frr.conf</code> file holds the configuration of all daemons, and <code>vtysh</code> writes it (FRR
+<code>doc/user/vtysh.rst:200-228</code>).</p>
+<p>To apply a whole file, <code>frr-reload.py</code> compares it with the running configuration and issues the commands that make up
+the difference. A test mode prints them first (FRR <code>doc/user/frr-reload.rst:7-25</code>).</p>
+<p>FRR also has transactions, in two places:</p>
+<ul>
+<li>A daemon started with the transactional command line has a private candidate, <code>commit</code>, and <code>commit confirmed</code> with
+a limit of 1 to 60 minutes (FRR <code>lib/northbound_cli.c:843-862</code>). This covers the parts of a daemon that use the YANG
+layer.</li>
+<li><code>mgmtd</code> holds candidate and running configuration for the daemons that connect to it, and can roll back one of the
+last commits (FRR <code>mgmtd/mgmt_vty.c:525-541</code>). In 10.7.1 these are <code>zebra</code>, <code>staticd</code>, <code>ripd</code> and <code>ripngd</code>.</li>
+</ul>
+<p><code>bgpd</code> loads YANG models for filters, interfaces, route maps and VRFs, and none for the BGP instance itself (FRR
+<code>bgpd/bgp_main.c:398-404</code>). Neighbor configuration therefore uses the direct commands.</p>
+<p><strong>Ze.</strong> All configuration has a YANG model. You edit a candidate and commit it. The daemon asks each plugin that owns
+a changed part to verify it, then to apply it. If one plugin fails to apply, those that already applied undo their work (Ze
+<code>docs/architecture/config/transaction-protocol.md:21-28</code>).</p>
+<p><code>commit confirmed</code> takes 1 to 3600 seconds. The daemon owns the timer, so it survives a lost SSH connection (Ze
+<code>docs/guide/config-editor.md:169</code>, Ze <code>internal/component/config/confirm/confirm.go:4-9</code>).</p>
+<p>Earlier versions stay in a store and <code>rollback &lt;N&gt;</code> restores one (Ze <code>docs/guide/config-editor.md:175</code>, Ze
+<code>internal/component/config/storage/rollback_config.go</code>).</p>
+<h3 id="what-it-means-for-you_4">What it means for you</h3>
+<ul>
+<li><strong>Small live changes.</strong> FRR's direct commands are quick and familiar. A change made of several commands passes
+through the states in between.</li>
+<li><strong>Large changes.</strong> Ze checks and applies the set together. In FRR, <code>frr-reload.py</code> gives a preview and a computed
+difference, and the commands still run one by one.</li>
+<li><strong>Remote work.</strong> Ze's confirmed commit covers the whole configuration. In FRR the equivalent depends on the daemon
+and how it was started.</li>
+<li><strong>Automation.</strong> FRR offers a text file with a reload script, and gRPC for the parts with a YANG model. Ze has a YANG
+model for all of its configuration.</li>
+</ul>
+<h2 id="extension">Extension</h2>
+<p><strong>FRR:</strong></p>
+<ul>
+<li><strong>Modules.</strong> A daemon loads shared libraries at startup with <code>-M</code> (FRR <code>doc/user/basic.rst:850-870</code>). SNMP, BMP and
+RPKI for BGP are built this way (FRR <code>bgpd/bgp_bmp.c:3720</code>, FRR <code>bgpd/bgp_rpki.c:2794</code>).</li>
+<li><strong>Hooks.</strong> Modules attach to named points in the daemon code (FRR <code>lib/hook.h:54-79</code>).</li>
+<li><strong>gRPC.</strong> An optional module offers the YANG data of a daemon (FRR <code>lib/northbound_grpc.cpp:1137</code>).</li>
+<li><strong>OSPF API.</strong> A separate program can add opaque LSAs through <code>ospfd</code> (FRR <code>ospfclient</code>).</li>
+</ul>
+<p><strong>Ze:</strong></p>
+<ul>
+<li><strong>One contract.</strong> A plugin declares its configuration, commands and events, then follows a five-step startup. The
+same Go SDK serves plugins inside the daemon and outside it (Ze <code>pkg/plugin/sdk/sdk.go:10-17</code>).</li>
+<li><strong>Any language.</strong> An external plugin exchanges messages over TLS. A Python example without the SDK is included (Ze
+<code>docs/plugin-development/README.md:224</code>).</li>
+<li><strong>Fast path inside.</strong> A compiled plugin can use direct calls once it is ready (Ze <code>pkg/plugin/rpc/bridge.go:52</code>).</li>
+</ul>
+<h3 id="what-it-means-for-you_5">What it means for you</h3>
+<ul>
+<li><strong>Depth or distance.</strong> An FRR module is C code in the daemon and can reach internal structures directly. An external
+Ze plugin has its own process and can do what the protocol offers.</li>
+</ul>
+<h2 id="igps">IGPs</h2>
+<p><strong>FRR.</strong> It has <code>isisd</code>, <code>ospfd</code> and <code>ospf6d</code>. OSPFv2 and OSPFv3 are separate programs with separate code.</p>
+<p>The SPF start is delayed by timers so that one event causes one run. OSPF has an initial delay, a hold time and a
+maximum (FRR <code>doc/user/ospfd.rst:163</code>). IS-IS can use the backoff timer of the IETF (FRR
+<code>isisd/isis_spf.c:2006-2015</code>).</p>
+<p>IS-IS computes LFA, remote LFA and TI-LFA backups. When a link or neighbor goes down, <code>isisd</code> moves the routes to the
+stored backup before the new SPF run (FRR <code>isisd/isis_circuit.c:608-627</code>, FRR <code>isisd/isis_route.c:821</code>). OSPFv2 has
+TI-LFA (FRR <code>ospfd/ospf_vty.c:2597</code>).</p>
+<p><strong>Ze.</strong> OSPFv2 and OSPFv3 share one engine with a part for each address family (Ze <code>internal/plugins/ospf/README.md</code>).
+IS-IS is a separate plugin (Ze <code>internal/plugins/isis/README.md</code>).</p>
+<p>OSPF uses an initial delay of 50 ms, a hold time and a maximum, all of which you can set (Ze
+<code>internal/plugins/ospf/yang/ze-ospf-conf.yang:651-680</code>). IS-IS groups changes in a window of 200 ms by default (Ze
+<code>internal/plugins/isis/spf/computer.go:32-36</code>).</p>
+<p>OSPF computes LFA and TI-LFA backups and hands them on with the route. The VPP writer programs them. The Linux writer
+keeps them in Ze and warns that the kernel does not hold them (Ze <code>internal/plugins/fib/vpp/backend.go:140-152</code>, Ze
+<code>internal/plugins/fib/kernel/backup_report.go:6-14</code>). IS-IS computes no backup.</p>
+<h3 id="what-it-means-for-you_6">What it means for you</h3>
+<ul>
+<li><strong>IS-IS with fast reroute.</strong> FRR covers three kinds and Ze covers none.</li>
+<li><strong>Fast reroute on Linux.</strong> Neither product keeps a standby next hop in the kernel (FRR <code>doc/user/about.rst:172</code>).
+FRR's IS-IS changes the routes itself after it sees the failure.</li>
+<li><strong>OSPF for both IP versions.</strong> Ze's shared engine gives both versions much of the same behavior. FRR's two daemons
+can be run, restarted and debugged one at a time.</li>
+</ul>
+<h2 id="forwarding">Forwarding</h2>
+<p><strong>FRR.</strong> Protocol daemons send routes to <code>zebra</code>, which picks one source for each prefix and sends the result to the
+dataplane thread. That thread calls a list of providers. The kernel is one of them (FRR
+<code>zebra/zebra_dplane.c:7902-7908</code>).</p>
+<p>Other providers can be added through the same call (FRR <code>zebra/zebra_dplane.c:6901</code>). The FPM module sends the
+forwarding table to another program over a socket (FRR <code>zebra/dplane_fpm_nl.c:1847</code>). A DPDK provider is also in the
+tree (FRR <code>zebra/dpdk/zebra_dplane_dpdk.c:610</code>).</p>
+<p>FRR documents support for Linux, OpenBSD, FreeBSD and NetBSD, with a table of the differences (FRR
+<code>doc/user/about.rst:161-186</code>).</p>
+<p><strong>Ze.</strong> Protocols place routes in one table in the daemon, which chooses between them. The system RIB plugin then
+resolves next hops and publishes the result (Ze <code>internal/component/sysrib/sysrib.go:5-7</code>). It can run in the daemon
+or in its own process (Ze <code>internal/component/sysrib/route_view_client.go:59-66</code>).</p>
+<p>Writers subscribe to that result. There is one for the Linux kernel, one for VPP, a dummy that programs nothing, and a
+P4Runtime stub (Ze <code>internal/plugins/fib/README.md</code>).</p>
+<p>The kernel writer marks its routes with protocol number 250. After a crash it can find its own routes and remove the
+old ones (Ze <code>internal/plugins/fib/kernel/backend_linux.go:7-9</code>).</p>
+<h3 id="what-it-means-for-you_7">What it means for you</h3>
+<ul>
+<li><strong>Switch hardware.</strong> FPM gives FRR a known way to feed a separate forwarding program. Ze has no writer for FPM among
+those listed above.</li>
+<li><strong>VPP.</strong> Ze has a VPP writer in its tree. FRR's tree has no VPP provider, so that link needs a separate component.</li>
+<li><strong>BSD.</strong> FRR runs there, with fewer features. Ze's kernel writer is for Linux.</li>
+<li><strong>Restart of the routing software.</strong> Both can leave routes in the kernel and remove stale ones later. FRR does this
+with the <code>-K</code> and <code>-r</code> options of <code>zebra</code> (FRR <code>doc/user/zebra.rst:25-43</code>).</li>
+</ul>
+<h2 id="tests">Tests</h2>
+<p><strong>FRR.</strong> The main suite is Topotests: about 500 directories that start several FRR routers in network namespaces and
+check their state (FRR <code>tests/topotests</code>, FRR <code>doc/developer/topotests.rst</code>). More than half are about BGP. ExaBGP
+acts as the other speaker in some BGP tests (FRR <code>tests/topotests/lib/topogen.py:83</code>).</p>
+<p>Unit tests cover the library and several daemons (FRR <code>tests</code>), with a fuzz test for IS-IS TLVs (FRR
+<code>tests/isisd/test_fuzz_isis_tlv.c</code>). The fuzzing guide describes libFuzzer and AFL targets on a separate branch (FRR
+<code>doc/developer/fuzzing.rst:22-45</code>).</p>
+<p><strong>Ze.</strong> It has about 4,600 functional test files. Each one describes a configuration, the input and the expected
+result (Ze <code>test</code>, Ze <code>docs/architecture/testing/ci-format.md</code>). Fuzz targets sit beside the code they test.</p>
+<p>A second suite runs Ze against other products in containers. It has more than 300 scenarios. Most use FRR, and others
+use BIRD, GoBGP or freeRtr (Ze <code>test/interop/scenarios</code>). Ze also has a fault injection tool for BGP (Ze
+<code>internal/chaos/README.md</code>).</p>
+<h3 id="what-it-means-for-you_8">What it means for you</h3>
+<ul>
+<li><strong>Topologies.</strong> FRR's suite covers many networks of several routers, all in one framework.</li>
+<li><strong>Other products.</strong> Ze's suite shows how it works with FRR and others. FRR's own tree mostly tests FRR with FRR.</li>
+</ul>
+<h2 id="which-choice-helps-where">Which choice helps where</h2>
+<table>
+<thead>
+<tr>
+<th>Your need</th>
+<th>Design that helps</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Separate failure and restart for each protocol</td>
+<td>FRR's daemon for each protocol</td>
+</tr>
+<tr>
+<td>One process and one configuration to manage</td>
+<td>Ze's single daemon</td>
+</tr>
+<tr>
+<td>A large group of neighbors with the same policy</td>
+<td>FRR's update groups</td>
+</tr>
+<tr>
+<td>Passing routes on with few changes</td>
+<td>Ze's reuse of received bytes</td>
+</tr>
+<tr>
+<td>A checked commit over the whole configuration</td>
+<td>Ze's transactions</td>
+</tr>
+<tr>
+<td>Native code in the daemon, or Lua</td>
+<td>FRR's modules and scripts</td>
+</tr>
+<tr>
+<td>Extension in another language, in its own process</td>
+<td>Ze's external plugins</td>
+</tr>
+<tr>
+<td>IS-IS fast reroute, BSD, or an FPM feed</td>
+<td>FRR</td>
+</tr>
+<tr>
+<td>VPP as the dataplane from the same project</td>
+<td>Ze</td>
+</tr>
+</tbody>
+</table>
+<h2 id="limits-of-this-review">Limits of this review</h2>
+<ul>
+<li>The FRR copy was a release archive without its Git history. The version is known from the tag, and no commit is
+given.</li>
+<li>Ze changes every day. The line numbers match the commit at the top.</li>
+<li>Optional parts of FRR depend on how the package was built. Check your package before you rely on Lua, gRPC, FPM or
+DPDK.</li>
+</ul>
+</div>
+</div>
+            </section>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

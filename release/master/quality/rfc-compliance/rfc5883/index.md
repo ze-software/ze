@@ -176,9 +176,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RA-B
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5883ClientMultiHopEchoProfileRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/enabled_test.go#L228) | unit/verify | revert, verified |
+| negative | [`TestRFC5883ClientMultiHopEchoProfileRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/enabled_test.go#L228) | unit/verify | mutant, verified |
 | negative | [`TestRFC5883MultiHopEchoRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5883_test.go#L94) | unit/verify | not verified |
-| positive | [`TestRFC5883ClientSingleHopEchoProfileAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/enabled_test.go#L243) | unit/verify | revert, verified |
+| positive | [`TestRFC5883ClientSingleHopEchoProfileAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/enabled_test.go#L243) | unit/verify | mutant, verified |
 | positive | [`TestRFC5883SingleHopEchoAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5883_test.go#L108) | unit/verify | not verified |
 
 ### [`RFC5883-4.1-1`](#rfc5883-4.1-1)
@@ -189,8 +189,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5883MultihopSessionsNeedDistinctEndpoint`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5883_multihop_pair_test.go#L36) | unit/verify | revert, verified |
-| positive | [`TestRFC5883MultihopSessionsNeedDistinctEndpoint`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5883_multihop_pair_test.go#L35) | unit/verify | revert, verified |
+| negative | [`TestRFC5883MultihopSessionsNeedDistinctEndpoint`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5883_multihop_pair_test.go#L36) | unit/verify | mutant, verified |
+| positive | [`TestRFC5883MultihopSessionsNeedDistinctEndpoint`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5883_multihop_pair_test.go#L35) | unit/verify | mutant, verified |
 
 ### [`RFC5883-4.3-1`](#rfc5883-4.3-1)
 
@@ -222,8 +222,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5883SingleHopControlNeverAddressesPort4784`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5881_wire_port_linux_test.go#L230) | unit/verify | revert, verified |
-| positive | [`TestRFC5883MultiHopControlSentToPort4784OnTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5881_wire_port_linux_test.go#L213) | unit/verify | revert, verified |
+| negative | [`TestRFC5883SingleHopControlNeverAddressesPort4784`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5881_wire_port_linux_test.go#L230) | unit/verify | mutant, verified |
+| positive | [`TestRFC5883MultiHopControlSentToPort4784OnTheWire`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5881_wire_port_linux_test.go#L213) | unit/verify | mutant, verified |
 
 ### [`RFC5883-x-1`](#rfc5883-x-1)
 

@@ -17,7 +17,7 @@ Route Information Base storage
 
 ## Dependencies
 
-- Required: None
+- Required: [`policy`](../policy/index.md)
 - Optional: [`connected`](../connected/index.md)
 
 ## Used by
@@ -30,7 +30,7 @@ Route Information Base storage
 Order only when both plugins are selected; never auto-loads a plugin.
 
 - Start after: None
-- Starts before: [`fib-kernel`](../fib-kernel/index.md), [`rib`](../rib/index.md)
+- Starts before: [`fib-kernel`](../fib-kernel/index.md), [`fib-vpp`](../fib-vpp/index.md), [`rib`](../rib/index.md)
 
 ## Repository artifacts
 

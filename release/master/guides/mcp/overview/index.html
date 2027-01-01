@@ -453,8 +453,10 @@ response-signing keys or algorithms.</p>
 <p>Ze compares fixed-length SHA-256 digests with <code>subtle.ConstantTimeCompare</code>
 in both secret modes. It reads the entire secret list even after a match.</p>
 <h3 id="configuration-reload">Configuration reload</h3>
-<p>MCP listen addresses and the <code>enabled</code> leaf apply live on a configuration
-reload. Authentication, OAuth discovery settings and TLS material remain fixed
+<p>MCP listen addresses, <code>allow-from</code>, <code>deny-from</code> and the <code>enabled</code> leaf apply
+live on a configuration reload. One address does not: the server entry that
+<code>oauth source-listener</code> names, because the running handler keeps the source
+address it took from that entry. Authentication, OAuth discovery settings and TLS material remain fixed
 when the listener starts: a reload that changes them, even a secret rotation
 within the same auth mode, is rejected with a restart-required error before
 listener migration.</p>
@@ -1160,7 +1162,7 @@ tests version rejection (<code>-32022</code>). <code>probe-header MCP-Protocol-V
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

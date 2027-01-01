@@ -71,6 +71,11 @@
 <tr><td><code>artifact</code></td><td>string</td><td>yes</td><td>any value of this type</td><td>Artifact.</td><td>Artifact for this private operation; ownership comes only from authentication.</td></tr>
 <tr><td><code>name</code></td><td>string</td><td>yes</td><td>any value of this type</td><td>Name.</td><td>Name for this private operation; ownership comes only from authentication.</td></tr>
 </tbody></table>
+<h3>Failures</h3>
+<table class="cmd-failures"><thead><tr><th>Error</th><th>Why</th><th>Fix</th></tr></thead><tbody>
+<tr><td>discarding all your changes takes away the entry &lt;entry&gt;, in which &lt;user&gt; changed settings, so nothing was discarded</td><td>The change is not saved, or the change file of that user cannot be read. This command cannot ask you. The refusal lists the changes that would be lost, and one command for each file that holds them. Run its commands in their order, and then the same discard again. Nobody is told what they remove.</td><td><code>ze request config artifact key delete artifact &lt;artifact&gt; key file/active/&lt;name&gt;.change.&lt;user&gt;</code></td></tr>
+<tr><td>discarding all your changes takes away the entry &lt;entry&gt;, in which &lt;user&gt; changed settings, so nothing was discarded</td><td>The change is in the saved draft, which holds the saved settings of every user. This command cannot ask you. The refusal lists the changes that would be lost, and one command for each file that holds them. Run its commands in their order, and then the same discard again. Nobody is told what they remove.</td><td><code>ze request config artifact key delete artifact &lt;artifact&gt; key file/active/&lt;name&gt;.draft</code></td></tr>
+</tbody></table>
 </details>
 <article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
 <article class="cmd-detail-card cmd-vendor-detail"><h2>Juniper Junos MX</h2>
@@ -135,7 +140,7 @@
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:41 UTC</span>
+                    <span class="footer-published">Published 28 December 2026 00:22 UTC · Updated 29 December 2026 18:32 UTC</span>
                 </div>
             </div>
         </footer>

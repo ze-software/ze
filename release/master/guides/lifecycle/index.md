@@ -141,6 +141,7 @@ See [Production diagnostics](../production-diagnostics/index.md) for symptom-led
 - [Configuration Archives](https://ze-software.net/release/master/features/#feature-archive)
 - [Backup and Restore](https://ze-software.net/release/master/features/#feature-restore)
 - [Shutdown Drain](https://ze-software.net/release/master/features/#feature-drain)
+- [Configuration Rescue](https://ze-software.net/release/master/features/#feature-config-rescue)
 
 
 ## Main guides
@@ -149,6 +150,7 @@ See [Production diagnostics](../production-diagnostics/index.md) for symptom-led
 - [Configuration Archives guide](https://ze-software.net/release/master/guides/config-archive/)
 - [Backup and Restore guide](https://ze-software.net/release/master/guides/operations/#offline-data-access)
 - [Shutdown Drain guide](https://ze-software.net/release/master/guides/operations/#draining-before-stop)
+- [Configuration Rescue guide](https://ze-software.net/release/master/guides/operations/#daemon-wont-start)
 
 
 ## Browse

@@ -25,6 +25,13 @@ Traffic control qdisc, class, and filter management
 - Required dependency for: None
 - Optional dependency for: None
 
+## Startup ordering
+
+Order only when both plugins are selected; never auto-loads a plugin.
+
+- Start after: None
+- Starts before: [`l2tp-shaper`](../l2tp-shaper/index.md)
+
 ## Repository artifacts
 
 Package: `internal/component/traffic`

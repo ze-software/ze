@@ -29,6 +29,12 @@ Lists every active IKE and Child Security Association with peer\, negotiated alg
 
 No command-specific arguments listed.
 
+## Failures
+
+| Error | Why | Fix |
+| --- | --- | --- |
+| ipsec engine not running | the IKEv2 engine is not running\, so IPsec security associations cannot be read or cleared\; this is not an empty SA table\. Configure vpn ipsec and commit to start it\, or run show doctor if vpn ipsec is already configured | `show vpn ipsec \| status` |
+
 ## Mapping intents
 
 ### Show the IKE and IPsec security associations

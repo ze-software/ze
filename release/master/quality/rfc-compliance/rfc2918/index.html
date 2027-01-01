@@ -132,13 +132,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>0</strong><b>of 6 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 6 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 6 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>20</strong><b>20 of 31 tests linked to requirements, 11 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>32</strong><b>32 of 42 tests linked to requirements, 10 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Partial test coverage</span><strong>1</strong><b>of 6 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>7</strong><b>of 6 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 5 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>7</strong><b>of 6 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -251,16 +251,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>31</td>
+<td>42</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>31</td>
+<td>42</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>7</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>20</td>
+<td>32</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc2918.md</code></td>
@@ -276,7 +276,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: BGP Route Refresh: six MUST-level requirements, each bound to positive and negative tests. Five are met, and 4-3 is met except in two cases, described below. 2-1 (capability code 2, length 0) in internal/core/bgp/capability and internal/component/bgp/reactor; 3-1 (message type 5) in internal/component/bgp/message; 3-2 (4-octet AFI, Reserved, SAFI body, length checked on receive) in internal/component/bgp/message and internal/component/bgp/reactor; 4-1 (send only to a peer that advertised the capability) in internal/component/bgp/reactor, through sendRouteRefresh and SoftClearPeer; 4-2 (ignore a refresh for a family this speaker did not advertise) in internal/component/bgp/reactor; 4-3 (re-advertise the Adj-RIB-Out under the outbound policy) in internal/component/bgp/plugins/rib, internal/component/bgp/reactor and test/plugin/refresh-config-static.ci. The cases 4-3 leaves open: a replay refuses, and logs, a route whose export input was not recorded or cannot be read back, or which was forwarded from a received route that its sent record does not name (ribOutEntry.stampReplayInput), so the route is left out and the rest is sent, except on a peer bgp-rib serves as selecting owner, where RIBManager.replayConfiguredSent stops at that configured route and retries, and the later configured routes and the EoRR are not sent; and on a session with Graceful Restart and Enhanced Route Refresh, a request from a peer with rib from disable that arrives before Ze has sent its own End-of-RIB for the family is never answered (Reactor.ResendDirectAndConfiguredForPeer). A request from such a peer when Ze did not advertise capability 2 is also ignored, and that is not a gap: Section 4 lets a peer send the request only after it received the capability. The recorded audit verdict of 4-3 is weak: its tagged tests do not cover an attribute-modifying export policy or the withdrawal of a denied held route.</p>
+<p>Included in automatic checks: BGP Route Refresh: six MUST-level requirements, each bound to positive and negative tests. Five are met, and 4-3 is met except in two cases, described below. 2-1 (capability code 2, length 0) in internal/core/bgp/capability and internal/component/bgp/reactor; 3-1 (message type 5) in internal/component/bgp/message; 3-2 (4-octet AFI, Reserved, SAFI body, length checked on receive) in internal/component/bgp/message and internal/component/bgp/reactor; 4-1 (send only to a peer that advertised the capability) in internal/component/bgp/reactor, through sendRouteRefresh and SoftClearPeer; 4-2 (ignore a refresh for a family this speaker did not advertise) in internal/component/bgp/reactor; 4-3 (re-advertise the Adj-RIB-Out under the outbound policy) in internal/component/bgp/plugins/rib, internal/component/bgp/reactor and test/plugin/refresh-config-static.ci. The cases 4-3 leaves open: a replay refuses, and logs, a route whose export input was not recorded or cannot be read back, or which was forwarded from a received route that its sent record does not name (ribOutEntry.stampReplayInput), so the route is left out and the rest is sent, except on a peer bgp-rib serves as selecting owner, where RIBManager.replayConfiguredSent stops at that configured route and retries, and the later configured routes and the EoRR are not sent; and after the process of bgp-rib is started again, its answer on a running session leaves out each configured and direct route that was sent before, until the route is written again or the session restarts. A request from a peer with rib from disable when Ze did not advertise capability 2 is also ignored, and that is not a gap: Section 4 lets a peer send the request only after it received the capability.</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> Route Refresh</p>
@@ -486,17 +486,28 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>4 - Operation</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2918-4-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rib_test.go#L1039" title="internal/component/bgp/plugins/rib/rib_test.go" target="_blank" rel="noopener"><code>TestHandleRefresh_InternalState</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rib_test.go#L1048" title="internal/component/bgp/plugins/rib/rib_test.go" target="_blank" rel="noopener"><code>TestHandleRefresh_InternalState</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc2918_config_static_test.go#L19" title="internal/component/bgp/plugins/rib/rfc2918_config_static_test.go" target="_blank" rel="noopener"><code>TestRFC2918ConfigStaticRetainedForRefresh</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go#L36" title="internal/component/bgp/reactor/rfc2918_rib_from_disable_test.go" target="_blank" rel="noopener"><code>TestRFC2918ReactorReAdvertisesAdjRIBOutOnRefreshForRIBFromDisablePeer</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_refresh_policy_change_test.go#L54" title="internal/component/bgp/reactor/rfc2918_refresh_policy_change_test.go" target="_blank" rel="noopener"><code>TestRFC2918RefreshAnswerHasTheChangedAttributes</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_refresh_scope_test.go#L78" title="internal/component/bgp/reactor/rfc2918_refresh_scope_test.go" target="_blank" rel="noopener"><code>TestRFC2918RefreshIsAnsweredOnWhatZeAdvertised</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_replay_feedback_test.go#L69" title="internal/component/bgp/reactor/rfc2918_replay_feedback_test.go" target="_blank" rel="noopener"><code>TestRFC2918RefreshRunsCurrentExportPolicy</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go#L82" title="internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go" target="_blank" rel="noopener"><code>TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_before_peer_up_test.go#L55" title="internal/component/bgp/plugins/rib/rfc7313_refresh_before_peer_up_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBeforePeerUpIsAnsweredAfterEndOfRIB</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_before_peer_up_test.go#L135" title="internal/component/bgp/plugins/rib/rfc7313_refresh_before_peer_up_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBeforePeerUpWithoutSelectingOwner</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_replay_feedback_test.go#L32" title="internal/component/bgp/reactor/rfc2918_replay_feedback_test.go" target="_blank" rel="noopener"><code>TestRefreshSentFeedbackRetainsReplayOrigin</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rib_test.go#L1132" title="internal/component/bgp/plugins/rib/rib_test.go" target="_blank" rel="noopener"><code>TestHandleRefresh_PeerNotUp</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rib_test.go#L1141" title="internal/component/bgp/plugins/rib/rib_test.go" target="_blank" rel="noopener"><code>TestHandleRefresh_PeerNotUp</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_refresh_denial_test.go#L39" title="internal/component/bgp/reactor/rfc2918_refresh_denial_test.go" target="_blank" rel="noopener"><code>TestOrdinaryRefreshDenialWithdrawsHeldRoute</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_refresh_policy_change_test.go#L73" title="internal/component/bgp/reactor/rfc2918_refresh_policy_change_test.go" target="_blank" rel="noopener"><code>TestRFC2918RefreshAnswerWithdrawsADeniedRoute</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc2918_config_static_test.go#L92" title="internal/component/bgp/plugins/rib/rfc2918_config_static_test.go" target="_blank" rel="noopener"><code>TestRFC2918RefreshDoesNotSendToDownPeer</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_replay_feedback_test.go#L70" title="internal/component/bgp/reactor/rfc2918_replay_feedback_test.go" target="_blank" rel="noopener"><code>TestRFC2918RefreshRunsCurrentExportPolicy</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/bgp-best-route-refresh-selected.ci#L6" title="test/plugin/bgp-best-route-refresh-selected.ci" target="_blank" rel="noopener"><code>bgp-best-route-refresh-selected.ci</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/gr-refresh-during-update-delay-forked.ci#L12" title="test/plugin/gr-refresh-during-update-delay-forked.ci" target="_blank" rel="noopener"><code>gr-refresh-during-update-delay-forked.ci</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/gr-refresh-during-update-delay.ci#L13" title="test/plugin/gr-refresh-during-update-delay.ci" target="_blank" rel="noopener"><code>gr-refresh-during-update-delay.ci</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/refresh-before-end-of-rib.ci#L15" title="test/plugin/refresh-before-end-of-rib.ci" target="_blank" rel="noopener"><code>refresh-before-end-of-rib.ci</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/refresh-config-static.ci#L10" title="test/plugin/refresh-config-static.ci" target="_blank" rel="noopener"><code>refresh-config-static.ci</code></a></span></div>
-</div><p class="rfc-mark"><strong>{partial}:</strong> tested &#34;re- advertise to that peer the Adj-RIB-Out of the &lt;AFI, SAFI&gt; carried in the message, based on its outbound route filtering policy.&#34;; gap &#34;Otherwise&#34;; the split is by case, not by clause: one request that Section 4 does not let ze ignore gets no answer. When ze advertises Graceful Restart, Enhanced Route Refresh is negotiated and the peer has rib from disable, a request that arrives before ze has sent its own End-of-RIB for the family is refused its BoRR, so internal/component/bgp/reactor/reactor_rib_refresh.go::Reactor.ResendDirectAndConfiguredForPeer returns before it sends any route, and nothing answers the request later. A replay can also leave out a route. ribOutEntry.stampReplayInput (internal/component/bgp/plugins/rib/rib_replay_input.go) refuses, and logs, a route whose export input was not recorded (sent as a raw UPDATE, or an input the engine or bgp-rib could not parse or store), whose recorded input cannot be read back, or which was forwarded from a received route that its sent record does not name. On a peer bgp-rib does not serve as selecting owner, the route is skipped and the rest is sent. On a peer it serves, RIBManager.replayConfiguredSent (internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go) stops at that configured route and retries, so the later configured routes and the EoRR are not sent. A second unanswered request is not a gap: Session.handleRouteRefresh ignores a request from a peer with rib from disable when ze did not advertise the Route Refresh Capability. Section 4 does not let that peer ask: &#34;A BGP speaker may send a ROUTE-REFRESH message to its peer only if it has received the Route Refresh Capability from its peer.&#34; Section 2 says what the peer was not told: &#34;By advertising the Route Refresh Capability to a peer, a BGP speaker conveys to the peer that the speaker is capable of receiving and properly handling the ROUTE-REFRESH message (as defined in Section 3) from the peer.&#34;</p><p class="rfc-mark"><strong>Partial test coverage:</strong> Tests and fault test records cover only the part marked Tested; they do not verify the whole requirement. weak (the tests pass over code that does not enforce the requirement), stale-requirement. Independent re-judgment against RFC 2918 Section 4 (standards/rfc/full/rfc2918.txt: &#39;Otherwise, the BGP speaker shall re- advertise to that peer the Adj-RIB-Out of the &lt;AFI, SAFI&gt; carried in the message, based on its outbound route filtering policy.&#39;) after commit 2389f7a306 changed Session.handleRouteRefresh&#39;s gate from &#39;negotiated.EnhancedRouteRefresh &amp;&amp; rr.Subtype != Normal&#39; to &#39;rr.Subtype != Normal&#39;, relying on processValidatedMessage handing it the body normalizeReceivedRouteRefresh made (third octet 0 for a peer that did not send capability 70). handleRouteRefresh has one production caller (session_read.go processValidatedMessage), and config_capabilities.go advertises EnhancedRouteRefresh together with RouteRefresh, so on every reachable configuration the rib-from-disable answer fires for exactly the requests it fired for before: a normal request from any peer, never a BoRR/EoRR from a capability-70 peer. All ten tagged entries are byte-identical. The prior weaknesses all still stand: no tagged test feeds a RIB-retained export input through an attribute-modifying export policy (such as AS_PATH prepend) across a refresh, none asserts explicit withdrawal of a held Adj-RIB-Out route that the current outbound policy now denies, none covers the direct non-selected local-origin configured-refresh path on bgp-rib, and TestRFC2918ReactorReAdvertisesAdjRIBOutOnRefreshForRIBFromDisablePeer uses a zero-rule policy.FinalAccept policy while its negative exercises an unnegotiated family (RFC2918-4-2), not outbound policy. Verdict remains weak.</p></td>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/route-refresh-export-changed.ci#L13" title="test/plugin/route-refresh-export-changed.ci" target="_blank" rel="noopener"><code>route-refresh-export-changed.ci</code></a></span></div>
+</div><p class="rfc-mark"><strong>{partial}:</strong> tested &#34;re- advertise to that peer the Adj-RIB-Out of the &lt;AFI, SAFI&gt; carried in the message, based on its outbound route filtering policy.&#34;; gap &#34;Otherwise&#34;; the split is by case, not by clause: a replay can leave out a route. internal/component/bgp/plugins/rib/rib_replay_input.go::ribOutEntry.stampReplayInput refuses, and logs, a route whose export input was not recorded (sent as a raw UPDATE, or an input the engine or bgp-rib could not parse or store), whose recorded input cannot be read back, or which was forwarded from a received route that its sent record does not name. On a peer bgp-rib does not serve as selecting owner, the route is skipped and the rest is sent. On a peer it serves, RIBManager.replayConfiguredSent (internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go) stops at that configured route and retries, so the later configured routes and the EoRR are not sent. A second case is not refused: after its process is started again, bgp-rib joins the running sessions with no record of the configured and direct routes sent before, so its answer leaves each of them out until the route is written again or the session restarts. Ze logs that only while bgp-rib has applied no later sent event of the session. In a third case the sent event of a route that left just before the BoRR is not applied 10 seconds after that BoRR: the answer leaves that route out, Ze logs it, and one whole new refresh follows once the event is applied (RIBManager.startOwedRefreshesLocked in internal/component/bgp/plugins/rib/rib_refresh_sent_order.go). A request ze leaves unanswered is not a gap: Session.handleRouteRefresh ignores a request from a peer with rib from disable when ze did not advertise the Route Refresh Capability. Section 4 does not let that peer ask: &#34;A BGP speaker may send a ROUTE-REFRESH message to its peer only if it has received the Route Refresh Capability from its peer.&#34; Section 2 says what the peer was not told: &#34;By advertising the Route Refresh Capability to a peer, a BGP speaker conveys to the peer that the speaker is capable of receiving and properly handling the ROUTE-REFRESH message (as defined in Section 3) from the peer.&#34;</p><p class="rfc-mark"><strong>Partial test coverage:</strong> Tests and fault test records cover only the part marked Tested; they do not verify the whole requirement. partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Independent re-judgement 2026-12-31 of the uncommitted working tree, by reading; no test was run. Tested &#34;re- advertise to that peer the Adj-RIB-Out of the &lt;AFI, SAFI&gt; carried in the message, based on its outbound route filtering policy.&#34;; Gap &#34;Otherwise&#34;; the split is by case. Producer internal/component/bgp/plugins/rib/rib_replay_input.go::ribOutEntry.stampReplayInput still leaves out a route with no usable export input. The other two cases of the gap also stand in the code: a bgp-rib that joined a running session does not know the configured and direct routes sent before, and a sent event later than 10 seconds leaves its route out until the owed refresh. What changed in the cited code is repair text alone: handleRouteRefresh and answerPostponedRefreshes pass their error through refreshAnswerError, which wraps it. Which routes are read, judged and sent did not change. The tagged tests are unchanged and prove Tested for a learned, a configured and a direct route, for a policy that changes or denies a route, for an early request, and for the requested family alone. Limits: no tagged test changes a learned route by policy, and the late event has only untagged tests (rib_refresh_sent_order_test.go).</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2918-4-4">RFC2918-4-4</code></td><td colspan="3"><span class="rfc-subject">A BGP speaker that is willing to receive the ROUTE-REFRESH message from its peer should advertise the Route Refresh Capability to the peer using BGP Capabilities advertisement [BGP-CAP]. (§4)</span></td></tr>
 <tr><td></td>
@@ -555,7 +566,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tbody>
 <tr><td><a href="#rfc2918-4-3"><code>RFC2918-4-3</code></a> Otherwise, the BGP speaker shall re- advertise to that peer the Adj-RIB-Out of the &lt;AFI, SAFI&gt; carried in the message, based on its outbound route filtering policy. (S4)</td>
 <td>{partial}, Partial test coverage</td>
-<td>tested &#34;re- advertise to that peer the Adj-RIB-Out of the &lt;AFI, SAFI&gt; carried in the message, based on its outbound route filtering policy.&#34;; gap &#34;Otherwise&#34;; the split is by case, not by clause: one request that Section 4 does not let ze ignore gets no answer. When ze advertises Graceful Restart, Enhanced Route Refresh is negotiated and the peer has rib from disable, a request that arrives before ze has sent its own End-of-RIB for the family is refused its BoRR, so internal/component/bgp/reactor/reactor_rib_refresh.go::Reactor.ResendDirectAndConfiguredForPeer returns before it sends any route, and nothing answers the request later. A replay can also leave out a route. ribOutEntry.stampReplayInput (internal/component/bgp/plugins/rib/rib_replay_input.go) refuses, and logs, a route whose export input was not recorded (sent as a raw UPDATE, or an input the engine or bgp-rib could not parse or store), whose recorded input cannot be read back, or which was forwarded from a received route that its sent record does not name. On a peer bgp-rib does not serve as selecting owner, the route is skipped and the rest is sent. On a peer it serves, RIBManager.replayConfiguredSent (internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go) stops at that configured route and retries, so the later configured routes and the EoRR are not sent. A second unanswered request is not a gap: Session.handleRouteRefresh ignores a request from a peer with rib from disable when ze did not advertise the Route Refresh Capability. Section 4 does not let that peer ask: &#34;A BGP speaker may send a ROUTE-REFRESH message to its peer only if it has received the Route Refresh Capability from its peer.&#34; Section 2 says what the peer was not told: &#34;By advertising the Route Refresh Capability to a peer, a BGP speaker conveys to the peer that the speaker is capable of receiving and properly handling the ROUTE-REFRESH message (as defined in Section 3) from the peer.&#34;</td>
+<td>tested &#34;re- advertise to that peer the Adj-RIB-Out of the &lt;AFI, SAFI&gt; carried in the message, based on its outbound route filtering policy.&#34;; gap &#34;Otherwise&#34;; the split is by case, not by clause: a replay can leave out a route. internal/component/bgp/plugins/rib/rib_replay_input.go::ribOutEntry.stampReplayInput refuses, and logs, a route whose export input was not recorded (sent as a raw UPDATE, or an input the engine or bgp-rib could not parse or store), whose recorded input cannot be read back, or which was forwarded from a received route that its sent record does not name. On a peer bgp-rib does not serve as selecting owner, the route is skipped and the rest is sent. On a peer it serves, RIBManager.replayConfiguredSent (internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go) stops at that configured route and retries, so the later configured routes and the EoRR are not sent. A second case is not refused: after its process is started again, bgp-rib joins the running sessions with no record of the configured and direct routes sent before, so its answer leaves each of them out until the route is written again or the session restarts. Ze logs that only while bgp-rib has applied no later sent event of the session. In a third case the sent event of a route that left just before the BoRR is not applied 10 seconds after that BoRR: the answer leaves that route out, Ze logs it, and one whole new refresh follows once the event is applied (RIBManager.startOwedRefreshesLocked in internal/component/bgp/plugins/rib/rib_refresh_sent_order.go). A request ze leaves unanswered is not a gap: Session.handleRouteRefresh ignores a request from a peer with rib from disable when ze did not advertise the Route Refresh Capability. Section 4 does not let that peer ask: &#34;A BGP speaker may send a ROUTE-REFRESH message to its peer only if it has received the Route Refresh Capability from its peer.&#34; Section 2 says what the peer was not told: &#34;By advertising the Route Refresh Capability to a peer, a BGP speaker conveys to the peer that the speaker is capable of receiving and properly handling the ROUTE-REFRESH message (as defined in Section 3) from the peer.&#34;</td>
 </tr>
 </tbody>
 </table>
@@ -565,7 +576,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior. A requirement the Linux kernel or a library Ze uses performs needs no such record.</p>
 <h3><a href="#rfc2918-2-1"><code>RFC2918-2-1</code></a></h3>
 <p>This capability is advertised using the Capability code 2 and Capability length 0. (§2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/core/bgp/capability/capability_test.go::TestCapabilityWriteTo moved. Forbidden: advertising Route Refresh with a code other than 2 or a length other than 0. TestRFC2918RouteRefreshCapabilityOctetsInSentOpen walks the octets sendOpen writes and asserts exactly one TLV with code 2 and an empty value, and none when not configured; red on another code, a payload, or a duplicate. Negative TestOpenRejectsMalformedKnownCapability: a received code 2 with length 1 (a violation of this definition by the peer) is refused with OPEN Message Error before negotiation. TestCapabilityWriteTo remains a self-consistency check only.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Forbidden: advertising Route Refresh with a code other than 2 or a length other than 0. TestRFC2918RouteRefreshCapabilityOctetsInSentOpen walks the octets sendOpen writes and asserts exactly one TLV with code 2 and an empty value, and none when not configured; red on another code, a payload, or a duplicate. Negative TestOpenRejectsMalformedKnownCapability: a received code 2 with length 1 (a violation of this definition by the peer) is refused with OPEN Message Error before negotiation. TestCapabilityWriteTo remains a self-consistency check only.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -578,7 +589,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_b_open_caps_test.go#L90" title="internal/component/bgp/reactor/reactor_b_open_caps_test.go" target="_blank" rel="noopener"><code>TestRFC2918RouteRefreshCapabilityOctetsInSentOpen</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/capability_test.go#L705" title="internal/core/bgp/capability/capability_test.go" target="_blank" rel="noopener"><code>TestCapabilityWriteTo</code></a></td>
@@ -590,7 +601,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc2918-3-1"><code>RFC2918-3-1</code></a></h3>
 <p>The ROUTE-REFRESH message is a new BGP message type defined as follows: Type: 5 - ROUTE-REFRESH (§3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/message/header_test.go::TestParseHeaderAllTypes moved. Forbidden: a ROUTE-REFRESH carrying a type other than 5. TestRouteRefreshType asserts r.Type() == msgtype.MessageType(5), red if the send-side type changes. TestParseHeaderAllTypes asserts header type byte 5 decodes to TypeROUTEREFRESH and bytes 1..4 decode to the other types, red if the receive mapping moves.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Forbidden: a ROUTE-REFRESH carrying a type other than 5. TestRouteRefreshType asserts r.Type() == msgtype.MessageType(5), red if the send-side type changes. TestParseHeaderAllTypes asserts header type byte 5 decodes to TypeROUTEREFRESH and bytes 1..4 decode to the other types, red if the receive mapping moves.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -598,12 +609,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/header_test.go#L39" title="internal/component/bgp/message/header_test.go" target="_blank" rel="noopener"><code>TestParseHeaderAllTypes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/routerefresh_test.go#L16" title="internal/component/bgp/message/routerefresh_test.go" target="_blank" rel="noopener"><code>TestRouteRefreshType</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -648,7 +659,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_reactor_route_refresh_test.go#L173" title="internal/component/bgp/reactor/rfc2918_reactor_route_refresh_test.go" target="_blank" rel="noopener"><code>TestRFC2918SoftClearPeerSkipsPeerWithoutCapability</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_reactor_route_refresh_test.go#L94" title="internal/component/bgp/reactor/rfc2918_reactor_route_refresh_test.go" target="_blank" rel="noopener"><code>TestRFC2918SendRouteRefreshToCapablePeer</code></a></td>
@@ -658,14 +669,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_reactor_route_refresh_test.go#L158" title="internal/component/bgp/reactor/rfc2918_reactor_route_refresh_test.go" target="_blank" rel="noopener"><code>TestRFC2918SoftClearPeerSendsRefreshToCapablePeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc2918-4-2"><code>RFC2918-4-2</code></a></h3>
 <p>If a BGP speaker receives from its peer a ROUTE-REFRESH message with the &lt;AFI, SAFI&gt; that the speaker didn&#39;t advertise to the peer at the session establishment time via capability advertisement, the speaker shall ignore such a message. (S4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/reactor/session_handlers.go::Session.handleRouteRefresh moved. Independent re-judgment against RFC 2918 Section 4 (standards/rfc/full/rfc2918.txt: &#39;If a BGP speaker receives from its peer a ROUTE-REFRESH message with the &lt;AFI, SAFI&gt; that the speaker didn&#39;t advertise to the peer at the session establishment time via capability advertisement, the speaker shall ignore such a message.&#39;) after commit 2389f7a306 changed Session.handleRouteRefresh&#39;s subtype gate to &#39;rr.Subtype != RouteRefreshNormal&#39; with no capability test, and processValidatedMessage (session_read.go) began calling normalizeReceivedRouteRefresh and applyReceivedRefreshMarker. Re-read Session.handleRouteRefresh, Session.screenRouteRefresh, Session.routeRefreshFamilyUnadvertised and processValidatedMessage: screenRouteRefresh still runs first on the read path and returns ignore for an unnegotiated family before normalization, the received-set marker, delivery to onMessageReceived and handleRouteRefresh; handleRouteRefresh screens again before its rib-from-disable answer. All four tagged entries are byte-identical: TestRFC2918RouteRefreshForAnUnadvertisedFamilyIsIgnored drives ReadAndProcess over net.Pipe on an IPv4-only session and asserts zero deliveries, no reply bytes before a 200 ms deadline and Established for IPv6/unicast (positive), and exactly one byte-identical delivery for advertised IPv4/unicast (negative); TestHandleRouteRefresh_NonNegotiatedFamily is a supplementary no-error check; TestRouteRefreshValidLengthDelivered corroborates the advertised-family delivery. The gate change sits downstream of the family screen, so the proof is unchanged. Verdict remains enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2026-12-31 of the uncommitted working tree, by reading; no test was run. RFC 2918 Section 4: for an &lt;AFI, SAFI&gt; that &#34;the speaker didn&#39;t advertise to the peer&#34;, &#34;the speaker shall ignore such a message.&#34; Of the cited code only Session.handleRouteRefresh changed, in the error text of a warning after the answer (refreshAnswerError). screenRouteRefresh still runs before delivery and again first in the handler. The wire test sends IPv6 unicast to a session that advertised IPv4 unicast alone: no consumer gets it, no byte comes back and the session stays Established; the same session then delivers an IPv4 request once, unchanged. Limits: TestHandleRouteRefresh_NonNegotiatedFamily checks only that no error returns, so the wire test carries the row. The screen reads the negotiated families, so a request for a family that Ze alone advertised is ignored too; no route of it was sent. TestRouteRefreshValidLengthDelivered has no discrimination record.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -673,7 +684,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_unadvertised_family_test.go#L41" title="internal/component/bgp/reactor/rfc2918_unadvertised_family_test.go" target="_blank" rel="noopener"><code>TestRFC2918RouteRefreshForAnUnadvertisedFamilyIsIgnored</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_test.go#L2453" title="internal/component/bgp/reactor/session_test.go" target="_blank" rel="noopener"><code>TestRouteRefreshValidLengthDelivered</code></a></td>
@@ -683,7 +694,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_unadvertised_family_test.go#L40" title="internal/component/bgp/reactor/rfc2918_unadvertised_family_test.go" target="_blank" rel="noopener"><code>TestRFC2918RouteRefreshForAnUnadvertisedFamilyIsIgnored</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_handlers_test.go#L560" title="internal/component/bgp/reactor/session_handlers_test.go" target="_blank" rel="noopener"><code>TestHandleRouteRefresh_NonNegotiatedFamily</code></a></td>
@@ -695,8 +706,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc2918-4-3"><code>RFC2918-4-3</code></a></h3>
 <p>Otherwise, the BGP speaker shall re- advertise to that peer the Adj-RIB-Out of the &lt;AFI, SAFI&gt; carried in the message, based on its outbound route filtering policy. (S4)</p>
-<p>Records cover only part of this requirement: tested &#34;re- advertise to that peer the Adj-RIB-Out of the &lt;AFI, SAFI&gt; carried in the message, based on its outbound route filtering policy.&#34;; gap &#34;Otherwise&#34;; the split is by case, not by clause: one request that Section 4 does not let ze ignore gets no answer. When ze advertises Graceful Restart, Enhanced Route Refresh is negotiated and the peer has rib from disable, a request that arrives before ze has sent its own End-of-RIB for the family is refused its BoRR, so internal/component/bgp/reactor/reactor_rib_refresh.go::Reactor.ResendDirectAndConfiguredForPeer returns before it sends any route, and nothing answers the request later. A replay can also leave out a route. ribOutEntry.stampReplayInput (internal/component/bgp/plugins/rib/rib_replay_input.go) refuses, and logs, a route whose export input was not recorded (sent as a raw UPDATE, or an input the engine or bgp-rib could not parse or store), whose recorded input cannot be read back, or which was forwarded from a received route that its sent record does not name. On a peer bgp-rib does not serve as selecting owner, the route is skipped and the rest is sent. On a peer it serves, RIBManager.replayConfiguredSent (internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go) stops at that configured route and retries, so the later configured routes and the EoRR are not sent. A second unanswered request is not a gap: Session.handleRouteRefresh ignores a request from a peer with rib from disable when ze did not advertise the Route Refresh Capability. Section 4 does not let that peer ask: &#34;A BGP speaker may send a ROUTE-REFRESH message to its peer only if it has received the Route Refresh Capability from its peer.&#34; Section 2 says what the peer was not told: &#34;By advertising the Route Refresh Capability to a peer, a BGP speaker conveys to the peer that the speaker is capable of receiving and properly handling the ROUTE-REFRESH message (as defined in Section 3) from the peer.&#34;; they do not verify the whole requirement.</p>
-<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), stale-requirement. Independent re-judgment against RFC 2918 Section 4 (standards/rfc/full/rfc2918.txt: &#39;Otherwise, the BGP speaker shall re- advertise to that peer the Adj-RIB-Out of the &lt;AFI, SAFI&gt; carried in the message, based on its outbound route filtering policy.&#39;) after commit 2389f7a306 changed Session.handleRouteRefresh&#39;s gate from &#39;negotiated.EnhancedRouteRefresh &amp;&amp; rr.Subtype != Normal&#39; to &#39;rr.Subtype != Normal&#39;, relying on processValidatedMessage handing it the body normalizeReceivedRouteRefresh made (third octet 0 for a peer that did not send capability 70). handleRouteRefresh has one production caller (session_read.go processValidatedMessage), and config_capabilities.go advertises EnhancedRouteRefresh together with RouteRefresh, so on every reachable configuration the rib-from-disable answer fires for exactly the requests it fired for before: a normal request from any peer, never a BoRR/EoRR from a capability-70 peer. All ten tagged entries are byte-identical. The prior weaknesses all still stand: no tagged test feeds a RIB-retained export input through an attribute-modifying export policy (such as AS_PATH prepend) across a refresh, none asserts explicit withdrawal of a held Adj-RIB-Out route that the current outbound policy now denies, none covers the direct non-selected local-origin configured-refresh path on bgp-rib, and TestRFC2918ReactorReAdvertisesAdjRIBOutOnRefreshForRIBFromDisablePeer uses a zero-rule policy.FinalAccept policy while its negative exercises an unnegotiated family (RFC2918-4-2), not outbound policy. Verdict remains weak.</p>
+<p>Records cover only part of this requirement: tested &#34;re- advertise to that peer the Adj-RIB-Out of the &lt;AFI, SAFI&gt; carried in the message, based on its outbound route filtering policy.&#34;; gap &#34;Otherwise&#34;; the split is by case, not by clause: a replay can leave out a route. internal/component/bgp/plugins/rib/rib_replay_input.go::ribOutEntry.stampReplayInput refuses, and logs, a route whose export input was not recorded (sent as a raw UPDATE, or an input the engine or bgp-rib could not parse or store), whose recorded input cannot be read back, or which was forwarded from a received route that its sent record does not name. On a peer bgp-rib does not serve as selecting owner, the route is skipped and the rest is sent. On a peer it serves, RIBManager.replayConfiguredSent (internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go) stops at that configured route and retries, so the later configured routes and the EoRR are not sent. A second case is not refused: after its process is started again, bgp-rib joins the running sessions with no record of the configured and direct routes sent before, so its answer leaves each of them out until the route is written again or the session restarts. Ze logs that only while bgp-rib has applied no later sent event of the session. In a third case the sent event of a route that left just before the BoRR is not applied 10 seconds after that BoRR: the answer leaves that route out, Ze logs it, and one whole new refresh follows once the event is applied (RIBManager.startOwedRefreshesLocked in internal/component/bgp/plugins/rib/rib_refresh_sent_order.go). A request ze leaves unanswered is not a gap: Session.handleRouteRefresh ignores a request from a peer with rib from disable when ze did not advertise the Route Refresh Capability. Section 4 does not let that peer ask: &#34;A BGP speaker may send a ROUTE-REFRESH message to its peer only if it has received the Route Refresh Capability from its peer.&#34; Section 2 says what the peer was not told: &#34;By advertising the Route Refresh Capability to a peer, a BGP speaker conveys to the peer that the speaker is capable of receiving and properly handling the ROUTE-REFRESH message (as defined in Section 3) from the peer.&#34;; they do not verify the whole requirement.</p>
+<p><strong>Audit verdict:</strong> partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Independent re-judgement 2026-12-31 of the uncommitted working tree, by reading; no test was run. Tested &#34;re- advertise to that peer the Adj-RIB-Out of the &lt;AFI, SAFI&gt; carried in the message, based on its outbound route filtering policy.&#34;; Gap &#34;Otherwise&#34;; the split is by case. Producer internal/component/bgp/plugins/rib/rib_replay_input.go::ribOutEntry.stampReplayInput still leaves out a route with no usable export input. The other two cases of the gap also stand in the code: a bgp-rib that joined a running session does not know the configured and direct routes sent before, and a sent event later than 10 seconds leaves its route out until the owed refresh. What changed in the cited code is repair text alone: handleRouteRefresh and answerPostponedRefreshes pass their error through refreshAnswerError, which wraps it. Which routes are read, judged and sent did not change. The tagged tests are unchanged and prove Tested for a learned, a configured and a direct route, for a policy that changes or denies a route, for an early request, and for the requested family alone. Limits: no tagged test changes a learned route by policy, and the late event has only untagged tests (rib_refresh_sent_order_test.go).</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -704,12 +715,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc2918_config_static_test.go#L92" title="internal/component/bgp/plugins/rib/rfc2918_config_static_test.go" target="_blank" rel="noopener"><code>TestRFC2918RefreshDoesNotSendToDownPeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rib_test.go#L1132" title="internal/component/bgp/plugins/rib/rib_test.go" target="_blank" rel="noopener"><code>TestHandleRefresh_PeerNotUp</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rib_test.go#L1141" title="internal/component/bgp/plugins/rib/rib_test.go" target="_blank" rel="noopener"><code>TestHandleRefresh_PeerNotUp</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_refresh_denial_test.go#L39" title="internal/component/bgp/reactor/rfc2918_refresh_denial_test.go" target="_blank" rel="noopener"><code>TestOrdinaryRefreshDenialWithdrawsHeldRoute</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_refresh_policy_change_test.go#L73" title="internal/component/bgp/reactor/rfc2918_refresh_policy_change_test.go" target="_blank" rel="noopener"><code>TestRFC2918RefreshAnswerWithdrawsADeniedRoute</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_replay_feedback_test.go#L70" title="internal/component/bgp/reactor/rfc2918_replay_feedback_test.go" target="_blank" rel="noopener"><code>TestRFC2918RefreshRunsCurrentExportPolicy</code></a></td>
@@ -722,14 +743,29 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rib_test.go#L1039" title="internal/component/bgp/plugins/rib/rib_test.go" target="_blank" rel="noopener"><code>TestHandleRefresh_InternalState</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_before_peer_up_test.go#L55" title="internal/component/bgp/plugins/rib/rfc7313_refresh_before_peer_up_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBeforePeerUpIsAnsweredAfterEndOfRIB</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7313_refresh_before_peer_up_test.go#L135" title="internal/component/bgp/plugins/rib/rfc7313_refresh_before_peer_up_test.go" target="_blank" rel="noopener"><code>TestRFC7313RefreshBeforePeerUpWithoutSelectingOwner</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rib_test.go#L1048" title="internal/component/bgp/plugins/rib/rib_test.go" target="_blank" rel="noopener"><code>TestHandleRefresh_InternalState</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_refresh_policy_change_test.go#L54" title="internal/component/bgp/reactor/rfc2918_refresh_policy_change_test.go" target="_blank" rel="noopener"><code>TestRFC2918RefreshAnswerHasTheChangedAttributes</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_refresh_scope_test.go#L78" title="internal/component/bgp/reactor/rfc2918_refresh_scope_test.go" target="_blank" rel="noopener"><code>TestRFC2918RefreshIsAnsweredOnWhatZeAdvertised</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_replay_feedback_test.go#L69" title="internal/component/bgp/reactor/rfc2918_replay_feedback_test.go" target="_blank" rel="noopener"><code>TestRFC2918RefreshRunsCurrentExportPolicy</code></a></td>
@@ -747,9 +783,39 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go#L82" title="internal/component/bgp/reactor/rfc7313_rib_from_disable_before_eor_test.go" target="_blank" rel="noopener"><code>TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/bgp-best-route-refresh-selected.ci#L6" title="test/plugin/bgp-best-route-refresh-selected.ci" target="_blank" rel="noopener"><code>bgp-best-route-refresh-selected.ci</code></a></td>
+<td>functional/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/gr-refresh-during-update-delay-forked.ci#L12" title="test/plugin/gr-refresh-during-update-delay-forked.ci" target="_blank" rel="noopener"><code>gr-refresh-during-update-delay-forked.ci</code></a></td>
+<td>functional/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/gr-refresh-during-update-delay.ci#L13" title="test/plugin/gr-refresh-during-update-delay.ci" target="_blank" rel="noopener"><code>gr-refresh-during-update-delay.ci</code></a></td>
+<td>functional/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/refresh-before-end-of-rib.ci#L15" title="test/plugin/refresh-before-end-of-rib.ci" target="_blank" rel="noopener"><code>refresh-before-end-of-rib.ci</code></a></td>
+<td>functional/verify</td>
+<td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/refresh-config-static.ci#L10" title="test/plugin/refresh-config-static.ci" target="_blank" rel="noopener"><code>refresh-config-static.ci</code></a></td>
 <td>functional/verify</td>
 <td>revert, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/route-refresh-export-changed.ci#L13" title="test/plugin/route-refresh-export-changed.ci" target="_blank" rel="noopener"><code>route-refresh-export-changed.ci</code></a></td>
+<td>functional/verify</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -776,7 +842,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc2918-3-4"><code>RFC2918-3-4</code></a></h3>
 <p>Should be set to 0 by the sender and ignored by the receiver. (§3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/reactor/selected_refresh_eor.go::Session.normalizeReceivedRouteRefresh, internal/component/bgp/reactor/session_handlers.go::Session.handleRouteRefresh moved. Independent re-judgment against RFC 2918 Section 3 (standards/rfc/full/rfc2918.txt: &#39;Res. - Reserved (8 bit) field. Should be set to 0 by the sender and ignored by the receiver.&#39;) after commit 2389f7a306 moved the receive-side decision out of Session.handleRouteRefresh: processValidatedMessage now calls Session.normalizeReceivedRouteRefresh once, after screenRouteRefresh, so every reader (the received route set, onMessageReceived and the import observation, handleRouteRefresh) reads one 4-octet body whose third octet is 0 for a peer that did not send capability 70; handleRouteRefresh tests no capability itself. Re-read the working-tree TestRFC2918ReservedOctetIgnoredOnReceive: its expectation changed from the raw body to 00 01 00 01, which still proves the octet is ignored and is stronger (no consumer can read it), and it still asserts for 0x00, 0x01, 0x02, 0xAA and 0xFF exactly one onMessageReceived, one onRefreshRecv, no NOTIFICATION before a 200 ms deadline and Established; the discrimination record for this unit breaks normalizeReceivedRouteRefresh. TestRFC2918ReservedOctetDoesNotExemptTheMessage (5-octet body, Reserved 0xAA, refused with ErrInvalidMessage before any callback) and the sender test TestRFC2918SentRequestReservedOctetIsZero (exact body 00 01 00 01 from sendRouteRefresh and SoftClearPeer) are unchanged. Residual, not a weakness: onRefreshRecv fires before handleRouteRefresh&#39;s subtype gate and no tagged test drives a rib-from-disable peer with a non-zero Reserved octet, so a change that handed handleRouteRefresh an un-normalized copy while delivery kept the normalized one would escape; the code passes one reassigned body variable to both. Verdict remains enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2026-12-31 of the uncommitted working tree, by reading; no test was run. RFC 2918 Section 3: &#34;Should be set to 0 by the sender and ignored by the receiver.&#34; Of the cited code only Session.handleRouteRefresh changed: the error in its warning goes through refreshAnswerError, which adds repair text and wraps the same error. That runs after the message was normalized, screened and answered, so nothing that reads or writes the octet moved. The sender test reads the octet in the bytes that sendRouteRefresh and SoftClearPeer write, and it is 0. The receiver test sends 0x00, 0x01, 0x02, 0xAA and 0xFF from a peer without capability 70: each reaches the consumer once, reads as 0, draws no reply and leaves the session Established. The negative refuses a 5-octet body with a non-zero octet. Limits: from a peer that sent capability 70 the octet is the Message Subtype of RFC 7313 Section 3.2, which this row does not cover, and the negative has no discrimination record.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -789,12 +855,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_reactor_b_test.go#L24" title="internal/component/bgp/reactor/rfc2918_reactor_b_test.go" target="_blank" rel="noopener"><code>TestRFC2918SentRequestReservedOctetIsZero</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2918_reserved_field_test.go#L113" title="internal/component/bgp/reactor/rfc2918_reserved_field_test.go" target="_blank" rel="noopener"><code>TestRFC2918ReservedOctetIgnoredOnReceive</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -969,7 +1035,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 31 December 2026 13:47 UTC</span>
                 </div>
             </div>
         </footer>

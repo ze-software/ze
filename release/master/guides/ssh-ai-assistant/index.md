@@ -39,7 +39,7 @@ Unlike classic SSH remote TCP port forwarding (`ssh -R 127.0.0.1:<port>:...`, RF
 
 Every turn follows five steps:
 
-1. **Client setup and minimal handshake:** `ze cli` loads `~/.config/ze/ai.conf`, registers the `ze-ai-forward@ze-software.com` channel handler on the SSH connection, and sends only `ZE_AI_FORWARD=1`, `ZE_AI_PROVIDER`, and `ZE_AI_MODEL` via RFC 4254 `Setenv` before the shell starts. Base URLs and API keys stay strictly on the laptop.
+1. **Client setup and minimal handshake:** `ze cli` loads `~/.config/ze/ai.conf`, registers the `ze-ai-forward@ze-software.com` (`ChannelTypeAIForward`) channel handler on the authenticated `*gossh.Client` inside `localclient.RunLocalInteractiveSession`, opens the `ze-cli` subsystem, and runs `cli.Model` locally while opening `ai` streams over `ze-cli` (`ai-enabled: true` in `hello`). For server-hosted PTY sessions, `ze ssh` remains available: `RunInteractiveWithAI` registers `RegisterAIRelay` on the same `*gossh.Client` and sends only `ZE_AI_FORWARD=1`, `ZE_AI_PROVIDER`, and `ZE_AI_MODEL` via RFC 4254 `Setenv` before the shell starts. Base URLs and API keys stay strictly on the laptop in both modes.
 2. **Pre-channel RBAC and accounting:** When the operator types `request ai prompt` or `request ai chat`, `sshLiveViewAdmission` routes the view to `admitSSHAILiveView`, which opens an RFC 8907 accounting interval and evaluates the operator's `authz` profile under `edit` rules (`isReadOnly false`) before any reverse channel is opened.
 3. **In-process HTTP over SSH channel:** For each model request, the router's AI runner opens a `ze-ai-forward@ze-software.com` channel on that session's `gossh.Conn` and writes an HTTP/1.1 request targeting the unroutable placeholder host `ze-ai-relay.invalid` (with a dummy API key).
 4. **Laptop relay rewrite and credential injection:** `handleAIChannel` validates the raw request path, unconditionally rewrites scheme, host, and port to the laptop profile's configured `base-url`, strips router-supplied auth and hop-by-hop headers, injects the laptop's local environment variable (`Authorization: Bearer` or `X-Api-Key`), and dials the LLM using the laptop's own DNS, routing table, and TLS trust store.
@@ -170,7 +170,7 @@ OpenAI, Anthropic, and Google do **not** issue static API keys from consumer web
 
 ## `ze cli` Flags
 
-Use these GNU-style client flags on interactive `ze cli` sessions (typically with `--remote <host:port>`). They are parsed only by the local `ze cli` process when `-c` is not set and are never sent to the daemon as CLI flags.
+Use these GNU-style client flags on interactive `ze cli` and `ze ssh` sessions (typically with `--remote <host:port>`). They are parsed only by the local client process when `-c` is not set and are never sent to the daemon as CLI flags.
 
 | Flag | Effect |
 | --- | --- |

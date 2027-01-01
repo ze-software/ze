@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>osvbng and Ze: Source Comparison - Ze</title>
+        <meta name="description" content="Ze documentation: research/osvbng-source-comparison.md" />
+        <meta property="og:title" content="osvbng and Ze: Source Comparison - Ze" />
+        <meta property="og:description" content="Ze documentation: research/osvbng-source-comparison.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="osvbng and Ze: Source Comparison - Ze" />
+        <meta name="twitter:description" content="Ze documentation: research/osvbng-source-comparison.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/compare/source/osvbng/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/compare/source/osvbng/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" tabindex="-1">
+            <section class="md-content reveal cat-platform">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Compare</span>
+    <h1 id="osvbng-and-ze-source-comparison">osvbng and Ze: Source Comparison</h1>
+    <p>Reviewed 29 December 2026 by Claude Opus 5.6, an AI model, against osvbng v1.2.0 (4d972156, 2026-12-28), its VPP code (osvbng-vpp dc9028f) and Ze 023ff774a1. It read source and manuals, and ran neither.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#1-how-to-read-this-page">1. How to read this page</a></li>
+<li><a href="#2-the-two-designs-in-brief">2. The two designs in brief</a></li>
+<li><a href="#3-one-program-or-several">3. One program or several</a>
+<ol>
+<li><a href="#osvbng">osvbng</a></li>
+<li><a href="#ze">Ze</a></li>
+<li><a href="#what-it-means-for-an-operator">What it means for an operator</a></li>
+</ol></li>
+<li><a href="#4-subscriber-sessions">4. Subscriber sessions</a>
+<ol>
+<li><a href="#osvbng_1">osvbng</a></li>
+<li><a href="#ze_1">Ze</a></li>
+<li><a href="#what-it-means-for-an-operator_1">What it means for an operator</a></li>
+</ol></li>
+<li><a href="#5-radius-and-accounting">5. RADIUS and accounting</a></li>
+<li><a href="#6-traffic-shaping-and-address-sharing">6. Traffic shaping and address sharing</a></li>
+<li><a href="#7-when-a-box-fails">7. When a box fails</a>
+<ol>
+<li><a href="#osvbng_2">osvbng</a></li>
+<li><a href="#ze_2">Ze</a></li>
+<li><a href="#what-it-means-for-an-operator_2">What it means for an operator</a></li>
+</ol></li>
+<li><a href="#8-commit">8. Commit</a>
+<ol>
+<li><a href="#osvbng_3">osvbng</a></li>
+<li><a href="#ze_3">Ze</a></li>
+<li><a href="#what-it-means-for-an-operator_3">What it means for an operator</a></li>
+</ol></li>
+<li><a href="#9-rollback-and-starting-with-a-refused-configuration">9. Rollback and starting with a refused configuration</a></li>
+<li><a href="#10-management-interfaces">10. Management interfaces</a></li>
+<li><a href="#11-routing">11. Routing</a></li>
+<li><a href="#12-installation-and-update">12. Installation and update</a></li>
+<li><a href="#13-tests">13. Tests</a></li>
+<li><a href="#14-which-choice-suits-which-need">14. Which choice suits which need</a></li>
+</ol></details></nav><div class="doc-body">
+<p>No test, lab or benchmark was run for this page, so nothing here says which router is faster or that a feature passes today. Ze is pre-release. osvbng has published releases.</p>
+<p>We welcome corrections: <a href="https://github.com/ze-software/ze/issues" target="_blank" rel="noopener">report one on GitHub</a>.</p>
+<h2 id="1-how-to-read-this-page">1. How to read this page</h2>
+<p>osvbng is a broadband network gateway (BNG): the router at an internet provider where customer lines end. It is not a general router. Ze is a general router that can also end customer sessions, and that part of Ze is experimental. The two overlap in part, so many differences below come from their purpose.</p>
+<p>This page compares how they are built and what each choice means for the person who runs them. For a list of features, use the <a href="../../nos/">comparison tables</a>.</p>
+<p>Paths under "osvbng" are in its main repository unless the text names <code>osvbng-vpp</code>. Paths under "Ze" are in the Ze repository. Line numbers belong to the commits above. Each osvbng path opens that file at the version read here. Its manual is in the <code>docs</code> directory, so a path that starts there rests on the manual.</p>
+<p>osvbng 1.0.0 was a new code base, released on 8 December 2026. Articles about releases 0.1 to 0.16.0 describe different software (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/index.md?plain=1#L23-L27" target="_blank" rel="noopener"><code>docs/index.md:23-27</code></a>).</p>
+<h2 id="2-the-two-designs-in-brief">2. The two designs in brief</h2>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>osvbng</th>
+<th>Ze</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Purpose</td>
+<td>Broadband gateway for internet providers</td>
+<td>General router, with subscriber access as one part</td>
+</tr>
+<tr>
+<td>Structure</td>
+<td>A control plane and one or more user planes, as separate programs</td>
+<td>One program</td>
+</tr>
+<tr>
+<td>Languages</td>
+<td>Go, with VPP plugins in C</td>
+<td>Go</td>
+</tr>
+<tr>
+<td>Routing</td>
+<td>FRR on each user plane</td>
+<td>Ze's own BGP, OSPF, IS-IS, LDP and RSVP-TE</td>
+</tr>
+<tr>
+<td>Forwarding</td>
+<td>VPP</td>
+<td>Linux kernel (default) or VPP</td>
+</tr>
+<tr>
+<td>Configuration model</td>
+<td>YANG</td>
+<td>YANG</td>
+</tr>
+<tr>
+<td>Management</td>
+<td>gNMI, NETCONF and a command-line client</td>
+<td>SSH command line, web, REST, gRPC, gNMI and MCP</td>
+</tr>
+<tr>
+<td>Installed system</td>
+<td>Containers, a virtual machine image or Debian 13 packages</td>
+<td>gokrazy-based image, or a program on another Linux system</td>
+</tr>
+<tr>
+<td>License</td>
+<td>AGPL, version 3 or later. The VPP plugins use Apache 2.0</td>
+<td>AGPL, version 3 only</td>
+</tr>
+</tbody>
+</table>
+<p>The central difference is what each project writes itself. osvbng writes the subscriber side and uses FRR for routing. Ze writes the routing protocols and has a smaller subscriber side.</p>
+<ul>
+<li><strong>Where the osvbng choice helps.</strong> Its authors can put their work into subscribers, while FRR supplies routing that many networks already use.</li>
+<li><strong>Where the Ze choice helps.</strong> One program and one configuration cover routing, firewall, VPN and services. A small site does not need a second system for them.</li>
+</ul>
+<h2 id="3-one-program-or-several">3. One program or several</h2>
+<h3 id="osvbng">osvbng</h3>
+<p>osvbng follows TR-459, a Broadband Forum design that separates control from forwarding. The control plane holds the configuration, the address pools and the subscriber sessions. An agent on each user plane makes VPP and FRR match what the control plane sent (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/index.md?plain=1#L13-L19" target="_blank" rel="noopener"><code>docs/index.md:13-19</code></a>). One control plane can serve user planes at several sites.</p>
+<p>The control plane sends the state it wants, not a list of commands. The agent keeps its own copy on disk. It writes an item there before it confirms it (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/internal/agent/mirror.go#L37-L41" target="_blank" rel="noopener"><code>internal/agent/mirror.go:37-41</code></a>). Its manual gives the result (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/deploy/upgrades.md?plain=1#L26-L40" target="_blank" rel="noopener"><code>docs/deploy/upgrades.md:26-40</code></a>):</p>
+<ul>
+<li>When the control plane restarts, forwarding continues and the sessions stay.</li>
+<li>When the agent restarts, forwarding continues.</li>
+<li>When VPP restarts, forwarding stops for a few seconds, and the user plane restores the sessions from its own copy.</li>
+</ul>
+<p>A user plane that hears nothing from the control plane deletes its sessions after 15 minutes. An operator can change that time.</p>
+<h3 id="ze">Ze</h3>
+<p>Ze is one daemon that programs the kernel or VPP on the same machine. A fleet service can send configuration to many Ze routers, and each one still controls its own sessions (<code>docs/architecture/fleet-config.md</code>).</p>
+<p>When Ze stops, its L2TP service stops too and its sessions end (<code>internal/component/l2tp/subsystem.go:660</code>). Ze has no store that brings subscriber sessions back after a restart.</p>
+<h3 id="what-it-means-for-an-operator">What it means for an operator</h3>
+<ul>
+<li>A provider with thousands of customers on one box can replace the osvbng control plane while customers stay online.</li>
+<li>osvbng has more parts to run: a control plane, Redis, an agent, VPP and FRR.</li>
+<li>One Ze process is simpler to install and watch. Plan a restart as an interruption for its subscribers.</li>
+</ul>
+<h2 id="4-subscriber-sessions">4. Subscriber sessions</h2>
+<h3 id="osvbng_1">osvbng</h3>
+<p>Every type of access goes through one path: identify the line, log in, give an address, install the session. That covers:</p>
+<table>
+<thead>
+<tr>
+<th>Access</th>
+<th>What osvbng offers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>IPoE</td>
+<td>DHCPv4, DHCPv6 and router advertisements, as a server, relay or proxy (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/config/ipoe.md?plain=1#L11-L19" target="_blank" rel="noopener"><code>docs/config/ipoe.md:11-19</code></a>)</td>
+</tr>
+<tr>
+<td>PPPoE</td>
+<td>PAP and CHAP, IPv4 and IPv6 (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/config/pppoe.md?plain=1#L75-L108" target="_blank" rel="noopener"><code>docs/config/pppoe.md:75-108</code></a>)</td>
+</tr>
+<tr>
+<td>L2TPv2</td>
+<td>Hands sessions to another provider, or receives them (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/config/l2tp.md?plain=1#L3-L9" target="_blank" rel="noopener"><code>docs/config/l2tp.md:3-9</code></a>)</td>
+</tr>
+<tr>
+<td>Layer 2 wholesale</td>
+<td>Passes a customer line to another provider, which ends the session (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/config/l2gw.md" target="_blank" rel="noopener"><code>docs/config/l2gw.md</code></a>)</td>
+</tr>
+</tbody>
+</table>
+<p>A subscriber can get IPv4, an IPv6 address, a delegated prefix and a /64 for its own network. One circuit can cover every customer VLAN inside a provider VLAN, so the operator does not declare each home (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/config/circuits.md?plain=1#L104-L106" target="_blank" rel="noopener"><code>docs/config/circuits.md:104-106</code></a>).</p>
+<h3 id="ze_1">Ze</h3>
+<p>Ze ends PPPoE and L2TPv2 sessions with IPv4 addresses. IPv6 for subscribers is not offered yet, and Ze has no IPoE (<code>features/pppoe-access.md</code>, <code>features/l2tpv2-bng.md</code>). It accepts PAP, CHAP and MS-CHAPv2. Ze can also be the customer side: it has a PPPoE client with IPv6 prefix delegation (<code>docs/guide/pppoe.md</code>).</p>
+<h3 id="what-it-means-for-an-operator_1">What it means for an operator</h3>
+<ul>
+<li>A provider that needs IPoE or IPv6 for its customers can configure both in osvbng today. Ze cannot do this yet.</li>
+<li>Ze can sit at the customer end of the line. osvbng is for the provider end.</li>
+</ul>
+<h2 id="5-radius-and-accounting">5. RADIUS and accounting</h2>
+<p>osvbng gives each session a login policy: a local user list, RADIUS, an HTTP service, or accept everyone (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/config/aaa.md?plain=1#L153-L174" target="_blank" rel="noopener"><code>docs/config/aaa.md:153-174</code></a>). A RADIUS server can change or end a live session (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/config/aaa.md?plain=1#L412-L420" target="_blank" rel="noopener"><code>docs/config/aaa.md:412-420</code></a>). Attribute maps translate vendor attributes, and the project supplies maps for Cisco and Juniper (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/project/testing.md?plain=1#L154" target="_blank" rel="noopener"><code>docs/project/testing.md:154</code></a>). It does not support logins that need a further challenge, such as EAP (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/config/aaa.md?plain=1#L860-L861" target="_blank" rel="noopener"><code>docs/config/aaa.md:860-861</code></a>).</p>
+<p>Ze also logs subscribers in with RADIUS, sends accounting, and accepts changes to a live session (<code>internal/component/l2tp/plugins/authradius/</code>). In addition it uses RADIUS or TACACS+ for the operators of the router (<code>features/radius-admin-aaa.md</code>, <code>features/tacacs-aaa.md</code>). osvbng keeps its operators in a file with a name and a password or token for each (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/manage/gnmi.md?plain=1#L29-L42" target="_blank" rel="noopener"><code>docs/manage/gnmi.md:29-42</code></a>), and we found no roles in it.</p>
+<p>For an operator:</p>
+<ul>
+<li>osvbng fits a provider that already runs subscriber attributes from another vendor.</li>
+<li>Ze fits a team that wants central logins and different permissions for its own staff.</li>
+</ul>
+<h2 id="6-traffic-shaping-and-address-sharing">6. Traffic shaping and address sharing</h2>
+<p>osvbng limits each subscriber in both directions, or shapes the traffic toward the subscriber with priority classes. A port can also have a total rate, with groups of provider VLANs below it, for example one for each street cabinet (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/config/qos.md?plain=1#L3-L9" target="_blank" rel="noopener"><code>docs/config/qos.md:3-9</code></a>, <a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/config/qos.md?plain=1#L145-L150" target="_blank" rel="noopener"><code>:145-150</code></a>).</p>
+<p>Its carrier-grade NAT gives each subscriber a block of ports on a shared address. It logs each block over IPFIX, and a command names the subscriber behind an address and port (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/config/cgnat.md?plain=1#L3-L20" target="_blank" rel="noopener"><code>docs/config/cgnat.md:3-20</code></a>, <a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/config/cgnat.md?plain=1#L191-L240" target="_blank" rel="noopener"><code>:191-240</code></a>). It translates IPv4 to IPv4 only (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/config/cgnat.md?plain=1#L438-L443" target="_blank" rel="noopener"><code>docs/config/cgnat.md:438-443</code></a>).</p>
+<p>Ze shapes subscriber sessions on the Linux kernel, one rate for each session (<code>internal/component/l2tp/plugins/shaper/shaper.go</code>). It has ordinary NAT for IPv4 and IPv6, and no carrier-grade NAT. Ze also has a stateful firewall, which osvbng does not have.</p>
+<p>For an operator:</p>
+<ul>
+<li>A provider that must share IPv4 addresses, and answer who used one, finds both in osvbng.</li>
+<li>A network that needs firewall rules at the router finds them in Ze, or puts a firewall beside osvbng.</li>
+</ul>
+<h2 id="7-when-a-box-fails">7. When a box fails</h2>
+<h3 id="osvbng_2">osvbng</h3>
+<p>Two or more user planes form a group that serves the same customer lines. Every member holds every session. One member is active and uses a shared MAC address. A switchover moves the traffic without new logins (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/resilience/groups.md?plain=1#L11-L53" target="_blank" rel="noopener"><code>docs/resilience/groups.md:11-53</code></a>). The control plane decides which member is active. In one mode each member decides from its own port.</p>
+<p>The control plane can have a standby too. The leader sends it every session, lease and configuration version (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/resilience/cp-failover.md?plain=1#L16-L30" target="_blank" rel="noopener"><code>docs/resilience/cp-failover.md:16-30</code></a>).</p>
+<p>The manual also names a limit. The control plane can fail to reach a member that customers still use. Two members can then be active for a time (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/resilience/groups.md?plain=1#L343-L351" target="_blank" rel="noopener"><code>docs/resilience/groups.md:343-351</code></a>).</p>
+<h3 id="ze_2">Ze</h3>
+<p>Ze uses VRRP versions 2 and 3 to share a gateway address between two routers (<code>docs/guide/vrrp.md</code>). VRRP moves the address and not the subscriber sessions, so PPPoE and L2TP customers log in again on the other router.</p>
+<h3 id="what-it-means-for-an-operator_2">What it means for an operator</h3>
+<ul>
+<li>For customer sessions, osvbng groups keep people online when a box fails.</li>
+<li>For a LAN gateway, VRRP is a standard that works between products from different makers. osvbng uses its own method.</li>
+</ul>
+<h2 id="8-commit">8. Commit</h2>
+<h3 id="osvbng_3">osvbng</h3>
+<p>The command line, gNMI and NETCONF change one YANG store. Each user has a private candidate. A commit checks the whole candidate, then makes it the running configuration (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/manage/configuration.md?plain=1#L3-L24" target="_blank" rel="noopener"><code>docs/manage/configuration.md:3-24</code></a>).</p>
+<p>osvbng tells the operator what a change will interrupt. It has three classes: no interruption, some sessions drop, or the data plane must restart. It refuses the last two until the operator accepts them by name (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/internal/cp/config/impact.go#L13-L26" target="_blank" rel="noopener"><code>internal/cp/config/impact.go:13-26</code></a>, <a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/manage/configuration.md?plain=1#L142-L172" target="_blank" rel="noopener"><code>docs/manage/configuration.md:142-172</code></a>). A change that needs a data plane restart then waits for the operator to choose the moment.</p>
+<p>After the commit, each part of the control plane brings the network in line and tries again if that fails. The commit has already succeeded by then. The operator checks a state named <code>converged</code> (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/internal/cp/config/reconcile.go#L64-L68" target="_blank" rel="noopener"><code>internal/cp/config/reconcile.go:64-68</code></a>, <a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/manage/configuration.md?plain=1#L336-L357" target="_blank" rel="noopener"><code>docs/manage/configuration.md:336-357</code></a>).</p>
+<h3 id="ze_3">Ze</h3>
+<p>Ze asks every part to verify, then applies the change to all of them. If one fails, Ze asks the others to go back (<code>internal/component/config/transaction/orchestrator.go</code>). The commit returns after this work.</p>
+<p>Ze warns before a change that can cut off the operator's own session (<code>internal/plugins/static/verify_risk.go</code>). It does not list the subscriber sessions that a change will drop. On VPP, some changes restart the data plane during the commit. If VPP is not ready within 45 seconds, Ze returns to the previous settings (<code>docs/guide/vpp.md:803-808</code>).</p>
+<h3 id="what-it-means-for-an-operator_3">What it means for an operator</h3>
+<ul>
+<li>osvbng shows the cost of a change before it happens. That helps most on a box full of customers.</li>
+<li>In Ze, a successful commit means that the change was applied.</li>
+</ul>
+<h2 id="9-rollback-and-starting-with-a-refused-configuration">9. Rollback and starting with a refused configuration</h2>
+<table>
+<thead>
+<tr>
+<th>Question</th>
+<th>osvbng</th>
+<th>Ze</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Can a commit undo itself unless I confirm it?</td>
+<td>Yes, over gNMI and NETCONF. The command line cannot ask for it (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/manage/configuration.md?plain=1#L266-L282" target="_blank" rel="noopener"><code>docs/manage/configuration.md:266-282</code></a>)</td>
+<td>Yes, over SSH, the web interface and in the shell. Not over gNMI. <span class="ev-src"><span class="ev-ref"><code>internal/component/config/confirm/confirm.go:4-9</code></span></span></td>
+</tr>
+<tr>
+<td>Can I go back to an older version?</td>
+<td>The last 50 are kept. The operator exports one and commits it again (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/manage/configuration.md?plain=1#L297-L310" target="_blank" rel="noopener"><code>docs/manage/configuration.md:297-310</code></a>)</td>
+<td>One rollback command. <span class="ev-src"><span class="ev-ref"><code>docs/guide/config-editor.md</code></span></span></td>
+</tr>
+<tr>
+<td>What if the saved configuration is no longer valid at start?</td>
+<td>It runs as stored, and an error goes to the log. The next commit must correct it (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/internal/cp/config/datastore.go#L382-L397" target="_blank" rel="noopener"><code>internal/cp/config/datastore.go:382-397</code></a>)</td>
+<td>Ze runs the last version that worked and keeps the refused text. <span class="ev-src"><span class="ev-ref"><code>cmd/ze/hub/rescue.go</code></span></span></td>
+</tr>
+</tbody>
+</table>
+<p>Both answers to the last question keep a remote router reachable. osvbng trusts the stored version because it passed the checks when it was committed.</p>
+<h2 id="10-management-interfaces">10. Management interfaces</h2>
+<p>osvbng has NETCONF with a candidate, confirmed commit, validation and notifications (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/manage/netconf.md?plain=1#L53-L59" target="_blank" rel="noopener"><code>docs/manage/netconf.md:53-59</code></a>). Its gNMI service reads configuration and live state, and streams both (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/manage/gnmi.md?plain=1#L3-L9" target="_blank" rel="noopener"><code>docs/manage/gnmi.md:3-9</code></a>). The command line is a client that runs one command at a time. It has help and no Tab completion. A shell is planned for version 1.3.0 (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/project/roadmap.md?plain=1#L71-L73" target="_blank" rel="noopener"><code>docs/project/roadmap.md:71-73</code></a>). There is no REST API or web interface.</p>
+<p>Ze has an editor over SSH with completion, a web interface, REST, gRPC, gNMI and MCP. Its gNMI service carries configuration and no live state yet, and it has no NETCONF (<code>docs/guide/gnmi.md</code>).</p>
+<p>For an operator:</p>
+<ul>
+<li>A provider that manages routers from a central system finds the standard protocols for it in osvbng.</li>
+<li>A person who works on the router itself has more help in Ze.</li>
+</ul>
+<h2 id="11-routing">11. Routing</h2>
+<p>osvbng offers BGP, OSPF, OSPFv3, LDP and static routes, through FRR. BGP carries IPv4, IPv6, VPN and one type of EVPN route (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/config/routing.md?plain=1#L3-L10" target="_blank" rel="noopener"><code>docs/config/routing.md:3-10</code></a>, <a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/config/routing.md?plain=1#L177" target="_blank" rel="noopener"><code>:177</code></a>). FRR can do more than this, and osvbng has settings only for what a gateway needs. It has none for IS-IS, RPKI, sending several paths for a prefix, or acting as a route reflector.</p>
+<p>The link between customers and routing is where osvbng does most. The active member of a group announces the customer address pools, with a policy for each role. It can also announce single customer routes, with a tag from RADIUS (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/resilience/groups.md?plain=1#L28-L41" target="_blank" rel="noopener"><code>docs/resilience/groups.md:28-41</code></a>). A group does not move to a member whose routing is not ready (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/resilience/groups.md?plain=1#L80-L90" target="_blank" rel="noopener"><code>docs/resilience/groups.md:80-90</code></a>).</p>
+<p>Ze has its own BGP with more address families, route reflection, RPKI, BMP and MRT (<code>features/bgp-protocol.md</code>). It has OSPF, IS-IS, LDP and RSVP-TE, each with gaps that the <a href="../../nos/">comparison tables</a> list. It can redistribute subscriber routes into BGP.</p>
+<p>For an operator:</p>
+<ul>
+<li>osvbng covers the routing between a gateway and the core.</li>
+<li>Ze covers more routing roles, such as an internet edge or a route server.</li>
+</ul>
+<h2 id="12-installation-and-update">12. Installation and update</h2>
+<p>osvbng publishes container images, Helm charts, a virtual machine image and a signed set of Debian 13 packages, all for x86-64 (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/deploy/packages.md?plain=1#L71-L81" target="_blank" rel="noopener"><code>docs/deploy/packages.md:71-81</code></a>, <a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/index.md?plain=1#L51-L103" target="_blank" rel="noopener"><code>docs/index.md:51-103</code></a>). For use outside containers, the project supports its virtual machine image. It does not support the packages on a Debian host of your own (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/deploy/packages.md?plain=1#L8-L14" target="_blank" rel="noopener"><code>docs/deploy/packages.md:8-14</code></a>).</p>
+<p>An update first says what it will install and restart. It checks the health of each part afterwards, and returns to the previous release if a check fails (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/deploy/packages.md?plain=1#L265-L288" target="_blank" rel="noopener"><code>docs/deploy/packages.md:265-288</code></a>). It also checks that the new version can load the running configuration (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/deploy/packages.md?plain=1#L358-L362" target="_blank" rel="noopener"><code>docs/deploy/packages.md:358-362</code></a>).</p>
+<p>A command prepares the host for VPP: it isolates processors, reserves memory and moves interrupts (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/deploy/host.md?plain=1#L13-L37" target="_blank" rel="noopener"><code>docs/deploy/host.md:13-37</code></a>).</p>
+<p>Ze has published no release yet. Its appliance image has two system slots and a test boot that returns to the old slot (<code>docs/guide/appliance.md</code>). It builds for amd64 and arm64.</p>
+<p>For an operator:</p>
+<ul>
+<li>osvbng fits a provider that runs servers, containers or Kubernetes.</li>
+<li>Ze also fits a small device, or a machine with nothing but the router on it.</li>
+</ul>
+<h2 id="13-tests">13. Tests</h2>
+<p>osvbng has 89 lab suites in <a href="https://github.com/veesix-networks/osvbng/tree/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/tests" target="_blank" rel="noopener"><code>tests/</code></a>. They run real control plane and user plane images against other software, such as FreeRADIUS, Kea, xl2tpd and FRR. Some suites need real network cards (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/project/testing.md?plain=1#L21-L42" target="_blank" rel="noopener"><code>docs/project/testing.md:21-42</code></a>). Eight suites follow a guide in the manual exactly as written (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/project/testing.md?plain=1#L163-L172" target="_blank" rel="noopener"><code>docs/project/testing.md:163-172</code></a>). The routing tests use FRR on both sides.</p>
+<p>The project says what it has not tested (<a href="https://github.com/veesix-networks/osvbng/blob/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/docs/project/testing.md?plain=1#L178-L200" target="_blank" rel="noopener"><code>docs/project/testing.md:178-200</code></a>). Its manual reports 50,000 subscribers on one box without customer traffic, and says that its longest run is two hours. Those are the project's own figures, and we did not check them.</p>
+<p>Ze has 315 scenarios that exchange routes with other software in <code>test/interop/scenarios</code>, with FRR, BIRD, GoBGP and others. Separate labs cover PPPoE, L2TP and RADIUS. We found no Ze test with thousands of subscribers on real network cards.</p>
+<p>File counts measure neither quality nor coverage, so the two numbers cannot be compared.</p>
+<h2 id="14-which-choice-suits-which-need">14. Which choice suits which need</h2>
+<table>
+<thead>
+<tr>
+<th>Need</th>
+<th>Where to look first</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A released broadband gateway with a support offer</td>
+<td>osvbng</td>
+</tr>
+<tr>
+<td>IPoE, or IPv6 for customers</td>
+<td>osvbng</td>
+</tr>
+<tr>
+<td>Carrier-grade NAT with logs</td>
+<td>osvbng</td>
+</tr>
+<tr>
+<td>Customers who stay online when a box fails or the software restarts</td>
+<td>osvbng</td>
+</tr>
+<tr>
+<td>NETCONF, or live state over gNMI</td>
+<td>osvbng</td>
+</tr>
+<tr>
+<td>One control plane for gateways at several sites</td>
+<td>osvbng</td>
+</tr>
+<tr>
+<td>A firewall, IPsec or WireGuard on the router</td>
+<td>Ze</td>
+</tr>
+<tr>
+<td>Route reflection, RPKI, IS-IS or a route server</td>
+<td>Ze</td>
+</tr>
+<tr>
+<td>A web interface, or a command line with completion</td>
+<td>Ze</td>
+</tr>
+<tr>
+<td>Central logins and permissions for operators</td>
+<td>Ze</td>
+</tr>
+<tr>
+<td>A router at the customer end of a PPPoE line</td>
+<td>Ze</td>
+</tr>
+<tr>
+<td>A small appliance, or an arm64 machine</td>
+<td>Ze</td>
+</tr>
+</tbody>
+</table>
+<p>A provider can also use both: osvbng for the customer lines, and another router such as Ze for the edge of its network.</p>
+<p>Ze is pre-release, so test it in a lab against your own configuration before you rely on any row above.</p>
+</div>
+</div>
+            </section>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

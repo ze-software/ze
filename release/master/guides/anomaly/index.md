@@ -36,7 +36,7 @@ See [Flow export](../flow-export/index.md) for the conntrack settings.
 
 There are two cases where that command does not work:
 
-- **VPP.** Ze has no source of flow records on VPP. Conntrack reads the Linux kernel, which sees none of the traffic VPP forwards, so Ze refuses the command with `interface backend vpp`. VPP works, but it is not supported in the first release.
+- **VPP.** Ze has no source of flow records on VPP. Conntrack reads the Linux kernel, which sees none of the traffic VPP forwards, so Ze refuses the command with `interface backend vpp`.
 - **A build without flow export.** A ze built without the tag `ze_flowexport` has no conntrack export.
 
 In both cases `ze doctor` names the reason, and the fix is to turn the detector off with `set anomaly detect enabled false`.

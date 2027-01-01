@@ -69,11 +69,15 @@ over Ethernet to the BNG without an intermediate LAC/LNS tunnel.</p>
 <li><a href="#concurrent-operation">Concurrent Operation</a></li>
 </ol></details></nav><div class="doc-body">
 <h2 id="architecture">Architecture</h2>
-<p>PPPoE uses the same transport-agnostic PPP Driver as L2TP. The PPPoE
-component handles discovery (PADI/PADO/PADR/PADS/PADT) and creates
-kernel PPPoE sessions via AF_PPPOX. The resulting /dev/ppp file
-descriptors feed into the PPP Driver, which runs LCP, authentication,
-and IPCP/IPv6CP through the shared state machines.</p>
+<p>PPPoE uses the same transport-agnostic PPP Driver as L2TP. Under the default
+<code>kernel</code> backend, the PPPoE component handles discovery
+(PADI/PADO/PADR/PADS/PADT) and creates kernel PPPoE sessions via AF_PPPOX,
+feeding <code>/dev/ppp</code> into the PPP Driver. Under <code>interface backend vpp</code>, the
+<code>internal/component/l2tp/plugins/pppoe-vpp</code> provider replaces kernel PPP units
+with VPP <code>pppoe_sessionN</code> interfaces created through GoVPP while keeping
+discovery and PPP control frames on the Linux LCP TAP. In both cases the PPP
+Driver runs LCP, authentication, and IPCP/IPv6CP through the shared state
+machines.</p>
 <p>PPPoE applies RFC 2516's transport restrictions to LCP: neither role requests
 ACCM, ACFC or FCS Alternatives, and both reject peer requests for them.
 These restrictions do not change L2TP negotiation. A PADT matching the
@@ -161,8 +165,7 @@ deadline, while replies within one negotiation cannot extend it.</p>
 <code>interface</code>. A <code>pppoe</code> block with no <code>interface</code> entry answers no PADI.</p>
 <p>Named access interfaces use the session provider registered for <code>interface backend</code>. The default <code>kernel</code> provider uses kernel PPP sessions. A build
 without the selected provider refuses the access-interface paths before apply;
-the VPP provider requires the <code>ze_vpp</code> build tag. VPP works, but it is not
-supported in the first release, which supports only the kernel provider. With
+both the kernel provider and the VPP provider (<code>ze_vpp</code>) are supported. With
 the VPP provider installed,
 VPP access also requires <code>vpp enabled true</code> and <code>vpp lcp enabled true</code> so the
 control frames have a Linux device paired with the VPP interface.
@@ -174,12 +177,24 @@ VPP access loads <code>pppoe_plugin.so</code> and selects
 These settings carry discovery and PPP control frames to Ze; the startup flag
 also punts subscriber IPv6 control traffic. VPP access also loads
 <code>policer_plugin.so</code>, VPP's rate limiter.</p>
-<p>Subscribers on the VPP provider are not rate limited yet. Session-up hands
-each session to the subscriber shaper, whose upload policer the VPP traffic
-backend refuses, so neither the default nor the RADIUS rate is enforced.
-<code>ze doctor</code> lists each such session under <code>doctor-l2tp-shaper-not-applied</code>. A CoA
-rate change for it is answered with a CoA-NAK, because the backend refuses the
-upload policer of the new rate too.</p>
+<p>Subscriber rates are configured under named <code>policy shaper &lt;name&gt;</code> policies and
+attached with <code>pppoe { shaper &lt;name&gt;; }</code> or per-interface
+<code>pppoe interface &lt;if&gt; { shaper &lt;name&gt; | none; }</code>. Ze limits the rate of VPP
+subscribers with VPP policers, so only <code>mode policer</code> works there: a commit
+refuses <code>mode tbf</code> or <code>htb</code> for PPPoE on VPP. L2TP listeners in the same
+configuration can still use <code>tbf</code> and <code>htb</code>. A session with no rate from RADIUS
+and no <code>shaper</code> has no limit. The initial rates, from the named policy or from
+RADIUS (<code>Filter-Id</code> <code>"shaper:&lt;name&gt;"</code> or rate
+values, <code>Mikrotik-Rate-Limit</code>, or <code>WISPr-Bandwidth-Max-Up</code>/<code>WISPr-Bandwidth-Max-Down</code>
+VSAs) are installed via per-session VPP policers (<code>policer-input</code> and <code>policer-output</code>)
+before subscriber IP forwarding is acknowledged.
+Sessions owned by PPPoE policers carry <code>rate-owner</code> <code>"request pppoe rate"</code> so the kernel
+<code>l2tp-shaper</code> plugin skips them rather than raising <code>doctor-l2tp-shaper-not-applied</code>.
+Dynamic CoA rate replacement in <code>authradius</code> validates each session's declared
+<code>RateOwner</code> via <code>confirmCoA</code> and dispatches VPP PPPoE rate transactions to
+<code>request pppoe rate</code> (declared in <code>authRadiusSends</code> and routed through
+<code>DispatchCommand</code> with <code>source</code> peer propagation), keeping rate and CoS
+owners atomic before emitting <code>SessionRateChange</code>.</p>
 <p>With <code>firewall { backend vpp; }</code>, PPP negotiation completes as usual, while
 subscriber data traffic starts only after the firewall backend binds ACLs to the
 new session interface (no commit is needed). Until those ACLs are bound, the
@@ -188,6 +203,18 @@ configure <code>limit-rate</code> in the VPP firewall beside a PPPoE server on V
 firewall backend refuses rate limits when VPP holds a session interface, which
 keeps new PPPoE sessions closed and reports them under
 <code>doctor-firewall-reapply</code>.</p>
+<p>When the VPP data-plane API connection drops briefly while the supervised VPP
+process stays alive (<code>vpp</code> <code>lost</code> event), PPPoE places a Form 1 hold on new
+PADR admissions while keeping existing sessions alive. Once VPP adopts the
+connection on the same pidfd-proven process (<code>vpp</code> <code>adopted</code>), PPPoE runs
+background reconciliation to finish pending cleanups and clean any full-match
+orphaned session creation under an owned control mapping before re-opening
+discovery admission. When VPP dies or is withdrawn (<code>vpp</code> <code>disconnected</code> or
+<code>withdrawn</code>), PPPoE runs a Form 2 loss drain: discovery pauses,
+<code>doctor-pppoe-backend-lost</code> is raised, active sessions are torn down without
+PADT using <code>TerminateCauseLostService</code>, and access leases are closed until VPP
+reconnects (<code>vpp</code> <code>reconnected</code>, <code>connected</code>, or <code>recovered</code>) and clears the
+doctor warning.</p>
 <h3 id="changing-the-configuration">Changing the configuration</h3>
 <p>A committed change to the <code>pppoe</code> block applies to the running access
 concentrator as below. The backend's startup requirements must already be
@@ -584,6 +611,18 @@ Ze's runtime kernel. The stock Alpine kernel has no <code>CONFIG_PPPOE</code>.</
 <td><code>show pppoe interfaces</code></td>
 <td>Configured access interfaces</td>
 </tr>
+<tr>
+<td><code>clear pppoe session id &lt;sid&gt; [interface &lt;name&gt;] [cause &lt;code&gt;] [reason &lt;text&gt;]</code></td>
+<td>Disconnect a live PPPoE session by local session ID</td>
+</tr>
+<tr>
+<td><code>clear pppoe session user &lt;name&gt; [cause &lt;code&gt;] [reason &lt;text&gt;]</code></td>
+<td>Disconnect the single live PPPoE session matching <code>&lt;name&gt;</code></td>
+</tr>
+<tr>
+<td><code>clear pppoe session address &lt;ip&gt; [cause &lt;code&gt;] [reason &lt;text&gt;]</code></td>
+<td>Disconnect the single live PPPoE session holding <code>&lt;ip&gt;</code></td>
+</tr>
 </tbody>
 </table>
 <p>The pipe form is the canonical spelling. One word after <code>show pppoe session</code>
@@ -735,7 +774,7 @@ ID for L2TP) and SessionID.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 13:47 UTC</span>
                 </div>
             </div>
         </footer>

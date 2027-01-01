@@ -916,6 +916,11 @@ protocol message and the remote close.</p>
 <td>Peer-block only, with <code>conn_map</code>: the peer runs no <code>action=send</code> and reads no expectation until ze has sent an End-of-RIB on EVERY connection of the batch. Ze sends the marker after the plugins that forward routes hold the peer as a target, so it is the first frame that proves a receiver is live. A test that expects a route and then its withdrawal on the receiver needs it: a route the source sends earlier reaches the receiver by the peer-up replay, which carries only what is still announced, so a route withdrawn meanwhile is never announced there. The peer consumes the first marker of each connection, so the block MUST NOT also expect it; markers of further families are accepted in silence. Any frame other than a KEEPALIVE that arrives before the marker fails the peer by name. See <code>test/plugin/mup-t1st-malformed-treat-as-withdraw.ci</code>.</td>
 </tr>
 <tr>
+<td><code>repeats</code></td>
+<td><code>value=true</code></td>
+<td>Peer-block only, check mode only: the peer accepts an UPDATE that is byte for byte the last one it matched for the same IPv4 unicast route, however often it comes. It prints it as <code>msg  repeat</code> and consumes no expectation. Use it when ze may send an unchanged route again and the number of copies depends on timing, as when a validation store reports a route as pending and then as accepted. Everything that changes what the neighbor holds still needs its expectation: other attributes, a withdrawal, a withdrawn route that comes back. An UPDATE of several routes or of a multiprotocol family is never a repeat, and it forgets the routes held so far. Ze can make such an UPDATE itself: it joins consecutive UPDATEs of a source that have equal attributes when it reads them at once (<code>readAndProcessCoalesced</code>), which depends on timing. A source whose routes can come back as repeats therefore gives each UPDATE other attributes, such as another ORIGIN. <code>reject=bgp</code> reads repeats too. Refused with <code>conn_map</code>. <span class="ev-src"><span class="ev-ref"><code>test/plugin/bgp-rs-rpki-withdraw-relay.ci</code></span></span></td>
+</tr>
+<tr>
 <td><code>silent</code></td>
 <td><code>value=true</code></td>
 <td>Peer-block only, check mode only: the peer stops sending the automatic KEEPALIVE reply it otherwise writes for every message it receives. It holds the TCP connection open and keeps reading and matching expectations. Needed to reach ze's receive hold timer: ze sends its own KEEPALIVE every hold/3 seconds, each automatic reply resets ze's hold timer, and "the peer went quiet" is otherwise unexpressible. A closed connection is a different event on a different code path, so <code>action=close</code> does not substitute. <strong>Explicit writes still happen</strong>: <code>action=send</code>, <code>action=notification</code>, the OPEN handshake itself, and <code>option=linger</code>'s post-completion KEEPALIVE loop are unaffected, so <code>silent</code> with <code>linger</code> is not silent. Sink and echo modes ignore it. See <code>test/plugin/deadpeer-holddown.ci</code>.</td>
@@ -1302,7 +1307,7 @@ option=open:value=paths-limit:family=&lt;f&gt;[,&lt;f&gt;]:limit=&lt;N&gt;
 <tr>
 <td><code>stale-time</code></td>
 <td>0 to 16777215</td>
-<td><code>enterLLGRLocked</code> arms one timer per family on it. RFC 9494 Section 3 gives the field 24 bits</td>
+<td><code>enterLLGRLocked</code> arms one timer per family on it, lowered first to the <code>max-stale-time</code> of ze's entry (one day when not set). RFC 9494 Section 3 gives the field 24 bits</td>
 </tr>
 <tr>
 <td><code>limit</code></td>
@@ -1446,6 +1451,11 @@ expectations.</p>
 <td><code>send-bulk</code></td>
 <td><code>prefix</code>, <code>count</code>, <code>next-hop</code>, and optionally <code>max-msg</code>, <code>eor</code></td>
 <td>Generate <code>count</code> sequential prefixes from <code>prefix</code> and send them as whole BGP messages</td>
+</tr>
+<tr>
+<td><code>withdraw-route</code></td>
+<td><code>prefix</code>, and optionally <code>after-file</code></td>
+<td>Withdraw one IPv4 or IPv6 CIDR prefix immediately after OPEN (or once <code>after-file</code> appears). Repeat the line for more</td>
 </tr>
 </tbody>
 </table>
@@ -1593,7 +1603,9 @@ authentication accepts it and a TACACS+ server refuses it
 written on a <code>cmd=</code> line. Put the text in a <code>tmpfs=</code> file when the command can
 read it from one (a config, a <code>stdin=</code> block). Otherwise a compiled fixture in
 <code>internal/test/fixture</code> builds the command. A <code>tmpfs=</code> script is not an answer
-("A step never runs a script of its own", below).</p>
+("A step never runs a script of its own", below). When the span is text inside
+one argument, a quote directly after its colon ends it, and the quote does not
+reach the process: <code>~ze~r:"AHpl=show bgp"</code> gives the argument <code>~ze~r:AHpl=show bgp</code>.</p>
 <p><code>timeout=</code> must be a Go duration (<code>10s</code>, <code>1m30s</code>). Both readers of the value
 keep their own default when it does not parse, so it is refused here instead.</p>
 <!-- test: internal/test/runner/record_parse_cmd_test.go TestCmdUnknownKeyRefused, TestCmdUnknownKeyNotSwallowedIntoExec -->
@@ -1718,6 +1730,26 @@ direct form:</p>
 <tr>
 <td>Write a file past a size limit</td>
 <td><code>le test fixture runner/fill-file</code></td>
+</tr>
+<tr>
+<td>Check that a log holds nothing</td>
+<td><code>exec=test ! -s &lt;log&gt;:exit=0</code>. It accepts an absent log and an empty one</td>
+</tr>
+<tr>
+<td>Empty a log that a running process writes</td>
+<td><code>exec=truncate -s 0 &lt;log&gt;:exit=0</code>. Do not remove or replace the file: a mock that holds it open (<code>le mock irr</code>, <code>le mock peeringdb</code>) then writes to a file no step can read, and a later check that the log holds nothing always passes</td>
+</tr>
+<tr>
+<td>Check the status of a <code>ze start</code> that must refuse its config, with more steps after it</td>
+<td><code>exec=le test fixture runner/run-to-file run ze start &lt;config&gt;:exit=1</code>. A <code>cmd=</code> line that starts a <code>ze</code> daemon itself refuses <code>exit=</code></td>
+</tr>
+<tr>
+<td>Set a kernel variable</td>
+<td><code>exec=sysctl -w &lt;name&gt;=&lt;value&gt;:exit=0</code></td>
+</tr>
+<tr>
+<td>Start a daemon, change something once it logged a line, then wait for another line</td>
+<td><code>cmd=background</code> with <code>name=</code> and <code>ready=</code>, the steps that change it, then <code>cmd=stop</code> with <code>await=</code></td>
 </tr>
 <tr>
 <td>Signal a plugin's process</td>
@@ -2299,6 +2331,11 @@ expect=json:json=&lt;json-object&gt;
 <p>Validates the foreground process exit code. A test whose ONLY assertion is
 <code>expect=exit:code=0</code> is <strong>accept-only</strong> (weak) and is gated by a lint; see
 <a href="#assertion-strength-accept-only-tests-and-readback">Assertion Strength</a>.</p>
+<p>The <code>.ci</code> runner itself exits <code>3</code> (<code>runner.ExitExaminedNothing</code>) and prints
+<code>examined nothing: &lt;selector&gt; matched no test of &lt;suite&gt;</code> (or
+<code>examined nothing: &lt;n&gt; selected, &lt;n&gt; skipped</code>) when no test executed; <code>-h</code>,
+<code>help</code>, and <code>--list</code> still exit <code>0</code> (<code>../../contributing/testing.md</code>, "A gate
+reports the population it judged").</p>
 <h3 id="an-unknown-directive-or-key-is-a-parse-error">An Unknown Directive or Key Is a Parse Error</h3>
 <p>Every directive the runner reads is declared: the <code>action=</code> word, the type after
 it, and the keys inside it. A word or a key outside its declared set fails the
@@ -2672,6 +2709,12 @@ is over and the peer completes on it, exactly as <code>action=sighup</code> and
 <code>action=sigterm</code> do. Without that the peer kept matching, and the daemon's
 shutdown NOTIFICATION arrived against an empty expectation list and failed the
 test as a message mismatch.</p>
+<p>An <code>action=send</code>, <code>action=notification</code> or <code>action=close</code> that follows a rewrite
+runs at once, after the file is written. It waits for no further message, so a
+peer can write a file that arms something and then send or close. A signal action
+runs after the others, and what follows it waits for the next matched message.
+Only <code>action=sigterm</code> directly after <code>action=sighup</code> does not wait.</p>
+<!-- test: internal/test/peer/peer_actions_test.go TestActionAfterRewriteNeedsNoMessage -->
 <table>
 <thead>
 <tr>
@@ -2934,7 +2977,8 @@ sensitive. Two producers enforce the marker: <code>checkSleepJustification</code
 files, listing every unjustified <code>file:line</code> and exiting 1), and <code>writeCISleep</code>
 in <code>internal/le/hookruntime/writeedit.go</code>, which blocks a Write or Edit that
 introduces an unmarked sleep.</p>
-<p>The kinds are a closed set, and each one owes a different reason:</p>
+<p>The kinds are a closed set, declared once in
+<code>internal/le/test/sensitivity/sleeps.go</code>, and each one owes a different reason:</p>
 <table>
 <thead>
 <tr>
@@ -2973,6 +3017,30 @@ and a guessed duration the same line of code.</p>
 across <code>test/**/*.ci</code> may not exceed the committed baseline in
 <code>test/.ci-sleep-baseline</code>, and <code>./le doc wiring</code> fails when it does. The markers
 cap how many are unexplained.</p>
+<p>A Go test takes the same marker as a <code>//</code> comment above or beside its
+<code>time.Sleep</code>. It can name one of the five kinds, or one of two more that a <code>.ci</code>
+test cannot use:</p>
+<table>
+<thead>
+<tr>
+<th>Kind, in a Go test only</th>
+<th>What the reason states</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>test-clock</code></td>
+<td>The sleep moves a virtual clock and waits no real time. The reason says what the time lets happen. A helper needs it, because the check sees a synctest bubble only in the function that opens it</td>
+</tr>
+<tr>
+<td><code>load-model</code></td>
+<td>A stub or a child process is slow on purpose. The reason says what its delay stands for</td>
+</tr>
+</tbody>
+</table>
+<p>A marker with any other word explains nothing. <code>./le test sensitivity check</code>
+holds the number of Go sleeps with no reason under a floor
+(<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/testing/test-health.md" target="_blank" rel="noopener">test-health.md</a>, "unexplained-sleep").</p>
 <h2 id="registered-engines-launched-externally">Registered engines launched externally</h2>
 <p><code>le mock plugin-external &lt;name&gt;</code> runs a registered engine through a genuine TLS
 connect-back so a test can exercise its external-process refusal or warning.
@@ -3958,7 +4026,7 @@ expect=completion:contains=router-id,session,peer
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

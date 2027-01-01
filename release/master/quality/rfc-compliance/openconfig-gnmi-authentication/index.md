@@ -219,8 +219,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOpenConfigGNMIAuthServerCertKeyInstallation`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L145) | unit/verify | revert, verified |
-| positive | [`TestOpenConfigGNMIAuthServerCertKeyInstallation`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L144) | unit/verify | revert, verified |
+| negative | [`TestOpenConfigGNMIAuthServerCertKeyInstallation`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L145) | unit/verify | mutant, verified |
+| positive | [`TestOpenConfigGNMIAuthServerCertKeyInstallation`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L144) | unit/verify | mutant, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-3`](#openconfig-gnmi-authentication-x-3)
 
@@ -238,8 +238,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOpenConfigGNMIAuthUsernamePassword`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L53) | unit/verify | revert, verified |
-| positive | [`TestOpenConfigGNMIAuthUsernamePassword`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L52) | unit/verify | revert, verified |
+| negative | [`TestOpenConfigGNMIAuthUsernamePassword`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L53) | unit/verify | mutant, verified |
+| positive | [`TestOpenConfigGNMIAuthUsernamePassword`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L52) | unit/verify | mutant, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-5`](#openconfig-gnmi-authentication-x-5)
 
@@ -249,8 +249,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOpenConfigGNMIAuthUsernameAuthorizesOperations`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L96) | unit/verify | revert, verified |
-| positive | [`TestOpenConfigGNMIAuthUsernameAuthorizesOperations`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L95) | unit/verify | revert, verified |
+| negative | [`TestOpenConfigGNMIAuthUsernameAuthorizesOperations`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L96) | unit/verify | mutant, verified |
+| positive | [`TestOpenConfigGNMIAuthUsernameAuthorizesOperations`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L95) | unit/verify | mutant, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-6`](#openconfig-gnmi-authentication-x-6)
 
@@ -260,7 +260,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestOpenConfigGNMIAuthSingleServiceEndpoint`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L226) | unit/verify | revert, verified |
+| positive | [`TestOpenConfigGNMIAuthSingleServiceEndpoint`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L226) | unit/verify | mutant, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-8`](#openconfig-gnmi-authentication-x-8)
 
@@ -270,8 +270,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOpenConfigGNMIAuthLeveragesGRPCAuth`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L312) | unit/verify | revert, verified |
-| positive | [`TestOpenConfigGNMIAuthLeveragesGRPCAuth`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L311) | unit/verify | revert, verified |
+| negative | [`TestOpenConfigGNMIAuthLeveragesGRPCAuth`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L312) | unit/verify | mutant, verified |
+| positive | [`TestOpenConfigGNMIAuthLeveragesGRPCAuth`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L311) | unit/verify | mutant, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-9`](#openconfig-gnmi-authentication-x-9)
 
@@ -281,8 +281,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOpenConfigGNMIAuthTLS12Encryption`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L418) | unit/verify | revert, verified |
-| positive | [`TestOpenConfigGNMIAuthTLS12Encryption`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L417) | unit/verify | revert, verified |
+| negative | [`TestOpenConfigGNMIAuthTLS12Encryption`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L418) | unit/verify | mutant, verified |
+| positive | [`TestOpenConfigGNMIAuthTLS12Encryption`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L417) | unit/verify | mutant, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-10`](#openconfig-gnmi-authentication-x-10)
 
@@ -292,8 +292,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOpenConfigGNMIAuthEncryptedBeforeUsable`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L499) | unit/verify | revert, verified |
-| positive | [`TestOpenConfigGNMIAuthEncryptedBeforeUsable`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L498) | unit/verify | revert, verified |
+| negative | [`TestOpenConfigGNMIAuthEncryptedBeforeUsable`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L499) | unit/verify | mutant, verified |
+| positive | [`TestOpenConfigGNMIAuthEncryptedBeforeUsable`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L498) | unit/verify | mutant, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-12`](#openconfig-gnmi-authentication-x-12)
 
@@ -303,8 +303,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOpenConfigGNMIAuthNoUnencryptedFallback`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L593) | unit/verify | revert, verified |
-| positive | [`TestOpenConfigGNMIAuthNoUnencryptedFallback`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L592) | unit/verify | revert, verified |
+| negative | [`TestOpenConfigGNMIAuthNoUnencryptedFallback`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L593) | unit/verify | mutant, verified |
+| positive | [`TestOpenConfigGNMIAuthNoUnencryptedFallback`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L592) | unit/verify | mutant, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-13`](#openconfig-gnmi-authentication-x-13)
 
@@ -346,8 +346,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOpenConfigGNMIAuthEncryptedConfigMetadata`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L162) | unit/verify | revert, verified |
-| positive | [`TestOpenConfigGNMIAuthEncryptedConfigMetadata`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L161) | unit/verify | revert, verified |
+| negative | [`TestOpenConfigGNMIAuthEncryptedConfigMetadata`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L162) | unit/verify | mutant, verified |
+| positive | [`TestOpenConfigGNMIAuthEncryptedConfigMetadata`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L161) | unit/verify | mutant, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-18`](#openconfig-gnmi-authentication-x-18)
 
@@ -357,8 +357,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOpenConfigGNMIAuthConfigChangesRequireReadWrite`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L221) | unit/verify | revert, verified |
-| positive | [`TestOpenConfigGNMIAuthConfigChangesRequireReadWrite`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L220) | unit/verify | revert, verified |
+| negative | [`TestOpenConfigGNMIAuthConfigChangesRequireReadWrite`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L221) | unit/verify | mutant, verified |
+| positive | [`TestOpenConfigGNMIAuthConfigChangesRequireReadWrite`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L220) | unit/verify | mutant, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-19`](#openconfig-gnmi-authentication-x-19)
 
@@ -368,8 +368,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOpenConfigGNMIAuthSetAuthorizesViaAAA`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L283) | unit/verify | revert, verified |
-| positive | [`TestOpenConfigGNMIAuthSetAuthorizesViaAAA`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L282) | unit/verify | revert, verified |
+| negative | [`TestOpenConfigGNMIAuthSetAuthorizesViaAAA`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L283) | unit/verify | mutant, verified |
+| positive | [`TestOpenConfigGNMIAuthSetAuthorizesViaAAA`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L282) | unit/verify | mutant, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-20`](#openconfig-gnmi-authentication-x-20)
 
@@ -379,8 +379,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOpenConfigGNMIAuthUsesLocalAAAConfig`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L346) | unit/verify | revert, verified |
-| positive | [`TestOpenConfigGNMIAuthUsesLocalAAAConfig`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L345) | unit/verify | revert, verified |
+| negative | [`TestOpenConfigGNMIAuthUsesLocalAAAConfig`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L346) | unit/verify | mutant, verified |
+| positive | [`TestOpenConfigGNMIAuthUsesLocalAAAConfig`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L345) | unit/verify | mutant, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-21`](#openconfig-gnmi-authentication-x-21)
 
@@ -390,7 +390,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestOpenConfigGNMIAuthNoPerMessageTelemetryAuth`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L641) | unit/verify | revert, verified |
+| positive | [`TestOpenConfigGNMIAuthNoPerMessageTelemetryAuth`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L641) | unit/verify | mutant, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-22`](#openconfig-gnmi-authentication-x-22)
 
@@ -400,8 +400,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOpenConfigGNMIAuthTelemetryOverAuthenticatedTLSStream`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L704) | unit/verify | revert, verified |
-| positive | [`TestOpenConfigGNMIAuthTelemetryOverAuthenticatedTLSStream`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L703) | unit/verify | revert, verified |
+| negative | [`TestOpenConfigGNMIAuthTelemetryOverAuthenticatedTLSStream`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L704) | unit/verify | mutant, verified |
+| positive | [`TestOpenConfigGNMIAuthTelemetryOverAuthenticatedTLSStream`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_transport_test.go#L703) | unit/verify | mutant, verified |
 
 ### [`OPENCONFIG-GNMI-AUTHENTICATION-x-23`](#openconfig-gnmi-authentication-x-23)
 
@@ -411,8 +411,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOpenConfigGNMIAuthSubscribeRequiresMetadata`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L401) | unit/verify | revert, verified |
-| positive | [`TestOpenConfigGNMIAuthSubscribeRequiresMetadata`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L400) | unit/verify | revert, verified |
+| negative | [`TestOpenConfigGNMIAuthSubscribeRequiresMetadata`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L401) | unit/verify | mutant, verified |
+| positive | [`TestOpenConfigGNMIAuthSubscribeRequiresMetadata`](https://github.com/ze-software/ze/blob/main/internal/component/gnmi/openconfig_gnmi_authentication_auth_test.go#L400) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

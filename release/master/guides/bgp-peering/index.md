@@ -396,7 +396,7 @@ bgp {
 
 A peer written inside a group that has no range is not affected. A deactivated peer or group does not count.
 <!-- source: internal/component/config/bgp_peer_in_range.go -- BGPPeersInRanges, RefuseBGPPeersInRanges -->
-<!-- source: internal/component/bgp/config/resolve.go -- refuseIncompletePeers -->
+<!-- source: internal/component/bgp/config/resolve.go -- refuseUnusablePeers -->
 <!-- source: internal/component/bgp/reactor/created_peer_in_range.go -- createdPeerInRangeLocked, refuseRangesOverCreatedPeersLocked, yieldCreatedPeersLocked -->
 
 When a static peer and a dynamic group share one socket, Ze attributes each connection by remote address. The incoming source port is ephemeral; it does not replace the configured remote port in the peer's key.
@@ -454,10 +454,17 @@ configuration gives it to none, that listener cannot open:
 - At startup, BGP does not start.
 - A commit that adds the peer is refused.
 
-The error starts with `cannot listen on 192.0.2.1:179 for bgp peer edge1`. A peer that
+The error starts with `cannot listen on 192.0.2.1:179 for bgp peer edge1`. It lists the
+addresses that the router has, with their interfaces. When exactly one of them is in the
+network of the peer's `remote ip`, the last line is the command to type, for example
+`fix: set bgp peer edge1 connection local ip 192.0.2.7`. Otherwise you choose the
+address: check with `show interface`.
+<!-- source: internal/core/network/listen_address.go -- addressRefusal -->
+
+A peer that
 already runs and then loses its address waits, whatever `accept` says.
 <!-- source: internal/component/bgp/reactor/reactor.go -- startListenerForAddressPort -->
-<!-- source: internal/component/bgp/reactor/listen_wait.go -- listenerWaitFor -->
+<!-- source: internal/component/bgp/reactor/listen_wait.go -- listenerWaitForInInstance -->
 
 `show bgp peer | limit name edge1` gives these fields for a peer that waits:
 

@@ -16,6 +16,7 @@ what Ze has
 | Partial test coverage | 0 | of 4 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 4 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
 | Tests shown to detect a fault | 20 | 20 of 39 tests linked to requirements, 19 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
+| Audit verdicts | 7 | of 4 mandatory requirements reviewed | 0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -54,7 +55,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Optional feature declined | neutral | no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC's own status row, as an implementation gap a later scope decision can revisit |
 | Linux cannot do this | neutral | neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption |
 | Tests shown to detect a fault | ok | green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above |
-| Audit verdicts | warn | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
+| Audit verdicts | ok | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
 | Mandatory requirements (MUST level) | outlined | outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad |
 
 ## At a glance
@@ -187,12 +188,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 |---|---|---|---|
 | negative | [`TestAnnounceBlackholeIsWithheldFromAPeerThatDidNotAgree`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go#L117) | unit/verify | not verified |
 | negative | [`TestAnnounceBlackholeIsWithheldFromASessionOutsideTheGroup`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go#L331) | unit/verify | not verified |
-| negative | [`TestRFC7999ReadvertiseReachesAgreedAndExemptDestinations`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/rfc7999_blackhole_readvertise_test.go#L78) | unit/verify | revert, verified |
+| negative | [`TestRFC7999ReadvertiseReachesAgreedAndExemptDestinations`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/rfc7999_blackhole_readvertise_test.go#L78) | unit/verify | mutant, verified |
 | positive | [`TestAnnounceBlackholeReachesAMemberOfADynamicGroup`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go#L303) | unit/verify | not verified |
 | positive | [`TestAnnounceBlackholeReachesAnAgreedPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go#L103) | unit/verify | not verified |
-| positive | [`TestAnnounceUnicastWithBlackholeCommunityMeetsTheSameGate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go#L160) | unit/verify | revert, verified |
-| positive | [`TestAnnounceUnicastWithBlackholeCommunityNarrowsToAgreedPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go#L175) | unit/verify | revert, verified |
-| positive | [`TestRFC7999ReadvertiseWithheldWithoutAgreement`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/rfc7999_blackhole_readvertise_test.go#L59) | unit/verify | revert, verified |
+| positive | [`TestAnnounceUnicastWithBlackholeCommunityMeetsTheSameGate`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go#L160) | unit/verify | mutant, verified |
+| positive | [`TestAnnounceUnicastWithBlackholeCommunityNarrowsToAgreedPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/announce/rfc7999_blackhole_agreement_test.go#L175) | unit/verify | mutant, verified |
+| positive | [`TestRFC7999ReadvertiseWithheldWithoutAgreement`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/rfc7999_blackhole_readvertise_test.go#L59) | unit/verify | mutant, verified |
 
 ### [`RFC7999-3.3-1`](#rfc7999-3.3-1)
 
@@ -237,20 +238,20 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestBlackholeDoesNotSurviveAWrongOrigin`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc7999_blackhole_decision_test.go#L80) | unit/verify | revert, verified |
-| positive | [`TestBlackholeSurvivesLengthOnlyInvalid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc7999_blackhole_decision_test.go#L60) | unit/verify | revert, verified |
+| negative | [`TestBlackholeDoesNotSurviveAWrongOrigin`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc7999_blackhole_decision_test.go#L80) | unit/verify | mutant, verified |
+| positive | [`TestBlackholeSurvivesLengthOnlyInvalid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc7999_blackhole_decision_test.go#L60) | unit/verify | mutant, verified |
 
 ### [`RFC7999-3.2-1`](#rfc7999-3.2-1)
 
 A BGP speaker receiving an announcement tagged with the BLACKHOLE community SHOULD add the NO_ADVERTISE or NO_EXPORT community as defined in [RFC1997], or a similar community, to prevent propagation of the prefix outside the local AS. (§3.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: test/plugin/community-blackhole-noexport-forked.ci, test/plugin/community-blackhole-noexport.ci moved. Independent re-judgment against RFC 7999 Section 3.2 ("A BGP speaker receiving an announcement tagged with the BLACKHOLE community SHOULD add the NO_ADVERTISE or NO_EXPORT community as defined in [RFC1997], or a similar community, to prevent propagation of the prefix outside the local AS."). Re-read standards/rfc/full/rfc7999.txt Section 3.2 and diffs since the prior verdict. test/plugin/community-blackhole-noexport.ci and community-blackhole-noexport-forked.ci changed only by migrating legacy plugin/attach config to bus { endpoint ... } (keeping process separate in the forked twin); all peer wire inputs, expect/reject assertions, and all three tagged Go unit tests in internal/component/bgp/plugins/filter_community/ are unchanged. Verdict unchanged: enforced.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 7999 Section 3.2 after e7a262d5cb renamed the debug log env key in test/plugin/community-blackhole-noexport.ci and community-blackhole-noexport-forked.ci (ze.log.bgp.reactor.session to ze.log.bgp.session). All wire inputs, BGP/bus configs, RIB community assertions in p05CommunityBlackhole (verifying both 65535:666 BLACKHOLE and added 65535:65281 NO_EXPORT survive in RIB in both internal and forked plugin modes), stderr assertions, and all three Go unit tests in internal/component/bgp/plugins/filter_community/ are unchanged. Positive tests prove NO_EXPORT and NO_ADVERTISE are added to BLACKHOLE-tagged received routes; TestRFC7999RouteWithoutBlackholeGainsNoPropagationCommunity isolates the BLACKHOLE trigger against no-community, 65535:665, and 64496:1 routes with the guard enabled. Both propagation unit tests carry verified mutant discrimination records.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7999RouteWithoutBlackholeGainsNoPropagationCommunity`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/rfc7999_blackhole_propagation_test.go#L46) | unit/verify | revert, verified |
+| negative | [`TestRFC7999RouteWithoutBlackholeGainsNoPropagationCommunity`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/rfc7999_blackhole_propagation_test.go#L46) | unit/verify | mutant, verified |
 | positive | [`TestRFC7999BlackholeFieldHasReader`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/rfc7999_blackhole_guard_test.go#L42) | unit/verify | not verified |
-| positive | [`TestRFC7999ReceivedBlackholeRouteGainsThePropagationCommunity`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/rfc7999_blackhole_propagation_test.go#L25) | unit/verify | revert, verified |
+| positive | [`TestRFC7999ReceivedBlackholeRouteGainsThePropagationCommunity`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/rfc7999_blackhole_propagation_test.go#L25) | unit/verify | mutant, verified |
 | positive | [`community-blackhole-noexport-forked.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/community-blackhole-noexport-forked.ci#L10) | functional/verify | not verified |
 | positive | [`community-blackhole-noexport.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/community-blackhole-noexport.ci#L6) | functional/verify | not verified |
 
@@ -262,9 +263,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Posi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7999PropagationCommunityIsNeverForced`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/rfc7999_blackhole_propagation_test.go#L84) | unit/verify | revert, verified |
+| negative | [`TestRFC7999PropagationCommunityIsNeverForced`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/rfc7999_blackhole_propagation_test.go#L84) | unit/verify | mutant, verified |
 | positive | [`TestBlackholeGuardNoAdvertise`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/rfc7999_blackhole_guard_test.go#L63) | unit/verify | not verified |
-| positive | [`TestRFC7999PropagationCommunityFollowsTheOperatorLeaf`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/rfc7999_blackhole_propagation_test.go#L64) | unit/verify | revert, verified |
+| positive | [`TestRFC7999PropagationCommunityFollowsTheOperatorLeaf`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_community/rfc7999_blackhole_propagation_test.go#L64) | unit/verify | mutant, verified |
 
 ### [`RFC7999-4-1`](#rfc7999-4-1)
 
@@ -274,10 +275,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestBlackholeCommunityRewritesNextHopWhenAgreed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/policychain/rfc7999_statement_match_test.go#L20) | unit/verify | revert, verified |
+| negative | [`TestBlackholeCommunityRewritesNextHopWhenAgreed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/policychain/rfc7999_statement_match_test.go#L20) | unit/verify | mutant, verified |
 | positive | [`TestBlackholeNotStampedWhenNoCommunityAgreedButAuthorizationExists`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go#L162) | unit/verify | not verified |
 | positive | [`TestBlackholeNotStampedWithoutAgreement`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc7999_rib_blackhole_wiring_test.go#L136) | unit/verify | not verified |
-| positive | [`TestBlackholeCommunityLeavesNextHopAloneWithoutAgreement`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/policychain/rfc7999_statement_match_test.go#L82) | unit/verify | revert, verified |
+| positive | [`TestBlackholeCommunityLeavesNextHopAloneWithoutAgreement`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/policychain/rfc7999_statement_match_test.go#L82) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

@@ -138,7 +138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Partial test coverage</span><strong>4</strong><b>of 91 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>50</strong><b>of 91 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>40</strong><b>of 91 mandatory requirements reviewed</b><p>13 weak, wrong or unimplemented, 3 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>40</strong><b>of 91 mandatory requirements reviewed</b><p>13 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -467,7 +467,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L69" title="internal/component/config/yang/rfc7950_mandatory_test.go" target="_blank" rel="noopener"><code>TestRFC7950MandatoryWithNoQualifyingAncestor</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L336" title="internal/component/config/rfc7950_validator_yang_test.go" target="_blank" rel="noopener"><code>TestValidateTree_MandatoryMissing</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L941" title="internal/component/config/rfc7950_validator_yang_test.go" target="_blank" rel="noopener"><code>TestValidator_MandatoryField</code></a></span></div>
-</div><p class="rfc-mark"><strong>{partial}:</strong> tested &#34;the leaf MUST exist&#34;; gap &#34;If no such ancestor exists in the schema tree&#34;; internal/component/config/validate_sections.go::ValidateCustomSections is the boundary: Tested covers a mandatory leaf whose ancestors are all non-presence containers, required whenever its top-level section is present in the config (bgp/router-id, bgp/session/asn/local, once the bgp section holds a peer or a group); Gap is the same leaf when the whole top-level section is absent, which Ze does not require, because its top-level sections are non-presence containers that stand for an enabled feature and requiring their leaves would refuse every config that omits bgp; owner-approved deviation, OWNER RULING 6 of 2026-10-12 (Thomas, &#34;Like FRR/libyang (Recommended)&#34;): mandatory leaves are checked only in sections present in the config, as libyang&#39;s LYD_VALIDATE_PRESENT (&#34;Validate only modules whose data actually exist&#34;) does when FRR sets it in nb_candidate_validate_yang (lib/northbound.c) and yang_parse_data (lib/yang.c); Gap also holds bgp/router-id and bgp/session/asn/local absent at the bgp level while every BGP session carries the value itself or from its group, which bgpMandatoryFailures counts as present through EverySessionCarries: a second owner-approved deviation, ruling of 2026-10-12 (Thomas, &#34;yes enforce&#34;, spec AC-2); that ruling binds only once a session exists: a bgp section with no peer and no group is accepted and does nothing, so EverySessionCarries counts both leaves as present there (Thomas, 2026-10-16, spec AC-2 RULING 7); a deviation is never counted conformant; plan/release/fixes/spec-config-yang-when-unique-choice.md</p><p class="rfc-mark"><strong>Partial test coverage:</strong> Tests and fault test records cover only the part marked Tested; they do not verify the whole requirement. partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), stale-unit: internal/component/config/validate_mandatory_bgp.go::bgpMandatoryFailures, internal/component/config/validate_sections.go::validateCustomSectionsSchema moved. Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 7950 Section 7.6.5 and the changed producers at HEAD. ValidateCustomSections now calls validateCustomSectionsSchema(tree, nil); that walk reads each validated section through sectionData (the fields of a container, or the entries of a top-level list such as routing-table) instead of GetContainer, adds `routing` to validatedSections, hands the plugin-map snapshot to referenceFailures with a left-out hook, and on a clean walk runs ValidateProjections for queried external plugins. mandatoryFailures walks a top-level list entry by entry, the entry being the ancestor node. Tested scope unchanged: a mandatory leaf under non-presence containers is required whenever its top-level section is written, and bgpMandatoryFailures and EverySessionCarries are unchanged. Gap unchanged: sectionData answers written=false for an absent section and the walk skips it, so the leaf is still not required when no ancestor exists in the data tree. Partial stands and earns no whole-requirement credit. Earlier judgement follows. Rejudged against RFC 7950 Section 7.6.5. Tested &#34;the leaf MUST exist&#34;. Gap &#34;If no such ancestor exists in the schema tree&#34;. Producer internal/component/config/validate_sections.go::ValidateCustomSections. It delegates to validateCustomSectionsSchema, which still walks present sections, checks mandatory leaves and calls bgpMandatoryFailures. The direct validator asserts the exact missing path below an absent non-presence container and clears the refusal when the leaf is supplied. The paired LoadConfig cases isolate missing local ASN or router ID with a real peer present and accept the otherwise identical complete input. The absent top-level section and BGP session inheritance exceptions remain the declared deviations. Partial evidence earns no whole-requirement credit.</p></td>
+</div><p class="rfc-mark"><strong>{partial}:</strong> tested &#34;the leaf MUST exist&#34;; gap &#34;If no such ancestor exists in the schema tree&#34;; internal/component/config/validate_sections.go::ValidateCustomSections is the boundary: Tested covers a mandatory leaf whose ancestors are all non-presence containers, required whenever its top-level section is present in the config (bgp/router-id, bgp/session/asn/local, once the bgp section holds a peer or a group); Gap is the same leaf when the whole top-level section is absent, which Ze does not require, because its top-level sections are non-presence containers that stand for an enabled feature and requiring their leaves would refuse every config that omits bgp; owner-approved deviation, OWNER RULING 6 of 2026-10-12 (Thomas, &#34;Like FRR/libyang (Recommended)&#34;): mandatory leaves are checked only in sections present in the config, as libyang&#39;s LYD_VALIDATE_PRESENT (&#34;Validate only modules whose data actually exist&#34;) does when FRR sets it in nb_candidate_validate_yang (lib/northbound.c) and yang_parse_data (lib/yang.c); Gap also holds bgp/router-id and bgp/session/asn/local absent at the bgp level while every BGP session carries the value itself or from its group, which bgpMandatoryFailures counts as present through EverySessionCarries: a second owner-approved deviation, ruling of 2026-10-12 (Thomas, &#34;yes enforce&#34;, spec AC-2); that ruling binds only once a session exists: a bgp section with no peer and no group is accepted and does nothing, so EverySessionCarries counts both leaves as present there (Thomas, 2026-10-16, spec AC-2 RULING 7); a deviation is never counted conformant; plan/release/fixes/spec-config-yang-when-unique-choice.md</p><p class="rfc-mark"><strong>Partial test coverage:</strong> Tests and fault test records cover only the part marked Tested; they do not verify the whole requirement. partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Re-judged 2026-12-30 (independent auditor, authored none of the change). Re-read RFC 7950 Section 7.6.5, all seven tagged covers, and all cited producers at HEAD. Tested &#34;the leaf MUST exist&#34;. Gap &#34;If no such ancestor exists in the schema tree&#34;. Producer internal/component/config/validate_sections.go::ValidateCustomSections. Since the prior audit, validateCustomSectionsSchema added network to validatedSections and skips ErrTypeMissing under isInstanceBGPMandatoryPath so bgpMandatoryFailures owns named-instance BGP mandatory checks without duplicates, and bgpMandatoryFailures now iterates BGPBlocks(tree) across top-level bgp and named network instances (requiring an explicit router-id on each named instance bgp block while keeping top-level bgp identical via ValidateTreeAllModules and EverySessionCarries). ValidateCustomSections and EverySessionCarries are unchanged. Tested scope holds: all four audit questions pass within Tested across TestRFC7950MandatoryWithNoQualifyingAncestor, TestRFC7950MandatoryRefusesBGPConfig, TestValidator_MandatoryField, and TestValidateTree_MandatoryMissing, asserting exact missing paths and set-command fixes in both polarities with verified mutant discrimination records. Gap stands: an absent top-level section is skipped (sectionData returns written=false and BGPBlocks yields no top-level block), and EverySessionCarries still excuses top-level bgp/router-id and bgp/session/asn/local when every session carries them or when bgp holds no peer and no group. Partial stands and earns zero whole-requirement credit.</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7950-7.6.5-2">RFC7950-7.6.5-2</code></td><td colspan="3"><span class="rfc-subject">Otherwise, if this ancestor is a case node, the leaf MUST exist if any node from the case exists in the data tree. (§7.6.5)</span></td></tr>
 <tr><td></td>
@@ -1572,7 +1572,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_radius_auth_method_enum_test.go#L64" title="internal/component/config/rfc7950_radius_auth_method_enum_test.go" target="_blank" rel="noopener"><code>TestRadiusAuthMethodEnum</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L617" title="internal/component/config/rfc7950_validator_yang_test.go" target="_blank" rel="noopener"><code>TestValidateTree_AddPathDirectionEnum</code></a></td>
@@ -1592,7 +1592,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_radius_auth_method_enum_test.go#L53" title="internal/component/config/rfc7950_radius_auth_method_enum_test.go" target="_blank" rel="noopener"><code>TestRadiusAuthMethodEnum</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L616" title="internal/component/config/rfc7950_validator_yang_test.go" target="_blank" rel="noopener"><code>TestValidateTree_AddPathDirectionEnum</code></a></td>
@@ -1617,17 +1617,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L364" title="internal/component/config/rfc7950_validator_yang_test.go" target="_blank" rel="noopener"><code>TestValidateTree_UnionViolation</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_union_test.go#L32" title="internal/component/config/rfc7950_validator_union_test.go" target="_blank" rel="noopener"><code>TestRFC7950UnionAcceptsEveryMemberType</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L44" title="internal/component/config/rfc7950_validator_yang_test.go" target="_blank" rel="noopener"><code>TestValidateTree_ValidConfig</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1635,7 +1635,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <h3><a href="#rfc7950-7.6.5-1"><code>RFC7950-7.6.5-1</code></a></h3>
 <p>If &#34;mandatory&#34; is &#34;true&#34;, the behavior of the constraint depends on the type of the leaf&#39;s closest ancestor node in the schema tree that is not a non-presence container (see Section 7.5.1): o If no such ancestor exists in the schema tree, the leaf MUST exist. (§7.6.5)</p>
 <p>Records cover only part of this requirement: tested &#34;the leaf MUST exist&#34;; gap &#34;If no such ancestor exists in the schema tree&#34;; internal/component/config/validate_sections.go::ValidateCustomSections is the boundary: Tested covers a mandatory leaf whose ancestors are all non-presence containers, required whenever its top-level section is present in the config (bgp/router-id, bgp/session/asn/local, once the bgp section holds a peer or a group); Gap is the same leaf when the whole top-level section is absent, which Ze does not require, because its top-level sections are non-presence containers that stand for an enabled feature and requiring their leaves would refuse every config that omits bgp; owner-approved deviation, OWNER RULING 6 of 2026-10-12 (Thomas, &#34;Like FRR/libyang (Recommended)&#34;): mandatory leaves are checked only in sections present in the config, as libyang&#39;s LYD_VALIDATE_PRESENT (&#34;Validate only modules whose data actually exist&#34;) does when FRR sets it in nb_candidate_validate_yang (lib/northbound.c) and yang_parse_data (lib/yang.c); Gap also holds bgp/router-id and bgp/session/asn/local absent at the bgp level while every BGP session carries the value itself or from its group, which bgpMandatoryFailures counts as present through EverySessionCarries: a second owner-approved deviation, ruling of 2026-10-12 (Thomas, &#34;yes enforce&#34;, spec AC-2); that ruling binds only once a session exists: a bgp section with no peer and no group is accepted and does nothing, so EverySessionCarries counts both leaves as present there (Thomas, 2026-10-16, spec AC-2 RULING 7); a deviation is never counted conformant; plan/release/fixes/spec-config-yang-when-unique-choice.md; they do not verify the whole requirement.</p>
-<p><strong>Audit verdict:</strong> partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), stale-unit: internal/component/config/validate_mandatory_bgp.go::bgpMandatoryFailures, internal/component/config/validate_sections.go::validateCustomSectionsSchema moved. Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 7950 Section 7.6.5 and the changed producers at HEAD. ValidateCustomSections now calls validateCustomSectionsSchema(tree, nil); that walk reads each validated section through sectionData (the fields of a container, or the entries of a top-level list such as routing-table) instead of GetContainer, adds `routing` to validatedSections, hands the plugin-map snapshot to referenceFailures with a left-out hook, and on a clean walk runs ValidateProjections for queried external plugins. mandatoryFailures walks a top-level list entry by entry, the entry being the ancestor node. Tested scope unchanged: a mandatory leaf under non-presence containers is required whenever its top-level section is written, and bgpMandatoryFailures and EverySessionCarries are unchanged. Gap unchanged: sectionData answers written=false for an absent section and the walk skips it, so the leaf is still not required when no ancestor exists in the data tree. Partial stands and earns no whole-requirement credit. Earlier judgement follows. Rejudged against RFC 7950 Section 7.6.5. Tested &#34;the leaf MUST exist&#34;. Gap &#34;If no such ancestor exists in the schema tree&#34;. Producer internal/component/config/validate_sections.go::ValidateCustomSections. It delegates to validateCustomSectionsSchema, which still walks present sections, checks mandatory leaves and calls bgpMandatoryFailures. The direct validator asserts the exact missing path below an absent non-presence container and clears the refusal when the leaf is supplied. The paired LoadConfig cases isolate missing local ASN or router ID with a real peer present and accept the otherwise identical complete input. The absent top-level section and BGP session inheritance exceptions remain the declared deviations. Partial evidence earns no whole-requirement credit.</p>
+<p><strong>Audit verdict:</strong> partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Re-judged 2026-12-30 (independent auditor, authored none of the change). Re-read RFC 7950 Section 7.6.5, all seven tagged covers, and all cited producers at HEAD. Tested &#34;the leaf MUST exist&#34;. Gap &#34;If no such ancestor exists in the schema tree&#34;. Producer internal/component/config/validate_sections.go::ValidateCustomSections. Since the prior audit, validateCustomSectionsSchema added network to validatedSections and skips ErrTypeMissing under isInstanceBGPMandatoryPath so bgpMandatoryFailures owns named-instance BGP mandatory checks without duplicates, and bgpMandatoryFailures now iterates BGPBlocks(tree) across top-level bgp and named network instances (requiring an explicit router-id on each named instance bgp block while keeping top-level bgp identical via ValidateTreeAllModules and EverySessionCarries). ValidateCustomSections and EverySessionCarries are unchanged. Tested scope holds: all four audit questions pass within Tested across TestRFC7950MandatoryWithNoQualifyingAncestor, TestRFC7950MandatoryRefusesBGPConfig, TestValidator_MandatoryField, and TestValidateTree_MandatoryMissing, asserting exact missing paths and set-command fixes in both polarities with verified mutant discrimination records. Gap stands: an absent top-level section is skipped (sectionData returns written=false and BGPBlocks yields no top-level block), and EverySessionCarries still excuses top-level bgp/router-id and bgp/session/asn/local when every session carries them or when bgp holds no peer and no group. Partial stands and earns zero whole-requirement credit.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1643,37 +1643,37 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_mandatory_bgp_test.go#L31" title="internal/component/config/rfc7950_mandatory_bgp_test.go" target="_blank" rel="noopener"><code>TestRFC7950MandatoryRefusesBGPConfig</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L336" title="internal/component/config/rfc7950_validator_yang_test.go" target="_blank" rel="noopener"><code>TestValidateTree_MandatoryMissing</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L941" title="internal/component/config/rfc7950_validator_yang_test.go" target="_blank" rel="noopener"><code>TestValidator_MandatoryField</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L69" title="internal/component/config/yang/rfc7950_mandatory_test.go" target="_blank" rel="noopener"><code>TestRFC7950MandatoryWithNoQualifyingAncestor</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_mandatory_bgp_test.go#L32" title="internal/component/config/rfc7950_mandatory_bgp_test.go" target="_blank" rel="noopener"><code>TestRFC7950MandatoryRefusesBGPConfig</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L940" title="internal/component/config/rfc7950_validator_yang_test.go" target="_blank" rel="noopener"><code>TestValidator_MandatoryField</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L70" title="internal/component/config/yang/rfc7950_mandatory_test.go" target="_blank" rel="noopener"><code>TestRFC7950MandatoryWithNoQualifyingAncestor</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1688,7 +1688,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_case_test.go#L69" title="internal/component/config/yang/rfc7950_mandatory_case_test.go" target="_blank" rel="noopener"><code>TestRFC7950MandatoryRequiredWhenCaseExists</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/parse/iface-tunnel-invalid-gre-no-remote.ci#L16" title="test/parse/iface-tunnel-invalid-gre-no-remote.ci" target="_blank" rel="noopener"><code>iface-tunnel-invalid-gre-no-remote.ci</code></a></td>
@@ -1698,7 +1698,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_case_test.go#L111" title="internal/component/config/yang/rfc7950_mandatory_case_test.go" target="_blank" rel="noopener"><code>TestRFC7950MandatoryNotRequiredForAbsentCase</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1713,22 +1713,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_mandatory_sections_test.go#L33" title="internal/component/config/rfc7950_mandatory_sections_test.go" target="_blank" rel="noopener"><code>TestRFC7950MandatoryOutsideValidatedSections</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L104" title="internal/component/config/yang/rfc7950_mandatory_test.go" target="_blank" rel="noopener"><code>TestRFC7950MandatoryRequiredWhenAncestorExists</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_mandatory_sections_test.go#L34" title="internal/component/config/rfc7950_mandatory_sections_test.go" target="_blank" rel="noopener"><code>TestRFC7950MandatoryOutsideValidatedSections</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L105" title="internal/component/config/yang/rfc7950_mandatory_test.go" target="_blank" rel="noopener"><code>TestRFC7950MandatoryRequiredWhenAncestorExists</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1858,29 +1858,29 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go#L60" title="internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC7950DerivedTypeMustReplaceAnInvalidatedDefault</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_test.go#L48" title="internal/component/config/rfc7950_yang_schema_defaults_test.go" target="_blank" rel="noopener"><code>TestRFC7950DefaultInvalidForType</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go#L41" title="internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC7950DerivedTypeInheritsOrReplacesTheDefault</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_test.go#L33" title="internal/component/config/rfc7950_yang_schema_defaults_test.go" target="_blank" rel="noopener"><code>TestRFC7950DefaultValidForType</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc7950-7.6.1-1"><code>RFC7950-7.6.1-1</code></a></h3>
 <p>The usage of the default value depends on the leaf&#39;s closest ancestor node in the schema tree that is not a non-presence container (see Section 7.5.1): o If no such ancestor exists in the schema tree, the default value MUST be used. (§7.6.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/config/rfc7950_schema_defaults_test.go::TestApplyDefaults_NonPresenceContainer moved. Both halves of the no-ancestor branch are now tagged: TestRFC7950LeafDefaultUsedWhenAbsent (top-level leaf gets its default) and TestApplyDefaults_NonPresenceContainer (a leaf whose only ancestor is a non-presence container absent from the data: ApplyDefaults creates the container and fills 90/120, both values asserted). Negative TestRFC7950LeafDefaultNotUsedWhenSet (a set value keeps its value) is valid. Observed-red records: applyChildDefault for both RFC units, applyContainerDefault for the non-presence unit.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Both halves of the no-ancestor branch are now tagged: TestRFC7950LeafDefaultUsedWhenAbsent (top-level leaf gets its default) and TestApplyDefaults_NonPresenceContainer (a leaf whose only ancestor is a non-presence container absent from the data: ApplyDefaults creates the container and fills 90/120, both values asserted). Negative TestRFC7950LeafDefaultNotUsedWhenSet (a set value keeps its value) is valid. Observed-red records: applyChildDefault for both RFC units, applyContainerDefault for the non-presence unit.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1888,17 +1888,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_leaf_default_test.go#L42" title="internal/component/config/rfc7950_leaf_default_test.go" target="_blank" rel="noopener"><code>TestRFC7950LeafDefaultNotUsedWhenSet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_leaf_default_test.go#L14" title="internal/component/config/rfc7950_leaf_default_test.go" target="_blank" rel="noopener"><code>TestRFC7950LeafDefaultUsedWhenAbsent</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_schema_defaults_test.go#L38" title="internal/component/config/rfc7950_schema_defaults_test.go" target="_blank" rel="noopener"><code>TestApplyDefaults_NonPresenceContainer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1938,7 +1938,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_leaf_default_test.go#L69" title="internal/component/config/rfc7950_leaf_default_test.go" target="_blank" rel="noopener"><code>TestRFC7950LeafDefaultFollowsItsAncestor</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1987,32 +1987,32 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go#L75" title="internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC7950DefaultNotAnIfFeatureEnum</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go#L93" title="internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC7950DefaultNotAnIfFeatureMemberBitOrTypedef</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_test.go#L49" title="internal/component/config/rfc7950_yang_schema_defaults_test.go" target="_blank" rel="noopener"><code>TestRFC7950DefaultInvalidForType</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go#L76" title="internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC7950DefaultNotAnIfFeatureEnum</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go#L94" title="internal/component/config/rfc7950_yang_schema_defaults_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC7950DefaultNotAnIfFeatureMemberBitOrTypedef</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_test.go#L34" title="internal/component/config/rfc7950_yang_schema_defaults_test.go" target="_blank" rel="noopener"><code>TestRFC7950DefaultValidForType</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2035,12 +2035,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_test.go#L50" title="internal/component/config/rfc7950_yang_schema_defaults_test.go" target="_blank" rel="noopener"><code>TestRFC7950DefaultInvalidForType</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_defaults_test.go#L35" title="internal/component/config/rfc7950_yang_schema_defaults_test.go" target="_blank" rel="noopener"><code>TestRFC7950DefaultValidForType</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2055,12 +2055,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_test.go#L67" title="internal/component/config/yang/rfc7950_validator_test.go" target="_blank" rel="noopener"><code>TestRFC7950MinElementsViolated</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_test.go#L48" title="internal/component/config/yang/rfc7950_validator_test.go" target="_blank" rel="noopener"><code>TestRFC7950MinElementsMet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2092,12 +2092,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L150" title="internal/component/config/yang/rfc7950_mandatory_test.go" target="_blank" rel="noopener"><code>TestMandatoryChoiceSatisfiedByACaseNode</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_mandatory_test.go#L151" title="internal/component/config/yang/rfc7950_mandatory_test.go" target="_blank" rel="noopener"><code>TestMandatoryChoiceSatisfiedByACaseNode</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2243,7 +2243,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC7950-7.21.5-1, so there is no linked test.</p>
 <h3><a href="#rfc7950-8.1-1"><code>RFC7950-8.1-1</code></a></h3>
 <p>These constraints are enforced in different ways, depending on what type of data the statement defines. o If the constraint is defined on configuration data, it MUST be true in a valid configuration data tree. o If the constraint is defined on state data, it MUST be true in a valid state data tree. o If the constraint is defined on notification content, it MUST be true in any notification data tree. o If the constraint is defined on RPC or action input parameters, it MUST be true in an invocation of the RPC or action operation. o If the constraint is defined on RPC or action output parameters, it MUST be true in the RPC or action reply. (§8.1)</p>
-<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 7950 Section 8.1 and walkTree at HEAD. The list branch of walkTree moved into walkList (the same per-entry key validation, recursive walk and max-elements cardinality, an entry now reported by its written key), and ValidateTreeAllModules can start that walk at a top-level list. A search of validator*.go, validate_sections.go, cli/validator.go and cli/editor_commit.go finds no evaluation of when, unique or choice exclusivity, so the walk still cannot ensure every applicable constraint holds. Unimplemented stands. Earlier judgement follows. RFC 7950 Section 8.1 requires valid data trees to satisfy the constraints applicable to them. The compiled walk uses DataChild and checks values, keys, mandatory children and cardinality. A whole-config walk also checks instance references. The walk does not evaluate when, unique or choice exclusivity, so config validation cannot ensure every applicable constraint holds. The missing coverage and behavior remain with spec-config-yang-when-unique-choice.</p>
+<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. Re-judged 2026-12-30 (independent auditor, authored none of the change). Re-read RFC 7950 Section 8.1 and internal/component/config/yang/validator.go::walkTree at HEAD. Commit f8b66d9f3b only updated the unknown-key skip comment in walkTree (and removed ValidateContainer). Searching validator*.go, validate_sections.go, cli/validator.go, and cli/editor_commit.go confirms walkTree still evaluates no when, unique, must, if-feature, or choice exclusivity constraints, so valid data trees are not checked against every applicable YANG constraint. No tests are tagged. The gap stays with plan/release/fixes/spec-config-yang-when-unique-choice.md. Unimplemented stands.</p>
 <p>No test carries RFC7950-8.1-1, so there is no linked test.</p>
 <h3><a href="#rfc7950-8.1-3"><code>RFC7950-8.1-3</code></a></h3>
 <p>All leaf data values MUST match the type constraints for the leaf, including those defined in the type&#39;s &#34;range&#34;, &#34;length&#34;, and &#34;pattern&#34; properties. (§8.1)</p>
@@ -2255,44 +2255,44 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L415" title="internal/component/config/rfc7950_validator_yang_test.go" target="_blank" rel="noopener"><code>TestValidateTree_LengthViolation</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L314" title="internal/component/config/rfc7950_validator_yang_test.go" target="_blank" rel="noopener"><code>TestValidateTree_PatternViolation</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L173" title="internal/component/config/rfc7950_validator_yang_test.go" target="_blank" rel="noopener"><code>TestValidateTree_RangeViolation</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L898" title="internal/component/config/rfc7950_validator_yang_test.go" target="_blank" rel="noopener"><code>TestValidator_HoldTimeRange</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L849" title="internal/component/config/rfc7950_validator_yang_test.go" target="_blank" rel="noopener"><code>TestValidator_ValidatePattern</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L897" title="internal/component/config/rfc7950_validator_yang_test.go" target="_blank" rel="noopener"><code>TestValidator_HoldTimeRange</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_validator_yang_test.go#L848" title="internal/component/config/rfc7950_validator_yang_test.go" target="_blank" rel="noopener"><code>TestValidator_ValidatePattern</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc7950-8.1-4"><code>RFC7950-8.1-4</code></a></h3>
 <p>All key leafs MUST be present for all list entries. o Nodes MUST be present for at most one case branch in all choices. o There MUST be no nodes tagged with &#34;if-feature&#34; present if the &#34;if-feature&#34; expression evaluates to &#34;false&#34; in the server. o There MUST be no nodes tagged with &#34;when&#34; present if the &#34;when&#34; condition evaluates to &#34;false&#34; in the data tree. The following properties are true in a valid data tree: o All &#34;must&#34; constraints MUST evaluate to &#34;true&#34;. o All referential integrity constraints defined via the &#34;path&#34; statement MUST be satisfied. o All &#34;unique&#34; constraints on lists MUST be satisfied. o The &#34;mandatory&#34; constraint is enforced for leafs and choices, unless the node or any of its ancestors has a &#34;when&#34; condition or &#34;if-feature&#34; expression that evaluates to &#34;false&#34;. (§8.1)</p>
-<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 7950 Section 8.1 and walkTree at HEAD. The only change is that list entries are walked by the new walkList, which validates each entry&#39;s key and children and counts entries for max-elements; neither it nor walkTree counts populated cases of a choice or refuses a second one, and requireMandatoryInPresentCases is unchanged. Unimplemented stands. Earlier judgement follows. RFC 7950 Section 8.1 permits data nodes from at most one branch of a choice. The compiled validator traverses every provided data key and checks mandatory children of each populated case without counting populated cases or refusing the second case. CaseInEffect suppresses defaults with multiple populated cases but does not return a validation error. Link-time rejection of duplicate schema children checks ownership of the schema and does not reject distinct data nodes belonging to two cases of one choice. The behavior remains with spec-config-yang-when-unique-choice.</p>
+<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. Re-judged 2026-12-30 (independent auditor, authored none of the change). Re-read RFC 7950 Section 8.1, internal/component/config/yang/validator.go::walkTree, and internal/component/config/yang/validator_mandatory.go::requireMandatoryInPresentCases at HEAD. Only the unknown-key skip comment in walkTree changed (commit f8b66d9f3b), and requireMandatoryInPresentCases is unchanged. Neither function counts populated cases of a choice or rejects data nodes from multiple cases of one choice (CaseInEffect only suppresses defaults without error), and neither evaluates when, unique, must, or if-feature. No tests are tagged. The gap stays with plan/release/fixes/spec-config-yang-when-unique-choice.md. Unimplemented stands.</p>
 <p>No test carries RFC7950-8.1-4, so there is no linked test.</p>
 <h3><a href="#rfc7950-8.1-2"><code>RFC7950-8.1-2</code></a></h3>
 <p>The running configuration datastore MUST always be valid. (Section 8.1)</p>
@@ -2304,7 +2304,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc7950_reload_validation_test.go#L94" title="cmd/ze/hub/rfc7950_reload_validation_test.go" target="_blank" rel="noopener"><code>TestRFC7950ReloadRefusesAConstraintViolation</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc7950_web_commit_validation_test.go#L82" title="cmd/ze/hub/rfc7950_web_commit_validation_test.go" target="_blank" rel="noopener"><code>TestRFC7950WebCommitRefusesAConstraintViolation</code></a></td>
@@ -2314,17 +2314,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_datastore_test.go#L77" title="internal/component/config/rfc7950_datastore_test.go" target="_blank" rel="noopener"><code>TestRFC7950RunningDatastoreRefusesAViolationAfterParse</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc7950_reload_validation_test.go#L76" title="cmd/ze/hub/rfc7950_reload_validation_test.go" target="_blank" rel="noopener"><code>TestRFC7950ReloadInstallsAValidConfig</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_datastore_test.go#L33" title="internal/component/config/rfc7950_datastore_test.go" target="_blank" rel="noopener"><code>TestRFC7950RunningDatastoreAcceptsAValidConfig</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2339,27 +2339,27 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc7950_web_commit_validation_test.go#L81" title="cmd/ze/hub/rfc7950_web_commit_validation_test.go" target="_blank" rel="noopener"><code>TestRFC7950WebCommitRefusesAConstraintViolation</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_datastore_test.go#L78" title="internal/component/config/rfc7950_datastore_test.go" target="_blank" rel="noopener"><code>TestRFC7950RunningDatastoreRefusesAViolationAfterParse</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_datastore_test.go#L53" title="internal/component/config/rfc7950_datastore_test.go" target="_blank" rel="noopener"><code>TestRFC7950RunningDatastoreRefusesAViolationAtParse</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/cmd/ze/hub/rfc7950_web_commit_validation_test.go#L58" title="cmd/ze/hub/rfc7950_web_commit_validation_test.go" target="_blank" rel="noopener"><code>TestRFC7950WebCommitWritesAValidEdit</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_datastore_test.go#L34" title="internal/component/config/rfc7950_datastore_test.go" target="_blank" rel="noopener"><code>TestRFC7950RunningDatastoreAcceptsAValidConfig</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2382,19 +2382,19 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_datastore_test.go#L79" title="internal/component/config/rfc7950_datastore_test.go" target="_blank" rel="noopener"><code>TestRFC7950RunningDatastoreRefusesAViolationAfterParse</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_datastore_test.go#L35" title="internal/component/config/rfc7950_datastore_test.go" target="_blank" rel="noopener"><code>TestRFC7950RunningDatastoreAcceptsAValidConfig</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc7950-8.3.3-2"><code>RFC7950-8.3.3-2</code></a></h3>
 <p>If the datastore is &#34;running&#34; or &#34;startup&#34;, these constraints MUST be enforced at the end of the &lt;edit-config&gt; or &lt;copy-config&gt; operation. (§8.3.3)</p>
-<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), stale-unit: internal/component/cli/validator.go::sectionErrors, internal/component/config/validate_sections.go::validateCustomSectionsSchema moved. Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 7950 Section 8.3.3 and the changed producers at HEAD. ValidateCustomSections passes a nil left-out hook; validateCustomSectionsSchema walks container and top-level list sections through sectionData and, on a clean walk, checks external plugin projections; referenceFailures takes the snapshot and the left-out hook and still runs only require-instance checks. None of them, validateStagedTree or sectionErrors evaluates when, unique or choice exclusivity at the end of a commit. The gap stays with spec-config-yang-when-unique-choice. Unimplemented stands. Earlier judgement follows. Independent re-judgment against RFC 7950 Section 8.3.3 (&#34;If the datastore is &#34;running&#34; or &#34;startup&#34;, these constraints MUST be enforced at the end of the &lt;edit-config&gt; or &lt;copy-config&gt; operation.&#34;). Re-read standards/rfc/full/rfc7950.txt Section 8.3.3, internal/component/cli/validator.go::sectionErrors, and internal/component/config/validate_sections.go::ValidateCustomSections and validateCustomSectionsSchema. Recent diffs in validator.go and validate_sections.go cover pruned activeConfig/candidateKeys addressing, coded GNMI/LG errors, and secret redaction only. None of LoadConfig, validateStagedTree, sectionErrors, or ValidateCustomSections evaluates YANG when, unique, or choice exclusivity constraints, while shipped modules declare unique. The gap under plan/release/fixes/spec-config-yang-when-unique-choice.md stands. All five guard keys retained. Verdict unchanged: unimplemented.</p>
+<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. Re-judged 2026-12-30 (independent auditor, authored none of the change). Re-read RFC 7950 Section 8.3.3 and all five cited producers at HEAD. validateStagedTree, ValidateCustomSections, and referenceFailures are unchanged in body; sectionErrors extracted LG diagnostic formatting into findingText (commit dc637b4cbf); validateCustomSectionsSchema added network to validatedSections and skips isInstanceBGPMandatoryPath mandatory errors so bgpMandatoryFailures owns them without duplicates (commits 211ef27576, 0e10f94624). None of LoadConfig, validateStagedTree, sectionErrors, ValidateCustomSections, validateCustomSectionsSchema, or referenceFailures evaluates when, unique, or choice exclusivity, while shipped modules (ze-iface-conf.yang, ze-bgp-conf.yang, ze-healthcheck-conf.yang) declare unique. No tests are tagged. The gap stays with plan/release/fixes/spec-config-yang-when-unique-choice.md. Unimplemented stands.</p>
 <p>No test carries RFC7950-8.3.3-2, so there is no linked test.</p>
 <h3><a href="#rfc7950-9.1-1"><code>RFC7950-9.1-1</code></a></h3>
 <p>Implementations MUST support all lexical representations specified in this document. (§9.1)</p>
@@ -2406,72 +2406,72 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_integer_default_test.go#L88" title="internal/component/config/rfc7950_yang_schema_integer_default_test.go" target="_blank" rel="noopener"><code>TestRFC7950IntegerModuleDefaultMalformedNotation</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L146" title="internal/component/config/yang/rfc7950_reference_test.go" target="_blank" rel="noopener"><code>TestRFC7950LeafrefLexical</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L450" title="internal/component/config/yang/rfc7950_reference_walk_test.go" target="_blank" rel="noopener"><code>TestRFC7950InstanceIdentifierLeafListPredicateAbsent</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_decimal64_test.go#L57" title="internal/component/config/yang/rfc7950_validator_decimal64_test.go" target="_blank" rel="noopener"><code>TestRFC7950Decimal64Refused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_lexical_test.go#L65" title="internal/component/config/yang/rfc7950_validator_lexical_test.go" target="_blank" rel="noopener"><code>TestRFC7950BinaryRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_lexical_test.go#L91" title="internal/component/config/yang/rfc7950_validator_lexical_test.go" target="_blank" rel="noopener"><code>TestRFC7950BitsRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/rfc7950_yang_schema_integer_default_test.go#L39" title="internal/component/config/rfc7950_yang_schema_integer_default_test.go" target="_blank" rel="noopener"><code>TestRFC7950IntegerModuleDefaultHexAndOctal</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L77" title="internal/component/config/yang/rfc7950_reference_test.go" target="_blank" rel="noopener"><code>TestRFC7950ReferenceTypesLoad</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L438" title="internal/component/config/yang/rfc7950_reference_walk_test.go" target="_blank" rel="noopener"><code>TestRFC7950InstanceIdentifierLeafListPredicate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L157" title="internal/component/config/yang/rfc7950_reference_walk_test.go" target="_blank" rel="noopener"><code>TestRFC7950UnionDefaultLeafrefMember</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_decimal64_test.go#L42" title="internal/component/config/yang/rfc7950_validator_decimal64_test.go" target="_blank" rel="noopener"><code>TestRFC7950Decimal64Accepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_integer_test.go#L15" title="internal/component/config/yang/rfc7950_validator_integer_test.go" target="_blank" rel="noopener"><code>TestRFC7950IntegerSignedLexicalForms</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_lexical_test.go#L51" title="internal/component/config/yang/rfc7950_validator_lexical_test.go" target="_blank" rel="noopener"><code>TestRFC7950BinaryAccepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_lexical_test.go#L78" title="internal/component/config/yang/rfc7950_validator_lexical_test.go" target="_blank" rel="noopener"><code>TestRFC7950BitsAccepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2490,12 +2490,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_decimal64_test.go#L58" title="internal/component/config/yang/rfc7950_validator_decimal64_test.go" target="_blank" rel="noopener"><code>TestRFC7950Decimal64Refused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_decimal64_test.go#L43" title="internal/component/config/yang/rfc7950_validator_decimal64_test.go" target="_blank" rel="noopener"><code>TestRFC7950Decimal64Accepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2570,12 +2570,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_test.go#L104" title="internal/component/config/yang/rfc7950_validator_test.go" target="_blank" rel="noopener"><code>TestRFC7950BooleanNotLowercaseRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_validator_test.go#L93" title="internal/component/config/yang/rfc7950_validator_test.go" target="_blank" rel="noopener"><code>TestRFC7950BooleanLowercaseAccepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2686,37 +2686,37 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L190" title="internal/component/config/yang/rfc7950_reference_test.go" target="_blank" rel="noopener"><code>TestRFC7950LeafrefConfigAndLoop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L100" title="internal/component/config/yang/rfc7950_reference_test.go" target="_blank" rel="noopener"><code>TestRFC7950LeafrefInstanceRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L77" title="internal/component/config/yang/rfc7950_reference_walk_test.go" target="_blank" rel="noopener"><code>TestRFC7950LeafrefDefaultNotInUse</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L183" title="internal/component/config/yang/rfc7950_reference_walk_test.go" target="_blank" rel="noopener"><code>TestRFC7950LeafrefUnionLoop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_canonical_test.go#L98" title="internal/component/config/yang/rfc7950_reference_canonical_test.go" target="_blank" rel="noopener"><code>TestRFC7950LeafrefPredicateCanonicalValue</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L85" title="internal/component/config/yang/rfc7950_reference_test.go" target="_blank" rel="noopener"><code>TestRFC7950LeafrefValueAccepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L64" title="internal/component/config/yang/rfc7950_reference_walk_test.go" target="_blank" rel="noopener"><code>TestRFC7950LeafrefDefaultInUse</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2751,12 +2751,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L122" title="internal/component/config/yang/rfc7950_reference_test.go" target="_blank" rel="noopener"><code>TestRFC7950LeafrefRequireInstanceMissing</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L112" title="internal/component/config/yang/rfc7950_reference_test.go" target="_blank" rel="noopener"><code>TestRFC7950LeafrefRequireInstance</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2772,12 +2772,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L216" title="internal/component/config/yang/rfc7950_reference_test.go" target="_blank" rel="noopener"><code>TestRFC7950IdentityrefRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L205" title="internal/component/config/yang/rfc7950_reference_test.go" target="_blank" rel="noopener"><code>TestRFC7950IdentityrefAccepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2816,22 +2816,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L267" title="internal/component/config/yang/rfc7950_reference_test.go" target="_blank" rel="noopener"><code>TestRFC7950InstanceIdentifierKeys</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_canonical_test.go#L73" title="internal/component/config/yang/rfc7950_reference_canonical_test.go" target="_blank" rel="noopener"><code>TestRFC7950InstanceIdentifierCanonicalValue</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L278" title="internal/component/config/yang/rfc7950_reference_test.go" target="_blank" rel="noopener"><code>TestRFC7950InstanceIdentifierExists</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L88" title="internal/component/config/yang/rfc7950_reference_walk_test.go" target="_blank" rel="noopener"><code>TestRFC7950InstanceIdentifierDefaultInUse</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2878,12 +2878,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_loader_clauses_test.go#L54" title="internal/component/config/yang/rfc7950_loader_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC7950TypedefTypeMustBePresent</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_loader_clauses_test.go#L55" title="internal/component/config/yang/rfc7950_loader_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC7950TypedefTypeMustBePresent</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2910,7 +2910,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7950-7.21.5-2"><code>RFC7950-7.21.5-2</code></a></h3>
 <p>If the XPath expression references any node that also has associated &#34;when&#34; statements, those &#34;when&#34; expressions MUST be evaluated first. There MUST NOT be any circular dependencies among &#34;when&#34; expressions. (§7.21.5)</p>
-<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. Re-judged 2026-12-20 (independent auditor, authored none of the change). Re-read RFC 7950 Section 7.21.5 and walkTree at HEAD. The change moves list-entry walking into walkList; no when expression is evaluated and no when-dependency order or cycle check exists anywhere on the walk. Unimplemented stands. Earlier judgement follows. RFC 7950 Section 7.21.5 requires evaluating a referenced node&#39;s when expression first and forbids circular when dependencies. The compiled node representation can retain when argument strings, but the validator&#39;s walkTree consumes neither a when dependency ordering nor a when expression evaluator. The build-time compiler migration did not supply this behavior. The gap remains with spec-config-yang-when-unique-choice.</p>
+<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. Re-judged 2026-12-30 (independent auditor, authored none of the change). Re-read RFC 7950 Section 7.21.5 and internal/component/config/yang/validator.go::walkTree at HEAD. Commit f8b66d9f3b removed ValidateContainer and expanded the unknown-key skip comment in walkTree; no when expression evaluation, dependency ordering, or circular-dependency check exists in walkTree or anywhere else in the validator or compiler (model.Node.When is never consumed). No tests are tagged. The gap stays with plan/release/fixes/spec-config-yang-when-unique-choice.md. Unimplemented stands.</p>
 <p>No test carries RFC7950-7.21.5-2, so there is no linked test.</p>
 <h3><a href="#rfc7950-9.1-2"><code>RFC7950-9.1-2</code></a></h3>
 <p>If the data type does not have a canonical form, the format of the value MUST match the data type&#39;s lexical representation, but the exact format is implementation dependent. (§9.1)</p>
@@ -2922,17 +2922,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L289" title="internal/component/config/yang/rfc7950_reference_test.go" target="_blank" rel="noopener"><code>TestRFC7950IdentityrefFormat</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_walk_test.go#L127" title="internal/component/config/yang/rfc7950_reference_walk_test.go" target="_blank" rel="noopener"><code>TestRFC7950InstanceIdentifierKeyPrefix</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/config/yang/rfc7950_reference_test.go#L249" title="internal/component/config/yang/rfc7950_reference_test.go" target="_blank" rel="noopener"><code>TestRFC7950InstanceIdentifierLexical</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -5161,7 +5161,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

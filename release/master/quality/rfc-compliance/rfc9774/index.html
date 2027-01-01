@@ -463,8 +463,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>SHOULD</td>
 <td>5.2 - Consistent brief aggregation</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9774-5.2-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/aggregate_origin_test.go#L48" title="internal/component/bgp/plugins/rib/aggregate_origin_test.go" target="_blank" rel="noopener"><code>TestAggregateOriginIsTheLocalASWhoeverContributes</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/aggregate_origin_test.go#L78" title="internal/component/bgp/plugins/rib/aggregate_origin_test.go" target="_blank" rel="noopener"><code>TestAggregateOfRoutesWithNoASPathIsNotAtomic</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9774_aggregate_origin_test.go#L48" title="internal/component/bgp/plugins/rib/rfc9774_aggregate_origin_test.go" target="_blank" rel="noopener"><code>TestAggregateOriginIsTheLocalASWhoeverContributes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9774_aggregate_origin_test.go#L78" title="internal/component/bgp/plugins/rib/rfc9774_aggregate_origin_test.go" target="_blank" rel="noopener"><code>TestAggregateOfRoutesWithNoASPathIsNotAtomic</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9774-6.2-1">RFC9774-6.2-1</code></td><td colspan="3"><span class="rfc-subject">An aggregate prefix SHOULD NOT be announced to the contributing ASes. (§6.2)</span></td></tr>
@@ -472,8 +472,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>SHOULD NOT</td>
 <td>6.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9774-6.2-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/aggregate_peers_test.go#L100" title="internal/component/bgp/plugins/rib/aggregate_peers_test.go" target="_blank" rel="noopener"><code>TestAggregateIsWithheldFromEveryContributingAS</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/aggregate_peers_test.go#L101" title="internal/component/bgp/plugins/rib/aggregate_peers_test.go" target="_blank" rel="noopener"><code>TestAggregateIsWithheldFromEveryContributingAS</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9774_aggregate_peers_test.go#L100" title="internal/component/bgp/plugins/rib/rfc9774_aggregate_peers_test.go" target="_blank" rel="noopener"><code>TestAggregateIsWithheldFromEveryContributingAS</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9774_aggregate_peers_test.go#L101" title="internal/component/bgp/plugins/rib/rfc9774_aggregate_peers_test.go" target="_blank" rel="noopener"><code>TestAggregateIsWithheldFromEveryContributingAS</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9774-6.2-2">RFC9774-6.2-2</code></td><td colspan="3"><span class="rfc-subject">Instead, more specific prefixes (from the aggregate) SHOULD be announced to each contributing AS, excluding any that were learned from the contributing AS in consideration. (§6.2)</span></td></tr>
@@ -534,7 +534,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9774_test.go#L38" title="internal/component/bgp/message/rfc9774_test.go" target="_blank" rel="noopener"><code>TestValidateASPathRejectsSetSegments</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9774_receive_test.go#L134" title="internal/component/bgp/reactor/rfc9774_receive_test.go" target="_blank" rel="noopener"><code>TestRFC9774ReceiveAS4PathSetTreatAsWithdraw</code></a></td>
@@ -544,7 +544,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9774_receive_test.go#L67" title="internal/component/bgp/reactor/rfc9774_receive_test.go" target="_blank" rel="noopener"><code>TestRFC9774ReceiveASSetTreatAsWithdraw</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9774_test.go#L121" title="internal/component/bgp/message/rfc9774_test.go" target="_blank" rel="noopener"><code>TestValidateAS4PathRejectsSetSegments</code></a></td>
@@ -554,12 +554,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9774_test.go#L35" title="internal/component/bgp/message/rfc9774_test.go" target="_blank" rel="noopener"><code>TestValidateASPathRejectsSetSegments</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9774_accept_test.go#L45" title="internal/component/bgp/reactor/rfc9774_accept_test.go" target="_blank" rel="noopener"><code>TestRFC9774ReceiveASSetAcceptedByOperator</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9774_receive_test.go#L131" title="internal/component/bgp/reactor/rfc9774_receive_test.go" target="_blank" rel="noopener"><code>TestRFC9774ReceiveAS4PathSetTreatAsWithdraw</code></a></td>
@@ -569,14 +569,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9774_receive_test.go#L64" title="internal/component/bgp/reactor/rfc9774_receive_test.go" target="_blank" rel="noopener"><code>TestRFC9774ReceiveASSetTreatAsWithdraw</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc9774-5.2-1"><code>RFC9774-5.2-1</code></a></h3>
 <p>To ensure a consistent BGP origin AS is announced for aggregate BGP routes for implementations of &#34;brief&#34; BGP aggregation, the implementation MUST be configured to truncate the AS_PATH after the right-most instance of the desired origin AS for the aggregate. (§5.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS, internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go::TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS#2 moved. Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 9774 Section 5.2: the implementation MUST be configured to truncate the AS_PATH after the right-most instance of the desired origin AS for the aggregate. 64cfbe2ee4 (lint) only changed helpers and literals in rfc4271_aggregate_test.go: insertSelectedRoute lost its constant localAS argument (now aggTestLocalAS = 65000, the value every caller passed), lastChangeFor iterates with slices.Backward, and the AS_SET path is built as one literal with the same bytes. TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS still proves: without brief-origin-as the shared trailing 65030 is kept; brief-origin-as 65010 truncates to [65010,65020,65010] with ATOMIC_AGGREGATE on BestChange and the dispatched command, stable when p2 withdraws; the local AS yields an empty AS_PATH; an absent origin AS or one behind an AS_SET suppresses aggregation. Verdict remains enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against RFC 9774 Section 5.2 and Section 6.1 after commit ab5695fc31 updated omitted brief-origin-as to default to local AS origin. TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS in internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go exercises real config parsing, RIBManager, aggregateBriefASPath, BestChange wire attributes (decoded via decodeWireASPath4), and dispatched update text commands: brief-origin-as=65010 over contributors sharing [65010, 65020, 65010, 65030] truncates after the right-most 65010 to [65010, 65020, 65010] with ATOMIC_AGGREGATE and stays unchanged when p2 withdraws; explicit brief-origin-as=65000 and omitted brief-origin-as both originate from local AS 65000 with empty wire AS_PATH, ATOMIC_AGGREGATE, and no as-path on the peer command; absent brief-origin-as=65999 and 65020 behind an AS_SET boundary (stopped by parseASPath4ForAggregate) suppress aggregation. Both polarities carry mutant discrimination records on aggregateBriefASPath.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -584,12 +584,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L657" title="internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go" target="_blank" rel="noopener"><code>TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go#L656" title="internal/component/bgp/plugins/rib/rfc4271_aggregate_test.go" target="_blank" rel="noopener"><code>TestRFC9774ConsistentBriefAggregationTruncatesAfterRightMostOriginAS</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -602,14 +602,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/aggregate_origin_test.go#L78" title="internal/component/bgp/plugins/rib/aggregate_origin_test.go" target="_blank" rel="noopener"><code>TestAggregateOfRoutesWithNoASPathIsNotAtomic</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9774_aggregate_origin_test.go#L78" title="internal/component/bgp/plugins/rib/rfc9774_aggregate_origin_test.go" target="_blank" rel="noopener"><code>TestAggregateOfRoutesWithNoASPathIsNotAtomic</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/aggregate_origin_test.go#L48" title="internal/component/bgp/plugins/rib/aggregate_origin_test.go" target="_blank" rel="noopener"><code>TestAggregateOriginIsTheLocalASWhoeverContributes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9774_aggregate_origin_test.go#L48" title="internal/component/bgp/plugins/rib/rfc9774_aggregate_origin_test.go" target="_blank" rel="noopener"><code>TestAggregateOriginIsTheLocalASWhoeverContributes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -622,14 +622,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/aggregate_peers_test.go#L101" title="internal/component/bgp/plugins/rib/aggregate_peers_test.go" target="_blank" rel="noopener"><code>TestAggregateIsWithheldFromEveryContributingAS</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9774_aggregate_peers_test.go#L101" title="internal/component/bgp/plugins/rib/rfc9774_aggregate_peers_test.go" target="_blank" rel="noopener"><code>TestAggregateIsWithheldFromEveryContributingAS</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/aggregate_peers_test.go#L100" title="internal/component/bgp/plugins/rib/aggregate_peers_test.go" target="_blank" rel="noopener"><code>TestAggregateIsWithheldFromEveryContributingAS</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9774_aggregate_peers_test.go#L100" title="internal/component/bgp/plugins/rib/rfc9774_aggregate_peers_test.go" target="_blank" rel="noopener"><code>TestAggregateIsWithheldFromEveryContributingAS</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -893,7 +893,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

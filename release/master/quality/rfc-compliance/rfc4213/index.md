@@ -317,8 +317,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC4213SitRefusesAnUnverifiedSource`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/tunnel_rfc_integration_linux_test.go#L364) | unit/verify | revert, verified |
-| positive | [`TestRFC4213SitDecapsulatesFromTheConfiguredRemote`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/tunnel_rfc_integration_linux_test.go#L331) | unit/verify | revert, verified |
+| negative | [`TestRFC4213SitRefusesAnUnverifiedSource`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/tunnel_rfc_integration_linux_test.go#L364) | unit/verify | mutant, verified |
+| positive | [`TestRFC4213SitDecapsulatesFromTheConfiguredRemote`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/netlink/tunnel_rfc_integration_linux_test.go#L331) | unit/verify | mutant, verified |
 
 ### [`RFC4213-3.6-2`](#rfc4213-3.6-2)
 

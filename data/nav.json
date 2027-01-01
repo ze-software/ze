@@ -87,7 +87,7 @@
                     {"href": "release/master/labs/bgp-interop/", "icon": "🌐", "title": "BGP interop", "desc": "FRR, BIRD, GoBGP, and Teraplane sessions"},
                     {"href": "release/master/labs/netlab/", "icon": "🧪", "title": "netlab topology", "desc": "Three-node templates with a live routing and traffic check"},
                     {"href": "release/master/labs/ipsec-interop/", "icon": "🔒", "title": "IPsec and IKEv2", "desc": "Ze IKE initiator against strongSwan"},
-                    {"href": "release/master/labs/vpp-dataplane/", "icon": "🚀", "title": "VPP dataplane", "desc": "FIB, traffic, and firewall in real VPP; not supported in the first release"},
+                    {"href": "release/master/labs/vpp-dataplane/", "icon": "🚀", "title": "VPP dataplane", "desc": "FIB, traffic, and firewall in real VPP"},
                     {"href": "release/master/labs/appliance-install/", "icon": "💿", "title": "Appliance installer", "desc": "HTTP/PXE, ISO, Ventoy, and tested boot paths"},
                     {"href": "release/master/demos/terminal/", "icon": "▶", "title": "Terminal demos", "desc": "Reproducible recordings of Ze workflows"}
                 ]

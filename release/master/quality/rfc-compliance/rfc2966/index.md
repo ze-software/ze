@@ -178,12 +178,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestISISEngineLeakOrigination`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb_wiring_test.go#L271) | unit/verify | revert, verified |
-| negative | [`TestRFC2966NarrowLeakUpDownBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc2966_narrow_updown_test.go#L57) | unit/verify | revert, verified |
-| negative | [`TestISISLeakOriginationL1L2`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/leak_test.go#L56) | unit/verify | revert, verified |
-| positive | [`TestISISEngineLeakOrigination`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb_wiring_test.go#L259) | unit/verify | revert, verified |
-| positive | [`TestRFC2966NarrowLeakUpDownBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc2966_narrow_updown_test.go#L53) | unit/verify | revert, verified |
-| positive | [`TestISISLeakOriginationL1L2`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/leak_test.go#L52) | unit/verify | revert, verified |
+| negative | [`TestISISEngineLeakOrigination`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb_wiring_test.go#L271) | unit/verify | mutant, verified |
+| negative | [`TestRFC2966NarrowLeakUpDownBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc2966_narrow_updown_test.go#L57) | unit/verify | mutant, verified |
+| negative | [`TestISISLeakOriginationL1L2`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/leak_test.go#L56) | unit/verify | mutant, verified |
+| positive | [`TestISISEngineLeakOrigination`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb_wiring_test.go#L259) | unit/verify | mutant, verified |
+| positive | [`TestRFC2966NarrowLeakUpDownBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc2966_narrow_updown_test.go#L53) | unit/verify | mutant, verified |
+| positive | [`TestISISLeakOriginationL1L2`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/leak_test.go#L52) | unit/verify | mutant, verified |
 
 ### [`RFC2966-2-2`](#rfc2966-2-2)
 
@@ -215,10 +215,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestISISLeakOriginationL1L2`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/leak_test.go#L65) | unit/verify | revert, verified |
-| positive | [`TestISISEngineLeakOrigination`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb_wiring_test.go#L272) | unit/verify | revert, verified |
-| positive | [`TestRFC2966NarrowLeakUpDownBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc2966_narrow_updown_test.go#L60) | unit/verify | revert, verified |
-| positive | [`TestRFC2966NativePrefixesGoOutWithBitZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc2966_narrow_updown_test.go#L129) | unit/verify | revert, verified |
+| negative | [`TestISISLeakOriginationL1L2`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/spf/leak_test.go#L65) | unit/verify | mutant, verified |
+| positive | [`TestISISEngineLeakOrigination`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb_wiring_test.go#L272) | unit/verify | mutant, verified |
+| positive | [`TestRFC2966NarrowLeakUpDownBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc2966_narrow_updown_test.go#L60) | unit/verify | mutant, verified |
+| positive | [`TestRFC2966NativePrefixesGoOutWithBitZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc2966_narrow_updown_test.go#L129) | unit/verify | mutant, verified |
 
 ### [`RFC2966-3.2-1`](#rfc2966-3.2-1)
 
@@ -228,10 +228,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2966EqualClassMembersCompareByMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L241) | unit/verify | revert, verified |
-| negative | [`TestRFC2966ExternalL1DoesNotOverrideDownInternal`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L209) | unit/verify | revert, verified |
-| positive | [`TestRFC2966EveryClassMemberOutranksNextClass`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L224) | unit/verify | revert, verified |
-| positive | [`TestRFC2966SixPreferenceClasses`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L186) | unit/verify | revert, verified |
+| negative | [`TestRFC2966EqualClassMembersCompareByMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L241) | unit/verify | mutant, verified |
+| negative | [`TestRFC2966ExternalL1DoesNotOverrideDownInternal`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L209) | unit/verify | mutant, verified |
+| positive | [`TestRFC2966EveryClassMemberOutranksNextClass`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_selection_test.go#L224) | unit/verify | mutant, verified |
+| positive | [`TestRFC2966SixPreferenceClasses`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc1195_spf_test.go#L186) | unit/verify | mutant, verified |
 
 ### [`RFC2966-x-1`](#rfc2966-x-1)
 

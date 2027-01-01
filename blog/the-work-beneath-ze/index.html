@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>The work beneath Ze - Ze Blog</title>
+        <meta name="description" content="Testing Ze also tests Linux, VPP, Go and the libraries it runs on. This is how we found bugs in them, the fixes their maintainers accepted, and the features we added to Linux and VPP and want to send upstream." />
+        <meta property="og:title" content="The work beneath Ze - Ze Blog" />
+        <meta property="og:description" content="Testing Ze also tests Linux, VPP, Go and the libraries it runs on. This is how we found bugs in them, the fixes their maintainers accepted, and the features we added to Linux and VPP and want to send upstream." />
+        <meta property="og:type" content="article" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="The work beneath Ze - Ze Blog" />
+        <meta name="twitter:description" content="Testing Ze also tests Linux, VPP, Go and the libraries it runs on. This is how we found bugs in them, the fixes their maintainers accepted, and the features we added to Linux and VPP and want to send upstream." />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/blog/the-work-beneath-ze/" />
+        <meta property="og:url" content="https://ze-software.net/blog/the-work-beneath-ze/" />
+        <link rel="stylesheet" href="../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+        <meta name="author" content="Thomas Mangin" />
+        <meta property="article:published_time" content="2026-12-31" />
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../assets/header.html" data-site-root="../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../#top">Ze</a>
+                    <a href="../../#top">Home</a>
+                    <a href="../../release/master/docs/">Docs</a>
+                    <a href="../../release/master/features/">Features</a>
+                    <a href="../../release/master/compare/">Compare</a>
+                    <a href="../../project/roadmap/">Roadmap</a>
+                    <a href="../../project/changes/">Changes</a>
+                    <a href="../../release/master/faq/">FAQ</a>
+                    <a href="../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" class="site-main-wide" tabindex="-1">
+            <section class="blog-article-shell has-visual" aria-labelledby="post-title">
+                <div class="blog-article-heading">
+<div class="journey-hero blog-article-hero reveal">
+    <span class="journey-eyebrow">Article</span>
+    <h1 id="post-title">The work beneath Ze</h1>
+    <p>A router is only as good as what it runs on, so part of our year went into software which is not ours.</p>
+</div>
+                <div class="blog-article-meta"><time datetime="2026-12-31">2026-12-31</time><span>by Thomas Mangin</span><a class="blog-article-topic" href="../#topic-testing-and-verification">Testing and verification</a></div>
+                </div>
+<figure class="blog-theme-image has-dark blog-article-visual reveal" role="img" aria-label="Diagram of the work beneath Ze. Tests run Ze together with its Go libraries, the Linux kernel or VPP, and other routers. They lead to bugs fixed in Go, VPP, goyang, go-l2tp and gokrazy, and to features added to Linux and VPP. Both go back to the projects they belong to."><img class="blog-theme-image-light" src="../../assets/blog/the-work-beneath-ze.svg" alt="" width="1200" height="675" loading="eager" decoding="async" /><img class="blog-theme-image-dark" src="../../assets/blog/the-work-beneath-ze-dark.svg" alt="" width="1200" height="675" loading="eager" decoding="async" /></figure>
+            </section>
+            <div class="blog-reading-layout">
+                <aside class="blog-reading-rail" aria-label="Article navigation">
+            <nav class="blog-article-toc reveal" aria-label="Article sections">
+                <details class="reading-outline" open>
+                <summary class="blog-article-toc-label">In this article</summary>
+                <ol>
+                    <li><a href="#testing-more-than-our-own-code">Testing more than our own code</a></li>
+                    <li><a href="#the-bugs-we-found-in-other-projects">The bugs we found in other projects</a></li>
+                    <li><a href="#the-features-we-added-to-linux-and-vpp">The features we added to Linux and VPP</a></li>
+                    <li><a href="#sending-it-back">Sending it back</a></li>
+                </ol>
+                </details>
+            </nav>
+                    <nav class="blog-related-links" aria-label="Related links">
+                        <p class="post-back"><a href="../">&larr; All articles</a></p>
+                        <a href="../feed.xml">Subscribe to the blog</a>
+                        <a href="../../release/master/docs/">Explore the documentation</a>
+                    </nav>
+                </aside>
+                <div class="blog-reading-body">
+            <section class="md-content blog-article-content reveal" data-table-columns="off" data-code-copy="off">
+<p>Ze relies on a lot of software which I did not write: the Go language, dozens of libraries, and the Linux kernel or VPP to forward the packets. When one of them is wrong, the router is wrong, and an operator does not care whose fault it is.</p>
+<p>This year our tests found bugs in several of these projects. We also reached points where Linux or VPP could not do what a router should, and where no configuration could help.</p>
+<p><em>This article was drafted with Claude from our test records, our patches and the public bug reports. AI agents did much of the investigation and wrote the patches with me. The conclusions are mine.</em></p>
+<h2 id="testing-more-than-our-own-code">Testing more than our own code</h2>
+<p>The simplest way to test a router is to replace everything around it with a simulation. It is fast, and we do it for most of our tests, but a simulation only contains the behaviour its author thought of. It will never reveal that the kernel does something else.</p>
+<p>So we also run Ze as it would run in a network. About 500 scenarios connect it to other programs, such as FRR, BIRD, strongSwan or accel-ppp. Others boot a real Linux kernel in a virtual machine, or start a real VPP, and check what happens to the packets. <a href="../le-chaos/">Le Chaos</a> drops and delays BGP sessions on purpose, and each new test for <a href="../the-proof-is-the-expensive-part/">a requirement of an RFC</a> has to be shown to fail when the behaviour is broken.</p>
+<p>When such a test fails, the easy answer is to assume that the bug is ours and work around it. We follow the failure to its cause instead, even when it leads into code we do not own.</p>
+<h2 id="the-bugs-we-found-in-other-projects">The bugs we found in other projects</h2>
+<p>The best example is go-l2tp, which we use to play a customer in our L2TP tests. One test opens 16 sessions at once, and now and then its <code>kl2tpd</code> daemon crashed. Ze was not at fault: two parts of the daemon were writing to the same table at the same time. Someone running it with many sessions could have met the same crash in production.</p>
+<p>The bug in Go was further from routing. Since version 1.26, a program built with the race detector could hang or crash when asked to print what it was doing. That is precisely what you ask of a program which is stuck.</p>
+<p>VPP had two bugs in its PPPoE support. It answered a request for the list of sessions with the wrong message number, so the program asking could not read the list. It also reported sessions on a VLAN with an empty MAC address.</p>
+<p>The maintainers of each project reviewed these fixes and accepted them, so you do not have to take my word for it:</p>
+<table>
+<thead>
+<tr>
+<th>Project</th>
+<th>What was wrong</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VPP</td>
+<td>The list of PPPoE sessions could not be decoded</td>
+<td><a href="https://github.com/FDio/vpp/commit/8ecf097db9" target="_blank" rel="noopener">8ecf097</a></td>
+</tr>
+<tr>
+<td>VPP</td>
+<td>PPPoE sessions on a VLAN had an empty MAC address</td>
+<td><a href="https://github.com/FDio/vpp/commit/f8dedf16d6" target="_blank" rel="noopener">f8dedf1</a></td>
+</tr>
+<tr>
+<td>Go</td>
+<td>A program built with the race detector could hang or crash when asked for its state</td>
+<td><a href="https://github.com/golang/go/issues/83101" target="_blank" rel="noopener">golang/go#83101</a></td>
+</tr>
+<tr>
+<td>goyang, the YANG library of OpenConfig</td>
+<td>Enumerations with negative values were numbered wrongly</td>
+<td><a href="https://github.com/openconfig/goyang/pull/317" target="_blank" rel="noopener">goyang#317</a></td>
+</tr>
+<tr>
+<td>go-l2tp</td>
+<td><code>kl2tpd</code> crashed when many sessions came up at once</td>
+<td><a href="https://github.com/katalix/go-l2tp/pull/11" target="_blank" rel="noopener">go-l2tp#11</a></td>
+</tr>
+<tr>
+<td>gokrazy</td>
+<td>The updater did not close its connections</td>
+<td><a href="https://github.com/gokrazy/updater/pull/5" target="_blank" rel="noopener">updater#5</a></td>
+</tr>
+</tbody>
+</table>
+<p>Others are reported and still open: three IPsec bugs in the Go <a href="https://github.com/vishvananda/netlink/issues/1213" target="_blank" rel="noopener">netlink library</a>, the way <a href="https://github.com/bgp/stayrtr/pull/187" target="_blank" rel="noopener">StayRTR</a> closes a session, the position of the cursor in <a href="https://github.com/charmbracelet/bubbles/issues/1001" target="_blank" rel="noopener">Charm's text input</a>, and a <a href="https://github.com/openconfig/goyang/pull/318" target="_blank" rel="noopener">second bug in goyang</a>. When Ze needs a fix before the project has it, we carry it as a <a href="https://github.com/ze-software/ze/tree/main/internal/le/vendorpatch/patches" target="_blank" rel="noopener">public patch</a>.</p>
+<h2 id="the-features-we-added-to-linux-and-vpp">The features we added to Linux and VPP</h2>
+<p>Some problems are not bugs in our code or in theirs: the feature a router needs is missing, or it stops short of what the RFC asks. A program which only configures Linux or VPP has to live with that. As we build our own kernel for the appliance, and our own VPP, we could write the missing part.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Without our patches</th>
+<th>With Ze</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Linux, routing</td>
+<td>A route can not name another routing table. It takes a VRF device, policy rules or a pair of virtual interfaces</td>
+<td>A static route names the table with <code>next-table</code>, as on some commercial routers</td>
+</tr>
+<tr>
+<td>Linux, MPLS</td>
+<td>A labelled packet too big for the link is dropped, and the sender is not told</td>
+<td>The packet is fragmented, or the sender receives the ICMP message which lets it adapt</td>
+</tr>
+<tr>
+<td>Linux, SRv6</td>
+<td>The TTL of a packet entering the tunnel is not decremented, so <code>traceroute</code> does not see the router</td>
+<td>The TTL is decremented, as the RFC requires</td>
+</tr>
+<tr>
+<td>Linux, SRv6</td>
+<td>An IPv4 packet too big for the tunnel is dropped, even when it may be fragmented</td>
+<td>The packet is fragmented before it enters the tunnel</td>
+</tr>
+<tr>
+<td>VPP, IPsec</td>
+<td>Clear traffic is forwarded, even when it matches a policy which requires encryption</td>
+<td>It is dropped, as the RFC requires</td>
+</tr>
+<tr>
+<td>VPP, IPsec</td>
+<td>When the DF bit is copied to the outer IPv4 header, the checksum of that header can be wrong, and the other side drops the packet</td>
+<td>The checksum of the header is correct</td>
+</tr>
+<tr>
+<td>VPP, WireGuard</td>
+<td>The handshake always uses the main routing table, so a tunnel never comes up when its peer is reached through another one</td>
+<td>The handshake uses the table which reaches the peer</td>
+</tr>
+<tr>
+<td>VPP, routing</td>
+<td>When VPP fails to read the state of Linux, it can remove addresses and routes which are still in use</td>
+<td>It keeps them and tries again</td>
+</tr>
+</tbody>
+</table>
+<p>We checked these gaps in the source of Linux 7.4 and VPP 26.06. As far as I know, no other router built on Linux or VPP has all of this today.</p>
+<p>A patch needs a test as much as any other code, and that test has to fail without the patch. For the last line of the table, we ran the same VPP with and without our change while its reading of Linux was being interrupted. Without the patch, it removed 56 of 2,750 addresses which were still in use, and logged nothing. With it, all of them stayed, and the log said what had happened.</p>
+<p>The kernel features need the kernel we build. On another Linux machine, Ze still runs. It refuses a configuration which uses <code>next-table</code>, and for MPLS and SRv6, <code>ze doctor</code> warns you about what the kernel can not do.</p>
+<h2 id="sending-it-back">Sending it back</h2>
+<p>I do not want these patches to remain ours. Each one we carry has to be checked again with every new version of Linux or VPP, and other people who build routers have the same problems as we do. The two PPPoE fixes are already in VPP, and I would like the rest to follow.</p>
+<p>It will take time, as a patch which works for us is not automatically one a project wants to maintain. Until then they are public, under the licence of the project they change, for <a href="https://github.com/ze-software/ze/tree/main/deploy/kernel/runtime/patches" target="_blank" rel="noopener">Linux</a> and for <a href="https://github.com/ze-software/ze/tree/main/third_party/vpp-patches-v26.06" target="_blank" rel="noopener">VPP</a>. The VPP set includes five patches from VyOS, adapted to this version of VPP, and I thank them for publishing their work. If you work on either project and one of them interests you, you can find me on <a href="https://discord.gg/T8s7CjPDne" target="_blank" rel="noopener">Discord</a>.</p>
+<p>I am grateful to the maintainers who took the time to review our reports. Ze would not exist without their work.</p>
+<p><em>Originally written: 31 December 2026. The history of this article is available in the <a href="https://github.com/ze-software/ze/commits/main/website/blog/posts/the-work-beneath-ze.md" target="_blank" rel="noopener">project's Git repository</a>.</em></p>
+            </section>
+                </div>
+            </div>
+        </main>
+
+        <script src="../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 31 December 2026 21:04 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

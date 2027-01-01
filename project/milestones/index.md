@@ -2,6 +2,19 @@
 
 Landmark capabilities in Ze's development, newest to oldest.
 
+## December 2026
+
+### Key points
+
+- Network instances (VRF) (routing)
+- MPLS L3VPN provider edge (routing)
+- Containers on the router (setup)
+- AI assistant over SSH (automate)
+
+### Update reports
+
+- [7 Dec](../changes/2026-12-07/)
+
 ## November 2026
 
 ### Key points

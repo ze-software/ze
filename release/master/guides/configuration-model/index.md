@@ -764,9 +764,13 @@ ospf {
 <!-- source: internal/plugins/ospf/sr_config.go -- parseSegmentRouting, applySRConfig -->
 
 The `fast-reroute` container enables RFC 5286 LFA / TI-LFA IP fast reroute: SPF
-pre-computes a loop-free backup next-hop per primary. The backup is not yet
-programmed into the kernel FIB, so it is not used when the primary link fails
-(see the fast reroute section of the OSPF guide). `enabled` (default `false`) turns it on; `mode` selects
+pre-computes a loop-free backup next-hop per primary. On `fib-vpp`, Ze programs
+precomputed LFA and TI-LFA backups (including uniform-mode repair labels)
+natively alongside the primary path via `FibPath.Preference` (`0` primary, `1`
+backup) so VPP shifts traffic to the backup in the data plane when the primary
+link fails without a control-plane rewrite. On `fib-kernel`, steady-state
+nexthop backup entries are not installed in the kernel FIB (kernel LFA backup
+rewrites remain separate; see the fast reroute section of the OSPF guide). `enabled` (default `false`) turns it on; `mode` selects
 `lfa` (default, base loop-free alternates only) or `ti-lfa` (adds a Segment-Routing
 repair-list fallback, which requires `segment-routing` with an `srgb` range and carries repair labels on
 IPv4 only); `node-protection` (default `true`) prefers node-protecting alternates.
@@ -1060,7 +1064,7 @@ Peers are keyed by name (`peer <name> { }`) where the name must start with a let
 | `connection { ttl { min; } }` | Minimum TTL for incoming packets | No |
 | `connection { ttl { set; } }` | TTL for outgoing packets | No |
 | `behavior { group-updates true; }` | Enable/disable UPDATE grouping | No (default: enable) |
-| `behavior { manual-eor; }` | `true` withholds every automatic End-of-RIB marker from this peer: the one its initial sync sends after Ze's own table, and the one a plugin's replay (the route server's, the route reflector's) sends when it ends. A marker a process or the operator asks for (`update text nlri eor`, `mp <family> eor`, or an ExaBGP script's `announce eor`) is always written, during the initial sync too, after the routes already queued for the peer. Set it when a process that originates every route decides when the table is complete. RFC 4724 Section 4 still owes the peer the marker once the initial routing update completes, so that process must ask for it | No (default: `false`) |
+| `behavior { manual-eor; }` | `true` withholds every automatic End-of-RIB marker from this peer: the one its initial sync sends after the first routes of the session, and the one a plugin's replay (the route server's, the route reflector's) sends when it ends. A marker a process or the operator asks for (`update text nlri eor`, `mp <family> eor`, or an ExaBGP script's `announce eor`) is always written, during the initial sync too, after the routes already queued for the peer. Set it when a process that originates every route decides when the table is complete. RFC 4724 Section 4 still owes the peer the marker once the initial routing update completes, so that process must ask for it | No (default: `false`) |
 | `behavior { rs-fast-path; }` | Enable reactor-native RS forwarding, which bypasses plugin dispatch for UPDATE forwarding. The fast path runs each destination's active export filters itself, not a bypass. Destinations with an effective export reject, including absent EBGP export policy, or whose export filters could not run, or whose export filters refused an UPDATE that must be withdrawn one address family at a time, return on the skipped list, and `bgp-rs` applies policy to them on the cached path. Both peers must admit `bgp-rs` on the bus: the source delivers `bgp:update` with direction `received` to the route server, and the destination accepts `bgp:update` from it. Both directions are allowed by default unless narrowed in a peer's `bus { ... }` block ([Route Reflection, Plugin Bindings](../route-reflection/index.md#plugin-bindings)) | No (default: `false`) |
 | `blackhole { }` | Honor RFC 7999's BLACKHOLE community from this peer. See [Blackhole Honoring](#blackhole-honoring-rfc-7999) | No (default: off) |
 | `flowspec-redirect-check { enabled }` | The draft-simpson-idr-flowspec-redirect-02 Section 3 check on a FlowSpec rule from an EBGP peer that carries a redirect-to-IP action (0x0800) to next hop X. Ze finds the longest unicast match for X in the rule's own domain (a flow-vpn rule's Route Distinguisher); when its origin AS is not the peer's AS, Ze keeps the rule but drops the action: it installs the rule without 0x0800 and forwards it without 0x0800 and with a zero next-hop length. `false` turns the check off for the session. Also settable at the bgp and group levels; the peer's value beats the group's, and the group's beats the bgp level's | No (default: the check runs) |
@@ -1109,13 +1113,37 @@ bgp {
 
 | Leaf | Meaning | Required |
 |------|---------|----------|
-| `max-delay` | Seconds to hold the first advertisement. 0, the default, disables the hold | No |
+| `max-delay` | Seconds to hold the first advertisement, 0 to 3600. 0 disables the hold. When it is not written, Ze holds after a restart only (below) | No |
 | `establish-wait` | Seconds after which the peers that ARE up end the hold. Must not be more than `max-delay` | No |
+
+What you write for `max-delay` decides what each start does:
+
+| `max-delay` | First start | Start after BGP ran with graceful restart before |
+|-------------|-------------|--------------------------------------------------|
+| not written | no hold | up to 120 seconds, when a peer has graceful restart |
+| `60` | up to 60 seconds | up to 60 seconds |
+| `0` | no hold | no hold |
+
+Each network instance has its own `update-delay` and its own hold. A value under
+`bgp` holds the peers of the default instance alone. For the instance `blue`,
+write it under `network instance blue bgp`, and read its hold with
+`show network instance blue bgp update-delay`.
+<!-- source: internal/component/bgp/reactor/deferral_bound.go -- DeferralBound, deferAtStart -->
 
 The hold ends on the first of three conditions. Every configured peer finishes
 its initial routing update to Ze. Or `establish-wait` elapses with one or more
 peers established. Or `max-delay` elapses. A peer that never comes up cannot
 extend the wait past `max-delay`.
+
+After the first or the last of these, Ze also finishes its route selection before
+it advertises. `show bgp update-delay` then answers `holding true` for a moment
+although every peer has converged. An instance that imports the routes of another
+one waits for the selection of that one too. When nothing reports the selection
+within the longest `max-delay` of all network instances plus 30 seconds, Ze
+advertises without it, logs the warning `doctor-bgp-selection-not-reported`, and
+gives the reason `selection-not-reported`. `establish-wait` does not wait for the
+selection.
+<!-- source: internal/component/bgp/reactor/update_delay.go -- meetRuleLocked, awaitSelection -->
 
 **Ze waits for the End-of-RIB marker, not for Established.** Established says the
 neighbor answered; the marker says it has finished sending (RFC 4724 Section 2).
@@ -1128,8 +1156,23 @@ marker, and a peer whose capability carries the Restart State bit is deferring
 its own initial update. Ze counts each of them as finished when its session
 reaches Established.
 
-A dynamic-group member is held like every other peer, and is never counted toward
-the release. The peers Ze waits for are the ones its configuration names.
+A dynamic-group member is held like every other peer. Ze cannot know how many
+members will come, so `show bgp update-delay` counts the configured peers only.
+The route selection does wait for a member that is up, when that member has
+graceful restart and did not restart itself, until it has sent its End-of-RIB or
+its session ends. The advertisement follows the selection.
+<!-- source: internal/component/bgp/plugins/rib/selection_deferral.go -- onPeerNegotiated, evaluateReleasesLocked -->
+
+Ze does not wait for a neighbor that `shutdown` keeps down, on the peer or on its
+group. When you remove a neighbor or shut it down while Ze holds, Ze stops
+waiting for it at the commit.
+<!-- source: internal/component/bgp/reactor/deferral_bound.go -- awaitedPeers, settleStartupHolds -->
+
+`establish-wait` has no effect after a restart in a network instance where a peer
+has graceful restart. There, RFC 4724 Section 4.1 lets only the End-of-RIB markers
+or `max-delay` end the wait. `show bgp update-delay` then answers 0 for
+`establish-wait-seconds`.
+<!-- source: internal/component/bgp/reactor/deferral_bound.go -- instanceDeferrals -->
 
 `establish-wait` alone does nothing: it can only end early a hold that
 `max-delay` armed. When `establish-wait` elapses and NO peer is established, Ze
@@ -1148,6 +1191,11 @@ next restart.** A reload validates the new values and Ze keeps running with the
 hold it already armed, or with none. Ze never re-arms a hold on a speaker that is
 already advertising, because that would withhold routes a neighbor has.
 
+A network instance that you remove during its hold and add again, or bind to
+another table, goes on with the rest of that hold. It does not wait for its peers
+longer than the first `max-delay`. An instance that you add for the first time does not wait.
+<!-- source: internal/component/bgp/reactor/deferral_bound.go -- updateDelayOf -->
+
 A long hold has a cost. While Ze holds, a route a plugin pushes toward a peer is
 queued rather than sent, and that queue is bounded (`bgp peer behavior
 op-queue-size`). Without an explicit limit, Ze uses the greater of 10000 and the
@@ -1163,17 +1211,27 @@ operation rate and retry after the queue drains.
 
 While Ze holds, sessions negotiate, reach Established and receive UPDATE
 messages as usual. Ze sends no UPDATE and no End-of-RIB marker until the hold
-ends. RFC 4724 Section 4.1 prescribes the same deferral for a speaker that has
-restarted, and requires the configurable upper bound `max-delay` supplies.
+ends, with one exception. RFC 4724 Section 4.1 prescribes the same deferral for a
+speaker that has restarted, and requires the configurable upper bound `max-delay`
+supplies.
+
+The exception is a peer with `rib from disable` that asks for its routes with a
+ROUTE-REFRESH during the hold. When Ze did not advertise graceful restart to that
+peer, or the session has no enhanced route refresh, Ze sends the configured routes of
+that peer at once. `clear bgp rib out` does the same. With both, the answer waits for
+the End-of-RIB marker. Routes of other peers do not leave in either case.
+<!-- source: internal/component/bgp/reactor/session_handlers.go -- handleRouteRefresh -->
+<!-- source: internal/component/bgp/reactor/reactor_rib_refresh.go -- ResendDirectAndConfiguredForPeer -->
+<!-- source: internal/component/bgp/reactor/selected_refresh_eor.go -- checkBoRRAllowedHeld -->
 
 Some neighbors also limit how long they keep stale routes after the session is
 back (RFC 4724 Section 4.2 allows such a timer, and RFC 8538 Section 4.1 requires
 an implementation to support one). Keep `max-delay` below that limit. A neighbor
-that runs Ze removes the routes still stale five seconds after the Restart Time,
-counted from the loss of the session, so there the restart and `max-delay`
-together must take less than that.
-<!-- source: internal/component/bgp/plugins/rib/rib_source_commands.go -- markPhysicalSourceCommand -->
-<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- grTimerMargin -->
+that runs Ze keeps them for its
+[`end-of-rib-wait`](../graceful-restart/index.md#limit-the-wait-for-end-of-rib), 360
+seconds by default. That time counts from the return of the session, so the length
+of the restart plays no part.
+<!-- source: internal/component/bgp/plugins/gr/gr_end_of_rib_wait.go -- awaitEndOfRIB, endOfRIBWaitDefault -->
 
 <!-- source: internal/component/bgp/config/update_delay.go -- ParseUpdateDelay -->
 <!-- source: internal/component/bgp/reactor/update_delay.go -- updateDelayHold -->
@@ -1752,11 +1810,13 @@ message carries no Multiprotocol capability in that case. That OPEN is correct,
 and a peer daemon that follows RFC 4271 reads it as IPv4 unicast.
 
 Ze sends the End-of-RIB marker for ipv4/unicast once it completes the initial
-routing update, as RFC 4724 Section 4 requires. The initial routing update is
-the one Ze itself owns: static routes, `default-originate` and the peer's
-`update {}` block. A process attached to the peer does not hold the marker
-back, and routes it pushes after the marker are delivered
-as ordinary updates.
+routing update, as RFC 4724 Section 4 requires. That update holds Ze's own routes
+(static routes, `default-originate` and the peer's `update {}` block) and the
+routes that `bgp-rib`, `bgp-rs` or `bgp-rr` had for the peer when the session came
+up. A process that only creates routes does not hold the marker back, and routes
+it pushes after the marker are delivered as ordinary updates. See
+[what the marker follows, and when Ze stops waiting](https://github.com/ze-software/ze/blob/main/docs/architecture/behavior/peer-lifecycle.md#what-the-end-of-rib-marker-orders-and-what-it-does-not).
+<!-- source: internal/component/bgp/reactor/initial_sync_marker.go -- awaitFirstRoutes -->
 
 A decode plugin attached to the peer changes what Ze advertises. When the
 config declares no family, Ze advertises the families decoded by plugins
@@ -2441,7 +2501,7 @@ A plugin can also insert a member of its own on the peers whose config asks
 for it, ahead of yours; an inserted member does not establish operator policy
 either ([Route Policy](../route-policy/index.md), "Members a plugin inserts for you").
 <!-- source: internal/component/bgp/config/peers.go -- prependDefaultFilters, appendDefaultExportFilters -->
-<!-- source: internal/component/bgp/config/filter_insertion.go -- insertDeclaredFilters -->
+<!-- source: internal/component/bgp/config/filter_insertion.go -- insertDeclaredFiltersInInstance -->
 <!-- source: internal/component/policy/chain.go -- ExtractChain, ConcatChains -->
 
 See [Route Filters](../redistribution/index.md) for details.
@@ -3112,7 +3172,8 @@ fib {
 The `fib-dummy` plugin subscribes to `system-rib/best-change` and holds each selected route in memory.
 It counts installs, replaces, removals, and invalid changes, and writes nowhere.
 Because `fib dummy` is the operator's FIB choice, Ze adds no data-plane writer beside it.
-Ze commits it under `interface backend kernel` or `interface backend vpp`, and keeps the BGP Graceful Restart Forwarding State bit clear.
+Ze commits it under `interface backend kernel` or `interface backend vpp`.
+The BGP Graceful Restart Forwarding State bit is clear, except for an address family under [`forwarding-state-always`](../graceful-restart/index.md#always-claim-preserved-forwarding), which a route reflector with `fib dummy` can set.
 The container carries no leaf.
 
 <!-- source: internal/plugins/fib/dummy/yang/ze-fib-dummy-conf.yang -- dummy container -->
@@ -3186,7 +3247,7 @@ refused at validation and commit. Host offset `0` is reserved, and `/127` or
 `/128` prefixes are refused because make-before-break binding SID replacement
 holds two local binding SIDs simultaneously.
 
-On VPP deployments (post-release, built with `ze_vpp`), `fib { vpp { srv6 { locator <name>; } } }`
+On VPP deployments (built with `ze_vpp`), `fib { vpp { srv6 { locator <name>; } } }`
 optionally selects which configured locator `fib-vpp` uses when more than one
 locator is defined:
 
@@ -3437,7 +3498,7 @@ named network instance (`network { instance <name> { isis { ... } } }`) using
 the same settings, per-instance `key-chains`, and per-instance `filter { export { ... } }`.
 When several instances configure `drain-on-shutdown`, Ze drains every active
 instance concurrently within the shared stop deadline. See
-[IS-IS in a named network instance](../isis/index.md#is-is-in-a-named-network-instance)
+[IS-IS in a network instance](../isis/index.md#is-is-in-a-network-instance)
 and [Network instances](../network-instances/index.md).
 
 <!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- isis config root, grouping isis-instance-config, leaf drain-on-shutdown -->
@@ -3674,8 +3735,13 @@ and reload. Confirm that `service0` is absent from `ze show interface`.
 
 A `cross-connect` is a cable inside the router: a packet that enters one port leaves the
 other. Each port is an interface with its own units. Put one port in each of two network
-instances, and the two instances have a link between them. This needs Linux and the
-`kernel` backend.
+instances, and the two instances have a link between them. It works on Linux with the
+`kernel` backend (`veth` pair) and on `vpp` (`ze_vpp`, via `pipe_create`/`pipe_delete`);
+on `vpp`, `vlan-id` units lower to dedicated per-VLAN `pipe` pairs, ports from distinct
+`cross-connect` entries can join a VPP `bridge` (with MAC learning), and unbridged ports and
+VLAN units receive BVI-wrapped LCP TAPs for BGP and host listeners when `vpp lcp enabled true`
+mirrors to the host namespace (`qos-map` on `cross-connect` VLAN units, bridging both ports of the
+same `cross-connect`, and `bridge stp true` remain refused on `vpp`).
 
 ```ze
 interface {
@@ -3717,16 +3783,20 @@ ports can be in the same one.
 
 - Each instance reaches the addresses of the link. To reach a network behind the other
   instance, add a [static route](../static-routes/index.md#routes-in-a-network-instance) in each
-  instance. Routing protocols do not run in a named instance in this version.
+  instance, or run BGP, OSPF or IS-IS [in the instances](../network-instances/index.md) over the link.
 - `mtu` belongs to the pair and applies to both ports.
 - A cross-connect has exactly two ports. When you give one of them another name, Ze deletes
   the pair and makes a new one, so both ports are down for a moment.
-- Ze takes over a veth pair that already has both names. When some other device has the name
+- On `backend kernel`, Ze takes over a veth pair that already has both names; on `backend vpp`,
+  Ze adopts an existing `pipe` pair via `pipe_dump`. When some other device has the name
   of a port, Ze refuses the commit and prints the command that removes the device.
 - If you change the name of a port in the file while Ze is stopped, the old pair is still
   there at the next start. Ze leaves it alone and reports the same command.
 <!-- source: internal/component/iface/register_kind_cross_connect.go -- parseCrossConnect -->
 <!-- source: internal/component/iface/cross_connect_apply.go -- applyCrossConnects, refuseHeldPorts -->
+<!-- source: internal/component/iface/cross_connect_vpp.go -- verifyCrossConnectVPP -->
+<!-- source: internal/component/bgp/config/vpp_cross_connect.go -- validateBGPVPPCrossConnect -->
+<!-- source: internal/plugins/iface/vpp/pipe.go -- CreateVeth, deletePipeLocked, dumpPipes -->
 <!-- test: internal/component/iface/cross_connect_apply_test.go TestCrossConnectJoinsInstances, TestCrossConnectPortsAreMadeAgain, TestVerifyRefusesHalfACrossConnect, TestStartRefusesHalfAPair -->
 
 ### Logical Name and the `os-name` Selector
@@ -3835,7 +3905,7 @@ the NIC it was written for. Discovery writes no override on an ethernet for this
 
 Deleting `mac { address }`, removing the `ethernet` entry, or releasing a bond member
 restores the device's permanent hardware MAC (`IFLA_PERM_ADDRESS`). On virtual interfaces
-(and post-release VPP interfaces) that report no permanent address, Ze records the
+(and VPP interfaces) that report no permanent address, Ze records the
 pre-override MAC in ZeFS under `meta/iface/original-mac` scoped to the current kernel boot ID
 (`/proc/sys/kernel/random/boot_id`), and restores it on removal (including across daemon
 restarts within the same boot). Snapshots from a previous kernel boot are discarded without
@@ -4010,7 +4080,7 @@ is part of the `interface-l2` YANG grouping, not `interface-common`).
 Define link aggregation interfaces under `interface bond <name>`. The Linux
 kernel backend, verification rules, reload logic, doctor checks, and Prometheus
 gauges are implemented, and QEMU tests prove them on Ze's runtime kernel. Bonds
-on VPP (`backend vpp`) work too, but VPP is not supported in the first release.
+on VPP (`backend vpp`) work too.
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- list bond -->
 <!-- source: internal/plugins/iface/netlink/bond_linux.go -- CreateBond, UpdateBond, BondAddMember, BondDelMember -->
 
@@ -4100,18 +4170,19 @@ with a list of supporting backends via the `ze:backend` extension. When the
 config selects a backend that does not implement a used feature, commit and
 `ze config validate` reject the config before any Apply call runs.
 
-For `traffic/control` today the gate enforces only the "no backend configured"
-case (non-Linux startup, or an explicit empty `backend` leaf). It has no
-per-feature annotations for kernel-specific qdiscs and filter types yet.
+For `traffic/control` the gate enforces the "no backend configured" case
+(non-Linux startup, or an explicit empty `backend` leaf) and one annotation, the
+`rate` leaf of a root qdisc, which only `kernel` supports.
 
-Example: the `bridge` and `veth` nodes are annotated `ze:backend "kernel"`.
-Selecting `backend vpp` while using either produces a diagnostic naming the YANG
+Example: the `veth` node (and `wireguard` `fwmark`) are annotated `ze:backend "kernel"`.
+Selecting `backend vpp` while using them produces a diagnostic naming the YANG
 path, the active backend, and the list of backends that DO implement the
-feature. The `wireguard` and `mirror` nodes, and the `gre`, `gretap`, `ipip` and
-`vxlan` tunnel encapsulations, are accepted on both backends:
+feature. The `bridge`, `wireguard`, `cross-connect`, and `mirror` nodes, and the `gre`,
+`gretap`, `ipip`, and `vxlan` tunnel encapsulations, are accepted on both backends
+(`bridge stp true`, same-`cross-connect` bridge loops, and `cross-connect` VLAN `qos-map`
+remain refused on VPP):
 
 ```
-/interface/bridge: feature not supported by backend "vpp" (supported: kernel)
 /interface/veth: feature not supported by backend "vpp" (supported: kernel)
 ```
 
@@ -4751,7 +4822,7 @@ for the send loop, the counters, and the RFC references.
 ## Network instances
 
 A network instance, also called a VRF, is a set of interfaces with a routing table of its
-own. It needs Linux with VRF support and the `kernel` backend:
+own. It runs on Linux with the `kernel` backend, and on `vpp` (`ze_vpp`):
 
 ```ze
 interface {
@@ -4774,8 +4845,8 @@ network {
 `table` is a number from 1000 to 1999 that no other instance uses. Each interface has to be in
 this configuration, and can be in one instance only. An instance can hold static routes, BGP
 (`ipv4/unicast` and `ipv6/unicast`), IS-IS, and OSPF (each with per-instance redistribution and
-`filter export`), policy routing, and BFD sessions, and SSH can also
-[listen in another instance](#network-instance-of-a-listener).
+`filter export`), policy routing, and BFD sessions. SSH, the web interface, the looking glass,
+gRPC, gNMI, MCP and Prometheus can also [listen in an instance](#network-instance-of-a-listener).
 An external plugin or ExaBGP script can be pinned to a declared instance with
 `bus { endpoint <name> { network-instance <vrf>; external { ... } } }` (refused
 on `internal` endpoints and undeclared VRFs), and `network { instance <vrf> {
@@ -4784,16 +4855,38 @@ per-VRF sub-plugin settings) inside the single multi-VRF BGP engine and its
 built-in plugins (sharing one RPKI RTR cache and IRR datasets), while
 router-global settings (`as-notation`, `drain-on-shutdown`, RPKI RTR servers,
 BMP, `ls-export`, `epe`, `healthcheck`, and `route-server`) stay under top-level
-`bgp`. Firewall rules and the other services of the router still run in `default`.
+`bgp`.
+
+One top-level `firewall` block covers every instance. A rule selects an instance with
+`input-network-instance` or `output-network-instance`
+([Firewall](../firewall/index.md#network-instances-and-enslaved-interfaces)). Some services run
+[in the default instance only](../network-instances/index.md#what-runs-in-the-default-instance-only).
+<!-- source: internal/component/firewall/config.go -- the input-network-instance match -->
+<!-- source: internal/component/firewall/validate.go -- validateNetworkInstanceMatch -->
 
 [Network instances](../network-instances/index.md) has a full example, what a commit does to the traffic
 of an interface that moves, what runs in the default instance only, and what Ze refuses.
+
+When BGP is present (`ze_bgp`), each named instance also accepts optional
+`route-distinguisher <rd>` and `route-target { import [...]; export [...]; both [...]; allow-ce [...]; }`
+settings (`<asn>:<n>`, `<asdot>:<n>`, `<ipv4>:<n>`, or `target:`/`rt:` prefix).
+`both` is a write-time shorthand (`ze:ephemeral`): on configuration load, `ze config fmt`,
+and `ze config migrate`, `both` expands deterministically into deduplicated `import` and
+`export` lists and disappears from saved output so later single-direction edits keep the
+other direction intact. `export` requires a `route-distinguisher`, and each VRF's
+`route-distinguisher` must be unique across instances. `allow-ce` lists CE Route Targets
+preserved when exporting routes learned from CE BGP peers; omitting `allow-ce` strips
+inbound CE Route Targets before attaching the instance's `export` Route Targets.
 <!-- source: internal/plugins/networkinstance/yang/ze-network-instance-conf.yang -- container network, list instance -->
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- leaf network-instance -->
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- grouping bgp-instance-config -->
+<!-- source: internal/component/bgp/plugins/rib/yang/ze-rib.yang -- augment /network-instance:network/network-instance:instance -->
+<!-- source: internal/component/config/yang/coreyang/ze-types.yang -- typedef route-target, grouping route-target-policy -->
+<!-- source: internal/component/config/route_target_both.go -- ExpandRouteTargetBoth -->
 <!-- source: internal/plugins/isis/yang/ze-isis-conf.yang -- augment /network-instance:network/network-instance:instance -->
 <!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- augment /network-instance:network/network-instance:instance -->
 <!-- source: internal/core/networkinstance/validate.go -- ValidateTableID -->
+<!-- source: internal/core/networkinstance/l3vpn.go -- ParseL3VPNMap, ParseInstanceL3VPN -->
 
 ## Storage SMART Management
 
@@ -5349,17 +5442,21 @@ pipe operator is specified. The default is `text`. Override per-session with
 `set cli format <value>` in operational mode; explicit pipe operators always win.
 
 The `cli { transcript }` leaf enables transcript recording. When set to
-`enabled`, `ze cli` and `ze config edit` sessions write all commands and their
-output to `$XDG_DATA_HOME/ze/transcripts/` (defaults to
-`~/.local/share/ze/transcripts/`). The process that runs the session's model
-writes the file: the daemon, for a session on a stored configuration (the
-daemon owns the editor, `docs/guide/config-editor.md`), so the file is on the
+`enabled`, sessions write all commands and their output to
+`$XDG_DATA_HOME/ze/transcripts/` (defaults to `~/.local/share/ze/transcripts/`).
+The process that draws the session writes the file: the daemon, for a session
+opened with `ssh <router>` or `ze ssh`, so the file is on the
 daemon host, one per session, named `transcript-<stamp>-<pid>-<n>.log`; the
 client, for `ze cli -c <command>` and for a loose-file `ze config edit`, named
 `transcript-<stamp>-<pid>.log`. Transcripts include a header with timestamp,
 username, and remote host. A locally served `ze cli -c` command also records its
 command with its pipe operators and the rendered answer, without loading SSH
 credentials or contacting a daemon. Its transcript host is `local`.
+
+An interactive `ze cli`, or a `ze config edit` of a stored configuration, is drawn
+on your own machine and is not recorded yet. The commands it runs are still judged and
+accounted on the router ([audit](../audit/index.md)). To keep a transcript, open the session
+with `ssh <router>`.
 <!-- source: internal/component/cli/client/main.go -- runBGP, openOneShotTranscript, emitLocalResult -->
 
 A transcript write error does not fail the command. The default is
@@ -5682,13 +5779,13 @@ A listener that waits gives a warning in the log.
 <!-- source: internal/component/ssh/listener_open.go -- openListener, refuseAbsentDevice, noteWaiting -->
 <!-- source: internal/core/vrffollow/listener.go -- Listen, WithWait -->
 
-No other service can listen in a named instance yet: not the web interface, the looking glass,
-MCP, REST, gRPC, gNMI or Prometheus. Ze refuses each of their entries that names one, also
-when the service is disabled. The refusal names the entry and says why the service cannot
-listen there. To correct the entry, delete the setting:
+The web interface, the looking glass, gRPC, gNMI, MCP and Prometheus can listen in a named
+instance too, with the same setting. REST and the other services cannot yet. Ze refuses each
+of their entries that names an instance, also when the service is disabled. The refusal names
+the entry and says why the service cannot listen there. To correct the entry, delete the setting:
 
 ```
-delete environment web server oob network-instance
+delete environment rest server oob network-instance
 ```
 
 If no instance has the name that you wrote, the refusal lists the instances of the
@@ -5701,7 +5798,7 @@ addresses of the interfaces in the instance of that entry:
 |----------------------|--------------|
 | `0.0.0.0` or `::` | Ze accepts it. The listener answers in its own instance only |
 | An interface of the same instance has the address | Ze accepts it |
-| Only an interface of another instance has the address | Ze refuses the entry. The refusal names the interface and its instance. For SSH, the fix is the `network-instance` that has the address. For a service that listens in the main router only, the fix takes the interface out of the named instance |
+| Only an interface of another instance has the address | Ze refuses the entry. The refusal names the interface and its instance. For a service that can listen there, the fix is the `network-instance` that has the address. For a service that listens in the main router only, the fix takes the interface out of the named instance |
 | No interface in the configuration has the address | Ze accepts it, because the address can come from DHCP |
 
 For example, `eth0` belongs to the instance `mgmt` and has `192.0.2.1`. The SSH entry `oob` is
@@ -5714,11 +5811,15 @@ environment ssh server oob ip: address 192.0.2.1 is only on interface "eth0", wh
 To correct it, enter `set environment ssh server oob network-instance mgmt`.
 
 Two more rules apply to an entry in a named instance. It cannot listen on a loopback address,
-because a named instance has none, and it cannot exist with `interface backend vpp`.
+because a named instance has none. On `interface backend vpp`, a named-instance listener is
+accepted only when `vpp lcp enabled` is `true`, `vpp lcp netns` is empty (host namespace),
+`fib kernel` is configured, and the named instance owns at least one enabled LCP-shadowed
+interface (`ethernet`, `dummy`, `tunnel`, `wireguard`, `bond`, or unbridged `cross-connect`
+port/VLAN unit); otherwise Ze refuses the listener with the exact `set` or `delete` fix.
 <!-- source: internal/component/config/yang/coreyang/ze-types.yang -- grouping listener, leaf network-instance -->
 <!-- source: internal/component/config/listener_instance_refusal.go -- refuseListenerInstances, ListenerEntries -->
 <!-- source: internal/plugins/networkinstance/validate.go -- refuseUnknownListenerInstance -->
-<!-- source: internal/plugins/networkinstance/listener_address.go -- refuseListenerAddresses, listenerJudge.refuse -->
+<!-- source: internal/plugins/networkinstance/listener_address.go -- refuseListenerAddresses, listenerJudge.refuse, refuseVPPListener, refuseNonLCPAddressListener -->
 
 #### A Listener Entry That Ze Refuses
 
@@ -5733,8 +5834,8 @@ A commit, a reload and `ze config validate` refuse a configuration with a bad li
 
 For a listener or a service that did not start, `ze show doctor` reports
 `doctor-service-not-started` with the reason and the fix. Correct the entry and commit. The
-listener then starts for SSH, the web interface, the looking glass, MCP, REST and gRPC, if
-the service runs with its other entries. The report of any other listener, and of a whole
+listener then starts for SSH, the web interface, the looking glass, MCP, REST, gRPC, gNMI and
+the Prometheus exporter, if the service runs with its other entries. The report of any other listener, and of a whole
 service that did not start, stays until you restart Ze.
 <!-- source: internal/component/config/listener_start_exclusion.go -- settleListenerEntries -->
 <!-- source: cmd/ze/hub/listener_not_started.go -- listenerFollowsReload -->
@@ -5750,7 +5851,8 @@ listens with an empty `server` list (`ssh`, `web`, `looking-glass`, `gnmi`,
 listeners would bind overlapping `ip:port` pairs in the same network instance.
 When an address comes from an empty `server` list, the error states that fact
 explicitly. Wildcard addresses (`0.0.0.0`, `::`) conflict with any address in
-the same family; cross-family entries (`0.0.0.0` vs `::1`) never conflict.
+the same family, and `::` also conflicts with any IPv4 address unless the service
+binds it for IPv6 alone; other cross-family entries (`0.0.0.0` vs `::1`) never conflict.
 
 At daemon start, Ze does not refuse to start on an empty-list default conflict:
 the service that binds second stays down and reports the collision under
@@ -5775,7 +5877,7 @@ entries:
 <!-- source: internal/component/config/listener.go -- CollectListenersWithDefaults, FindListenerConflict, CodeConfigListenerConflict -->
 <!-- source: internal/component/config/listener_defaults.go -- RegisterBuiltinListenerDefaults -->
 <!-- source: cmd/ze/hub/listener_resolve.go -- resolveServiceListeners, syncIgnoredListenVariable, reportStartBindFailure -->
-<!-- source: internal/component/config/listen_override.go -- ResolveListenOverride -->
+<!-- source: internal/component/config/mgmt_listener_resolve.go -- ResolveManagementServiceListeners -->
 
 Listeners in two different network instances never conflict.
 
@@ -6055,7 +6157,7 @@ service {
 | `allow-from` | (none) | client hosts, prefixes and `@group` references |
 | `deny-from` | (none) | refused sources. The longest match wins and a tie denies access |
 | `mode` | `forward` | the only mode |
-| `forward server <ip>`, `port`, `source-address`, `source-listener` | port `53` | upstream resolvers, at most 8, tried in order; each requires `source-address` (`<ip>`, `auto`, or `listener`) or mutually exclusive `source-listener <name>` |
+| `forward server <ip>`, `port`, `network-instance`, `source-address`, `source-listener` | port `53`, `network-instance default` | upstream resolvers, at most 8, tried in order; each binds via `network-instance` and requires `source-address` (`<ip>`, `auto`, or `listener`) or mutually exclusive `source-listener <name>` scoped to that same `network-instance` |
 | `cache size`, `max-ttl`, `max-negative-ttl` | `100000`, `86400`, `3600` | entries per cache, and TTL caps in seconds |
 | `timeout` | `10` | seconds for one whole resolution, 1-60 |
 | `limit outstanding`, `per-client-rate` | `2048`, `0` | resolutions in flight, and queries per second per source (0 for none) |
@@ -6091,6 +6193,7 @@ environment {
 | `slew-threshold` | uint32 | `128` | Largest offset, in milliseconds, that Ze corrects gradually. Ze steps the clock for a larger one. Range: 0-1000. `0` always steps. |
 | `server <name>.address` | string | (none) | NTP server hostname or IP address. No built-in NTP server is contacted by default; tab completion offers `pool.ntp.org` with a comment. Configured servers take priority over DHCP option 42 servers, and `ze doctor`'s `doctor-clock-skew` check queries only configured `environment ntp server` entries (even when `enabled false`), contacting nobody when none is configured. |
 | `server <name>.source-address` | `auto` or IP address | (required) | Outbound source address for NTP queries to this server. |
+| `server <name>.network-instance` | string | `default` | Network instance whose VRF device sends NTP queries to this server (`SO_BINDTODEVICE` without falling back to `default`). Determines which instance owns `source-address` and any link-local `%<iface>` zone in `address`. |
 
 NTP responses are validated and timestamps outside years 2020-2100 are
 rejected. `max-step` is checked before `settimeofday`; responses whose clock
@@ -6251,6 +6354,13 @@ so an unprivileged developer host keeps its clock and the QEMU guest
 
 <!-- source: internal/plugins/ntp/yang/ze-ntp-conf.yang -- NTP config schema -->
 <!-- source: internal/plugins/ntp/ntp.go -- parseNTPConfig, doSync -->
+<!-- source: internal/plugins/ntp/register_server_zone.go -- serverZoneUses, serverZoneInInstanceUses -->
+
+For servers in a named `network-instance`, `vrffollow` cancels in-flight queries
+when the VRF device disappears, raises `doctor-listener-instance-device` while
+the device is absent, and wakes the sync worker immediately when the device
+appears or is recreated.
+<!-- source: internal/plugins/ntp/vrf_follow.go -- syncWorker.vrfQueryContext, vrfFollowEntry.waitingReport -->
 
 To check the client, use `show system ntp` for the synchronization state and
 `show system ntp peers` for each server. See
@@ -6566,7 +6676,7 @@ Protocol settings (root `l2tp {}`):
 | `authentication/allow` | ordered enum set | method-dependent | Permitted methods, including `auth-method`, never `none`. Defaults: CHAP-MD5 only, MS-CHAPv2 only, CHAP-MD5 then PAP for `pap`, empty for `none`. Cannot accompany `auth-method none`. Hot-applies to new sessions. |
 | `hello-interval` | uint16 | (unset) | Seconds of peer silence before sending HELLO (1-3600). RFC 2661 recommends 60. |
 | `max-tunnels` | uint16 | 1024 | Maximum concurrent tunnels. `0` explicitly requests unbounded admission by this knob. New SCCRQs beyond a positive limit receive StopCCN Result Code 2. |
-| `max-sessions` | uint16 | 1024 | Maximum concurrent sessions per tunnel. `0` explicitly requests unbounded admission on each tunnel. New ICRQs/OCRQs beyond a positive limit receive CDN Result Code 4 (no resources). |
+| `max-sessions` | uint16 | 8192 | Maximum concurrent sessions per tunnel. `0` explicitly requests unbounded admission on each tunnel. New ICRQs/OCRQs beyond a positive limit receive CDN Result Code 4 (no resources). |
 
 Listener endpoints (`environment { l2tp { } }`):
 
@@ -6784,6 +6894,7 @@ bus {
             secret "per-client-token-min-32-chars!!!";
             source-address 198.51.100.1;  # required: bind outbound hub TLS to this local IP, or auto
             ca central-hub-root;          # optional: pki ca entry holding the hub's issuing root
+            relay-profile read-only;      # optional: authorization profile for commands the hub runs here
         }
     }
 }
@@ -6829,7 +6940,14 @@ Services that bind their own listeners (`service dns-resolver`,
 `environment mcp`, and `l2tp auth radius`) also accept `source-address listener`
 to send from their single non-wildcard listener binding address of the target
 family, or a mutually exclusive `source-listener <name>` when multiple listeners
-match. Outbound-only services accept `<ip | auto>` only.
+match. Outbound-only services accept `<ip | auto>` only. Nine outbound
+management clients (`RADIUS login`, `TACACS+`, `Router DNS`, `LAN DNS resolver`,
+`NTP`, `RPKI/RTR`, `BMP`, `Syslog`, and `IRR (whois)`) also accept
+`network-instance <name>` (default `"default"`) to bind outbound sockets to that
+VRF's device (`SO_BINDTODEVICE`) without falling back to `default`, validating
+`source-address` (`SupportsNetworkInstance`), any link-local target zone, and
+(`service dns-resolver forward server` only) `source-address listener` /
+`source-listener` strictly within that instance.
 
 At `ze start`, a server entry with a missing or unusable source stays in the
 configuration closed and is not contacted (reported in logs and `ze doctor`
@@ -7363,7 +7481,6 @@ switching the live sessions.
 - [Jump to GeoDNS](https://ze-software.net/release/master/guides/configuration-model/#serve-different-dns-answers-by-client-address)
 - [GeoDNS overview and evidence](https://ze-software.net/release/master/features/#feature-geodns)
 - [Restrict clients](https://ze-software.net/release/master/guides/source-access-lists/)
-- [Group addresses](https://ze-software.net/release/master/guides/configuration-model/#address-groups)
 
 
 ### DHCP Server
@@ -7394,6 +7511,14 @@ switching the live sessions.
 - [BGP Event Capture overview and evidence](https://ze-software.net/release/master/features/#feature-events)
 - [Narrow a trace](https://ze-software.net/release/master/guides/debugging-tools/#5-granular-debug-runtime)
 - [Check the session](https://ze-software.net/release/master/guides/bgp-peering/#verify-the-session)
+
+
+### Address Groups
+
+- [Jump to Address Groups](https://ze-software.net/release/master/guides/configuration-model/#address-groups)
+- [Address Groups overview and evidence](https://ze-software.net/release/master/features/#feature-address-groups)
+- [Apply firewall rules](https://ze-software.net/release/master/guides/firewall/)
+- [Registry data](https://ze-software.net/release/master/guides/configuration-model/#rir-delegation-sources)
 
 
 ## Browse

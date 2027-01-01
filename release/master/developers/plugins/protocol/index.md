@@ -211,7 +211,7 @@ Plugin sends `ze-plugin-engine:declare-registration` with a `DeclareRegistration
 | `drain-handler` | `bool` | Whether the plugin answers the stop drain. The Go SDK sets it from `OnDrain` |
 | `started-handler` | `bool` | You initialize local resources after ready; answer runtime-ready only after that initialization succeeds. The Go SDK derives it from OnStarted |
 | `signals-session-ready` | `bool` | Your routes belong to a peer's initial routing update, and you report `plugin session ready` once they are out ("The session-ready report") |
-| `fences-live-forwards` | `bool` | Hold live changes behind initial replay until the session-ready report; requires `signals-session-ready` |
+| `fences-live-forwards` | `bool` | Hold live changes and Ze's automatic End-of-RIB behind your initial replay until the session-ready report, or until Ze stops waiting for you ("The session-ready report"); requires `signals-session-ready` |
 | `routing-distance-key` | `string` | Optional `rib distance` key for routing protocol apply ordering (lowercase identifier `[a-z][a-z0-9-]*`, length 1 to 64). Stage 1 refuses malformed or unknown keys fail-closed against the linked `rib distance` YANG schema |
 | `defer-routing-activate` | `bool` | Wait for `ze-plugin-callback:routing-activate` until the engine opens this protocol's slot for sockets or sessions. Requires `routing-distance-key` (or a compiled `RoutingDistance` declaration). The Go SDK sets it automatically when `OnRoutingActivate` is registered |
 
@@ -296,13 +296,14 @@ What the report does:
 | You report | ze credits the report to your process for that session, once. A second report is not credited again |
 | You report with a token from an older session, or for a session that is going down | ze refuses it with an error naming the problem |
 | You report for a peer ze does not have | ze credits it to nothing and logs a WARN naming the peer |
-| You never report | Ze sends its End-of-RIB marker once its own table is out. For a peer covered by your live-forward fence, live changes remain held until every fence owner reports for the captured session or that session ends |
+| You never report, and you declare no fence | Ze sends its End-of-RIB marker without waiting for you, and holds nothing |
+| You never report, and you declare the fence | The End-of-RIB marker and live changes to that peer wait. Ze gives up when no first route was written or decided against for 150 seconds, or at once when your process exits, and logs a warning that names you |
 
-To hold live forwarded changes behind your initial replay, also declare
+To hold live forwarded changes and the End-of-RIB marker behind your initial replay,
+also declare
 `fences-live-forwards: true`. Stage 1 refuses that flag without
 `signals-session-ready: true`. Send the captured session-ready report after
-replay is out; it releases the hold for that session. End-of-RIB still waits
-for no report. Without the fence opt-in, your existing non-fencing behavior
+replay is out; it releases the hold for that session. Without the fence opt-in, your existing non-fencing behavior
 remains. Neither flag grants an attachment, a receive subscription or send
 permission. Removal or replacement ends the old process's declaration.
 <!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateReplayFenceDeclaration -->
@@ -335,6 +336,7 @@ Each `CommandDecl` has these fields:
 | `failures` | `[]CommandFailureDecl` | Optional operational failure modes (`omitempty`). Each entry carries required `message`, optional `why` (`omitempty`), and required `fix` (the exact command or action alone, without a leading `fix: ` prefix). Maximum 64 entries per command, 1 to 512 bytes per field, one line with no control character, no duplicates. Pure value emitted in `ZE_PLUGIN_MODE=declare` |
 | `examples` | `[]CommandExampleDecl` | Each example gives a command line without a leading `ze ` and a one-line summary |
 | `timeout` | `int` | The command's own bound in whole seconds: how long Ze waits for your answer to one run of it. 1 to 3600. Absent or 0 means the default of 30 seconds. A negative value or one above 3600 fails Stage 1 (the `command-timeouts` check) and is never clamped. A long bound is no license to block: the SDK answers each command on the connection's read loop, so while your handler runs, the plugin answers no other callback (command, config, event). Answer within a few seconds and let longer work go on in a worker your plugin owns, as the container image fetch does: it waits 20 seconds, then answers that the fetch is still running and names the listing that shows its end |
+| `after-queued-events` | `bool` | Whether the command runs after the events that already wait for your plugin. Ze then sends the command once your plugin has handled them, also when one of them failed. Set it on a command whose result depends on those events, such as one that removes routes an earlier UPDATE can replace. The wait counts toward `timeout`, and a command whose wait reaches it is refused and never sent. Do not dispatch such a command of your own from your event handler: it would wait for that handler. Absent means the command can overtake queued events |
 | `interactive` | `bool` | Declares that this command holds a bidirectional session with input, resize, signals, and ordered output. Requires `interactive-one-shot` |
 | `interactive-one-shot` | `string` | One-shot answer form derived for an interactive command on non-terminal surfaces. Must be `"bounded"` when `interactive` is true and empty when `interactive` is false |
 | `default-selector` | `string` | What one word typed after the command stands for: a key of the command's `\| limit` operation (`show l2tp session 7` runs as `\| limit id 7`), or `first` for the count of `\| first <n>`. A selector naming neither, or one on a command whose `\| limit` operation declares no keys, fails Stage 1 (the `command-declarations` check) |
@@ -1025,6 +1027,13 @@ position of its route.
   slot calls the evaluator synchronously under the
   fast-path contract, with no unused route context or timer. A closed slot
   fails the route; it never falls back to the queue.
+- **A question can come while the plugin handles an event.** A handler that
+  waits for Ze to send a route waits for the plugin's own answer about that
+  route. The Go SDK answers `filter-update` on a worker beside the handlers. A
+  plugin in another language that waits for Ze inside a handler MUST go on
+  reading its connection and answer `filter-update` meanwhile. Otherwise the
+  question reaches the 5 s timeout and the filter's `on-error` decides the
+  route.
 - **One verdict per route.** A reply with more or fewer verdicts than the
   request held routes is malformed: no verdict of it is applied, and each
   route of the batch takes its filter's `on-error`. The next batch is judged
@@ -1090,6 +1099,8 @@ empty string.
 | `rs-client`, `source-rs-client` | boolean: the peer is a configured route-server client | never, once the peer is known | `true` |
 | `llgr-advertised` | boolean: the OPEN Ze sent this session carried the Long-Lived Graceful Restart Capability (RFC 9494 Section 3) | on export: only the received path knows it | `true` |
 | `source-llgr-advertised` | boolean: the OPEN Ze sent the session an exported route came from carried the Long-Lived Graceful Restart Capability (RFC 9494 Section 3) | on import, and on export unless the route was rebuilt from storage (`rebuilt` is true): the live export rails carry the stale level in `stale` instead | `true` |
+| `source-peer-owner` | the runtime identity of the peer an exported route came from, an exact unsigned 64-bit integer, the same across that peer's reconnects | on import, on a route Ze originated, and on an export rail that names no source | `17` |
+| `source-connection-id` | the connection an exported route was received on, an exact unsigned 64-bit integer; a later connection of the same peer has a higher one | as `source-peer-owner` | `29` |
 | `src-role`, `src-peer-role` | string: route metadata `bgp-role` registers, Ze's role toward the route's source peer and that peer's role toward Ze (`docs/architecture/meta/README.md`) | no ingress step set it | `"customer"` |
 | `stale` | the route's stale level, route metadata `bgp-gr` registers (0 to 255; 2 marks an LLGR-stale route) | no ingress step set it | `2` |
 | `rebuilt` | boolean: route metadata the engine registers, set on a route rebuilt from storage | a live route | `true` |
@@ -1441,7 +1452,49 @@ it no retry. Do not
 wait for the peer's DOWN event either: the engine can end a session before that
 event reaches you, and the event can be waiting for the work you are doing.
 Retry any other refusal, because the session can still be established.
+
+`SelectRefresh` answers `failure-cause` `2` to a begin that came before Ze's
+End-of-RIB for the family (`rpc.ErrEndOfRIBNotSent`). Nothing was sent. If you owe Ze a
+session-ready report for this session, send it first: the End-of-RIB waits for it.
+Then ask again.
 <!-- source: pkg/plugin/rpc/selected_failure.go -- SelectedFailureSessionEnded, ErrSelectedSessionEnded -->
+
+An `update-route` request bound to one destination session has a `failure-cause`
+of its own. `1` says that the session ended, so send it no retry
+(`rpc.ErrTargetSessionRetired`). `2` answers a BoRR that came before Ze's
+End-of-RIB for the family (`rpc.ErrEndOfRIBNotSent`). The session is alive and
+nothing was sent. Send no route and no EoRR for that refresh, keep it, and start
+again with a BoRR after the End-of-RIB. `3` answers a held route that you offered
+again for a refresh when an export filter with `on-error` `reject` gave no answer
+(`rpc.ErrExportFilterUnanswered`). The route was neither sent nor withdrawn, and the
+peer still holds it. Offer the other routes, but send no EoRR for that family: the
+peer would remove the route there. The failure text names the filter to repair.
+
+`4` and `5` answer a held route that you offered again and that Ze left alone. `4`
+says that Ze is choosing a new route for the prefix, or that a newer message replaced
+the route (`rpc.ErrRouteUnsettled`). Offer it again a little later. `5` says that the
+neighbor that sent the route to Ze can no longer send it (`rpc.ErrRouteSourceEnded`).
+Wait until your copy of the route is replaced or removed. In both cases go on with the
+other routes, and send no EoRR for the family before each route is settled.
+
+`4` and `5` speak for the whole request. If it named several routes, Ze may have sent
+some of them, and `announced` does not say which. Offer all of them again: Ze sends a
+route again only while the peer still holds the version you name.
+
+The answer to a BoRR that you send with `peer-marker` can carry `last-update-id`. It is the
+message ID of the last UPDATE that left on that session before the BoRR. If you build your
+list of sent routes from sent events, apply the event with that ID, or a later one of the
+session, before you read the routes for the refresh. Do not wait for it inside an event
+handler. If it does not come, send no EoRR: the peer would remove the routes that you do
+not know.
+
+The answer to the offer of a held route can also carry `filter-timed-out`, with or without a
+failure. It says that Ze waited 5 seconds for a filter that did not answer. Put
+`skip-plugin-filters` with the boolean `true` in the `meta` of each later offer of the
+same refresh. Ze then asks no plugin's filter for it, and each filter's own `on-error`
+decides. Ze refuses the value on any request that is no offer of a refresh.
+<!-- source: internal/component/bgp/plugins/cmd/update/replay_filters.go -- replayFiltersOf -->
+<!-- source: pkg/plugin/rpc/update_route_result.go -- UpdateRouteFailureTargetRetired, UpdateRouteFailureEndOfRIBNotSent, UpdateRouteFailureFilterUnanswered, UpdateRouteFailureUnsettled, UpdateRouteFailureSourceEnded -->
 
 Use `SelectRefresh` to bracket a selected replay on that same owner's stream.
 Preserve the captured address, `peer-owner` and `destination-session`, and name
@@ -1452,7 +1505,14 @@ enhanced markers were not negotiated. Ordinary announcements and policy
 reoffers omit `refresh`. Measure each batch with its actual flag.
 The marker receipt echoes those
 identities and action; outcome `1` means the marker was written, while `2`
-means enhanced markers were not negotiated. A zero or missing receipt fails.
+means enhanced markers were not negotiated. Outcome `3` means the session did
+not negotiate the family: drop the refresh, send none of its routes and no End,
+and do not retry it. A zero or missing receipt fails.
+The receipt of Begin can carry `last-update-id`. It names the last UPDATE before the BoRR
+that Ze did not write for your `SelectRoutes`, because you have the receipts of those. In
+the answer to a `peer-marker` BoRR the member names the last UPDATE of any kind.
+If you replay routes that you learn from sent events, apply that event first, and send no
+End when it does not come.
 This uses the effective selecting role and its existing update send grant;
 it grants no right to send a normal refresh request. If our own OPEN advertised GR, Begin
 requires this connection's actual completed EOR for that family.
@@ -1520,6 +1580,11 @@ hop names the table that next hop is looked up in, and its absence means the
 route's own table. Every entry names its
 table, `254` for the main one. A candidate request or a published entry without
 `table-id` is refused.
+
+A path with `stale` true is a route of the previous run of Ze that its source has
+not selected again. A consumer MUST NOT program it while the kernel still holds
+that route, and MUST program the path that comes without the key afterwards, even
+when every other field is equal.
 <!-- source: pkg/plugin/rpc/route_view.go -- RouteViewEntry, RouteViewPath, RouteViewNextHop -->
 
 A refused publication does not by itself authorize reopening. For a benign
@@ -1661,6 +1726,31 @@ firewall table contribution").
 <!-- source: internal/component/iface/owned_bridge_link.go -- ReplaceOwnedBridges, CreateOwnedLink, WithdrawOwnedDevices -->
 <!-- source: internal/component/firewall/contribution.go -- replaceContributedTables, withdrawContributedTables -->
 
+### Synchronous MPLS FIB label installation (`ze-plugin:mpls-fib-apply`)
+
+Plugins that allocate and terminate MPLS labels across both in-process
+DirectBridge and forked TLS transports (such as `bgp-rib` for L3VPN PE VRF
+egress `OpPop` labels) install, remove, and replay MPLS forwarding entries
+synchronously via `ze-plugin:mpls-fib-apply`, gated on bus send message
+`mpls-fib:entry`. Every entry is validated via `mplsfib.ValidateEntry`
+(including 20-bit label bounds `0..1048575`, nonzero `source`, valid `fec` and
+`next-hop` literals, and disallowing replay mixing or extra fields on
+`remove-label-source`) before touching the engine event bus, and the RPC returns
+`{"applied": <count>}` only after the active data-plane writer (`fib-kernel` or
+`fib-vpp`) acknowledges the batch. If no writer acknowledges or any entry fails,
+the RPC fails closed with an error.
+
+| SDK method | Wire RPC | Purpose |
+|------------|----------|---------|
+| `ApplyMPLSEntries` | `ze-plugin:mpls-fib-apply` | Install or remove a batch of `MPLSFIBEntry` values synchronously |
+| `ApplyMPLSReplayEntries` | `ze-plugin:mpls-fib-apply` | Re-apply active MPLS entries tagged with a nonzero `replay-token` from `(mpls-fib, replay-request)` |
+| `RemoveMPLSLabelSource` | `ze-plugin:mpls-fib-apply` | Retire all retained swap/pop labels for a nonzero `source` |
+<!-- source: pkg/plugin/rpc/mplsfib.go -- MethodMPLSFIBApply, MPLSFIBEntry, MPLSFIBApplyInput, MPLSFIBApplyOutput -->
+<!-- source: pkg/plugin/sdk/mplsfib.go -- Plugin.ApplyMPLSEntries, Plugin.ApplyMPLSReplayEntries, Plugin.RemoveMPLSLabelSource -->
+<!-- source: internal/component/plugin/server/dispatch_mpls.go -- Server.opMPLSFIBApply -->
+<!-- source: internal/component/plugin/server/bus_op_gate.go -- busMsgMPLSFIBEntry -->
+<!-- source: internal/component/plugin/server/dispatch_registry.go -- engineOps -->
+
 ### Interactive command sessions
 
 Commands declared with `"interactive": true` and `"interactive-one-shot": "bounded"`
@@ -1765,7 +1855,24 @@ closes the socket to signal a clean shutdown. Canceling `Run` also stops the
 loop cleanly when that cancellation interrupts a synchronous callback reply.
 A reply that fails to write while `Run` is still active returns an error,
 including when the peer disconnects during the callback.
-<!-- source: pkg/plugin/sdk/sdk_dispatch.go -- eventLoop, isConnectionClosed -->
+
+All calls and replies of your plugin share one connection. One write that times out,
+because Ze did not read, ends that connection for all of them. `Run` then returns an
+error that wraps `os.ErrDeadlineExceeded` and says that a write did not end in time.
+Exit with a non-zero status then, as for any other error of `Run`.
+
+Keep reading while your handlers work: when your plugin does not take a whole message
+within the time Ze has for it, 30 seconds at most, Ze closes the connection without a TLS
+close alert, so your TLS library can report an unexpected end instead of a clean one.
+<!-- source: pkg/plugin/rpc/write_cancel.go -- Conn.armWriteCancellation, closeWithoutAlert -->
+
+A call whose context ends before its message is written costs nothing. It returns an
+error that `errors.As` finds as `*rpc.NotSentError`, Ze has seen nothing of it, and you
+can send it again on the same connection. A deadline that passes while the message is
+being written leaves the write at least one second to end.
+<!-- source: pkg/plugin/sdk/sdk_dispatch.go -- eventLoop, connectionEnd, isConnectionClosed -->
+<!-- source: pkg/plugin/rpc/write_cancel.go -- NotSentError, writeInterruptGrace -->
+<!-- test: pkg/plugin/sdk/sdk_write_expiry_test.go TestRunNamesTheWriteTimeout -->
 
 **Config reload errors and risk warnings:** `config-verify` and `config-apply` return structured results
 with `{"status":"ok"}` or `{"status":"error","error":"..."}`. A plugin with no

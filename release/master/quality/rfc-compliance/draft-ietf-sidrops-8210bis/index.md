@@ -184,9 +184,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestParseASPAPDUMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_pdu_test.go#L241) | unit/verify | not verified |
-| negative | [`TestASPAEmptyAnnouncementDrawsErrorReport9`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L599) | unit/verify | revert, verified |
+| negative | [`TestASPAEmptyAnnouncementDrawsErrorReport9`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L599) | unit/verify | mutant, verified |
 | positive | [`TestParseASPAPDU`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_pdu_test.go#L219) | unit/verify | not verified |
-| positive | [`TestASPAEmptyAnnouncementDrawsErrorReport9`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L572) | unit/verify | revert, verified |
+| positive | [`TestASPAEmptyAnnouncementDrawsErrorReport9`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L572) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-SIDROPS-8210BIS-5.12-3`](#draft-ietf-sidrops-8210bis-5.12-3)
 
@@ -197,9 +197,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestParseASPAPDUUnsorted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_pdu_test.go#L272) | unit/verify | not verified |
-| negative | [`TestASPAProviderListOfZeroOrMoreUniqueAscending`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L658) | unit/verify | revert, verified |
+| negative | [`TestASPAProviderListOfZeroOrMoreUniqueAscending`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L658) | unit/verify | mutant, verified |
 | positive | [`TestParseASPAPDU`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_pdu_test.go#L220) | unit/verify | not verified |
-| positive | [`TestASPAProviderListOfZeroOrMoreUniqueAscending`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L642) | unit/verify | revert, verified |
+| positive | [`TestASPAProviderListOfZeroOrMoreUniqueAscending`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L642) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-SIDROPS-8210BIS-5.12-4`](#draft-ietf-sidrops-8210bis-5.12-4)
 
@@ -210,7 +210,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestASPAAnnouncementReplacesTheSameCustomer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/draft_ietf_sidrops_8210bis_aspa_record_test.go#L86) | unit/verify | mutant, verified |
-| positive | [`TestASPAAnnouncementReplacesTheSameCustomer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/draft_ietf_sidrops_8210bis_aspa_record_test.go#L73) | unit/verify | revert, verified |
+| positive | [`TestASPAAnnouncementReplacesTheSameCustomer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/draft_ietf_sidrops_8210bis_aspa_record_test.go#L73) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-SIDROPS-8210BIS-5.12-5`](#draft-ietf-sidrops-8210bis-5.12-5)
 
@@ -220,8 +220,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestASPAWithdrawalRemovesTheWholeRecord`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/draft_ietf_sidrops_8210bis_aspa_record_test.go#L124) | unit/verify | revert, verified |
-| positive | [`TestASPAWithdrawalRemovesTheWholeRecord`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/draft_ietf_sidrops_8210bis_aspa_record_test.go#L109) | unit/verify | revert, verified |
+| negative | [`TestASPAWithdrawalRemovesTheWholeRecord`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/draft_ietf_sidrops_8210bis_aspa_record_test.go#L124) | unit/verify | mutant, verified |
+| positive | [`TestASPAWithdrawalRemovesTheWholeRecord`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/draft_ietf_sidrops_8210bis_aspa_record_test.go#L109) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-SIDROPS-8210BIS-7-1`](#draft-ietf-sidrops-8210bis-7-1)
 
@@ -241,7 +241,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRTRUnknownVersionErrorReportIsNotAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L205) | unit/verify | revert, verified |
+| negative | [`TestRTRUnknownVersionErrorReportIsNotAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_rfc8210_test.go#L205) | unit/verify | mutant, verified |
 | negative | [`TestRTRUnknownNegotiationVersion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L226) | unit/verify | not verified |
 | positive | [`TestRTRUnknownNegotiationVersion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rtr_session_test.go#L225) | unit/verify | not verified |
 
@@ -261,8 +261,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRTRSessionOpensAtTheHighestVersion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/draft_ietf_sidrops_8210bis_version_open_test.go#L95) | unit/verify | revert, verified |
-| positive | [`TestRTRSessionOpensAtTheHighestVersion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/draft_ietf_sidrops_8210bis_version_open_test.go#L78) | unit/verify | revert, verified |
+| negative | [`TestRTRSessionOpensAtTheHighestVersion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/draft_ietf_sidrops_8210bis_version_open_test.go#L95) | unit/verify | mutant, verified |
+| positive | [`TestRTRSessionOpensAtTheHighestVersion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/draft_ietf_sidrops_8210bis_version_open_test.go#L78) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

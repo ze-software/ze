@@ -25,7 +25,7 @@ A brief table (Internet-Drafts and other standards) carries Area, Proof and Unme
 
 | RFC | Area | Proof | Evidence | Unmet |
 |-----|------|-------|----------|-------|
-| RFC 5880 | BFD base | 100 of 111 MUST proven | unit 100 | RFC5880-6.6-2, RFC5880-6.6-3, RFC5880-6.8.1-11, RFC5880-6.8.15-1, RFC5880-6.8.17-1, RFC5880-6.8.6-14, RFC5880-6.8.7-6, RFC5880-6.8.7-7, RFC5880-6.8.7-8, RFC5880-7-1, RFC5880-7-2 |
+| RFC 5880 | BFD base | 101 of 111 MUST proven | unit 101 | RFC5880-6.6-2, RFC5880-6.6-3, RFC5880-6.8.1-11, RFC5880-6.8.17-1, RFC5880-6.8.6-14, RFC5880-6.8.7-6, RFC5880-6.8.7-7, RFC5880-6.8.7-8, RFC5880-7-1, RFC5880-7-2 |
 | RFC 5881 | BFD single-hop | 15 of 23 MUST proven | unit 15 | RFC5881-2-1, RFC5881-2-3, RFC5881-2-4, RFC5881-4-2, RFC5881-4-6, RFC5881-4-7, RFC5881-6-3, RFC5881-6-4 |
 | RFC 5882 | BFD generic application | 0 of 3 MUST proven | - | RFC5882-10.1.3-1, RFC5882-4.4-1 |
 | RFC 5883 | BFD multi-hop | 6 of 6 MUST proven | unit 6 | - |
@@ -67,7 +67,7 @@ A brief table (Internet-Drafts and other standards) carries Area, Proof and Unme
 | RFC 7606 | Revised UPDATE error handling | 52 of 53 MUST proven | interop 2, functional 5, unit 45 | - |
 | RFC 8950 | Extended Next Hop (SAFI 1, 2, 4, 128) | 8 of 8 MUST proven | unit 8 | - |
 | RFC 5549 | Extended next hop for IPv4 SAFI 1, 2 and 4 (VPN-IPv4 uses the RFC 8950 encoding) | 8 of 8 MUST proven | unit 8 | - |
-| RFC 7313 | Enhanced Route Refresh | 7 of 11 MUST proven | functional 1, unit 6 | RFC7313-4-1, RFC7313-4-13, RFC7313-4-4, RFC7313-4-5 |
+| RFC 7313 | Enhanced Route Refresh | 8 of 11 MUST proven | functional 2, unit 6 | RFC7313-4-2, RFC7313-4-4, RFC7313-4-5 |
 | RFC 7607 | Codification of AS 0 processing | 5 of 5 MUST proven | unit 5 | - |
 | RFC 8654 | BGP Extended Message | 11 of 12 MUST proven | interop 2, unit 9 | RFC8654-4-4, RFC8654-4-5 |
 | RFC 9774 | Deprecation of AS_SET and AS_CONFED_SET | 3 of 3 MUST proven | unit 3 | - |
@@ -108,12 +108,12 @@ A brief table (Internet-Drafts and other standards) carries Area, Proof and Unme
 | RFC 5065 | BGP confederations | not walked | - | - |
 | RFC 7705 | AS migration: Local AS, No Prepend Inbound, Replace Old AS, Internal BGP AS Migration | 9 of 9 MUST proven | unit 9 | - |
 | RFC 8326 | Graceful BGP Session Shutdown | no MUST rows | - | RFC8326-4-1, RFC8326-x-1 |
-| RFC 4724 | Graceful Restart | 26 of 26 MUST proven | interop 1, functional 1, unit 24 | - |
+| RFC 4724 | Graceful Restart | 25 of 26 MUST proven | interop 1, functional 1, unit 23 | RFC4724-4.1-1 |
 | RFC 7947 | BGP Route Server | 3 of 3 MUST proven | unit 3 | - |
 | RFC 8203 | Administrative Shutdown Communication | 5 of 5 MUST proven | unit 5 | - |
 | RFC 9003 | Extended Administrative Shutdown Communication | 4 of 4 MUST proven | unit 4 | - |
 | RFC 8538 | Notification GR | not walked | - | - |
-| RFC 9494 | Long-Lived Graceful Restart | 23 of 25 MUST proven | functional 2, unit 21 | RFC9494-4.2-11, RFC9494-4.7.2-1, RFC9494-4.7.2-2 |
+| RFC 9494 | Long-Lived Graceful Restart | 23 of 25 MUST proven | functional 3, unit 20 | RFC9494-4.7.2-1, RFC9494-4.7.2-2 |
 
 ## BGP segment routing, SRv6, and tunnel encapsulation
 
@@ -137,8 +137,8 @@ A brief table (Internet-Drafts and other standards) carries Area, Proof and Unme
 
 | RFC | Area | Proof | Evidence | Unmet |
 |-----|------|-------|----------|-------|
-| RFC 4364 | BGP/MPLS IP VPNs | 0 of 8 MUST proven | - | RFC4364-13.1-1, RFC4364-13.1-2, RFC4364-4.3.1-1, RFC4364-4.3.1-2, RFC4364-4.3.2-1, RFC4364-4.3.2-2, RFC4364-4.3.2-3, RFC4364-6-1 |
-| RFC 4659 | VPNv6 | 5 of 18 MUST proven | interop 1, unit 4 | RFC4659-3.2.1.2-1, RFC4659-4-1, RFC4659-4-2, RFC4659-4-3, RFC4659-4-4, RFC4659-4-5, RFC4659-4-6, RFC4659-4-7, RFC4659-8-1, RFC4659-8-2, RFC4659-8-3, RFC4659-8-4, RFC4659-8-5 |
+| RFC 4364 | BGP/MPLS IP VPNs | 4 of 8 MUST proven | unit 4 | RFC4364-13.1-1, RFC4364-13.1-2, RFC4364-4.3.2-3, RFC4364-6-1 |
+| RFC 4659 | VPNv6 | 9 of 18 MUST proven | interop 1, unit 8 | RFC4659-3.2.1.2-1, RFC4659-4-3, RFC4659-4-4, RFC4659-4-5, RFC4659-8-1, RFC4659-8-2, RFC4659-8-3, RFC4659-8-4, RFC4659-8-5 |
 | RFC 8277 | BGP Labeled Unicast | 11 of 35 MUST proven | unit 11 | RFC8277-2-1, RFC8277-2-3, RFC8277-2.1-1, RFC8277-2.1-10, RFC8277-2.1-11, RFC8277-2.1-12, RFC8277-2.1-13, RFC8277-2.1-14, RFC8277-2.1-15, RFC8277-2.1-2, RFC8277-2.1-3, RFC8277-2.1-4, RFC8277-2.1-5, RFC8277-2.1-6, RFC8277-2.1-7, RFC8277-2.1-8, RFC8277-2.1-9, RFC8277-2.2-2, RFC8277-3.2.1-2, RFC8277-3.2.1-3, RFC8277-3.2.1-4, RFC8277-3.2.2-1, RFC8277-3.2.2-2, RFC8277-3.2.2-3 |
 | RFC 4684 | Route Target Constraint | 2 of 6 MUST proven | unit 2 | RFC4684-3.2-1, RFC4684-3.2-2, RFC4684-3.2-3, RFC4684-6-1 |
 | RFC 4761 | VPLS NLRI | 0 of 18 MUST proven | - | RFC4761-2.3-1, RFC4761-3.2.3-1, RFC4761-3.2.3-2, RFC4761-3.2.4-1, RFC4761-3.2.4-2, RFC4761-3.2.4-3, RFC4761-3.2.4-4, RFC4761-3.2.4-5, RFC4761-3.2.4-6, RFC4761-3.3-1, RFC4761-3.4.2-1, RFC4761-3.5-1, RFC4761-3.5-2, RFC4761-4.2.1-1, RFC4761-4.2.2-1, RFC4761-4.2.5-1, RFC4761-6-1, RFC4761-6-2 |
@@ -170,7 +170,7 @@ A brief table (Internet-Drafts and other standards) carries Area, Proof and Unme
 |-----|------|-------|----------|-------|
 | RFC 1035 | DNS message behavior | 30 of 32 MUST proven | functional 2, unit 28 | - |
 | RFC 2181 | DNS clarifications | 21 of 23 MUST proven | unit 21 | RFC2181-5.4.1-8 |
-| RFC 6891 | EDNS(0) | 15 of 22 MUST proven | unit 13, os 2 | RFC6891-6.1.1-1, RFC6891-6.1.1-4, RFC6891-6.1.3-1, RFC6891-7-3, RFC6891-7-5, RFC6891-7-6, RFC6891-7-7 |
+| RFC 6891 | EDNS(0) | 15 of 22 MUST proven | unit 12, os 3 | RFC6891-6.1.1-1, RFC6891-6.1.1-4, RFC6891-6.1.3-1, RFC6891-7-3, RFC6891-7-5, RFC6891-7-6, RFC6891-7-7 |
 | RFC 2308 | DNS negative caching | 8 of 12 MUST proven | unit 8 | RFC2308-3-2, RFC2308-5-2, RFC2308-5-3, RFC2308-6-2, RFC2308-6-3, RFC2308-6-4 |
 | RFC 2782 | DNS SRV records | 1 of 7 MUST proven | unit 1 | RFC2782-Notes-2, RFC2782-Notes-3, RFC2782-Priority-1, RFC2782-Target-2 |
 | RFC 4035 | DNSSEC protocol modifications | 14 of 108 MUST proven | unit 14 | RFC4035-2.1-4, RFC4035-2.2-1, RFC4035-3-1, RFC4035-3-2, RFC4035-3-5, RFC4035-3.1-1, RFC4035-3.1-2, RFC4035-3.1-3, RFC4035-3.1.1-3, RFC4035-3.1.1-4, RFC4035-3.1.1-5, RFC4035-3.1.1-6, RFC4035-3.1.1-8, RFC4035-3.1.2-3, RFC4035-3.1.2-4, RFC4035-3.1.3-1, RFC4035-3.1.3.1-1, RFC4035-3.1.3.2-1, RFC4035-3.1.3.3-1, RFC4035-3.1.3.3-2, RFC4035-3.1.3.4-1, RFC4035-3.1.4-1, RFC4035-3.1.4-2, RFC4035-3.1.4-3, RFC4035-3.1.6-6, RFC4035-3.2.1-1, RFC4035-3.2.1-2, RFC4035-3.2.1-3, RFC4035-3.2.2-1, RFC4035-3.2.2-4, RFC4035-3.2.3-2, RFC4035-4.1-5, RFC4035-4.2-1, RFC4035-4.2-3, RFC4035-4.2-5, RFC4035-4.2-6, RFC4035-4.3-1, RFC4035-4.4-1, RFC4035-4.7-2, RFC4035-4.7-3, RFC4035-4.7-7, RFC4035-4.8-1, RFC4035-4.9.3-2, RFC4035-5-1, RFC4035-5-2, RFC4035-5-3, RFC4035-5.2-1, RFC4035-5.2-3, RFC4035-5.3.1-1, RFC4035-5.3.1-10, RFC4035-5.3.1-2, RFC4035-5.3.1-3, RFC4035-5.3.1-4, RFC4035-5.3.1-5, RFC4035-5.3.1-6, RFC4035-5.3.1-7, RFC4035-5.3.1-8, RFC4035-5.3.1-9, RFC4035-5.3.2-1, RFC4035-5.3.2-2, RFC4035-5.3.2-3, RFC4035-5.3.3-1, RFC4035-5.3.3-2, RFC4035-5.4-1, RFC4035-5.4-2, RFC4035-5.4-3, RFC4035-5.4-4, RFC4035-5.5-2, RFC4035-5.5-3 |
@@ -179,7 +179,7 @@ A brief table (Internet-Drafts and other standards) carries Area, Proof and Unme
 | RFC 7535 | EMPTY.AS112.ARPA | no MUST rows | - | - |
 | RFC 7871 | EDNS0 Client Subnet | 11 of 38 MUST proven | unit 11 | RFC7871-11.1-2, RFC7871-11.2-1, RFC7871-11.3-4, RFC7871-12.1-3, RFC7871-6-1, RFC7871-6-2, RFC7871-7.1.1-2, RFC7871-7.1.1-3, RFC7871-7.1.1-4, RFC7871-7.1.1-7, RFC7871-7.1.2-2, RFC7871-7.1.2-3, RFC7871-7.1.2-5, RFC7871-7.1.3-1, RFC7871-7.1.3-2, RFC7871-7.1.3-3, RFC7871-7.2.2-5, RFC7871-7.2.2-6, RFC7871-7.3-3, RFC7871-7.3-6, RFC7871-7.3.1-1, RFC7871-7.3.1-3, RFC7871-7.3.1-4, RFC7871-7.3.2-1, RFC7871-7.3.2-4, RFC7871-7.5-1, RFC7871-9-1 |
 | RFC 5625 | DNS proxy guidelines | 12 of 12 MUST proven | unit 12 | - |
-| RFC 7858 | DNS over TLS (DoT) | 9 of 19 MUST proven | unit 9 | RFC7858-3.1-2, RFC7858-3.3-4, RFC7858-3.3-5, RFC7858-3.4-7, RFC7858-3.4-8, RFC7858-3.4-9, RFC7858-4.2-4, RFC7858-4.2-5, RFC7858-4.2-6, RFC7858-4.2-7 |
+| RFC 7858 | DNS over TLS (DoT) | 9 of 19 MUST proven | unit 8, os 1 | RFC7858-3.1-2, RFC7858-3.3-4, RFC7858-3.3-5, RFC7858-3.4-7, RFC7858-3.4-8, RFC7858-3.4-9, RFC7858-4.2-4, RFC7858-4.2-5, RFC7858-4.2-6, RFC7858-4.2-7 |
 
 ## Drafts and non-RFC standards tracked near RFC work
 
@@ -203,7 +203,7 @@ These are not RFCs, but they sit next to RFC implementation status and are usefu
 |-----|------|-------|----------|-------|
 | RFC 3748 | EAP | 53 of 59 MUST proven | unit 53 | RFC3748-2.3-1, RFC3748-3.1-1, RFC3748-3.1-2, RFC3748-3.1-3, RFC3748-4.1-2, RFC3748-5.7-1 |
 | RFC 2759 | MS-CHAPv2 (PPP and EAP inside IKEv2) | 7 of 7 MUST proven | unit 7 | - |
-| RFC 5216 | EAP-TLS (EAP inside IKEv2) | 42 of 47 MUST proven | unit 40, os 2 | RFC5216-2.4-5, RFC5216-2.4-7, RFC5216-5.2-2, RFC5216-5.2-3, RFC5216-5.2-4, RFC5216-5.3-5 |
+| RFC 5216 | EAP-TLS (EAP inside IKEv2) | 42 of 47 MUST proven | unit 39, os 3 | RFC5216-2.4-5, RFC5216-2.4-7, RFC5216-5.2-2, RFC5216-5.2-3, RFC5216-5.2-4, RFC5216-5.3-5 |
 | RFC 5998 | IKEv2 EAP | 1 of 6 MUST proven | unit 1 | RFC5998-3-1, RFC5998-3-2, RFC5998-3-3, RFC5998-3-4, RFC5998-4-1 |
 
 ## First-hop redundancy
@@ -229,12 +229,12 @@ These are not RFCs, but they sit next to RFC implementation status and are usefu
 | RFC 4739 | Multiple authentication exchanges | 2 of 2 MUST proven | unit 2 | - |
 | RFC 5685 | IKEv2 redirect | 0 of 26 MUST proven | - | RFC5685-11-1, RFC5685-3-1, RFC5685-3-2, RFC5685-3-3, RFC5685-3-4, RFC5685-3-5, RFC5685-3-6, RFC5685-3-7, RFC5685-4-1, RFC5685-5-1, RFC5685-5-2, RFC5685-6-1, RFC5685-6-2, RFC5685-6-3, RFC5685-6-4, RFC5685-6-5, RFC5685-6-6, RFC5685-9.1-1, RFC5685-9.1-2, RFC5685-9.2-1, RFC5685-9.2-2, RFC5685-9.2-3, RFC5685-9.2-4, RFC5685-9.2-5, RFC5685-9.3-1, RFC5685-9.3-2 |
 | RFC 4754 | ECDSA authentication methods 9, 10 and 11 | 1 of 1 MUST proven | unit 1 | - |
-| RFC 5280 | X.509 certificates and CRLs | 83 of 102 MUST proven | unit 37, os 46 | RFC5280-4.1.2.4-1, RFC5280-4.1.2.5-3, RFC5280-4.2-1, RFC5280-4.2-2, RFC5280-4.2-4, RFC5280-4.2.1.10-1, RFC5280-4.2.1.10-3, RFC5280-4.2.1.4-1, RFC5280-4.2.1.4-2, RFC5280-4.2.1.4-3, RFC5280-4.2.1.4-4, RFC5280-4.2.1.6-11, RFC5280-4.2.1.6-8, RFC5280-4.2.1.6-9, RFC5280-5-1, RFC5280-6.1-1, RFC5280-6.3-1, RFC5280-7.1-2, RFC5280-7.2-1 |
+| RFC 5280 | X.509 certificates and CRLs | 83 of 102 MUST proven | unit 36, os 47 | RFC5280-4.1.2.4-1, RFC5280-4.1.2.5-3, RFC5280-4.2-1, RFC5280-4.2-2, RFC5280-4.2-4, RFC5280-4.2.1.10-1, RFC5280-4.2.1.10-3, RFC5280-4.2.1.4-1, RFC5280-4.2.1.4-2, RFC5280-4.2.1.4-3, RFC5280-4.2.1.4-4, RFC5280-4.2.1.6-11, RFC5280-4.2.1.6-8, RFC5280-4.2.1.6-9, RFC5280-5-1, RFC5280-6.1-1, RFC5280-6.3-1, RFC5280-7.1-2, RFC5280-7.2-1 |
 | RFC 3948 | UDP encapsulation of ESP | 9 of 11 MUST proven | interop 1, unit 8 | RFC3948-2.1-4, RFC3948-3.1.2-1 |
 | RFC 4106 | ESP | 8 of 8 MUST proven | unit 5, os 3 | - |
-| RFC 4301 | IPsec architecture | 70 of 101 MUST proven | unit 67, os 3 | RFC4301-4.1-5, RFC4301-4.4.1-13, RFC4301-4.4.1-2, RFC4301-4.4.1-3, RFC4301-4.4.1.1-1, RFC4301-4.4.1.1-2, RFC4301-4.4.1.1-3, RFC4301-4.4.1.1-5, RFC4301-4.4.1.2-2, RFC4301-4.4.2.1-13, RFC4301-4.4.2.1-15, RFC4301-4.4.2.1-16, RFC4301-4.4.2.1-17, RFC4301-4.4.3.3-1, RFC4301-5.1-7, RFC4301-5.1.2.1-1, RFC4301-5.2-1, RFC4301-5.2-11, RFC4301-5.2-2, RFC4301-5.2-9, RFC4301-6-1, RFC4301-6.2-3, RFC4301-6.2-4, RFC4301-6.2-5, RFC4301-7-1, RFC4301-7.2-1, RFC4301-7.2-2, RFC4301-7.3-1, RFC4301-7.3-2, RFC4301-7.3-4, RFC4301-7.3-5, RFC4301-8.1-2 |
-| RFC 4302 | Authentication Header | 25 of 32 MUST proven | unit 9, os 16 | RFC4302-2.5-5, RFC4302-2.5.1-1, RFC4302-3.3.3.2.2-1, RFC4302-3.3.3.2.2-2, RFC4302-3.3.3.2.2-4, RFC4302-4-1, RFC4302-A2-1 |
-| RFC 4303 | ESP | 9 of 23 MUST proven | unit 9 | RFC4303-2.2-1, RFC4303-2.2-2, RFC4303-2.2-3, RFC4303-2.4-1, RFC4303-2.6-1, RFC4303-2.6-2, RFC4303-3.3.3-1, RFC4303-3.3.4-1, RFC4303-3.3.4-2, RFC4303-3.4.2-1, RFC4303-3.4.2-2, RFC4303-3.4.3-3, RFC4303-3.4.4.1-1, RFC4303-3.4.4.1-2, RFC4303-3.4.4.2-1 |
+| RFC 4301 | IPsec architecture | 69 of 101 MUST proven | unit 66, os 3 | RFC4301-4.1-5, RFC4301-4.4.1-13, RFC4301-4.4.1-2, RFC4301-4.4.1.1-1, RFC4301-4.4.1.1-2, RFC4301-4.4.1.1-3, RFC4301-4.4.1.1-5, RFC4301-4.4.1.2-2, RFC4301-4.4.2.1-13, RFC4301-4.4.2.1-15, RFC4301-4.4.2.1-16, RFC4301-4.4.2.1-17, RFC4301-4.4.3.3-1, RFC4301-5-1, RFC4301-5.1-7, RFC4301-5.1.2.1-1, RFC4301-5.2-1, RFC4301-5.2-11, RFC4301-5.2-2, RFC4301-5.2-9, RFC4301-6-1, RFC4301-6.2-3, RFC4301-6.2-4, RFC4301-6.2-5, RFC4301-7-1, RFC4301-7.2-1, RFC4301-7.2-2, RFC4301-7.3-1, RFC4301-7.3-2, RFC4301-7.3-4, RFC4301-7.3-5, RFC4301-8.1-2 |
+| RFC 4302 | Authentication Header | 25 of 32 MUST proven | unit 8, os 17 | RFC4302-2.5-5, RFC4302-2.5.1-1, RFC4302-3.3.3.2.2-1, RFC4302-3.3.3.2.2-2, RFC4302-3.3.3.2.2-4, RFC4302-4-1, RFC4302-A2-1 |
+| RFC 4303 | ESP | 9 of 23 MUST proven | unit 8, os 1 | RFC4303-2.2-1, RFC4303-2.2-2, RFC4303-2.2-3, RFC4303-2.4-1, RFC4303-2.6-1, RFC4303-2.6-2, RFC4303-3.3.3-1, RFC4303-3.3.4-1, RFC4303-3.3.4-2, RFC4303-3.4.2-1, RFC4303-3.4.2-2, RFC4303-3.4.3-3, RFC4303-3.4.4.1-1, RFC4303-3.4.4.1-2, RFC4303-3.4.4.2-1 |
 | RFC 5282 | IKEv2 AEAD algorithms | 19 of 19 MUST proven | unit 19 | - |
 | RFC 7296 | IKEv2 | 234 of 236 MUST proven | interop 2, functional 7, unit 225 | RFC7296-2.8.3-1, RFC7296-2.8.3-2 |
 | RFC 8247 | IKEv2 algorithms | 17 of 20 MUST proven | unit 17 | RFC8247-2.2-2, RFC8247-2.3-2, RFC8247-3.2-2 |
@@ -388,7 +388,7 @@ These are not RFCs, but they sit next to RFC implementation status and are usefu
 | RFC 2003 | IP-in-IP tunnels (ipip, protocol 4) | 0 of 13 MUST proven | - | RFC2003-3.1-1, RFC2003-3.1-2, RFC2003-3.1-3, RFC2003-3.2-1, RFC2003-3.2-2, RFC2003-4.1-1, RFC2003-4.1-2, RFC2003-4.1-3, RFC2003-4.1-4, RFC2003-4.3-1, RFC2003-4.4-1, RFC2003-4.5-1, RFC2003-5.1-1 |
 | RFC 2784 | GRE tunnels (gre, gretap) | 0 of 11 MUST proven | - | RFC2784-2.2-1, RFC2784-2.3-1, RFC2784-2.3-2, RFC2784-2.3-3, RFC2784-2.3.1-1, RFC2784-2.6-1, RFC2784-3-1, RFC2784-3.1-1, RFC2784-3.1-2, RFC2784-3.1-3, RFC2784-5.2-1 |
 | RFC 4213 | IPv6 over IPv4 configured tunnels (6in4, sit) | 18 of 23 MUST proven | unit 1, os 17 | RFC4213-2.2-1, RFC4213-2.2-2, RFC4213-3.2.1-1, RFC4213-3.2.1-2, RFC4213-3.6-5 |
-| RFC 2473 | IPv6 tunnels (ip6tnl, ipip6) | 8 of 11 MUST proven | unit 1, os 7 | RFC2473-7.1-1, RFC2473-7.1-2, RFC2473-7.1-4 |
+| RFC 2473 | IPv6 tunnels (ip6tnl, ipip6) | 7 of 11 MUST proven | os 7 | RFC2473-7.1-1, RFC2473-7.1-2, RFC2473-7.1-4 |
 | RFC 2890 | GRE key and sequence number extensions | 0 of 3 MUST proven | - | RFC2890-2.2-3, RFC2890-2.2-4, RFC2890-3-1 |
 
 <!-- source: internal/le/rfc/profilecoverage.go -- StemFiguresOf, the derived proof -->

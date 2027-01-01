@@ -271,7 +271,7 @@ that names the peer and the received value.</p>
 </table>
 <p>The check runs after RFC 7606 error handling and before the prefix limits (<code>prefix { maximum N; }</code>), so a prefix limit counts the UPDATE without its refused paths. When a prefix limit then drops the UPDATE, the path count is restored to what it was before it. The withdrawals RFC 7606 treat-as-withdraw produces free slots like any other withdrawal.</p>
 <p>Selection is by arrival order: the first paths admitted keep their slots, and a better path that arrives later is dropped until a withdrawal frees a slot. Ze does not hold a dropped path for later; the peer must announce it again.</p>
-<p>Each refused path increments <code>ze_bgp_paths_limit_refused_total{peer,family}</code>. The first refusal for a route logs one warning naming the peer, family, limit, route and path ID; further refusals for that route are counted but not logged until the peer withdraws a refused path. Ze tracks at most one refused path ID per route beyond the limit, so a peer cannot decide how much memory this costs.</p>
+<p>Each refused path increments <code>ze_bgp_paths_limit_refused_total{peer,family,network_instance}</code>. The first refusal for a route logs one warning naming the peer, family, limit, route and path ID; further refusals for that route are counted but not logged until the peer withdraws a refused path. Ze tracks at most one refused path ID per route beyond the limit, so a peer cannot decide how much memory this costs.</p>
 <p>A limit configured on a family whose ADD-PATH direction does not include receive is neither advertised nor enforced.</p>
 <h3 id="outbound-enforcement">Outbound Enforcement</h3>
 <p>Ze counts distinct advertised path IDs for each AFI/SAFI and prefix on the destination connection. The count persists across UPDATE messages and batches. All normal send and forwarding paths share this count, including route-server fast-path forwarding.</p>
@@ -333,8 +333,20 @@ that names the peer and the received value.</p>
 <td>Nothing: the RIB does not rank it, so it keeps its slot and the election fills only the remaining slots</td>
 </tr>
 <tr>
-<td>A path graceful restart retains for a source whose session ended</td>
-<td>Nothing: it keeps its slot. When the source is back and the RIB ranks the retained path among the best, it still counts as one slot, so the next best path fills the rest and the peer receives its full limit</td>
+<td>A path that <code>bgp-rib</code> retains (graceful restart) for a source whose session ended</td>
+<td>The same as for a path of a source that is up: it keeps its slot while the RIB ranks it among the best, and is withdrawn otherwise. A path in its long-lived stale period ranks after every fresh one</td>
+</tr>
+<tr>
+<td>A path of a source whose session has just ended</td>
+<td>Nothing until every plugin has handled that end. Then the prefix is ranked again</td>
+</tr>
+<tr>
+<td>The same path, when a plugin failed while it handled that end</td>
+<td>A withdrawal at the next election for the prefix, and the next best path takes the slot</td>
+</tr>
+<tr>
+<td>A path of an ended session that <code>bgp-rib</code> does not retain</td>
+<td>Nothing: the RIB does not rank it, so it keeps its slot until its source's departure withdraws it</td>
 </tr>
 <tr>
 <td>A better path Ze cannot send to this peer, because the export policy denies it or it does not fit the peer's maximum message size</td>
@@ -343,7 +355,7 @@ that names the peer and the received value.</p>
 </tbody>
 </table>
 <p>Withdrawals always go before the announcements that replace them, so the peer never holds more paths than its limit, not even for one UPDATE.</p>
-<p>For the election, <code>bgp-rib</code> must see the UPDATEs Ze receives from every source peer. The registered bus defaults provide this delivery. If you restrict the bus, keep <code>bgp:update</code> with direction <code>received</code> from each source. Without a RIB that can rank the paths, the first paths to arrive keep their slots, each contested prefix increments <code>ze_bgp_paths_limit_election_failed_total{peer,family}</code>, and the session logs one warning per family naming the fix.</p>
+<p>For the election, <code>bgp-rib</code> must see the UPDATEs Ze receives from every source peer. The registered bus defaults provide this delivery. If you restrict the bus, keep <code>bgp:update</code> with direction <code>received</code> from each source. Without a RIB that can rank the paths, the first paths to arrive keep their slots, each contested prefix increments <code>ze_bgp_paths_limit_election_failed_total{peer,family,network_instance}</code>, and the session logs one warning per family naming the fix.</p>
 <p>A family Ze holds no NLRI decoder for cannot be counted path by path, so Ze never advertises a receive limit for it. A <code>limit { receive N; }</code> that would reach such a family, on the family entry or through the add-path container, is refused when the config loads, with an error naming the family and the fix: remove the receive limit for that family, set its add-path direction to <code>send</code>, or load the plugin that decodes it. A send limit the peer advertises for such a family is negotiated but not enforced, and the session logs one warning naming the family when it reaches Established.
 The warning gives a <code>mode disable</code> edit that overrides inheritance. The edit uses the configured family key while its registration is absent.</p>
 <p>Named transactions retain separate path IDs for one prefix. They emit routes in deterministic identity order, with ascending path IDs for the same prefix. A lower ID does not displace a path admitted earlier on the connection.</p>
@@ -454,7 +466,7 @@ The warning gives a <code>mode disable</code> edit that overrides inheritance. T
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

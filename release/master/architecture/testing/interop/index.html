@@ -129,6 +129,7 @@ validation against ExaBGP (Ze's predecessor, a BGP implementation in Python).</p
 <li><a href="#ed448-signatures-against-strongswan-rfc-8420">Ed448 signatures against strongSwan (RFC 8420)</a></li>
 <li><a href="#peer-certificate-revocation-and-purpose-rfc-5280-rfc-4945">Peer certificate revocation and purpose (RFC 5280, RFC 4945)</a></li>
 <li><a href="#esp-transform-kernel-proof">ESP transform kernel proof</a></li>
+<li><a href="#extended-sequence-numbers-esn-against-strongswan">Extended Sequence Numbers (ESN) against strongSwan</a></li>
 <li><a href="#l2tp-and-pppoe-lifecycle-fault-scenarios">L2TP and PPPoE lifecycle fault scenarios</a></li>
 <li><a href="#pppoe-accounting-against-freeradius">PPPoE accounting against FreeRADIUS</a></li>
 <li><a href="#the-freeradius-admin-login-suite">The FreeRADIUS admin-login suite</a></li>
@@ -147,6 +148,10 @@ validation against ExaBGP (Ze's predecessor, a BGP implementation in Python).</p
 <li><a href="#conditional-med-observed-by-a-foreign-collector">Conditional MED observed by a foreign collector</a></li>
 <li><a href="#delayopen-timing-against-native-frr">DelayOpen timing against native FRR</a></li>
 <li><a href="#the-wait-for-an-irr-list-against-frr-and-bird">The wait for an IRR list against FRR and BIRD</a></li>
+<li><a href="#the-end-of-rib-of-a-restarted-ze-against-frr-and-bird">The End-of-RIB of a restarted Ze against FRR and BIRD</a></li>
+<li><a href="#ze-as-the-helper-of-frr-and-bird">Ze as the helper of FRR and BIRD</a></li>
+<li><a href="#what-ze-does-after-its-own-restart-beside-frr-and-bird">What Ze does after its own restart, beside FRR and BIRD</a></li>
+<li><a href="#what-a-helper-keeps-of-a-restarted-ze-by-its-forwarding-state-bits">What a helper keeps of a restarted Ze, by its Forwarding State bits</a></li>
 <li><a href="#scenario-inventory">Scenario Inventory</a></li>
 <li><a href="#running">Running</a></li>
 <li><a href="#the-persistent-image-cache">The persistent image cache</a></li>
@@ -330,7 +335,7 @@ This page is the infrastructure it is owed against.</p>
 <td>2026-12-08</td>
 </tr>
 <tr>
-<td>FRR 10.7.1's hard <code>clear bgp &lt;neighbor&gt;</code> sends an Established neighbour NOTIFICATION Cease subcode Administrative Reset, which becomes a Hard Reset only when the RFC 8538 N bit was exchanged in both directions.</td>
+<td>FRR 10.7.1's hard <code>clear bgp &lt;neighbor&gt;</code> sends an Established neighbour NOTIFICATION Cease subcode Administrative Reset, one for each active address family, which becomes a Hard Reset only when the RFC 8538 N bit was exchanged in both directions and <code>bgp hard-administrative-reset</code> is on, its default.</td>
 <td>https://github.com/FRRouting/frr frr-10.7.1 (5481ece12b) bgpd/bgp_vty.c (the BGP_CLEAR_SOFT_NONE branches calling peer_clear), https://github.com/FRRouting/frr frr-10.7.1 (5481ece12b) bgpd/bgpd.c peer_clear, https://github.com/FRRouting/frr frr-10.7.1 (5481ece12b) bgpd/bgp_packet.c bgp_notify_send_hard_reset and bgp_has_graceful_restart_notification</td>
 <td>verified: read the three peer_clear calls under <code>stype == BGP_CLEAR_SOFT_NONE</code>, the <code>bgp_notify_send(..., BGP_NOTIFY_CEASE, BGP_NOTIFY_CEASE_ADMIN_RESET)</code> in peer_clear, and the N-bit test that returns false before any subcode is judged</td>
 <td>2026-12-08</td>
@@ -432,7 +437,7 @@ This page is the infrastructure it is owed against.</p>
 <td>2026-12-22</td>
 </tr>
 <tr>
-<td>FRR 10.7.1 sends an End-of-RIB for each negotiated family after its first routes, also to a neighbor that sent no Graceful Restart capability. It holds the marker while the timer that delays the first announcement runs and while an announcement waits to be sent.</td>
+<td>FRR 10.7.1 sends an End-of-RIB for each negotiated family after its first routes, also to a neighbor that sent no Graceful Restart capability. It holds the marker while the timer that delays the first announcement runs and while an announcement waits to be sent. One start is an exception: in restart mode but started without <code>-K</code>, the marker can leave before the first routes (the row of 2026-12-29 on that start).</td>
 <td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_packet.c bgp_generate_updgrp_packets, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_io.c bgp_process_writes, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_updgrp_adv.c subgroup_announce_all, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_updgrp_adv.c subgroup_coalesce_timer, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_fsm.c bgp_routeadv_timer</td>
 <td>verified: read the conditions in front of the marker, none of which reads the neighbor's capability. That capability only decides one of the ways the packet generator is run again, and bgp_process_writes runs it again after each write that empties the queue</td>
 <td>2026-12-22</td>
@@ -444,7 +449,7 @@ This page is the infrastructure it is owed against.</p>
 <td>2026-12-22</td>
 </tr>
 <tr>
-<td>FRR 10.7.1 defers route selection for 120 seconds by default (<code>bgp graceful-restart select-defer-time</code>), once it is in restart mode (<code>bgp graceful-restart</code>, or <code>graceful-restart</code> on a neighbor). The default helper mode defers nothing. It is one timer per family. A cold start in restart mode waits too. It ends early when every awaited peer sent End-of-RIB; a peer that never comes up is awaited to the end, and a peer that came up and went down again is not.</td>
+<td>FRR 10.7.1 defers route selection for 120 seconds by default (<code>bgp graceful-restart select-defer-time</code>), once it is in restart mode (<code>bgp graceful-restart</code>, or <code>graceful-restart</code> on a neighbor). The default helper mode defers nothing. It is one timer per family. A cold start in restart mode waits too. It ends early when every awaited peer sent End-of-RIB; a peer that never comes up is awaited to the end, and a peer that came up and went down again is not. Nor is a peer whose session is up and whose OPEN had the Restart State bit, or no Graceful Restart capability.</td>
 <td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgpd.h, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgpd.c peer_unshut_after_cfg and bgp_global_gr_init, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_fsm.c bgp_gr_check_all_eors and bgp_graceful_deferral_timer_expire</td>
 <td>verified: read at commit f8c0b08dcb. Nothing was run</td>
 <td>2026-12-22</td>
@@ -456,7 +461,7 @@ This page is the infrastructure it is owed against.</p>
 <td>2026-12-22</td>
 </tr>
 <tr>
-<td>Neither FRR 10.7.1 nor BIRD 3.4.1 detects that its BGP restarted. FRR sets the Restart State bit for the first 120 seconds after any start, a first start and a crash included. BIRD sets it only while it recovers from a start with <code>-R</code>.</td>
+<td>Neither FRR 10.7.1 nor BIRD 3.4.1 detects that its BGP restarted. FRR sets the Restart State bit for the first 120 seconds after any start, a first start and a crash included, and after a start with <code>-K</code> until the restart is complete. BIRD sets it only while it recovers from a start with <code>-R</code>.</td>
 <td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_open.c bgp_peer_send_gr_capability, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgpd.c bgp_create, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/packets.c bgp_prepare_capabilities, https://gitlab.nic.cz/labs/bird v3.4.1 nest/proto.c</td>
 <td>verified: read at commits f8c0b08dcb and 55eefb619e. Neither reads a saved marker. Nothing was run</td>
 <td>2026-12-22</td>
@@ -474,9 +479,9 @@ This page is the infrastructure it is owed against.</p>
 <td>2026-12-22</td>
 </tr>
 <tr>
-<td>As a helper, FRR 10.7.1 waits for the neighbor for the announced Restart Time. When the session is back in time, it keeps the stale routes until End-of-RIB or until 360 seconds after the loss of the session (<code>stalepath-time</code>). BIRD 3.4.1 also waits for the announced Restart Time, and no timer was found that ends the stale routes once the session is back.</td>
+<td>As a helper, FRR 10.7.1 waits for the neighbor for the announced Restart Time. When the session is back in time, it keeps the stale routes until End-of-RIB or until 360 seconds after the loss of the session (<code>stalepath-time</code>). BIRD 3.4.1 also waits for the announced Restart Time. For plain graceful restart, no timer was found in BIRD that ends the stale routes once the session is back. Its long-lived stale timer does go on after the return (the row of 2026-12-30 on that timer).</td>
 <td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_fsm.c bgp_stop and bgp_peer_process_gr_cap_clear_stale, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_handle_graceful_restart</td>
-<td>verified: read at commits f8c0b08dcb and 55eefb619e. That BIRD keeps them without limit is inferred from the absence of a timer; a neighbor that never sends End-of-RIB in a lab run would settle it</td>
+<td>verified: read at commits f8c0b08dcb and 55eefb619e. That BIRD keeps plain stale routes without limit is inferred from the absence of a timer; a neighbor that never sends End-of-RIB in a lab run would settle it</td>
 <td>2026-12-22</td>
 </tr>
 <tr>
@@ -492,10 +497,304 @@ This page is the infrastructure it is owed against.</p>
 <td>2026-12-22</td>
 </tr>
 <tr>
+<td>FRR 10.7.1 started with <code>-K</code> sends its End-of-RIB after the routes of the deferred selection. The marker needs an empty advertisement queue and a restart that is complete in every BGP instance. Until then no UPDATE leaves for any neighbor.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_route.c bgp_process_main_one and bgp_do_deferred_path_selection and bgp_process_gr_deferral_complete, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgpd.h BGP_SEND_EOR and bgp_update_gr_completion, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_packet.c bgp_generate_updgrp_packets</td>
+<td>verified: read the hold, the queueing of the selected routes and the test of the empty queue. Nothing was run</td>
+<td>2026-12-29</td>
+</tr>
+<tr>
+<td>FRR 10.7.1 in restart mode but started without <code>-K</code> also defers route selection, and nothing ties its End-of-RIB to that deferral. A neighbor can get the marker before the routes.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_main.c main, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgpd.c peer_unshut_after_cfg, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgpd.h bgp_in_graceful_restart and BGP_SEND_EOR</td>
+<td>unverified: only <code>-K</code> sets the flag that both holds of the marker test. A capture of a start without it would settle it</td>
+<td>2026-12-29</td>
+</tr>
+<tr>
+<td>BIRD 3.4.1 sends its End-of-RIB after the feed of the table, when nothing is queued for the channel. After a restart, the feed to a neighbor whose exports it holds starts when the recovery ends.</td>
+<td>https://gitlab.nic.cz/labs/bird v3.4.1 nest/proto.c graceful_recovery_done and channel_start_export, https://gitlab.nic.cz/labs/bird v3.4.1 nest/rt-export.c rt_export_get, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_export_fed, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/packets.c bgp_create_update and bgp_fire_tx</td>
+<td>verified: read the chain from the end of the recovery to the sender. Nothing was run</td>
+<td>2026-12-29</td>
+</tr>
+<tr>
+<td>While it recovers from a restart, BIRD 3.4.1 holds its exports only toward a neighbor that supports graceful restart and did not set its Restart State bit. Any other neighbor gets the table as it stands, then the End-of-RIB.</td>
+<td>https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_conn_enter_established_state, https://gitlab.nic.cz/labs/bird v3.4.1 nest/proto.c channel_set_state</td>
+<td>verified: read the condition. The order toward the other neighbors is inferred from the row above. Nothing was run</td>
+<td>2026-12-29</td>
+</tr>
+<tr>
+<td>A neighbor that comes up after the route selection deferral of a restarted router ended gets the selected table and then the End-of-RIB, from FRR 10.7.1 and from BIRD 3.4.1.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_fsm.c bgp_establish and gr_path_select_deferral_applicable, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_updgrp.c update_group_adjust_peer, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_open.c bgp_peer_send_gr_capability, https://gitlab.nic.cz/labs/bird v3.4.1 nest/proto.c graceful_recovery_done, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/packets.c bgp_prepare_capabilities, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_send_open and bgp_conn_enter_established_state</td>
+<td>verified: read both paths. Nothing was run</td>
+<td>2026-12-29</td>
+</tr>
+<tr>
+<td>No time limit was found in FRR 10.7.1 or BIRD 3.4.1 after which the End-of-RIB leaves before the queued routes. The limit is on the session, which ends when no message could be written for twice the hold time. A slow neighbor that goes on reading gets the marker late.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_packet.c bgp_packet_add and bgp_generate_updgrp_packets, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_io.c bgp_write, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/packets.c bgp_rx_open and bgp_send and bgp_tx and bgp_fire_tx, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_send_hold_timeout, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/config.Y send_hold_time</td>
+<td>verified: read the send conditions and both session limits. The absence holds for these paths, not for the whole source tree. Nothing was run</td>
+<td>2026-12-29</td>
+</tr>
+<tr>
+<td>As helpers, FRR 10.7.1 and BIRD 3.4.1 act on an End-of-RIB whether or not a route came before it: the stale routes that are left go. Later routes are ordinary updates, so a prefix with no other path can be lost in between.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_packet.c bgp_update_receive_eor, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_route.c bgp_clear_stale_route, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/packets.c bgp_rx_end_mark, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_graceful_restart_done, https://gitlab.nic.cz/labs/bird v3.4.1 nest/rt-table.c rt_refresh_end</td>
+<td>verified: neither tests whether it received routes. The gap is inferred. Nothing was run</td>
+<td>2026-12-29</td>
+</tr>
+<tr>
 <td>tac_plus-ng looks a TCP client up by its source address among the networks that the <code>address</code> statements of the <code>host</code> and <code>device</code> entries list, and rejects the connection with "host unknown" when none matches. An entry whose only <code>address</code> is one address therefore admits that source alone.</td>
 <td>https://github.com/MarcJHuber/event-driven-servers 5e846d213bcf95e09272ca09a3b6aff56fcead03 tac_plus-ng/config.c parse_host_attr and add_host, https://github.com/MarcJHuber/event-driven-servers 5e846d213bcf95e09272ca09a3b6aff56fcead03 tac_plus-ng/main.c accept_control_common</td>
 <td>verified: read at the commit that <code>test/interop-tacacs/Dockerfile.tacplusng</code> pins, through extracts of the fetched files, not run</td>
 <td>2026-12-22</td>
+</tr>
+<tr>
+<td>strongSwan 6.1.0 parses hyphen-separated proposal strings into <code>PROTO_IKE</code> via <code>proposal_create_from_string</code> and <code>add_string_algo</code>; <code>check_proposal</code> removes only <code>KE_NONE</code> on <code>PROTO_IKE</code>, touches <code>EXTENDED_SEQUENCE_NUMBERS</code> only on <code>PROTO_AH</code> and <code>PROTO_ESP</code>, and <code>set_from_proposal_v2</code> calls <code>encode_transforms_v2</code> for <code>EXTENDED_SEQUENCE_NUMBERS</code> unconditionally, so an IKE <code>proposals</code> string ending in <code>-esn</code> encodes Transform Type 5 (<code>EXTENDED_SEQUENCE_NUMBERS</code>) onto <code>IKE_SA_INIT</code>.</td>
+<td>test/interop-ipsec/Dockerfile.strongswan, https://github.com/strongswan/strongswan 6.1.0 src/libstrongswan/crypto/proposal/proposal.c proposal_create_from_string and add_string_algo and check_proposal, https://github.com/strongswan/strongswan 6.1.0 src/libcharon/encoding/payloads/proposal_substructure.c proposal_substructure_create_from_proposal_v2 and set_from_proposal_v2 and encode_transforms_v2</td>
+<td>verified: read those six functions in the pinned strongSwan 6.1.0 source and observed live on Rex Claude (<code>IPSEC_INTEROP_SCENARIO=ike-proposal-esn-refused ./le test integration interop-ipsec</code> on 569d927926: <code>ze-esn-only</code> drew <code>NO_PROPOSAL_CHOSEN</code> with Ze <code>ErrTransformTypeNotUnderstood</code>, <code>ze-esn-fallback</code> established Proposal 2 and passed ESP traffic, 21s PASS)</td>
+<td>2026-12-27</td>
+</tr>
+<tr>
+<td>When a prefix has a stale route retained from a restarting source and its other source withdraws, FRR 10.7.1 and BIRD 3.4.1 select the retained route and advertise it to the client. The client gets no withdrawal, provided that the next hop still resolves and the export policy accepts the route.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_route.c bgp_clear_route_node and clearing_clear_one_pi and bgp_best_selection and bgp_rib_remove and subgroup_announce_check, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_handle_graceful_restart, https://gitlab.nic.cz/labs/bird v3.4.1 nest/rt-table.c rte_recalculate</td>
+<td>verified: read at commits f8c0b08dcb and 55eefb619e. Nothing was run</td>
+<td>2026-12-28</td>
+</tr>
+<tr>
+<td>A plain stale route (graceful restart, no LLGR_STALE) competes as an equal. BIRD 3.4.1 selection does not test plain staleness at all. FRR 10.7.1 tests it only at its last tie-break, the neighbor address, where the stale route loses.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_route.c bgp_path_info_cmp, https://gitlab.nic.cz/labs/bird v3.4.1 nest/rt-table.c rte_better, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/attrs.c bgp_rte_better</td>
+<td>verified: read at commits f8c0b08dcb and 55eefb619e. Nothing was run</td>
+<td>2026-12-28</td>
+</tr>
+<tr>
+<td>When the routes of a source enter the long-lived period, FRR 10.7.1 and BIRD 3.4.1 attach LLGR_STALE and run route selection again for each prefix. A fresh route of another source then wins before local preference is compared, and the client moves to it if export policy accepts it.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_fsm.c bgp_graceful_restart_timer_expire and bgp_set_llgr_stale, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_route.c bgp_process_internal and bgp_path_info_cmp, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_graceful_restart_timeout, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/attrs.c bgp_rte_modify_stale and bgp_rte_better</td>
+<td>verified: read at commits f8c0b08dcb and 55eefb619e. Nothing was run</td>
+<td>2026-12-28</td>
+</tr>
+<tr>
+<td>When a restarted source is back but has sent neither the prefix nor End-of-RIB, FRR 10.7.1 and BIRD 3.4.1 still use its retained route: if the other source withdraws, the client gets the retained route. The condition is that the new OPEN of the source lists the family in code 64 with the Forwarding State bit set. Otherwise the stale routes are removed when the session is established, and the client gets a withdrawal.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_fsm.c bgp_establish and bgp_peer_process_gr_cap_clear_stale, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_packet.c bgp_update_receive_eor, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_conn_enter_established_state, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/packets.c bgp_rx_end_mark</td>
+<td>verified: read at commits f8c0b08dcb and 55eefb619e. Nothing was run</td>
+<td>2026-12-28</td>
+</tr>
+<tr>
+<td>When the selected route carries LLGR_STALE, FRR 10.7.1 and BIRD 3.4.1 do not advertise it to a client that did not advertise the LLGR capability, and withdraw the prefix if that client held it. FRR does the same for a route server client. BIRD does it only while it interprets well-known communities on that session.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_route.c subgroup_announce_check and subgroup_process_announce_selected, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/attrs.c bgp_preexport, https://gitlab.nic.cz/labs/bird v3.4.1 nest/rt-table.c rt_notify_basic</td>
+<td>verified: read at commits f8c0b08dcb and 55eefb619e. Nothing was run</td>
+<td>2026-12-28</td>
+</tr>
+<tr>
+<td>FRR 10.7.1 marks a stale path in <code>show bgp ipv4 unicast json</code> with the boolean <code>stale</code>, always <code>true</code>, directly in the path object. The key is absent when the path is not stale. A path being removed has <code>removed</code> instead. Enhanced route refresh sets the same mark, so <code>stale</code> alone does not prove a graceful restart.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_route.c route_vty_short_status_out and bgp_set_stale_route</td>
+<td>verified: read at commit f8c0b08dcb. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>In FRR 10.7.1's <code>show bgp ipv4 unicast json</code>, <code>peerId</code> is a string directly in each path object: the neighbor's address, not its router ID. It comes from the address stored on the neighbor's connection, not from the session state. In <code>json detail</code>, <code>peerId</code> is inside the path's <code>peer</code> object, and <code>stale</code> stays in the path object.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_route.c route_vty_out and route_vty_out_detail</td>
+<td>verified: read at commit f8c0b08dcb. That the address stays while the neighbor is down is inferred: no reset on session loss was found</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>FRR 10.7.1 still lists retained routes while the neighbor is down. The command walks the table and has no test of session state or staleness. Retention sets the stale flag and leaves the path in the table, and <code>valid</code> and <code>bestpath</code> can still be present.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_route.c bgp_show_table and bgp_clear_route_node and clearing_clear_one_pi</td>
+<td>verified: read at commit f8c0b08dcb the walk and the marking. That <code>valid</code> and <code>bestpath</code> stay is inferred</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>The FRR 10.7.1 table text prints <code>S</code> where a valid path has <code>*</code>, so a selected stale path starts <code>S&gt;</code>. The legend says <code>S Stale</code>. The detail text adds <code>, (stale)</code>. While the restart timer runs it also prints <code>Time until Graceful Restart stale route deleted: &lt;seconds&gt;</code> (JSON <code>gracefulRestartSecondsRemaining</code>).</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_route.c route_vty_short_status_out and route_vty_out_detail, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_route.h BGP_SHOW_SCODE_HEADER</td>
+<td>verified: read at commit f8c0b08dcb. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>FRR 10.7.1 clears the mark from a path when the neighbor announces that path again, with the same or with changed attributes, without waiting for End-of-RIB. End-of-RIB removes the paths still marked; it does not unmark them.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_route.c bgp_update and bgp_clear_stale_route, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_packet.c bgp_update_receive_eor</td>
+<td>verified: read at commit f8c0b08dcb both update branches. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>BIRD 3.4.1 prints no mark for a route that is stale only through Graceful Restart: its <code>show route</code> line stays as before the loss. The <code>s</code> after the preference, as in <code>(100s)</code>, means only that the route carries the LLGR_STALE community. It therefore appears in the long-lived period, or on a route received with that community.</td>
+<td>https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/attrs.c bgp_get_route_info and rte_stale and bgp_rte_modify_stale, https://gitlab.nic.cz/labs/bird v3.4.1 nest/rt-show.c rt_show_rte</td>
+<td>verified: read at commit 55eefb619e. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td><code>show route all</code> in BIRD 3.4.1 prints <code>Internal route handling values: &lt;n&gt;L &lt;n&gt;G &lt;n&gt;S id &lt;n&gt;</code>. The <code>S</code> number is the refresh cycle in which the route was last received, not a stale flag. The loss of the session starts a new cycle but leaves the number on retained routes. The current cycle is not printed there, so one output cannot show staleness. <code>v2 attributes</code> in the CLI options hides the line.</td>
+<td>https://gitlab.nic.cz/labs/bird v3.4.1 nest/rt-show.c rt_show_rte, https://gitlab.nic.cz/labs/bird v3.4.1 nest/rt-table.c rt_refresh_begin and rte_update, https://gitlab.nic.cz/labs/bird v3.4.1 sysdep/unix/config.Y cli_opts_block</td>
+<td>verified: read at commit 55eefb619e. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>BIRD 3.4.1 still lists retained routes while the protocol waits for its restarting neighbor, and <code>show route protocol &lt;name&gt;</code> still selects them. The protocol goes back to its start state, which pauses exports and keeps imports. The filter compares the owner of the route and does not test the protocol state. A protocol that is really stopped (disabled, or restart time expired without LLGR) has its routes flushed.</td>
+<td>https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_handle_graceful_restart and bgp_graceful_restart_timeout, https://gitlab.nic.cz/labs/bird v3.4.1 nest/proto.c proto_notify_state and channel_do_pause and channel_do_stop, https://gitlab.nic.cz/labs/bird v3.4.1 nest/rt-show.c rt_show_net, https://gitlab.nic.cz/labs/bird v3.4.1 nest/config.Y r_args</td>
+<td>verified: read at commit 55eefb619e. The listing is inferred from this chain. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td><code>show protocols all &lt;name&gt;</code> in BIRD 3.4.1 shows the retention state: <code>Neighbor graceful restart active</code> while a channel is in it, <code>Restart timer:</code> while waiting, and per channel <code>Neighbor GR:</code> with <code>None</code>, <code>Regular</code> or <code>Long-lived</code>.</td>
+<td>https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_show_proto_info and bgp_gr_states</td>
+<td>verified: read at commit 55eefb619e. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>In BIRD 3.4.1 a retained route stops being stale when the neighbor announces it again. An identical route only gets the new <code>S</code> number; a changed one replaces it. A printed <code>s</code> goes at that point, unless the new route itself carries LLGR_STALE. End-of-RIB ends the cycle, and the routes not announced again are then removed by a scheduled prune, so shortly after the marker.</td>
+<td>https://gitlab.nic.cz/labs/bird v3.4.1 nest/rt-table.c rte_recalculate and rt_refresh_end, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/packets.c bgp_rx_end_mark, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_graceful_restart_done</td>
+<td>verified: read at commit 55eefb619e. The disappearance of <code>s</code> is inferred. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>FRR 10.7.1 prints the bits it read in the last OPEN of a neighbor in <code>show bgp neighbor &lt;x&gt; json</code>, under <code>gracefulRestartInfo</code>: <code>rBit</code> for the Restart State bit, and <code>fBit</code> under <code>ipv4Unicast</code> for the Forwarding State bit. Both are booleans, printed when clear too. A configured family that code 64 did not list is printed with <code>fBit</code> false as well (the row of 2026-12-30 on <code>addressFamiliesByPeer</code>).</td>
+<td>internal/le/interoplab/bgp/check_gr_restart_state_predicate.go grStateFRRFlags</td>
+<td>verified: seen in the recorded lab runs of bgp-gr-restart-marker-order-frr of 2026-12-30, both bits set after the restart of Ze, and of bgp-llgr-stale-received-frr, both clear</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>BIRD 3.4.1 prints them in <code>show protocols all &lt;name&gt;</code> while the session is up, under <code>Neighbor capabilities</code> and there under <code>Graceful restart</code>: the line <code>Restart recovery</code> only when the Restart State bit is set, and behind <code>AF preserved:</code> the families with the Forwarding State bit. <code>Local capabilities</code> has a block of the same form for BIRD itself.</td>
+<td>internal/le/interoplab/bgp/check_gr_restart_state_predicate.go grStateBIRDFlags</td>
+<td>verified: seen in the recorded lab run of bgp-gr-restart-marker-order-bird of 2026-12-30, before and after the restart of Ze. The local block was seen without these lines, so its form after a start with <code>-R</code> is inferred</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>FRR 10.7.1 in route selection deferral stops waiting for a neighbor as soon as the session with it is Established, when the neighbor's OPEN had the Restart State bit. It does the same for a neighbor that sent no Graceful Restart capability. It still waits for its other neighbors in restart mode, one that never came up included. When none is left, the selection runs at once, and with it the UPDATEs and the End-of-RIB leave.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_fsm.c bgp_gr_process_peer_status_change and bgp_gr_process_peer_up_ignore and bgp_gr_check_all_eors and bgp_gr_check_path_select, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_route.c bgp_process_gr_deferral_complete</td>
+<td>verified: read at commit f8c0b08dcb the PEER_CAP_GRACEFUL_RESTART_R_BIT_RCV test and the path from it to the end of the deferral. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>FRR 10.7.1 accepts <code>bgp graceful-restart select-defer-time</code> from 0 to 3600, so 180 and 360 too. It compares the value with neither <code>stalepath-time</code> (1 to 4095) nor <code>restart-time</code> (0 to 4095). 0 sets a flag that disables the deferral.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_vty.c bgp_graceful_restart_select_defer_time and bgp_graceful_restart_stalepath_time and bgp_graceful_restart_restart_time</td>
+<td>verified: read at commit f8c0b08dcb the three command definitions, whose bodies store the value with no comparison. What the flag of 0 does was not followed. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td><code>bgpd -K</code> in FRR 10.7.1 does not depend on how zebra was started. The option sets one flag inside bgpd, and that flag drives the Restart State bit, the Forwarding State bit and the hold on UPDATEs. No answer of zebra is awaited. A zebra without <code>-K</code> only sweeps the old kernel routes at its own start instead of waiting for bgpd.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 lib/libfrr.c (the <code>K</code> option), https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_main.c main, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_open.c bgp_peer_send_gr_capability, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_zebra.c bgp_zebra_update, https://github.com/FRRouting/frr frr-10.7.1 zebra/main.c, https://github.com/FRRouting/frr frr-10.7.1 tools/frrcommon.sh.in</td>
+<td>verified: read at commit f8c0b08dcb the option, the flag and its readers, and that <code>bgpd_options</code> is appended to the command line of bgpd. The time argument of <code>-K</code> is optional. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>In FRR 10.7.1 a hard <code>clear bgp &lt;x&gt;</code> of a session in OpenSent, OpenConfirm or Established writes Cease/Administrative Reset (6/4) to the socket at once, once per active address family of the neighbor. <code>clear bgp ipv4 unicast &lt;x&gt;</code> writes one. A <code>neighbor &lt;x&gt; shutdown</code> right after it adds no NOTIFICATION while the neighbor is in Clearing or Idle. The next dial is due about 2 seconds after the clear. If a new session is already in OpenSent or later, the shutdown writes Cease/Administrative Shutdown (6/2) on that new connection. When both sides sent the N bit of RFC 8538, each is a Hard Reset (6/9) with 6/4 or 6/2 inside; FRR sends the N bit by default.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_vty.c bgp_peer_clear and clear_ip_bgp_all, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgpd.c peer_clear and peer_flag_modify_action, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_packet.c bgp_write_notify and bgp_notify_send_hard_reset, https://github.com/FRRouting/frr frr-10.7.1 lib/event.c event_fetch_inner_loop</td>
+<td>verified: read at commit f8c0b08dcb. That the state has left Established before the second command is read is inferred: the stop event is queued, and queued events run before new input. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>FRR 10.7.1 sends an eBGP neighbor the best path that it learned from that same neighbor. It does not when the neighbor has <code>solo</code> or <code>sender-as-path-loop-detection</code> (both off by default), when an outbound policy or a received prefix ORF denies the route, when the route carries a community that forbids it (NO_ADVERTISE, NO_EXPORT), or when <code>bgp ebgp-requires-policy</code> is on and there is no outbound policy.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_route.c subgroup_announce_check, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_updgrp.c peer_lonesoul_or_not</td>
+<td>verified: read at commit f8c0b08dcb. The only test of the sender against the receiver needs the <code>solo</code> flag, and the AS_PATH test needs its own flag. The community names are from the comment at the call, not from bgp_community_filter. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>BIRD 3.4.1 accepts <code>long lived graceful restart on;</code> and <code>long lived stale time &lt;0 to 16777215&gt;;</code> in a BGP protocol, and both also inside a channel. <code>on</code> makes the LLGR capability (71) list each channel, with the stale time (3600 by default) and the Forwarding State bit only while it recovers from a start with <code>-R</code>. Without the statement the mode is <code>aware</code>: the capability is sent and lists no family. <code>graceful restart off</code> together with long-lived <code>on</code> is a configuration error.</td>
+<td>https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/config.Y bgp_proto and the channel options, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_postconfig, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/packets.c bgp_prepare_capabilities and the capability writer</td>
+<td>verified: read at commit 55eefb619e the grammar, the defaults and the octets written. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>After an error, BIRD 3.4.1 restarts the BGP protocol, waits the error delay and then <code>connect delay time</code> (5 seconds by default, at least 1) before it dials. Errors are: a NOTIFICATION sent or received with a code other than 6, and a send hold timeout. The delay starts at the first number of <code>error wait time</code> (60) and doubles up to the second (300), so <code>1, 5</code> gives 1, 2, 4, 5. During it BIRD also closes incoming connections with no BGP message. An error 300 seconds or more after the last one (<code>error forget time</code>) starts at the first number again.</td>
+<td>https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_update_startup_delay and bgp_initiate and bgp_startup and bgp_active and bgp_error and bgp_incoming_connection_single, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/packets.c bgp_rx_notification, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/config.Y</td>
+<td>verified: read at commit 55eefb619e. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>A Cease (code 6), a closed connection or a refused dial adds no error delay in BIRD 3.4.1: it dials again after <code>connect delay time</code>. <code>connect retry time</code> counts only for a dial that gets no answer. A delay left by an earlier error is not cleared by a session that came up, so it counts again at a later restart of the protocol; a <code>disable</code> or <code>restart</code> from the CLI clears it.</td>
+<td>https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/packets.c bgp_rx_notification, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_sock_err and bgp_connect_timeout and bgp_decision and bgp_initiate and the shutdown hook</td>
+<td>verified: read at commit 55eefb619e every assignment of the delay. That it survives a session is inferred from the absence of a reset. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>BIRD 3.4.1 prints the protocol name in the brackets of <code>show route</code>, for static routes too, so a protocol named <code>own</code> gives <code>[own &lt;time&gt;]</code>. Two paths of one network, the best first: <code>10.90.1.0/24         blackhole [own 12:00:00.123] * (200)</code>, then 21 spaces and <code>unicast [ze_peer 12:00:01.456] (100) [AS65001i]</code>, then a line of a tab and <code>via 172.30.0.2 on eth0</code>. Only the first line of a network has the prefix, padded to 20 columns, and <code>*</code> marks only the best path. <code>from &lt;address&gt;</code> follows the time when the sender is not the next hop.</td>
+<td>https://gitlab.nic.cz/labs/bird v3.4.1 nest/rt-show.c rt_show_rte and rt_show_net, https://gitlab.nic.cz/labs/bird v3.4.1 proto/static/static.c static_get_route_info, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/attrs.c bgp_get_route_info, https://gitlab.nic.cz/labs/bird v3.4.1 nest/rt-attr.c ea_show_nexthop_list, https://gitlab.nic.cz/labs/bird v3.4.1 lib/timer.h</td>
+<td>verified: read the format strings at commit 55eefb619e. The sample lines are composed from them, not captured. After 20 hours the time becomes a date. A <code>!</code> stands for <code>*</code> when the kernel refused the route. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td><code>show route all</code> in BIRD 3.4.1 prints the same first line for each path, prefix on the first one only, and then one indented line per attribute, <code>&lt;tab&gt;&lt;name&gt;: &lt;value&gt;</code>. The next hop stays <code>&lt;tab&gt;via ...</code>.</td>
+<td>https://gitlab.nic.cz/labs/bird v3.4.1 nest/rt-show.c rt_show_rte, https://gitlab.nic.cz/labs/bird v3.4.1 nest/rt-attr.c ea_show and ea_show_list</td>
+<td>verified: read at commit 55eefb619e. Community lists have their own printers, not read. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>In an OPEN sent within 120 seconds of its start, FRR 10.7.1 in restart mode sets the Restart State bit with and without <code>-K</code>. It sets the Forwarding State bit with <code>-K</code> alone, unless <code>bgp graceful-restart preserve-fw-state</code> is configured, which sets it without <code>-K</code> too. With <code>-K</code> both bits stay past the 120 seconds until the restart is complete, so up to a longer <code>select-defer-time</code>. In helper mode the capability lists no family, so there is no Forwarding State bit to read.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_open.c bgp_peer_send_gr_capability, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgpd.h bgp_gr_is_forwarding_preserved and bgp_in_graceful_restart and bgp_update_gr_completion, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgpd.c bgp_create</td>
+<td>verified: read at commit f8c0b08dcb the two conditions and every place that sets their flags. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>BIRD 3.4.1 with <code>graceful restart on</code> lists its channels in code 64 with both bits clear after a start without <code>-R</code>. After a start with <code>-R</code> it sets both bits in every OPEN it sends until the recovery ends. The recovery ends when no channel is awaited any more, or after <code>graceful restart wait</code>. A protocol that stops because of an error leaves the recovery, and its next OPEN has both bits clear.</td>
+<td>https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/packets.c bgp_prepare_capabilities, https://gitlab.nic.cz/labs/bird v3.4.1 nest/proto.c graceful_restart_recovery and graceful_restart_init and graceful_recovery_done and proto_do_stop, https://gitlab.nic.cz/labs/bird v3.4.1 sysdep/unix/main.c</td>
+<td>verified: read at commit 55eefb619e where <code>gr_recovery</code> is set, read and cleared. That the later OPEN is clear is inferred from proto_do_stop clearing the mark. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>BIRD 3.4.1 has no command <code>reload in &lt;proto&gt;</code> and answers it with <code>No such command</code>. It has <code>reload bgp in &lt;proto&gt;</code> and <code>reload filters in &lt;proto&gt;</code>.</td>
+<td>https://gitlab.nic.cz/labs/bird v3.4.1 nest/config.Y (the RELOAD commands), https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/config.Y (the RELOAD commands), https://gitlab.nic.cz/labs/bird v3.4.1 client/commands.c cmd_expand</td>
+<td>verified: read at commit 55eefb619e. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td><code>reload bgp in &lt;proto&gt;</code> in BIRD 3.4.1 sends a normal ROUTE-REFRESH for each channel when the neighbor announced capability 2. Capability 70, the import table and graceful restart make no difference, and it sends the request before the End-of-RIB of the neighbor too. Without capability 2 it prints <code>not reloading, route refresh unavailable</code>, and <code>not reloading, not up</code> when the protocol is not up. <code>reload filters in &lt;proto&gt;</code> sends the same request only without an import table; with one it filters the stored routes again.</td>
+<td>https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_reload_in and bgp_reload_routes and bgp_conn_enter_established_state, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/packets.c bgp_create_route_refresh, https://gitlab.nic.cz/labs/bird v3.4.1 nest/proto.c proto_cmd_reload and channel_reload</td>
+<td>verified: read at commit 55eefb619e. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>BIRD 3.4.1 ignores a BoRR that arrives before the End-of-RIB of a neighbor that sent code 64. It logs <code>BEGIN-OF-RR received before END-OF-RIB, ignoring</code>, and ignores the EoRR too. FRR 10.7.1 ignores such a BoRR as well; <code>docs/architecture/update-building.md</code> has the Facts row on what FRR does with a BoRR and an EoRR.</td>
+<td>https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_refresh_begin and bgp_refresh_end, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_packet.c bgp_route_refresh_receive</td>
+<td>verified: read at commits f8c0b08dcb and 55eefb619e. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td><code>clear bgp ipv4 unicast &lt;x&gt; soft in</code> in FRR 10.7.1 sends the request to an Established neighbor with capability 2, and tests neither graceful restart nor End-of-RIB. With <code>soft-reconfiguration inbound</code> it sends nothing.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgpd.c peer_clear_soft, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_packet.c bgp_route_refresh_send</td>
+<td>verified: read at commit f8c0b08dcb. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>When code 64 lists a family with a Restart Time of 0 and code 71 has a stale time for it, FRR 10.7.1 and BIRD 3.4.1 mark the routes LLGR_STALE at once at the loss of the session, and keep them. FRR keeps them for the smaller of the received stale time and its own <code>bgp long-lived-graceful-restart stale-time</code>, whose default of 0 removes them at once. BIRD keeps them for the received stale time, within its minimum and maximum. Routes with NO_LLGR go.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_fsm.c bgp_stop and bgp_graceful_restart_timer_expire and bgp_set_llgr_stale, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_open.c bgp_capability_llgr, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_handle_graceful_restart and bgp_graceful_restart_timeout, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/attrs.c bgp_rte_modify_stale</td>
+<td>verified: read at commits f8c0b08dcb and 55eefb619e. That a timer of 0 fires in the next event loop is inferred. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>The kind of loss decides whether a helper keeps routes. FRR 10.7.1 keeps them when the TCP connection closes. After a NOTIFICATION, or when its own hold timer expires, it keeps them only when both sides sent the N bit and it is no Hard Reset. BIRD 3.4.1 keeps them when the TCP connection closes, when its hold timer expires (with long-lived) and when a new connection comes in. A NOTIFICATION from the neighbor, Cease included, makes BIRD drop them.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_fsm.c bgp_fsm_holdtime_expire, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_packet.c bgp_notify_receive, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_sock_err and bgp_hold_timeout and bgp_incoming_connection_single, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/packets.c bgp_rx_notification</td>
+<td>verified: read at commits f8c0b08dcb and 55eefb619e. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>When the neighbor is back with the family in code 64 and its Forwarding State bit set, FRR 10.7.1 and BIRD 3.4.1 keep the stale routes until End-of-RIB. The <code>stalepath-time</code> of FRR, 360 seconds from the loss, still ends them when the session came back within it. The long-lived stale timer of BIRD goes on after the return, and removes them when it expires.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_fsm.c bgp_peer_process_gr_cap_clear_stale and bgp_graceful_stale_timer_expire, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_long_lived_stale_timeout and bgp_graceful_restart_done</td>
+<td>verified: read at commits f8c0b08dcb and 55eefb619e. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>FRR 10.7.1 ignores a family in code 71 that no earlier code 64 of the same OPEN listed. BIRD 3.4.1 does not depend on the order of the two.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_open.c bgp_capability_parse and bgp_capability_llgr, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/packets.c (the capability reader)</td>
+<td>verified: read at commits f8c0b08dcb and 55eefb619e. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>To keep long-lived routes, FRR 10.7.1 needs <code>bgp long-lived-graceful-restart stale-time &lt;1-16777215&gt;</code>, set before the OPEN of the neighbor arrives. Its default helper mode is enough for the rest. BIRD 3.4.1 needs no statement: its long-lived mode is <code>aware</code> by default.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_vty.c bgp_llgr_stalepath_time, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/config.Y, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_postconfig</td>
+<td>verified: read at commits f8c0b08dcb and 55eefb619e. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>When code 64 lists no family (with a Restart Time of 0) and code 71 lists one, FRR 10.7.1 keeps nothing when the session is lost. BIRD 3.4.1 keeps the routes while the neighbor is down, marked LLGR_STALE at once, and drops them when the session is back with the same capabilities.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_fsm.c bgp_stop and bgp_peer_process_gr_cap_clear_stale, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_open.c bgp_capability_llgr, https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_route.c bgp_clear_route_node, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_handle_graceful_restart and bgp_graceful_restart_timeout and bgp_graceful_restart_done, https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/attrs.c bgp_rte_modify_stale</td>
+<td>verified: read at commits f8c0b08dcb and 55eefb619e. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>In <code>show bgp neighbor &lt;x&gt; json</code> of FRR 10.7.1, a family that is configured and that the received code 64 does not list is under <code>gracefulRestartInfo</code> with <code>fBit</code> false, as one with a clear Forwarding State bit is. <code>neighborCapabilities.addressFamiliesByPeer</code> tells the two apart: it lists only the families of code 64, each with <code>preserved</code> when the bit was set, or is the string <code>none</code>.</td>
+<td>https://github.com/FRRouting/frr frr-10.7.1 bgpd/bgp_vty.c bgp_show_peer_gr_info_afi_safi and bgp_show_peer_gr_capability</td>
+<td>verified: read at commit f8c0b08dcb. Nothing was run</td>
+<td>2026-12-30</td>
+</tr>
+<tr>
+<td>When code 64 lists no family, <code>show protocols all</code> of BIRD 3.4.1 prints only the line <code>Graceful restart</code> for it, with no <code>Restart time:</code>, <code>Restart recovery</code>, <code>AF supported:</code> or <code>AF preserved:</code>. So a Restart State bit that is set does not show either. For a listed family with a clear Forwarding State bit, <code>AF preserved:</code> has nothing behind it. The block <code>Long-lived graceful restart</code> has its own two lines, from code 71.</td>
+<td>https://gitlab.nic.cz/labs/bird v3.4.1 proto/bgp/bgp.c bgp_show_capabilities and bgp_show_afis</td>
+<td>verified: read at commit 55eefb619e. Nothing was run</td>
+<td>2026-12-30</td>
 </tr>
 </tbody>
 </table>
@@ -744,7 +1043,7 @@ receive <code>10.99.0.0/24</code> with transparent AS_PATH <code>65002</code> an
 <tr>
 <td>GoBGP</td>
 <td>4.11.0 with the export-reload source patch</td>
-<td>Checksum-verified release and build-time source diff. <span class="ev-src"><span class="ev-ref"><code>golang:1.25-alpine</code></span><span class="ev-ref"><code>test/interop/Dockerfile.gobgp</code></span></span></td>
+<td>Checksum-verified release and build-time source diff. <span class="ev-src"><span class="ev-ref"><code>golang:1.27-alpine3.24</code></span><span class="ev-ref"><code>test/interop/Dockerfile.gobgp</code></span></span></td>
 <td>gobgp CLI, and <code>gobgp-paths</code> (a gRPC ListPath reader) for the families the CLI cannot name; it prints each attribute through GoBGP's <code>String()</code>, and an Extended Communities attribute also through its <code>MarshalJSON</code>, because <code>String()</code> writes an IPv4-address-specific Route Target and Route Origin alike</td>
 <td>eBGP, route injection and verification</td>
 </tr>
@@ -913,9 +1212,10 @@ logs carry it. A failed checker's dump reads both ("Debugging Failures").</p>
 <p>The Extended Message FRR scenarios use a bounded, single-session relay that
 changes capability 6 in OPEN only. It records Ze's original OPEN separately,
 leaves UPDATE and KEEPALIVE bytes unchanged, caps each direction at 256 frames,
-and joins both socket workers before returning. FRR 10.3.1 gates extension
-bilaterally, so its facing OPEN always advertises capability 6 while Ze's facing
-advertisement varies independently. This isolates Ze's directional behavior
+and joins both socket workers before returning. FRR 10.3.1 gated extension
+bilaterally (not re-observed at 10.7.1, the release the lab runs), so its facing
+OPEN always advertises capability 6 while Ze's facing advertisement varies
+independently. This isolates Ze's directional behavior
 without replacing FRR's UPDATE producer or consumer.</p>
 <p>The producer is <code>frr</code> at host <code>.3</code>; the consumer is a separate <code>frr-sink</code> at
 host <code>.15</code>, both in AS 65002, with distinct native router IDs matching those
@@ -1277,8 +1577,8 @@ image, with <code>NET_ADMIN</code>, <code>SYS_ADMIN</code> and <code>IPC_LOCK</c
 population: the guest has no Docker daemon. The native admission command above
 runs their real container and packet probes rather than substituting guest mocks.</p>
 <p>The compiled peer sends IPv4/unicast MP_REACH with an IPv6 next hop and an
-RFC 9252 L3 Service TLV through a real BGP session. Both the external and
-managed phases configure <code>segment-routing { srv6 { locator local { prefix 2001:db8:96::/64; } } }</code>
+RFC 9252 L3 Service TLV through a real BGP session. Both the container-VPP and
+Ze-started phases configure <code>segment-routing { srv6 { locator local { prefix 2001:db8:96::/64; } } }</code>
 (disjoint from the <code>2001:db8:94::/64</code> link network and <code>2001:db8:95::/64</code>
 remote SID network). Only Ze installs service policies and steering. The probe
 reads VPP's live <code>sr_policies_dump</code> and <code>sr_steering_pol_dump</code> and CLI output.
@@ -1288,11 +1588,11 @@ steering entry a local BSID inside the configured locator prefix
 (<code>locatorPrefix.Contains(bsid)</code>), never equal to the locator network address
 (<code>bsid != locatorPrefix.Addr()</code>), and distinct from the received SID
 (<code>bsid != sid</code>). Two prefixes share a policy. A normal Ze restart against the
-still-running external VPP must retain the confirmed BSID identity without
+still-running VPP must retain the confirmed BSID identity without
 duplicates and resume packet forwarding. Withdrawal of one, replacement of one
 SID, last-user withdrawal, and reinstallation each have state and packet
 assertions.</p>
-<p>The same harness then switches to Ze-managed VPP. A test-only external plugin
+<p>The same harness then switches to the multi-table Ze-started VPP phase. A test-only external plugin
 uses the existing <code>sdk.Plugin.EmitEvent</code> ingress to publish best-change entries
 for the same prefix in the main table (254) and in tenant tables 1001 and 1002.
 This is a separate producer contract from the BGP/sysrib path above, not a claim
@@ -1336,7 +1636,7 @@ assertion records bounded VPP logging, interface, error, IPv6 FIB, and trace
 diagnostics. Packet observations log at most eight frame prefixes per injection;
 these diagnostics do not replace the forwarding assertion or extend its deadline.</p>
 <p>BGP uses a service route only when its next hop and its SID both resolve. In the
-external-VPP phase Ze has a route to each. The next hop is on the network of VPP's
+first phase Ze has a route to each. The next hop is on the network of VPP's
 interface, <code>2001:db8:94::/64</code>: Ze reads the interface address from VPP, and
 <code>connected</code> publishes the network. The SIDs are in <code>2001:db8:95::/64</code>, which the
 configuration reaches through a <code>static</code> route. Ze programs that route into VPP,
@@ -1355,7 +1655,7 @@ source. In the managed phase it also makes VPP tables 7, 1001 and 1002, and puts
 the route to the SIDs in table 7 alone, because no BGP or static route exists
 there. It does so again after VPP restarts. These
 prerequisites are not evidence that Ze added underlay provisioning, SID
-reachability validation, remote decapsulation, or external-VPP reconnect support.</p>
+reachability validation, remote decapsulation, or pre-existing VPP reconnect support.</p>
 <p>Synthetic oracle tests check rejection of wrong policy bindings, BSIDs outside
 the configured locator or at host offset 0, reused Service SIDs, tables, SIDs,
 and packet fields. They are not dataplane evidence. A real proof requires an
@@ -1372,8 +1672,8 @@ skip the host kernel-capabilities probe.</p>
 <p><code>ipv4-fib</code> and <code>mpls-fib</code> take a route from an iBGP peer, plain or with a label,
 and check that it reaches VPP's FIB and leaves it when the session ends. The next
 hop is <code>10.0.0.1</code>, and BGP uses a route only when its next hop resolves. So the
-harness puts <code>10.0.0.254/24</code> on VPP's loopback before Ze starts, which gives Ze a
-connected route to that network, and removes it after Ze stops.</p>
+harness gives the VPP that Ze starts a command file. It creates a loopback with
+<code>10.0.0.254/24</code>, which gives Ze a connected route to that network.</p>
 <p><code>mpls-label-pop</code> is the fourth scenario, after <code>mpls-fib</code>, and proves that an LDP egress pop reaches VPP's
 MPLS table 0 when the engine, not a <code>fib { }</code> block, chooses the label writer
 and that <code>ze show mpls forwarding</code> reads that live table back from VPP.</p>
@@ -1525,8 +1825,8 @@ Ze NAT objects and passes traffic untranslated).</li>
 <p>The <code>ipsec</code> scenario of <code>./le test deployment vpp</code> runs two live GoVPP probes
 against the running VPP container, both passing only the logical WAN interface
 name via <code>ZE_VPP_IPSEC_INTERFACE</code> (never a hand-set <code>sw_if_index</code>) and
-programming every policy with <code>IfIndex: 0</code> (IKE-shaped). Each probe starts an
-external <code>vpp.VPPManager</code>, loads the real <code>"vpp"</code> <code>iface</code> backend
+programming every policy with <code>IfIndex: 0</code> (IKE-shaped). Each probe starts a
+<code>vpp.VPPManager</code>, loads the real <code>"vpp"</code> <code>iface</code> backend
 (<code>internal/plugins/iface/vpp</code>), constructs the shipped <code>vppBackend</code> via
 <code>newVPPBackend</code>, resolves the named interface through live
 <code>iface.ResolveVPPIndex</code> in <code>SetPolicyInterface</code>, and verifies the binding via
@@ -1735,6 +2035,36 @@ VPP's packet generator, and verifies <code>show errors</code>, <code>show trace<
 <td>none: <code>TestVPPRealReadbackProbe</code> runs <code>ListSAs</code> and <code>ListPolicies</code> against live VPP and <code>/run/vpp/stats.sock</code></td>
 <td>verified</td>
 <td><code>ListSAs(1)</code> returns <code>ErrNotSupported</code>. <code>ListSAs(0)</code> matches <code>vppctl</code> counters (SA #1 3/216, SA #2 2/144, foreign 0/0) with no key bytes in JSON. <code>ListPolicies</code> returns Ze's WAN SPD and foreign SPD <code>999</code> (IPv4/IPv6 ranges, port range, PROTECT)</td>
+</tr>
+<tr>
+<td><code>probe-catchall-discard-install</code></td>
+<td>none: <code>TestVPPRealCleartextCatchAllProbe</code> (<code>stage=discard</code>) installs <code>PolicyRoleCatchAll</code> <code>SPActionDiscard</code> at <code>PriorityUnmatched</code> on the bound WAN SPD</td>
+<td>verified</td>
+<td><code>ze-vpp-cleartext: catchall-discard-ok</code> with zero skipped probe tests</td>
+</tr>
+<tr>
+<td><code>probe-catchall-discard</code></td>
+<td>ICMP echo from <code>100.64.51.10</code> to <code>100.64.45.1</code> (unmatched, with <code>PolicyRoleCatchAll</code> <code>DISCARD</code>)</td>
+<td>dropped</td>
+<td><code>IPSec policy discard</code> 1, <code>not matched</code> 0, <code>bypass</code> 0</td>
+</tr>
+<tr>
+<td><code>probe-catchall-bypass-install</code></td>
+<td>none: <code>TestVPPRealCleartextCatchAllProbe</code> (<code>stage=bypass</code>) upserts <code>PolicyRoleCatchAll</code> <code>SPActionBypass</code> over <code>DISCARD</code> at <code>PriorityUnmatched</code> on the bound WAN SPD</td>
+<td>verified</td>
+<td><code>ze-vpp-cleartext: catchall-bypass-ok</code> with zero skipped probe tests</td>
+</tr>
+<tr>
+<td><code>probe-catchall-bypass</code></td>
+<td>identical ICMP echo from <code>100.64.51.10</code> to <code>100.64.45.1</code> (unmatched, after upserting <code>BYPASS</code>)</td>
+<td>forwarded</td>
+<td><code>IPSec policy bypass</code> 1, <code>discard</code> 0, <code>not matched</code> 0</td>
+</tr>
+<tr>
+<td><code>probe-catchall-remove</code></td>
+<td>none: <code>TestVPPRealCleartextCatchAllProbe</code> (<code>stage=remove</code>) removes <code>PolicyRoleCatchAll</code> via <code>RemovePolicyParams</code></td>
+<td>verified</td>
+<td><code>ze-vpp-cleartext: catchall-remove-ok</code> with zero skipped probe tests</td>
 </tr>
 </tbody>
 </table>
@@ -2407,6 +2737,29 @@ deleted, it creates <code>host-veth-new</code> accounting for VPP's LIFO free-in
 strictly asserts <code>new.sw_if_index == oldGoneTapIndex</code> (<code>verifyReusedTAPIndex</code>),
 enables MPLS on <code>new0</code> via Ze, injects a raw <code>0x8847</code> frame on <code>new0</code>'s peer
 veth, and captures the label-swapped <code>0x8847</code> frame on <code>keep0</code>'s peer veth.</p>
+<p>The <code>vpp-iface</code> RSVP-TE transit swap scenario (<code>rsvpte-transit-swap</code>) runs in
+its own VPP and two peer containers (<code>peerA</code> and <code>peerB</code>) connected by moved
+veth pairs (<code>NET_ADMIN</code> only, <code>af_packet_plugin.so</code>, <code>linux_cp_plugin.so</code>, and
+<code>linux_nl_plugin.so</code>), with VPP v26.06 patch <code>0113</code> redirecting outbound IPv4
+<code>ip4-punt</code> frames (including RSVP Router Alert IP options) from LCP host TAPs
+to their paired physical interfaces and <code>up0</code> (<code>10.91.1.1/24</code>) and <code>dn0</code>
+(<code>10.91.2.1/24</code>) configured with <code>mpls { enabled true }</code> on <code>backend vpp</code> and
+<code>rsvp-te { router-id 10.91.1.1; refresh-period 2; interface up0/dn0 }</code>. <code>peerA</code>
+sends a raw IPv4 protocol-46 Router Alert <code>PATH</code> frame (<code>buildRSVPPathFrame</code>)
+toward <code>10.91.9.1/32</code> with strict ERO (<code>10.91.1.1 -&gt; 10.91.2.2 -&gt; 10.91.9.1</code>),
+Ze relays <code>PATH</code> out <code>dn0</code>'s LCP TAP (<code>RSVP_HOP=10.91.2.1</code>) to <code>peerB</code>, and
+<code>peerB</code> replies with a raw <code>RESV</code> frame (<code>buildRSVPResvFrame</code>) advertising
+label <code>5000</code>. Ze allocates transit label <code>L_in</code>, installs <code>L_in:eos</code> and
+<code>L_in:neos</code> swapping to <code>5000</code> via <code>10.91.2.2</code> in VPP MPLS table 0
+(<code>vppMPLSFIBHasSwap</code>) and <code>ze show mpls forwarding</code>, and sends upstream <code>RESV</code>
+carrying <code>L_in</code> to <code>peerA</code>. The scenario then injects raw <code>0x8847</code> frames from
+<code>peerA</code> and decodes captures on <code>peerB</code> (<code>decodeMPLSStack</code>), asserting EOS=1
+uniform-mode TTL decrement (<code>[L_in, TTL=64]</code> -&gt; <code>[5000, TTL=63]</code>), EOS=0
+two-label outer swap (<code>[L_in(64), 9000(32)]</code> -&gt; <code>[5000(63), 9000(32)]</code>), and
+dropping of an unprogrammed label (<code>L_in+1</code>). Finally <code>peerA</code> sends a matching
+Router Alert <code>PathTear</code> (<code>buildRSVPPathTearFrame</code>), <code>peerB</code> captures the relayed
+tear, both VPP MPLS table 0 and <code>ze show mpls forwarding</code> withdraw <code>L_in</code>, and
+a follow-up <code>L_in</code> <code>0x8847</code> frame is dropped.</p>
 <p>The <code>ze-restart</code> scenario stops Ze while VPP keeps running. The first Ze makes a
 dummy, a VLAN on it, a GRE, two IPIP and two VXLAN tunnels, and a WireGuard
 interface. A second Ze starts on the same configuration, then a reload removes
@@ -2494,8 +2847,8 @@ and does not use the profile. <code>bgp-over-tunnel</code> also needs WireGuard,
 and VXLAN in the kernel of the Docker host, and <code>bgp-srv6-change</code> needs
 <code>ip6_tunnel</code>.</p>
 <p>The <code>l2tp</code> and <code>vpp</code> deployment proofs run no suite. Nor does <code>vpp-iface</code>,
-except for its two standalone veth/AF_PACKET scenarios (<code>vlan-qos-reload</code> and
-<code>mpls-tap-reuse</code>) and its eleven BGP scenarios, which run one suite each after
+except for its three standalone veth/AF_PACKET scenarios (<code>vlan-qos-reload</code>,
+<code>mpls-tap-reuse</code>, and <code>rsvpte-transit-swap</code>) and its eleven BGP scenarios, which run one suite each after
 its daemon is built and checked. Neither does <code>TestVPPSRv6ServiceRoute</code> (build tag <code>integration</code>), which
 prepares its daemon through the step <code>vpp-iface</code> uses. Each cross-compiles its own daemon to <code>tmp/evidence/bin/ze-linux-&lt;arch&gt;</code>, and
 <code>buildCheckedDaemon</code> runs the same check with that binary right after the build,
@@ -3254,7 +3607,7 @@ the call is an error that always fires and every line under it is unreachable.</
 <tr>
 <td><code>speaker-args</code> (and optional <code>speaker2-args</code>)</td>
 <td><code>le test interop-bgp speaker</code> (172.30.0.10; second at 172.30.0.11)</td>
-<td>Dial Ze with an independent strict peer. The compiled speaker negotiates the requested families and ADD-PATH mode, frames BGP itself, applies the named native oracle, and writes a structured verdict to container logs. It catches wire output that Ze's own lenient decoder could accept.</td>
+<td>Dial Ze with an independent strict peer. The compiled speaker negotiates the requested families and ADD-PATH mode, frames BGP itself, applies the named native oracle, and writes a structured verdict to container logs. It catches wire output that Ze's own lenient decoder could accept. A scenario whose preparation calls <code>addThirdSpeaker</code> also takes <code>speaker3-args</code> (172.30.0.15).</td>
 </tr>
 <tr>
 <td><code>vrps.json</code></td>
@@ -5067,6 +5420,50 @@ traffic, not both roles' rekey exchanges.
 Cleanup is part of the verdict: a scenario or image cleanup failure makes the
 VPN proof fail even when traffic passed. The report keeps the original Docker
 cleanup error beside that failure, rather than reporting traffic as a clean pass.</p>
+<h3 id="extended-sequence-numbers-esn-against-strongswan">Extended Sequence Numbers (ESN) against strongSwan</h3>
+<p>Five strongSwan 6.1.0 scenarios cover Transform Type 5 (ESN) negotiation and
+dataplane enforcement.</p>
+<table>
+<thead>
+<tr>
+<th>Scenario</th>
+<th>Role and config</th>
+<th>What it proves</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>esn-extended-only-refused</code></td>
+<td>Ze default (<code>esn</code> omitted/<code>disabled</code>) against strongSwan <code>esn</code> only</td>
+<td>Default Ze refuses ESN-only peers (RFC 7296 Section 2.7).</td>
+</tr>
+<tr>
+<td><code>esn-both-offered</code></td>
+<td>strongSwan offers <code>esn-noesn</code> against Ze default (<code>disabled</code>)</td>
+<td>Default Ze selects No-ESN when the peer offers both.</td>
+</tr>
+<tr>
+<td><code>esn-required-strongswan</code></td>
+<td>Ze starts with <code>esn required</code> against strongSwan <code>aes256gcm16-esn</code></td>
+<td>Negotiates ESN (<code>1</code>), installs bidirectional XFRM <code>flag esn</code>, and passes encrypted traffic.</td>
+</tr>
+<tr>
+<td><code>esn-optional-fallback</code></td>
+<td>Ze starts with <code>esn optional</code> (<code>[0, 1]</code>) against strongSwan <code>aes256gcm16-noesn</code></td>
+<td>Negotiates No-ESN (<code>0</code>), omits XFRM <code>flag esn</code>, and passes encrypted traffic.</td>
+</tr>
+<tr>
+<td><code>esn-optional-prefer-strongswan</code></td>
+<td>strongSwan starts with <code>aes256gcm16-esn-noesn</code> against Ze responder <code>esn optional</code></td>
+<td>Ze prefers ESN (<code>1</code>), installs bidirectional XFRM <code>flag esn</code>, and passes encrypted traffic.</td>
+</tr>
+</tbody>
+</table>
+<p>The three new checkers in <code>internal/le/interoplab/ipsec/esn.go</code> verify
+bidirectional <code>ip xfrm state</code> <code>flag esn</code> state on both peers and the strongSwan
+<code>swanctl --list-sas</code> <code>ESN</code> token. They also verify bidirectional encrypted ESP
+traffic and live <code>show vpn ipsec</code> and <code>show vpn ipsec dataplane sa</code> <code>esn</code>
+readback.</p>
 <h3 id="l2tp-and-pppoe-lifecycle-fault-scenarios">L2TP and PPPoE lifecycle fault scenarios</h3>
 <p><code>l2tp-unknown-mandatory-avp-xl2tpd</code> relays xl2tpd's exchange without
 originating messages. An unknown optional AVP on SCCCN must permit PPP traffic.
@@ -6273,6 +6670,481 @@ announced the second route.</p>
 clock. A capture that lost a packet proves nothing and fails the phase. The slow
 phase also fails when Ze gives up on its query, which it does after 10 seconds.
 The scratch directory of the session keeps the three captures and <code>proof.json</code>.</p>
+<h3 id="the-end-of-rib-of-a-restarted-ze-against-frr-and-bird">The End-of-RIB of a restarted Ze against FRR and BIRD</h3>
+<p><code>bgp-gr-restart-marker-order-frr</code> and <code>bgp-gr-restart-marker-order-bird</code> restart Ze
+beside a neighbor that keeps its routes (RFC 4724 Section 4). They check that the
+End-of-RIB of Ze follows its last route. Both passed on 2026-12-30 on Linux (amd64).</p>
+<table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Who</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Source, AS 65004</td>
+<td>A speaker at .10</td>
+<td>Gives Ze 3,000 prefixes and an End-of-RIB, in each session</td>
+</tr>
+<tr>
+<td>Ze, AS 65001</td>
+<td>The daemon under test</td>
+<td><code>fib { kernel { } }</code>, graceful restart on both peers, no <code>update-delay</code></td>
+</tr>
+<tr>
+<td>Helper, AS 65002</td>
+<td>FRR at .3 or BIRD at .4, in its default helper mode</td>
+<td>Starts with its session to Ze disabled</td>
+</tr>
+<tr>
+<td>Sink, AS 65006</td>
+<td>A speaker at .11, connected to the helper alone</td>
+<td>Records every announcement and withdrawal in the order of the wire</td>
+</tr>
+</tbody>
+</table>
+<p>The checker lets the helper connect only when Ze and its kernel hold the whole table.
+So Ze owes every route when the session comes up, in both sessions.</p>
+<table>
+<thead>
+<tr>
+<th>Claim</th>
+<th>Where it is read</th>
+<th>What makes it red</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The helper has all routes when the End-of-RIB arrives</td>
+<td>The TCP stream from Ze to the helper: each prefix, then one marker, then only the prefix that the source adds later</td>
+<td>A marker in front of a route, a second marker, or none</td>
+</tr>
+<tr>
+<td>Ze restarted as planned</td>
+<td>The exit status 75 of the process</td>
+<td>A crash, a kill or a stop</td>
+</tr>
+<tr>
+<td>The routes stayed in the kernel</td>
+<td><code>ip route show</code> for the routes of Ze, while Ze is down</td>
+<td>One route is missing</td>
+</tr>
+<tr>
+<td>Ze says so</td>
+<td>The Restart State and the Forwarding State bit of its OPEN: clear at the first start, set after the restart</td>
+<td>Either bit differs</td>
+</tr>
+<tr>
+<td>The helper retained the routes as stale</td>
+<td>Its own answers while its session with Ze is not Established. It lists every route. FRR marks each path <code>stale</code>. BIRD has no mark for a route, and says <code>Neighbor graceful restart active</code> for the protocol</td>
+<td>A route is missing or, in FRR, not marked. BIRD does not say it</td>
+</tr>
+<tr>
+<td>Only the End-of-RIB removed the dropped prefix</td>
+<td>The helper withdraws it at the sink, and the stream from Ze has no withdrawal</td>
+<td>The prefix stays, or Ze withdraws it itself</td>
+</tr>
+<tr>
+<td>Nothing else was lost</td>
+<td>The record of the sink over the whole run</td>
+<td>A withdrawal of any other prefix, also one that is announced again at once</td>
+</tr>
+<tr>
+<td>The routes came through Ze</td>
+<td>The AS_PATH of each route at the sink, <code>65002 65001 65004</code></td>
+<td>Another path</td>
+</tr>
+</tbody>
+</table>
+<p>Three details carry the proof:</p>
+<ul>
+<li><strong>The container outlives Ze.</strong> The kernel routes end with the network namespace of the
+container. So a small supervisor in the container starts Ze again, and the checker says
+when. <code>ni-bgp-frr</code> restarts the container instead, and does not look at the Forwarding
+State bit.</li>
+<li><strong>The source drops its prefix while it has no session.</strong> Ze then never held a route for
+it after the restart, and has nothing to withdraw.</li>
+<li><strong>A fence ends the run.</strong> When the sink has read the withdrawal, the source announces
+10.80.0.0/24. A record that holds it is later than what the End-of-RIB made the helper
+send.</li>
+</ul>
+<p>The Forwarding State bit is set from the configuration and the window of the planned
+restart (<code>preservesForwardingState</code>, <code>applyRestartStart</code>). It would also be set when the
+routes were gone, so the scenario reads the kernel itself.
+Without the bit (<code>SetFBit</code> taken out of <code>peer_gr_flags.go</code>) FRR drops the retained routes
+when the session is up again, and withdraws a prefix at the sink that the source still
+announces.</p>
+<p>The order is a race in a Ze that does not wait: the marker can still come last by chance.
+In practice it does not. With the wait for the first routes taken out of
+<code>peer_initial_sync.go</code>, three of three runs were red against each helper, at the first
+session: the marker came before all 3,000 prefixes. The functional test
+<code>end-of-rib-follows-table</code> makes the same defect certain, with a neighbor that stops
+reading. The scratch directory of the session keeps both captures.</p>
+<!-- test: internal/le/interoplab/bgp/check_gr_marker_order_test.go TestGRMarkerOrderWire, TestGRMarkerSinkRecord, TestGRMarkerDaemonAnswers -->
+<h3 id="ze-as-the-helper-of-frr-and-bird">Ze as the helper of FRR and BIRD</h3>
+<p><code>bgp-gr-helper-timers-frr</code> and <code>bgp-gr-helper-timers-bird</code> kill a neighbor of Ze twice
+and measure how long Ze keeps its routes (RFC 4724 Section 4.2, RFC 9494 Section 4.2).
+Both passed on 2026-12-30 on Linux. With Ze broken on purpose they failed the same day: the
+FRR one without the limit of <code>max-stale-time</code>, and the BIRD one when a retained route was not
+sent under its lease. On 2026-12-31 the BIRD one also failed when Ze ended <code>end-of-rib-wait</code>
+after 5 seconds: at assertion 9 the silent neighbor had lost 10.88.1.0/24.</p>
+<table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Who</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Restarting neighbor, AS 65002</td>
+<td>FRR at .3 or BIRD at .4</td>
+<td>Announces three prefixes. Its second start is a graceful restart (<code>bgpd -K</code>, <code>bird -R</code>) with another configuration</td>
+</tr>
+<tr>
+<td>Second source, AS 65004</td>
+<td>A speaker at .10</td>
+<td>Offers 10.88.3.0/24 too, with a shorter path, and withdraws it when the checker asks</td>
+</tr>
+<tr>
+<td>Client of <code>bgp-rs</code>, AS 65006</td>
+<td>A speaker at .11</td>
+<td>Records what Ze sends it</td>
+</tr>
+<tr>
+<td>Client of <code>bgp-rr</code>, in the AS of Ze</td>
+<td>A speaker at .15 (<code>speaker3-args</code>)</td>
+<td>The same</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Claim</th>
+<th>Where it is read</th>
+<th>What makes it red</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>While the neighbor is down, the second source withdraws the shared prefix, and both clients keep it through the retained route</td>
+<td>The records of both clients: the path of the neighbor again, and no withdrawal</td>
+<td>A withdrawal, also one that is repaired at once</td>
+</tr>
+<tr>
+<td>A neighbor that is back in time and silent keeps its stale routes past its Restart Time</td>
+<td><code>show rib bgp | received</code> 130 seconds after the loss, with the session up and no second End-of-RIB</td>
+<td>A route is gone</td>
+</tr>
+<tr>
+<td>The End-of-RIB removes the route that was not sent again, and no other one</td>
+<td>The received routes of Ze, and both records up to a fence</td>
+<td>The dropped prefix stays, or another one is withdrawn</td>
+</tr>
+<tr>
+<td>The long-lived routes go at <code>max-stale-time</code> (20 seconds) and not at the 3,600 that the neighbor announced</td>
+<td>The time from the loss to the first answer without them, and the log line of <code>bgp-gr</code> at each loss</td>
+<td>They go before 30 seconds, stay past 75, or a loss has no line that names both times</td>
+</tr>
+</tbody>
+</table>
+<p>Both daemons are made to wait by a neighbor at 172.30.0.99 that does not exist. The wait
+is 180 seconds, longer than the Restart Time of 120. The second configuration announces a
+Restart Time of 10 seconds, which counts at the second loss. A daemon that does not wait
+sends its End-of-RIB too early, and the checker says that nothing is proven.</p>
+<!-- test: internal/le/interoplab/bgp/check_gr_helper_timers_test.go TestGRHelperClientRecord, TestGRHelperSessionRows, TestGRHelperLimit, TestGRHelperLoweredLog -->
+<h3 id="what-ze-does-after-its-own-restart-beside-frr-and-bird">What Ze does after its own restart, beside FRR and BIRD</h3>
+<p>Five scenarios restart Ze with no <code>update-delay</code> written (RFC 4724 Sections 3 and 4.1).
+All five passed on 2026-12-30 on Linux. They use the supervisor, the captures and the source
+of the marker scenarios above. <code>bgp-gr-default-deferral</code> failed as wanted on 2026-12-31, with
+a Ze that does not wait by default: at assertion 5 Ze had sent FRR an UPDATE while BIRD was
+still held down. The first line of that failure says that the wait for the End-of-RIB of FRR
+timed out. The marker had arrived, and <code>last verdict</code> in the same message names the cause. The
+inventory below has the state of the other four.</p>
+<table>
+<thead>
+<tr>
+<th>Scenario</th>
+<th>How Ze ends</th>
+<th>What the neighbor does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>bgp-gr-restart-state-planned-frr</code>, <code>-bird</code></td>
+<td><code>request restart</code>, with a Restart Time of zero</td>
+<td>Restarts at the same time, FRR with <code>-K</code> and BIRD with <code>-R</code></td>
+</tr>
+<tr>
+<td><code>bgp-gr-restart-state-crash-frr</code>, <code>-bird</code></td>
+<td>SIGKILL, and in the next run SIGTERM</td>
+<td>Keeps the routes of the killed Ze</td>
+</tr>
+<tr>
+<td><code>bgp-gr-default-deferral</code></td>
+<td><code>request restart</code></td>
+<td>FRR and BIRD are both neighbors, and BIRD connects last</td>
+</tr>
+</tbody>
+</table>
+<p>In the first four the checker freezes the source while Ze starts. Ze then waits for the
+End-of-RIB of the source and sends nothing. So what the neighbor does in that time is an
+answer to the OPEN of Ze alone.</p>
+<table>
+<thead>
+<tr>
+<th>Claim</th>
+<th>Where it is read</th>
+<th>What makes it red</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ze says that it restarted, and that it kept no forwarding state</td>
+<td>Its OPEN, and what the neighbor printed of it. FRR: <code>rBit</code> and <code>fBit</code>. BIRD: <code>Restart recovery</code> and <code>AF preserved:</code></td>
+<td>Either bit differs, on the wire or at the neighbor</td>
+</tr>
+<tr>
+<td>The neighbor does not wait for Ze</td>
+<td>Its routes and its End-of-RIB arrive within 60 seconds of its OPEN, before any UPDATE of Ze</td>
+<td>It waits. BIRD in recovery does so when the Restart State bit is clear. In the planned restart, an OPEN of the neighbor without both bits is red too: it was then not started as a restarting router</td>
+</tr>
+<tr>
+<td>After a crash, the neighbor drops the routes it kept</td>
+<td>Its table holds none of them, while <code>show bgp update-delay</code> says that Ze still holds back</td>
+<td>It keeps them until the End-of-RIB, as with a set Forwarding State bit</td>
+</tr>
+<tr>
+<td>Both sides converge</td>
+<td>The table of the neighbor, and the number of routes Ze selected, once the source runs again</td>
+<td>A route is missing on either side</td>
+</tr>
+<tr>
+<td>The neighbors end the wait of Ze, in all five scenarios</td>
+<td><code>show bgp update-delay</code> after the neighbor got the routes: not holding, released, reason <code>converged</code></td>
+<td>Another reason, such as <code>max-delay</code>: the default bound ended the wait</td>
+</tr>
+<tr>
+<td>A restarted Ze waits by default</td>
+<td><code>show bgp update-delay</code>: holding, 120 seconds, the default</td>
+<td>No hold, or another bound</td>
+</tr>
+<tr>
+<td>No neighbor gets an UPDATE before both sent their End-of-RIB</td>
+<td>One capture of both sessions, on one clock</td>
+<td>A route or an End-of-RIB of Ze that comes earlier</td>
+</tr>
+<tr>
+<td>Each neighbor gets only the final choice of Ze</td>
+<td>Every announcement of Ze to it, with its AS_PATH, and its table</td>
+<td>A route that lost, also for a moment</td>
+</tr>
+</tbody>
+</table>
+<p>BIRD connects last in <code>bgp-gr-default-deferral</code> because FRR sets the Restart State bit for
+120 seconds after any start. Ze does not wait for a neighbor that says it restarted.</p>
+<p>The FRR variant of the planned restart needs an FRR that stops waiting for a neighbor whose
+OPEN has the Restart State bit. The Facts say that it does once the session is up, and the
+run of 2026-12-30 agrees. An FRR that waits all the same is red: the checker finds no
+End-of-RIB of FRR in time.</p>
+<!-- test: internal/le/interoplab/bgp/check_gr_restart_state_test.go TestGRRestartStateWire, TestGRRestartStateRead, TestGRRestartStateTables, TestGRRestartStateHold, TestGRRestartStateReleased, TestGRDefaultDeferralWire, TestGRDefaultDeferralTables -->
+<h3 id="what-a-helper-keeps-of-a-restarted-ze-by-its-forwarding-state-bits">What a helper keeps of a restarted Ze, by its Forwarding State bits</h3>
+<p><code>bgp-gr-restart-bits-frr</code> and <code>bgp-gr-restart-bits-bird</code> restart Ze six times beside one
+helper (RFC 4724 Section 4.2, RFC 9494 Section 4.2). Both passed on 2026-12-30 on Linux. They
+use the supervisor, the captures and the frozen source of the scenarios above.</p>
+<p>With Ze broken on purpose they failed the same day, each time at the assertion that the break
+is for. All but one of the breaks ran against one helper only:</p>
+<table>
+<thead>
+<tr>
+<th>What was broken in Ze</th>
+<th>Helper</th>
+<th>Assertion</th>
+<th>What the checker found</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>forwarding-state-always</code> sets no bit</td>
+<td>FRR</td>
+<td>2</td>
+<td>FRR read the bit as clear</td>
+</tr>
+<tr>
+<td>Ze does not hold back after its restart</td>
+<td>BIRD</td>
+<td>9</td>
+<td>The first UPDATE of Ze came before the End-of-RIB of BIRD</td>
+</tr>
+<tr>
+<td>The End-of-RIB does not wait for the first routes</td>
+<td>FRR</td>
+<td>12</td>
+<td>All 3,000 prefixes were missing before the End-of-RIB</td>
+</tr>
+<tr>
+<td>An early refresh is not answered after the End-of-RIB</td>
+<td>BIRD</td>
+<td>28</td>
+<td>No BoRR after the End-of-RIB</td>
+</tr>
+<tr>
+<td>The bit is not set in code 71</td>
+<td>FRR</td>
+<td>39</td>
+<td>IPv4 unicast had a clear bit in code 71</td>
+</tr>
+<tr>
+<td>The bit does not depend on the family</td>
+<td>BIRD</td>
+<td>39</td>
+<td>FlowSpec and EVPN had the bit too</td>
+</tr>
+<tr>
+<td>Code 64 lists the families of <code>long-lived</code> alone</td>
+<td>FRR</td>
+<td>45</td>
+<td>The wait of Ze had ended at <code>max-delay</code> before the routes were gone</td>
+</tr>
+<tr>
+<td>The bit is lost in the OPEN after a restart</td>
+<td>FRR and BIRD</td>
+<td>10</td>
+<td>The helper had dropped all 3,000 prefixes</td>
+</tr>
+<tr>
+<td>The bit is set for IPv4 unicast without <code>forwarding-state-always</code></td>
+<td>BIRD</td>
+<td>26</td>
+<td>The wait of Ze had ended at <code>max-delay</code> before the routes were gone</td>
+</tr>
+<tr>
+<td>The bit is clear although the kernel kept the routes</td>
+<td>FRR</td>
+<td>37</td>
+<td>FRR had dropped all 3,000 prefixes</td>
+</tr>
+</tbody>
+</table>
+<p>For the last three the checker was changed too: it did not read the bits at the helper, so
+that the table of the helper alone had to show the fault.</p>
+<p>Ze has two configurations. With <code>ze.conf</code> it runs no FIB writer. With <code>ze-kernel.conf</code> it
+runs <code>fib { kernel { } }</code>, and lists FlowSpec and EVPN beside IPv4 unicast.</p>
+<table>
+<thead>
+<tr>
+<th>Start</th>
+<th>How the run before ended</th>
+<th>The configuration</th>
+<th>What the helper does while Ze holds back</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>The first start</td>
+<td><code>ze.conf</code>: <code>forwarding-state-always [ ipv4/unicast ]</code>, a Restart Time of 300 seconds</td>
+<td>It gets the routes</td>
+</tr>
+<tr>
+<td>2</td>
+<td>SIGKILL</td>
+<td>The same</td>
+<td>Keeps every route</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>request restart</code></td>
+<td>The same</td>
+<td>Keeps every route</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>request restart</code></td>
+<td>Without the <code>forwarding-state-always</code> line</td>
+<td>Drops every route, and asks for a refresh</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>request restart</code></td>
+<td><code>ze-kernel.conf</code>: <code>short-lived { restart-time 0; }</code> beside <code>long-lived</code></td>
+<td>Not read, and the OPEN of Ze is not judged either. This start fills the kernel, so that the next stop can record its routes</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>request restart</code>, and the source drops one prefix</td>
+<td>The same</td>
+<td>Keeps every route, the dropped one too</td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>request restart</code></td>
+<td>Without the <code>short-lived</code> line of the helper</td>
+<td>Drops every route</td>
+</tr>
+</tbody>
+</table>
+<p>In starts 2, 3, 4, 6 and 7 the checker reads the table of the helper after the End-of-RIB
+of the helper came, and before Ze sent any UPDATE. The helper has then acted on the OPEN of
+Ze, and on nothing else.</p>
+<table>
+<thead>
+<tr>
+<th>Claim</th>
+<th>Where it is read</th>
+<th>What makes it red</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ze sets the bit of each family as its configuration says, and for IPv4 unicast after a planned restart with every route still in the kernel. A family listed in both codes 64 and 71 has the same bit in both</td>
+<td>Its OPEN, at every start but 5: the Restart State bit, the Restart Time, the families and their bits. At starts 1 to 4 and 6 the helper also prints the bits of IPv4 unicast</td>
+<td>A bit, a family or the Restart Time differs</td>
+</tr>
+<tr>
+<td>No FIB writer runs with <code>ze.conf</code></td>
+<td><code>ip route show</code> for the routes of Ze, at the first start. Starts 2 to 4 have the same <code>fib</code> configuration. The same listing holds the table at start 5</td>
+<td>One route of Ze</td>
+</tr>
+<tr>
+<td>With the bit, the helper keeps the routes until the End-of-RIB</td>
+<td>Its table, read twice, with <code>show bgp update-delay</code> still holding afterwards. Then the stream from Ze: every prefix, one End-of-RIB, no withdrawal</td>
+<td>A route is gone, or Ze sends its End-of-RIB before a route</td>
+</tr>
+<tr>
+<td>In start 6 the End-of-RIB removes the long-lived route that was not sent again</td>
+<td>The dropped prefix is in the table before the End-of-RIB and not after it, and Ze sent no withdrawal</td>
+<td>The prefix goes earlier, stays, or Ze withdraws it</td>
+</tr>
+<tr>
+<td>Without the bit, or with no family in code 64, the helper drops the routes at the return</td>
+<td>Its table holds none of them while Ze holds back</td>
+<td>It keeps one</td>
+</tr>
+<tr>
+<td>A refresh that the helper asks for before the End-of-RIB is answered after it (RFC 7313 Section 4)</td>
+<td>The capture of start 4: the request, then from Ze the table, the End-of-RIB, BoRR, the table and one EoRR. A second BoRR before the first route is right: <code>bgp-rib</code> can send one to learn that the End-of-RIB left, and then starts the answer with a new one</td>
+<td>BoRR, EoRR or a route of the answer comes before the End-of-RIB or is missing, a BoRR comes after a route or the EoRR of the answer, a second EoRR comes, or the capture has no request</td>
+</tr>
+</tbody>
+</table>
+<p>The two dropping starts differ from the start before them in one line of the configuration.
+The checker removes that line while Ze is down. So the helper kept the routes under the
+capabilities of the run before, and what it does at the return follows from the new OPEN.
+No run reads what a helper keeps of a Ze that had <code>long-lived</code> alone before the restart. The
+Facts say that FRR keeps nothing then, and BIRD keeps the routes until the session is back.</p>
+<p>At start 7 the checker does not ask the helper for the bits. BIRD prints none when code 64
+lists no family, and FRR prints an unlisted family as one with a clear bit.</p>
+<p>FRR keeps long-lived routes only because <code>frr.conf</code> has <code>bgp long-lived-graceful-restart stale-time 3600</code>. BIRD needs no such statement. Both keep routes because the end of Ze closes
+the TCP connection and sends no NOTIFICATION, after a kill as after <code>request restart</code>.</p>
+<p><code>birdc "reload bgp in ze_peer"</code> and <code>clear bgp ipv4 unicast &lt;ze&gt; soft in</code> make the helper send
+the request, also before the End-of-RIB of Ze (Facts). Without a request in the capture the
+checker says that nothing is proven.</p>
+<!-- test: internal/le/interoplab/bgp/check_gr_restart_bits_test.go TestGRRestartBitsOpen, TestGRRestartBitsRefresh, TestGRRestartBitsRead, TestGRRestartBitsRoutes, TestGRRestartBitsKernel, TestGRRestartBitsPrepare, TestGRRestartBitsTableChange -->
 <h3 id="scenario-inventory">Scenario Inventory</h3>
 <p>The suite has grown to over 100 scenario directories in <code>test/interop/scenarios/</code>. The table
 below lists the core BGP scenarios (01-37); beyond these, the suite also covers route
@@ -6395,7 +7267,8 @@ remains the management link and carries no OSPF adjacency. The routed data
 links use <code>10.200.0.0/30</code> and <code>10.200.0.4/30</code>, with IPv6
 <code>2001:db8:100::/64</code> and <code>2001:db8:200::/64</code>.
 The OSPFv2 endpoint is FRR. OSPFv3 uses the existing BIRD peer image because
-FRR 10.3.1 does not implement the OSPFv3 virtual-link configuration command.
+FRR 10.3.1 did not implement the OSPFv3 virtual-link configuration command
+(not re-observed at 10.7.1, the release the lab runs).
 Ze advertises <code>192.0.2.1/32</code> and <code>2001:db8:10::1/128</code> from the dedicated
 passive interface <code>backbone0</code>, so the IPv4 host prefix is the interface's primary
 address rather than an unadvertised secondary beside <code>127.0.0.1</code> on <code>lo</code>.</p>
@@ -6563,9 +7436,21 @@ IPv4 must expire at its original DOWN+40 deadline while IPv6 survives until
 DOWN+60. FRR's established/dropped connection counters must remain unchanged;
 its recomputed wall-clock epoch is not a session identity. Complete observation
 cycles, including final expiry probes, must stay within the sampling bound.
+Each cycle also asks FRR once for a route that no source loss touches. One answer
+without it, or with its path as <code>removed</code>, fails the run. A path that FRR shows as
+<code>removed</code> counts as absent, so it is refused before the expiry and accepted at it.
 An explicit FRR-origin received-route check preserves the original reverse
 direction proof despite the added native sources. This does not cover
-NOTIFICATION, reconnect F-bit or received-stale-policy behavior.</p>
+reconnect F-bit or received-stale-policy behavior.</p>
+<p>In the last phase FRR runs <code>clear bgp &lt;ze&gt;</code>, which sends Cease/Administrative Reset, and
+then shuts the neighbor down so that it does not come back. RFC 4724 Section 4 retains
+nothing after a NOTIFICATION. Within 20 seconds Ze must hold no route of FRR and no
+<code>gr-state</code> for it, and an observer at .15 (<code>speaker3-args</code>) must read the withdrawal of
+10.20.0.0/24. The checker first requires that FRR announced a Restart Time of at least 80
+seconds, so the end of a retention cannot pass for this. The whole scenario passed on
+2026-12-30 on Linux. With a Ze that retains routes after a NOTIFICATION, this phase failed the
+same day at its step 4: Ze still held the route of FRR.</p>
+<!-- test: internal/le/interoplab/bgp/check_gr_helper_timers_test.go TestGRNotificationPredicates -->
 <p>The receipt query is <code>show rib bgp | received | json</code>; its CLI output is the
 piped row document of "Querying Ze": the route rows under <code>routes</code> beside a
 <code>pipe</code> chain that holds <code>{"op":"received"}</code>. An empty <code>routes</code> array is a measured RIB with
@@ -6578,6 +7463,46 @@ earlier evidence. Capturing it adds no queries or time to the original
 30-second receipt fence and changes none of the 40/60-second expiry windows.
 FRR route-observation errors retain the queried prefix and raw JSON response,
 so an invalid route can be distinguished from an unexpected response shape.</p>
+<p><code>bgp-llgr-stale-received-frr</code> covers a route that a neighbor sends with
+LLGR_STALE (RFC 9494 Sections 4.3 and 4.6). No timer runs in it: the source
+session stays up, and FRR's outbound route-map puts the community on
+198.51.100.0/24.</p>
+<table>
+<thead>
+<tr>
+<th>Peer</th>
+<th>Session with Ze</th>
+<th>Announces</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>frr</code></td>
+<td>external, LLGR in both directions</td>
+<td>198.51.100.0/24 with LLGR_STALE, 203.0.113.0/24 with community 65001:100</td>
+</tr>
+<tr>
+<td><code>frr-backup</code></td>
+<td>external, no GR, no LLGR</td>
+<td>198.51.100.0/24 with a longer AS_PATH</td>
+</tr>
+<tr>
+<td><code>frr-sink</code></td>
+<td>internal, no GR, no LLGR, <code>community { send none; }</code></td>
+<td>nothing</td>
+</tr>
+</tbody>
+</table>
+<p><code>frr-backup</code> and <code>frr-sink</code> hold <code>graceful-restart-disable</code>, so the checker first
+reads FRR's own neighbor JSON. The GR and the LLGR entry must be absent, beside
+the IPv4 multiprotocol entry that shows the capabilities were listed. A run that
+fails there reports <code>unproven</code>.</p>
+<p>An absence is read only after a fence. <code>frr-backup</code> drops the prefix from its own
+table at once, before Ze has acted, so a table without it proves nothing by
+itself. The checker waits until Ze has selected the stale path, runs
+<code>request quiesce</code>, and only then makes <code>frr</code> announce 192.0.2.0/24. A table that
+holds this fence is later than every UPDATE Ze sent for the prefix. After the
+reload the withdrawal of the fence does the same work.</p>
 <p><code>bgp-nexthop-self-local-auto-frr</code> retains both original self-next-hop checks
 and adds AIGP on the general forwarding path. The received metric is 100;
 source-link cost 7 and destination-link cost 43 must produce 107 and Ze's
@@ -6732,8 +7657,8 @@ is not packet-forwarding evidence.</p>
 <tr>
 <td>13</td>
 <td>bgp-graceful-restart-frr</td>
-<td>Ze, FRR</td>
-<td>Graceful Restart negotiation (RFC 4724)</td>
+<td>Ze, FRR, three raw speakers</td>
+<td>Graceful Restart negotiation (RFC 4724), the LLGR timers of two sources, and a hard <code>clear bgp</code> of FRR, after which Ze retains nothing (<code>spec-bgp-graceful-restart-rfc-defects</code> AC-8 (a)). Verified 2026-12-30 on Linux: PASS (7m19s), the phase with the hard clear included. That phase is red at its step 4 when Ze retains routes after a NOTIFICATION</td>
 </tr>
 <tr>
 <td>14</td>
@@ -6787,13 +7712,13 @@ is not packet-forwarding evidence.</p>
 <td>22</td>
 <td>bgp-evpn-frr</td>
 <td>Ze, FRR</td>
-<td>EVPN Type-2 route exchange; FRR accepts an IP Prefix route (Type 5) whose Overlay Index is the ESI. FRR 10.3.1 prints no Type 5 ESI in any view, so bgp-evpn-gobgp asserts its octets</td>
+<td>EVPN Type-2 route exchange; FRR accepts an IP Prefix route (Type 5) whose Overlay Index is the ESI. FRR 10.3.1 printed no Type 5 ESI in any view (not re-observed at 10.7.1), so bgp-evpn-gobgp asserts its octets</td>
 </tr>
 <tr>
 <td>23</td>
 <td>bgp-vpn-frr</td>
 <td>Ze, FRR, BIRD</td>
-<td>VPN-IPv4 route exchange with FRR; RFC 4659 Section 3.2.1.1 VPN-IPv6 next hops, read at BIRD (the 48-octet field's link-local, which FRR 10.3.1 does not display) and at FRR (the off-link route's sole global)</td>
+<td>VPN-IPv4 route exchange with FRR; RFC 4659 Section 3.2.1.1 VPN-IPv6 next hops, read at BIRD (the 48-octet field's link-local, which FRR 10.3.1 did not display; not re-observed at 10.7.1) and at FRR (the off-link route's sole global)</td>
 </tr>
 <tr>
 <td>24</td>
@@ -7220,6 +8145,90 @@ is not packet-forwarding evidence.</p>
 <td>bgp-local-address-dormant-frr</td>
 <td>Ze (bgp-rib, <code>accept false</code>, explicit local IP), FRR 10.7.1 (<code>passive</code>, <code>timers 1 4</code>)</td>
 <td>Dormant BGP peer lifecycle on local address loss and return (<code>spec-bgp-local-address-lifecycle</code>). Assertions 1 to 4: Ze and FRR establish BGP with a 4-second hold timer and Ze receives <code>10.249.1.0/24</code> in <code>show rib bgp | received</code>. Assertions 5 to 7: the checker removes Ze's peering IP from <code>eth0</code> while <code>ze cli</code> continues over <code>127.0.0.1:2222</code>; the session ends by Hold Timer Expired (<code>4/0</code>, no administrative shutdown), Ze parks the peer in <code>state: idle</code>, <code>peer-state: idle-hold</code>, <code>state-reason: address-wait</code> with the detail naming its local address, FRR leaves Established, and Ze's RIB drops the route (<code>running: true</code>, <code>routes-in: 0</code>). Assertions 8 to 10: the checker re-adds Ze's peering IP to <code>eth0</code> with no operator command on either daemon; Ze wakes and re-establishes BGP with FRR (<code>connections-established &gt;= 2</code>) and receives <code>10.249.1.0/24</code> again. With the address-wait gate reverted, Ze reports a connect failure instead of <code>address-wait</code> and fails assertion 5. Verified 2026-12-25 on amd64 Linux (<code>claude</code>): PASS (<code>1 passed, 0 failed</code>, 2m26s).</td>
+</tr>
+<tr>
+<td>92</td>
+<td>l3vpn-pe-frr</td>
+<td>Ze (<code>bgp-rib</code>, <code>ldp</code>, <code>fib-kernel</code>, <code>network-instance</code>), FRR 10.7.1 (<code>bgpd</code>, <code>ldpd</code>, <code>zebra</code> VRFs)</td>
+<td>Kernel L3VPN PE control plane and MPLS forwarding (<code>spec-vrf-8b-l3vpn-pe</code> AC-4). Ze and FRR run LDP and <code>ipv4/mpls-vpn</code> plus <code>ipv6/mpls-vpn</code> peers in <code>default</code>. Two customer VRFs isolate CE BGP and non-BGP customer routes with <code>route-distinguisher</code> and <code>route-target</code>. The test checks IPv4 and IPv6 forwarding over <code>[ldp, vpn]</code> stacks and per-<code>(VRF, AF)</code> Linux <code>OpPop</code> entries. It verifies VRF isolation for disjoint Route Targets and fails red when RT import is reverted. Verified on Linux against FRR 10.7.1: LDP, MP-BGP VPNv4/VPNv6, distinct + overlapping VRF MPLS pings, and cross-VRF isolation pass; vacuity RED control passes.</td>
+</tr>
+<tr>
+<td>93</td>
+<td>l3vpn-pe-vpp-frr</td>
+<td>Ze (<code>bgp-rib</code>, <code>ldp</code>, <code>fib-vpp</code>, <code>network-instance</code>), VPP v26.06, FRR 10.7.1 (<code>bgpd</code>, <code>ldpd</code>, <code>zebra</code> VRFs)</td>
+<td>VPP L3VPN PE control plane and MPLS DEAG forwarding (<code>spec-vrf-8b-l3vpn-pe</code> AC-4). Runs the same VRF and LDP backbone topology as <code>l3vpn-pe-frr</code> with Ze on <code>interface backend vpp</code>. Proves per-<code>(VRF, AF)</code> VPP DEAG <code>OpPop</code> entries (<code>0.0.0.0/0</code> and <code>::/0</code>) and <code>[ldp, vpn]</code> <code>FibPath</code> stacks. Checks IPv4 and IPv6 forwarding between Ze VRF ports and FRR CE VRFs. Fails red when RT import is reverted. Verified on Linux against VPP v26.06 and FRR 10.7.1: LDP over LCP TAP, VPP DEAG <code>OpPop</code>, VPP table <code>1001</code>/<code>1002</code> MPLS imposition, and dual-stack VRF pings pass.</td>
+</tr>
+<tr>
+<td>94</td>
+<td>bgp-llgr-stale-received-frr</td>
+<td>Ze (bgp-gr, bgp-rib, static), FRR 10.7.1 three times (<code>frr</code> in AS 65001, <code>frr-backup</code> in AS 65002, <code>frr-sink</code> in Ze's AS 65000)</td>
+<td>A route received with LLGR_STALE (RFC 9494 Sections 4.3 and 4.6; <code>spec-bgp-graceful-restart-rfc-defects-2-llgr-egress</code> AC-8 (b)). Assertions 1 to 4: the sessions are up, LLGR was exchanged with <code>frr</code>, and <code>frr-backup</code> and <code>frr-sink</code> exchanged neither GR nor LLGR. Assertions 5 to 8, phase 1: Ze holds 198.51.100.0/24 from both sources, LLGR_STALE on the path of <code>frr</code> alone, and selects the longer path; <code>frr-sink</code> holds it with AS_PATH <code>65002 65002 65002</code>. Assertions 9 to 13, phase 2: <code>frr-backup</code> withdraws, Ze selects the stale path, and neither <code>frr-sink</code> nor <code>frr-backup</code> holds the prefix. Both hold the control 203.0.113.0/24, <code>frr-backup</code> with community 65001:100 and <code>frr-sink</code> with none. Assertions 14 to 17, phase 3: a reload adds <code>advertise-llgr-stale enable</code> to the peer <code>sink</code>. <code>frr-sink</code> holds the stale path with AS_PATH <code>65001</code>, LOCAL_PREF 0 and exactly <code>llgrStale</code> and <code>noExport</code>, on the session of phase 1, and <code>frr-backup</code> still does not hold the prefix. Each fix removed in turn fails it: the ingress mark (assertion 6), the withholding from an internal (11) and from an external neighbor (12), the kept NO_EXPORT (15) and the kept LLGR_STALE (15). Verified 2026-12-28 on the <code>ze</code> Colima profile (arm64): PASS (<code>1 passed, 0 failed</code>, 1m33s)</td>
+</tr>
+<tr>
+<td>95</td>
+<td>bgp-gr-restart-marker-order-frr</td>
+<td>Ze (bgp-rib, bgp-gr, rib, connected, fib-kernel), FRR 10.7.1 (helper), two raw speakers</td>
+<td><code>request restart</code> beside a graceful restart helper, with 3,000 routes (RFC 4724 Section 4; <code>spec-bgp-graceful-restart-rfc-defects-2-restart-marker</code> AC-1 and AC-5). In both sessions the one End-of-RIB of Ze follows its last route. "The End-of-RIB of a restarted Ze against FRR and BIRD" above has the claims and what makes each one red. Verified 2026-12-30 on Linux (amd64): PASS (6m32s). Red at assertion 6 when the marker does not wait for the first routes</td>
+</tr>
+<tr>
+<td>96</td>
+<td>bgp-gr-restart-marker-order-bird</td>
+<td>Ze (bgp-rib, bgp-gr, rib, connected, fib-kernel), BIRD 3.4.1 (helper), two raw speakers</td>
+<td>The same scenario with BIRD as the helper. Verified 2026-12-30 on Linux (amd64): PASS (3m10s). Red at assertion 6 when the marker does not wait for the first routes</td>
+</tr>
+<tr>
+<td>97</td>
+<td>bgp-gr-helper-timers-frr</td>
+<td>Ze (bgp-rib, bgp-gr, bgp-rs, bgp-rr), FRR 10.7.1 (restarting neighbor, <code>bgpd -K</code>), three raw speakers</td>
+<td>How long Ze keeps the routes of a neighbor that restarts (RFC 4724 Section 4.2, RFC 9494 Section 4.2; <code>spec-bgp-graceful-restart-rfc-defects</code> AC-13, AC-15, AC-27 (a) and (b)). "Ze as the helper of FRR and BIRD" above has the claims and what makes each one red. Verified 2026-12-30 on Linux: PASS, and red as wanted with one break</td>
+</tr>
+<tr>
+<td>98</td>
+<td>bgp-gr-helper-timers-bird</td>
+<td>Ze (bgp-rib, bgp-gr, bgp-rs, bgp-rr), BIRD 3.4.1 (restarting neighbor, <code>bird -R</code>), three raw speakers</td>
+<td>The same scenario with BIRD as the restarting neighbor. Verified 2026-12-30 on Linux: PASS, and red as wanted with two breaks</td>
+</tr>
+<tr>
+<td>99</td>
+<td>bgp-gr-restart-state-planned-frr</td>
+<td>Ze (bgp-rib, bgp-gr, rib, connected, fib-kernel), FRR 10.7.1 (<code>bgpd -K</code>), one raw speaker</td>
+<td>The Restart State bit after <code>request restart</code> with a Restart Time of zero, and a neighbor that restarts too and does not wait for Ze (RFC 4724 Sections 3 and 4.1; <code>spec-bgp-graceful-restart-rfc-defects-1-deferral-forwarding</code> AC-13, with <code>restart-time 0</code> only: no scenario has a <code>long-lived</code> block alone, an empty <code>graceful-restart</code> block, or a Ze that is back after its Restart Time). "What Ze does after its own restart, beside FRR and BIRD" above has the claims. Verified 2026-12-30 on Linux: PASS. Red the same day, on the same tree: at assertion 8 when Ze leaves the Restart State bit clear, and at assertion 9 when FRR starts without <code>-K</code></td>
+</tr>
+<tr>
+<td>100</td>
+<td>bgp-gr-restart-state-planned-bird</td>
+<td>Ze (bgp-rib, bgp-gr, rib, connected, fib-kernel), BIRD 3.4.1 (<code>bird -R</code> at its second start), one raw speaker</td>
+<td>The same scenario with BIRD. Verified 2026-12-30 and 2026-12-31 on Linux: PASS. It failed as wanted on 2026-12-31, at assertion 8, when Ze never set the Restart State bit</td>
+</tr>
+<tr>
+<td>101</td>
+<td>bgp-gr-restart-state-crash-frr</td>
+<td>Ze (bgp-rib, bgp-gr, rib, connected, fib-kernel), FRR 10.7.1 (helper), one raw speaker</td>
+<td>The Restart State bit set and the Forwarding State bit clear after SIGKILL, and again after SIGTERM: FRR drops the routes it kept and sends its own at once, and both sides converge (AC-14 of the same spec). Verified 2026-12-30 on Linux: PASS. One break ran the same day, on the same tree: Ze set the Forwarding State bit with no planned restart. It was red at assertion 3 already, at the first start of Ze. On 2026-12-31 the scenario passed again, and failed as wanted at assertion 10 when Ze set the bit only at a start after an earlier run</td>
+</tr>
+<tr>
+<td>102</td>
+<td>bgp-gr-restart-state-crash-bird</td>
+<td>Ze (bgp-rib, bgp-gr, rib, connected, fib-kernel), BIRD 3.4.1 (helper), one raw speaker</td>
+<td>The same scenario with BIRD. Verified 2026-12-30 on Linux: PASS. Red the same day, on the same tree, at assertion 10, the start after the SIGKILL, when Ze leaves the Restart State bit clear</td>
+</tr>
+<tr>
+<td>103</td>
+<td>bgp-gr-default-deferral</td>
+<td>Ze (bgp-rib, bgp-gr, rib, connected, fib-kernel), FRR 10.7.1, BIRD 3.4.1</td>
+<td>After <code>request restart</code> neither neighbor gets an UPDATE before both sent their End-of-RIB, and each then gets only the final choice of Ze (AC-11 of the same spec). Verified 2026-12-30 on Linux: PASS. Red at assertion 5 on 2026-12-31 when Ze does not wait by default</td>
+</tr>
+<tr>
+<td>104</td>
+<td>bgp-gr-restart-bits-frr</td>
+<td>Ze (bgp-rib, bgp-gr, bgp-route-refresh, rib, connected; fib-kernel from its fifth start on), FRR 10.7.1 (helper), one raw speaker</td>
+<td>What FRR keeps of a restarted Ze (RFC 4724 Section 4.2, RFC 9494 Section 4.2, RFC 7313 Section 4; <code>spec-bgp-graceful-restart-rfc-defects</code>, parts of AC-12, AC-14 and AC-33). "What a helper keeps of a restarted Ze, by its Forwarding State bits" above has the claims and what makes each one red. Passed on 2026-12-30 on Linux, and failed as wanted with six breaks</td>
+</tr>
+<tr>
+<td>105</td>
+<td>bgp-gr-restart-bits-bird</td>
+<td>Ze (bgp-rib, bgp-gr, bgp-route-refresh, rib, connected; fib-kernel from its fifth start on), BIRD 3.4.1 (helper), one raw speaker</td>
+<td>The same scenario with BIRD as the helper. Passed on 2026-12-30 on Linux, and failed as wanted with five breaks</td>
 </tr>
 </tbody>
 </table>
@@ -7855,7 +8864,7 @@ ExaBGP compat covers wire encoding for all supported address families.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 12:29 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 21:09 UTC</span>
                 </div>
             </div>
         </footer>

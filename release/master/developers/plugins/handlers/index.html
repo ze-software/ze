@@ -74,6 +74,7 @@ They are registered on the <code>sdk.Plugin</code> before calling <code>Run()</c
 </ol></li>
 <li><a href="#oninteractiveopen">OnInteractiveOpen</a></li>
 <li><a href="#onbye">OnBye</a></li>
+<li><a href="#onstopping">OnStopping</a></li>
 <li><a href="#onstarted">OnStarted</a></li>
 <li><a href="#onroutingactivate">OnRoutingActivate</a></li>
 <li><a href="#nlri-handlers">NLRI Handlers</a></li>
@@ -763,6 +764,27 @@ return, and MUST read its state from a snapshot its own goroutines swap
 atomically. Data it has not resolved yet takes the filter's <code>on-error</code>; once
 resolved, the plugin asks Ze to re-judge the routes, which at HEAD is
 <code>request peer &lt;peer&gt; refresh &lt;family&gt;</code> (RFC 2918).</p>
+<p><strong>Forked, <code>eval</code> runs beside the other callbacks too.</strong> One worker of the SDK
+calls <code>eval</code>, one route at a time, in the order Ze asked. It does not wait for
+<code>OnEvent</code>, <code>OnStarted</code> or any other callback. So:</p>
+<ul>
+<li>State that <code>eval</code> shares with another callback needs a lock or a snapshot on
+both transports.</li>
+<li>A question can be answered before the handler of an earlier event has
+returned. Ze waits for some events: a configuration, the check of an OPEN, a
+received OPEN, and the start and end of a session. Your handler has finished
+such an event before any question that Ze sends after that wait.</li>
+<li>A handler can wait for Ze to send a route that <code>eval</code> judges. <code>eval</code> MUST NOT
+wait for a handler that waits for Ze.</li>
+<li>Sixteen questions can wait behind the one that <code>eval</code> is judging. The SDK
+drops the next one and logs a warning in the plugin's log. The connection
+stays open, and the filter's <code>on-error</code> decides those routes after 5 seconds.</li>
+<li>An answer that waits those 5 seconds for the connection, behind other messages of
+the plugin, is dropped in the same way, with a warning.</li>
+<li><code>Run</code> returns only after <code>eval</code> has returned. A panic in <code>eval</code> ends the
+plugin.</li>
+</ul>
+<!-- test: pkg/plugin/sdk/sdk_filter_worker_test.go -- TestFilterAnsweredWhileEventHandlerIsHeld, TestFilterWorkerKeepsQuestionOrder, TestFilterWorkerFullQueueKeepsConnection, TestFilterWorkerStopsBeforeRunReturns -->
 <p>The SDK reuses one borrowed route wrapper within a batch, only after each
 evaluator call returns. Decoded input bytes and collected verdicts remain in
 separate storage; concurrent batch invocations do not share the wrapper.</p>
@@ -930,6 +952,19 @@ the callback runs and then the result is sent back through the channel.</p>
     // running, and the engine keeps its dependencies for a retry.
     return cleanUp(reason)
 })
+</code></pre>
+<h3 id="onstopping">OnStopping</h3>
+<p>Called once when the event loop of <code>Run</code> has ended, whatever ended it, and before
+<code>Run</code> joins the event handler that still runs. End the context of that handler's
+engine calls here, so that the stop of the plugin does not wait for them. The
+function must not wait for a handler, and the engine can already refuse calls.
+Clean up what the handlers use after <code>Run</code> returned.</p>
+<p>It covers the event handler alone. A callback that runs on a worker of its own, such
+as <code>OnEventSettlement</code> or <code>OnSourcePolicy</code>, is joined before this function runs. The
+SDK cancels the context it gave that callback, so use that context for its engine
+calls, not one of your own.</p>
+<pre><code class="language-go">ctx, cancel := context.WithCancel(context.Background())
+p.OnStopping(cancel) // the handlers call the engine with ctx
 </code></pre>
 <h3 id="onstarted">OnStarted</h3>
 <p>Called after the 5-stage startup completes but before the event loop begins.
@@ -1242,7 +1277,7 @@ return fmt.Errorf("validation failed")
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

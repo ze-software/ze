@@ -2,7 +2,7 @@
   "stem": "rfc8538",
   "title": "Notification Message Support for BGP Graceful Restart",
   "walked": false,
-  "requirements": 0,
+  "requirements": 2,
   "implementer": "ze",
   "implemented": false,
   "must": null,

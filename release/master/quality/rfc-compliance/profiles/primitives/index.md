@@ -8,8 +8,8 @@ Figures as of the last build, read from [data/rfc/profiles/primitives.json](../.
 
 ## Figures
 
-- **MUST bar**: Ze verified 22, OS verified 2, Not built 27
-- **Overview bar**: Ze MUST verified 22, OS verified 2, SHOULD verified 2, Not assessed 32, Not built 27
+- **MUST bar**: Ze verified 20, OS verified 2, Tests awaiting verification 2, Not built 27
+- **Overview bar**: Ze MUST verified 20, OS verified 2, SHOULD verified 2, Tests awaiting verification 2, Not assessed 32, Not built 27
 
 | Figure | Rows |
 |---|---|
@@ -18,9 +18,9 @@ Figures as of the last build, read from [data/rfc/profiles/primitives.json](../.
 | Mandatory requirements complete | not complete |
 | MUST rows | 51 |
 | MUST rows kept (the MUST bar) | 51 |
-| Ze verified | 22 |
+| Ze verified | 20 |
 | OS verified | 2 |
-| Tests awaiting verification | 0 |
+| Tests awaiting verification | 2 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -52,7 +52,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 792](../../rfc792/) (cycle with rfc791) | Internet Control Message Protocol | Ze verified 8, OS verified 2 | Ze MUST verified 8, OS verified 2, Not assessed 4 |
+| [RFC 792](../../rfc792/) (cycle with rfc791) | Internet Control Message Protocol | Ze verified 6, OS verified 2, Tests awaiting verification 2 | Ze MUST verified 6, OS verified 2, Tests awaiting verification 2, Not assessed 4 |
 | [RFC 905](../../rfc905/) | ISO Transport Protocol Specification (ISO DP 8073) | Ze verified 8, Not built 3 | Ze MUST verified 8, Not built 3 |
 | [RFC 1071](../../rfc1071/) | Computing the Internet Checksum | Ze verified 6 | Ze MUST verified 6, Not assessed 3 |
 

@@ -182,7 +182,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7617BasicChallengeIncludesRequiredRealm`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7617_basic_auth_test.go#L24) | unit/verify | revert, verified |
+| positive | [`TestRFC7617BasicChallengeIncludesRequiredRealm`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7617_basic_auth_test.go#L24) | unit/verify | mutant, verified |
 
 ### [`RFC7617-2-3`](#rfc7617-2-3)
 
@@ -192,8 +192,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7617BasicChallengeIgnoresUnknownParameters`](https://github.com/ze-software/ze/blob/main/internal/plugins/container/registry/rfc7617_challenge_test.go#L16) | unit/verify | revert, verified |
-| positive | [`TestRFC7617BasicChallengeIgnoresUnknownParameters`](https://github.com/ze-software/ze/blob/main/internal/plugins/container/registry/rfc7617_challenge_test.go#L15) | unit/verify | revert, verified |
+| negative | [`TestRFC7617BasicChallengeIgnoresUnknownParameters`](https://github.com/ze-software/ze/blob/main/internal/plugins/container/registry/rfc7617_challenge_test.go#L16) | unit/verify | mutant, verified |
+| positive | [`TestRFC7617BasicChallengeIgnoresUnknownParameters`](https://github.com/ze-software/ze/blob/main/internal/plugins/container/registry/rfc7617_challenge_test.go#L15) | unit/verify | mutant, verified |
 
 ### [`RFC7617-2-4`](#rfc7617-2-4)
 
@@ -229,8 +229,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7617BasicUserIDUsernameCasePreserved`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7617_basic_auth_test.go#L83) | unit/verify | revert, verified |
-| positive | [`TestRFC7617BasicUserIDUsernameCasePreserved`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7617_basic_auth_test.go#L82) | unit/verify | revert, verified |
+| negative | [`TestRFC7617BasicUserIDUsernameCasePreserved`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7617_basic_auth_test.go#L83) | unit/verify | mutant, verified |
+| positive | [`TestRFC7617BasicUserIDUsernameCasePreserved`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7617_basic_auth_test.go#L82) | unit/verify | mutant, verified |
 
 ### [`RFC7617-2.1-2`](#rfc7617-2.1-2)
 
@@ -240,8 +240,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7617BasicPasswordOpaqueString`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7617_basic_auth_test.go#L170) | unit/verify | revert, verified |
-| positive | [`TestRFC7617BasicPasswordOpaqueString`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7617_basic_auth_test.go#L169) | unit/verify | revert, verified |
+| negative | [`TestRFC7617BasicPasswordOpaqueString`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7617_basic_auth_test.go#L170) | unit/verify | mutant, verified |
+| positive | [`TestRFC7617BasicPasswordOpaqueString`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7617_basic_auth_test.go#L169) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

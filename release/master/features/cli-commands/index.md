@@ -30,9 +30,8 @@ client and the daemon cannot disagree about which words are a command.
 
 A local in-process handler is refused for any argv that reaches a declared
 command below it. `show interface` is registered at two words and takes an
-interface name, so `brief`, `scan`, `type`, `errors`, `rate`, and the two
-`name <name> ...` forms all go to the daemon rather than being read as interface
-names.
+interface name, so `scan`, `rate`, `pppoe-client` and `delegated-prefix` go to
+the daemon rather than being read as interface names.
 <!-- source: internal/component/command/local.go -- LookupLocal prefix refusal -->
 
 ### Peer selectors on a destructive command
@@ -210,19 +209,34 @@ under `changed` with `old` and `new` arrays. Inserting or deleting entries chang
 the sequence too; adding or removing the whole list uses `added` or `removed`.
 Files, stored sources and
 rollback revisions use the same comparison, and changed secret values remain
-masked in both output shapes.
+masked in both output shapes. The text of a configuration template is shown with
+each secret in it masked. When a secret in it changed and the two masked texts do
+not show it, the text line ends with ` (secret changed)` and the JSON entry holds
+`secret-changed`.
 <!-- source: internal/component/config/cli/cmd_diff.go -- compareDiffInputs -->
 <!-- source: internal/component/config/infra/diff.go -- diffListOrders, maskDiffSecrets -->
 
-Interactive `ze config edit` and `ze cli` run their models in the daemon over
-SSH. The daemon owns their drafts, commits, and command history. A named stored
-config selects that config, not another config with the daemon's active path.
-Invalid or missing selections are refused.
+Interactive `ze config edit` and `ze cli` authenticate over SSH and open the
+`ze-cli` subsystem to run `cli.Model` locally on the client terminal
+(`internal/component/cli/localclient.RunLocalInteractiveSession` ->
+`cli.NewRemoteModelSession` with `RemoteCompleter` and `RemoteEditorBackend`).
+Keystrokes, resizing, scrolling, diff gutters, and static Tab completion run
+locally while the daemon owns drafts, candidate validation, secret masking,
+commits, RBAC, and command history. Connecting to a daemon without `ze-cli`
+fails closed with a 3-part `opererr` naming `ze ssh`. `ze ssh` and plain
+`ssh user@router` continue to run their models in the daemon over an SSH PTY. A
+named stored config selects that config, not another config with the daemon's
+active path. Invalid or missing selections are refused.
 
 `ze config edit -f <file>` edits a loose file offline. It does not bypass an
 active writer's store lock. For a running daemon, omit `-f`. It refuses a name
 the folder's store holds as a stored config, naming `ze config edit <name>`.
 <!-- source: internal/component/config/cli/editor_stdin.go -- refuseFileModeStoredConfig -->
+<!-- source: internal/component/config/cli/cmd_edit.go -- runStoredEditor -->
+<!-- source: internal/component/cli/localclient/local_session.go -- RunLocalInteractiveSession -->
+<!-- source: internal/component/cli/remote_session.go -- RemoteModelSession, NewRemoteModelSession -->
+<!-- source: internal/component/cli/remote_completer.go -- RemoteCompleter -->
+<!-- source: internal/component/cli/remote_editor.go -- RemoteEditorBackend -->
 <!-- source: internal/component/cli/sshclient/terminal.go -- RunInteractive -->
 <!-- source: internal/component/ssh/session.go -- parseSessionRequest -->
 <!-- source: cmd/ze/hub/session_factory.go -- buildSessionModelFactory -->
@@ -263,8 +277,12 @@ accounting and response completion.
 
 | Command | Description |
 |---------|-------------|
-| `ze cli` | Interactive CLI (with `-c <cmd>` for single command) |
+| `ze cli` | Local-render interactive CLI over `ze-cli` (`cli.Model` via `RemoteModelSession`, `RemoteCompleter`, `RemoteEditorBackend`; `-c <cmd>` for one-shot SSH `exec`) |
+| `ze ssh` | Server-hosted interactive SSH PTY terminal (shares `--remote`/`--user`/`--ai-*` flags; refuses `-c`, pointing to `ze cli -c`) |
 | `ze show <command>` | Read-only daemon commands |
+
+<!-- source: internal/component/cli/client/main.go -- runSSH, runBGP, runLocalInteractiveSession, runSSHInteractiveSession -->
+<!-- source: internal/component/cli/client/register.go -- init -->
 
 **Ping and traceroute:** `show ping` and `show traceroute` run one-shot ICMP checks from the router itself using ze's internal engine -- no daemon required, they work as local handlers. `monitor ping` and `monitor traceroute` open a live, continuously-updating view (Ctrl-C to stop); pipe either through `| log` for scrollback, or add `| resolve` / `| origin` to enrich traceroute hops with reverse DNS or ASN info. They send from the default [network instance](../../guides/network-instances/index.md) only.
 `size` sets the ICMP payload length (1-65507), not the total packet: unlike `ping(8)`'s "64 bytes" (56 payload + 8 header), `size 1400` sends 1400 payload bytes on top of the ICMP and IP headers. Both `show ping` and `monitor ping` take `count` (1-100) and `size`; omitting `count` on `monitor ping` is what makes it stream until Ctrl-C, and it additionally takes `interval` (100ms-30s).
@@ -328,13 +346,13 @@ owners keep the documented whole-snapshot overwrite behavior.
 **Login warnings:** When an operator connects via SSH, ze checks for conditions requiring attention and displays warnings in the welcome area. Each warning includes a message and an actionable command. Currently checks for stale prefix data (peers with `prefix-updated` older than 6 months); run `update bgp peer * prefix` to refresh from PeeringDB.
 <!-- source: internal/component/ssh/session.go -- createSessionModel login warning collection -->
 
-**Fleet device registry, reporting, metric history, and alarms:** On a hub serving managed clients, `show fleet devices` lists every declared or recorded device with its connection state, configuration state, labels, versions, and timestamps; `show fleet devices | limit label <key>=<value>` narrows the table by declared label; `show fleet device | limit name <name>` returns one device's full detail document; `show fleet device inventory | limit name <name>` returns its last reported hardware and software summary; `show fleet device health | limit name <name>` returns its last reported per-component health; `show fleet health` summarizes healthy, degraded, down, and unreported counts across declared devices; `show fleet sample latest` returns latest per-device metric observations (with `device`, `label`, `figure`, `reduce`, and `rank` pipes); `show fleet sample series` returns dual-resolution time series (with `device`, `label`, `figure`, `from`, `until`, `reduce`, and `points` pipes); `show fleet sample storage` reports hub-wide history budgets, retention, checkpoint health, and caller-scoped device byte usage; `show fleet alarm` returns bounded pages of open hub-derived alarms (with derived `hidden-behind` cause IDs, `severity`, `kind`, `device`, `hidden`, `cursor`, and `first` pipes plus full authorized counts); and `show fleet alarm history | limit name <name>` returns bounded pages of one device's retained alarm openings and clearings (with derived `hidden`, `hidden-behind`, and `hidden-unknown` overlap markers and `cursor`/`first` pipes). All eleven commands are builtin RPCs served identically on CLI, SSH, MCP, REST, gRPC, and the web command line, with caller-scoped local device visibility and key completion (`name`) after `| limit ` on the per-device commands.
+**Fleet device registry, reporting, metric history, and alarms:** On a hub serving managed clients, `show fleet devices` lists every declared or recorded device with its connection state, configuration state, labels, versions, and timestamps; `show fleet devices | limit label <key>=<value>` narrows the table by declared label; `show fleet device | limit name <name>` returns one device's full detail document; `show fleet device inventory` lists the last reported hardware and software summary of every device, and `| limit name <name>` narrows that list to one device; `show fleet device health` lists the last reported per-component health of every device, and `| limit name <name>` narrows that list to one device; `show fleet health` summarizes healthy, degraded, down, and unreported counts across declared devices; `show fleet sample latest` returns latest per-device metric observations (with `device`, `label`, `figure`, `reduce`, and `rank` pipes); `show fleet sample series` returns dual-resolution time series (with `declared`, `device`, `label`, `label-absent`, `version`, `figure`, `from`, `until`, `reduce`, and `points` pipes, plus `whole-period` and `part-period` counts on reduced set rows); `show fleet sample storage` reports hub-wide history budgets, retention, checkpoint health, and caller-scoped device byte usage; `show fleet alarm` returns bounded pages of open hub-derived alarms (with derived `hidden-behind` cause IDs, `severity`, `kind`, `device`, `hidden`, `cursor`, and `first` pipes plus full authorized counts); and `show fleet alarm history | limit name <name>` returns bounded pages of one device's retained alarm openings and clearings (with derived `hidden`, `hidden-behind`, and `hidden-unknown` overlap markers and `cursor`/`first` pipes). All eleven commands are builtin RPCs served identically on CLI, SSH, MCP, REST, gRPC, and the web command line, with caller-scoped local device visibility and key completion (`name`) after `| limit ` on the per-device commands.
 <!-- source: internal/component/managed/cmd_devices.go -- handleFleetDevices, handleFleetDevice, requireFleetDeviceLimit -->
 <!-- source: internal/component/managed/cmd_reports.go -- handleFleetDeviceInventory, handleFleetDeviceHealth, handleFleetHealth -->
 <!-- source: internal/component/managed/cmd_history.go -- handleFleetSampleLatest, handleFleetSampleSeries, handleFleetSampleStorage -->
 <!-- source: internal/component/managed/cmd_alarms.go -- handleFleetAlarm, handleFleetAlarmHistory -->
 
-**Plugin debug shell:** `ze bgp plugin cli` connects to the daemon via SSH, runs the 5-stage plugin handshake, and enters interactive command mode. Developers can test plugin protocol interactions by hand -- sending dispatch-command, subscribe-events, decode-nlri, etc. Accepts defaults (Enter through Q&A) or custom registration parameters (families, plugin name).
+**Plugin debug shell:** `ze bgp plugin cli` connects to the daemon via SSH, runs the 5-stage plugin handshake, and then runs each line as a Ze command, within the rights of the user who logged in. Developers can see the answer that a plugin gets for a command. `--name` sets the plugin name. The shell receives no events: `ze cli -c "monitor event"` shows them.
 <!-- source: internal/component/bgp/cli/cmd_plugin.go -- cmdPluginCLI -->
 
 ### Other

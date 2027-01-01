@@ -170,8 +170,8 @@ Source: [data/rfc/rfc7011.json](../../../../../data/rfc/rfc7011.json).
 | `RFC7011-3.2-2` | When the Enterprise bit is set to 1, the corresponding Information Element identifier identified an enterprise-specific Information Element; the Enterprise Number MUST be present. (Section 3.2) | MUST | 3.2 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the exporter sets the Enterprise bit on no field specifier, since it uses only IANA (E=0) Information Elements (internal/plugins/flowexport/ipfix/ie.go, template.go); it exports no enterprise-specific Information Element and no owner decision declines them, so the rule holds by construction, with no test that every emitted specifier has E=0 |
 | `RFC7011-7-2` | Where an Information Element has a variable length, the following mechanism MUST be used to carry the length information for both the IANA-assigned and enterprise-specific Information Elements. (§7) | MUST | 7 | **positive:** no positive test. **negative:** no negative test. **{gap}:** this obligation binds an Exporting Process that exports a variable-length Information Element; no owner decision declines variable-length export, so it stays a gap. internal/plugins/flowexport/ipfix/template.go::BuildCounterTemplate, internal/plugins/flowexport/ipfix/flow_template.go::BuildFlowTemplate and internal/plugins/flowexport/ipfix/flow_template.go::BuildFlowTemplate6 declare a fixed Field Length for every field and none of 65535, and export no octetArray or string Information Element; disclosed by its own annotation, which the derived ledger lists under Unmet |
 | `RFC7011-x-2` | The length may also be encoded into 3 octets before the Information Element, allowing the length of the Information Element to be greater than or equal to 255 octets. In this case, the first octet of the Length field MUST be 255, and the length is carried in the second and third octets, as shown in Figure S. (§7) | MUST | 7 | **positive:** no positive test. **negative:** no negative test. **{gap}:** no template field uses Field Length 65535 (flowTemplateFields in internal/plugins/flowexport/ipfix/flow_template.go), so the exporter writes no variable-length long-form prefix; variable-length export is the gap under RFC7011-7-1 and RFC7011-7-2, and this encoding rule holds by construction, with no test |
-| `RFC7011-8-1` | Since UDP provides no method for reliable transmission of Templates, Exporting Processes using UDP as the transport protocol MUST periodically retransmit each active Template at regular intervals. (Section 8) | MUST | 8 | **positive:** `unit/verify` [`TestRFC7011EachActiveTemplateRetransmittedEveryInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_template_refresh_test.go#L43). **positive:** `unit/verify` [`TestRFC7011TemplateRetransmittedAtInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L25). **negative:** `unit/verify` [`TestRFC7011TemplateNotRetransmittedBeforeInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L46) |
-| `RFC7011-8-2` | The Template retransmission interval MUST be configurable via, for example, the templateRefreshTimeout and optionsTemplateRefreshTimeout parameters as defined in [RFC6728]. (Section 8) | MUST | 8 | **positive:** `unit/verify` [`TestRFC7011ConfiguredRefreshDrivesRetransmit`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_template_refresh_test.go#L76). **positive:** `unit/verify` [`TestRFC7011TemplateRefreshConfigurable`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L67). **negative:** `unit/verify` [`TestRFC7011ConfiguredRefreshOverridesDefault`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_template_refresh_test.go#L109). **negative:** `unit/verify` [`TestRFC7011TemplateRefreshRangeRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L87) |
+| `RFC7011-8-1` | Since UDP provides no method for reliable transmission of Templates, Exporting Processes using UDP as the transport protocol MUST periodically retransmit each active Template at regular intervals. (Section 8) | MUST | 8 | **positive:** `unit/verify` [`TestRFC7011EachActiveTemplateRetransmittedEveryInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_template_refresh_test.go#L43). **positive:** `unit/verify` [`TestRFC7011TemplateRetransmittedAtInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L26). **negative:** `unit/verify` [`TestRFC7011TemplateNotRetransmittedBeforeInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L47) |
+| `RFC7011-8-2` | The Template retransmission interval MUST be configurable via, for example, the templateRefreshTimeout and optionsTemplateRefreshTimeout parameters as defined in [RFC6728]. (Section 8) | MUST | 8 | **positive:** `unit/verify` [`TestRFC7011ConfiguredRefreshDrivesRetransmit`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_template_refresh_test.go#L76). **positive:** `unit/verify` [`TestRFC7011TemplateRefreshConfigurable`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L68). **negative:** `unit/verify` [`TestRFC7011ConfiguredRefreshOverridesDefault`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_template_refresh_test.go#L109). **negative:** `unit/verify` [`TestRFC7011TemplateRefreshRangeRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L88) |
 | `RFC7011-8-3` | Template Withdrawals (Section 8.1) MUST NOT be sent by Exporting Processes exporting via UDP (§8.4) | MUST NOT | 8.4 | **positive:** `unit/verify` [`TestRFC7011UDPExporterSendsNoTemplateWithdrawal`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_withdrawal_test.go#L161). **negative:** `unit/verify` [`TestRFC7011UDPExporterReloadSendsNoTemplateWithdrawal`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_withdrawal_test.go#L201) |
 | `RFC7011-10-1` | SCTP [RFC4960] using the Partially Reliable SCTP (PR-SCTP) extension as specified in [RFC3758] MUST be implemented by all compliant implementations. (§10.1) | MUST | 10.1 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the IPFIX exporter transmits over UDP only (internal/plugins/flowexport/sender.go:112 net.DialUDP; the export protocols are the sflow, netflow9 and ipfix encoders registered through internal/plugins/flowexport/encoder_registry.go, and no flowexport code offers SCTP); SCTP transport is absent, so this mandatory SCTP-support MUST is unmet |
 | `RFC7011-10-2` | Template Sets and Options Template Sets MUST be sent reliably, using SCTP ordered delivery. (§8.3) | MUST | 8.3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the exporter implements no SCTP transport (NewSender in internal/plugins/flowexport/sender.go calls net.DialUDP), so it sends no Template over SCTP ordered delivery; the absent SCTP is the gap under RFC7011-10-1 |
@@ -268,7 +268,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7011VersionIsIPFIX`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_test.go#L102) | unit/verify | revert, verified |
+| positive | [`TestRFC7011VersionIsIPFIX`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_test.go#L102) | unit/verify | mutant, verified |
 
 ### [`RFC7011-3.3.1-1`](#rfc7011-3.3.1-1)
 
@@ -278,8 +278,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7011PaddingZeroedOverGarbage`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_test.go#L149) | unit/verify | revert, verified |
-| positive | [`TestRFC7011PaddingIsZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_test.go#L137) | unit/verify | revert, verified |
+| negative | [`TestRFC7011PaddingZeroedOverGarbage`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_test.go#L149) | unit/verify | mutant, verified |
+| positive | [`TestRFC7011PaddingIsZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_test.go#L137) | unit/verify | mutant, verified |
 
 ### [`RFC7011-3.3.1-2`](#rfc7011-3.3.1-2)
 
@@ -289,7 +289,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7011PaddingShorterThanRecord`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_test.go#L161) | unit/verify | revert, verified |
+| positive | [`TestRFC7011PaddingShorterThanRecord`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_test.go#L161) | unit/verify | mutant, verified |
 
 ### [`RFC7011-3.4.1-1`](#rfc7011-3.4.1-1)
 
@@ -299,8 +299,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7011TemplateIDsUniqueInSession`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/integral_rfc7011_test.go#L84) | unit/verify | revert, verified |
-| positive | [`TestRFC7011TemplateIDAbove255`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_test.go#L174) | unit/verify | revert, verified |
+| positive | [`TestRFC7011TemplateIDsUniqueInSession`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/integral_rfc7011_test.go#L84) | unit/verify | mutant, verified |
+| positive | [`TestRFC7011TemplateIDAbove255`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_test.go#L174) | unit/verify | mutant, verified |
 
 ### [`RFC7011-3.4.2-1`](#rfc7011-3.4.2-1)
 
@@ -318,7 +318,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestIPFIXTemplateSet`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_template_test.go#L9) | unit/verify | revert, verified |
+| positive | [`TestIPFIXTemplateSet`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_template_test.go#L9) | unit/verify | mutant, verified |
 | positive | [`TestRFC7011NoEnterpriseNumberWhenEClear`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_test.go#L198) | unit/verify | not verified |
 
 ### [`RFC7011-3.2-2`](#rfc7011-3.2-2)
@@ -353,22 +353,22 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7011TemplateNotRetransmittedBeforeInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L46) | unit/verify | revert, verified |
-| positive | [`TestRFC7011EachActiveTemplateRetransmittedEveryInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_template_refresh_test.go#L43) | unit/verify | revert, verified |
-| positive | [`TestRFC7011TemplateRetransmittedAtInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L25) | unit/verify | revert, verified |
+| negative | [`TestRFC7011TemplateNotRetransmittedBeforeInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L47) | unit/verify | mutant, verified |
+| positive | [`TestRFC7011EachActiveTemplateRetransmittedEveryInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_template_refresh_test.go#L43) | unit/verify | mutant, verified |
+| positive | [`TestRFC7011TemplateRetransmittedAtInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L26) | unit/verify | mutant, verified |
 
 ### [`RFC7011-8-2`](#rfc7011-8-2)
 
 The Template retransmission interval MUST be configurable via, for example, the templateRefreshTimeout and optionsTemplateRefreshTimeout parameters as defined in [RFC6728]. (Section 8)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. TestRFC7011ConfiguredRefreshDrivesRetransmit sets template-refresh 30 s and requires counter and flow resends at 30 s and not at 29 s; TestRFC7011ConfiguredRefreshOverridesDefault sets 900 s and requires no resend at 600 or 899 s, so an exporter hard-coding 600 s goes red (both recorded). The config parse into CollectorConfig.TemplateRefresh is the existing TestRFC7011TemplateRefreshConfigurable.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Section 8.4: "The Template retransmission interval MUST be configurable". TestRFC7011TemplateRefreshConfigurable reads 'template-refresh 300' into the collector configuration. TestRFC7011ConfiguredRefreshDrivesRetransmit (30 s, not at 29 s) and TestRFC7011ConfiguredRefreshOverridesDefault (900 s, not at 600 or 899 s) require the counter and the flow Templates to follow the configured interval, so a fixed 600 s in notifySnapshot (recorded) or in exportFlows (by reading) is red. TestRFC7011TemplateRefreshRangeRejected now gives 0 and 86401 as the one bad value and requires the refusal that names it, recorded red when validate accepts any value. The interval tests set the value on the built exporter; newExporter copies the whole CollectorConfig in one assignment, so there is no per-field copy that could lose this leaf alone.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7011ConfiguredRefreshOverridesDefault`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_template_refresh_test.go#L109) | unit/verify | revert, verified |
-| negative | [`TestRFC7011TemplateRefreshRangeRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L87) | unit/verify | revert, verified |
-| positive | [`TestRFC7011ConfiguredRefreshDrivesRetransmit`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_template_refresh_test.go#L76) | unit/verify | revert, verified |
-| positive | [`TestRFC7011TemplateRefreshConfigurable`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L67) | unit/verify | revert, verified |
+| negative | [`TestRFC7011ConfiguredRefreshOverridesDefault`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_template_refresh_test.go#L109) | unit/verify | mutant, verified |
+| negative | [`TestRFC7011TemplateRefreshRangeRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L88) | unit/verify | mutant, verified |
+| positive | [`TestRFC7011ConfiguredRefreshDrivesRetransmit`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_template_refresh_test.go#L76) | unit/verify | mutant, verified |
+| positive | [`TestRFC7011TemplateRefreshConfigurable`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_test.go#L68) | unit/verify | mutant, verified |
 
 ### [`RFC7011-8-3`](#rfc7011-8-3)
 
@@ -378,8 +378,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Posi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7011UDPExporterReloadSendsNoTemplateWithdrawal`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_withdrawal_test.go#L201) | unit/verify | revert, verified |
-| positive | [`TestRFC7011UDPExporterSendsNoTemplateWithdrawal`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_withdrawal_test.go#L161) | unit/verify | revert, verified |
+| negative | [`TestRFC7011UDPExporterReloadSendsNoTemplateWithdrawal`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_withdrawal_test.go#L201) | unit/verify | mutant, verified |
+| positive | [`TestRFC7011UDPExporterSendsNoTemplateWithdrawal`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_withdrawal_test.go#L161) | unit/verify | mutant, verified |
 
 ### [`RFC7011-10-1`](#rfc7011-10-1)
 
@@ -405,7 +405,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7011NoReducedSizeForAddressOrTimestamp`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_test.go#L227) | unit/verify | revert, verified |
+| positive | [`TestRFC7011NoReducedSizeForAddressOrTimestamp`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_test.go#L227) | unit/verify | mutant, verified |
 
 ### [`RFC7011-3.3.1-3`](#rfc7011-3.3.1-3)
 
@@ -415,8 +415,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7011RecordTypesNotMixedInSet`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L120) | unit/verify | revert, verified |
-| positive | [`TestRFC7011OneRecordTypePerSet`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L88) | unit/verify | revert, verified |
+| negative | [`TestRFC7011RecordTypesNotMixedInSet`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L120) | unit/verify | mutant, verified |
+| positive | [`TestRFC7011OneRecordTypePerSet`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L88) | unit/verify | mutant, verified |
 
 ### [`RFC7011-3.4.2.1-1`](#rfc7011-3.4.2.1-1)
 
@@ -458,11 +458,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Both
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7011CounterRecordIntegralsNeverLittleEndian`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/integral_rfc7011_test.go#L55) | unit/verify | revert, verified |
-| negative | [`TestRFC7011IntegralNeverLittleEndian`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L187) | unit/verify | revert, verified |
-| positive | [`TestRFC7011CounterRecordIntegralsNetworkByteOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/integral_rfc7011_test.go#L32) | unit/verify | revert, verified |
-| positive | [`TestRFC7011IntegralNetworkByteOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L163) | unit/verify | revert, verified |
-| positive | [`TestIPFIXFlowData`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_flow_data_test.go#L10) | unit/verify | revert, verified |
+| negative | [`TestRFC7011CounterRecordIntegralsNeverLittleEndian`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/integral_rfc7011_test.go#L55) | unit/verify | mutant, verified |
+| negative | [`TestRFC7011IntegralNeverLittleEndian`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L187) | unit/verify | mutant, verified |
+| positive | [`TestRFC7011CounterRecordIntegralsNetworkByteOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/integral_rfc7011_test.go#L32) | unit/verify | mutant, verified |
+| positive | [`TestRFC7011IntegralNetworkByteOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L163) | unit/verify | mutant, verified |
+| positive | [`TestIPFIXFlowData`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_flow_data_test.go#L10) | unit/verify | mutant, verified |
 
 ### [`RFC7011-6.1.2-1`](#rfc7011-6.1.2-1)
 
@@ -472,8 +472,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7011IPv4NeverWidenedToSixteenOctets`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L231) | unit/verify | revert, verified |
-| positive | [`TestRFC7011AddressOctetsNetworkByteOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L202) | unit/verify | revert, verified |
+| negative | [`TestRFC7011IPv4NeverWidenedToSixteenOctets`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L231) | unit/verify | mutant, verified |
+| positive | [`TestRFC7011AddressOctetsNetworkByteOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L202) | unit/verify | mutant, verified |
 
 ### [`RFC7011-6.1.3-1`](#rfc7011-6.1.3-1)
 
@@ -539,10 +539,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Coun
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7011TemplateExportTimeNeverRegresses`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L265) | unit/verify | revert, verified |
-| negative | [`TestRFC7011TemplateRefreshAfterClockRollbackKeepsOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_template_time_test.go#L35) | unit/verify | revert, verified |
-| positive | [`TestRFC7011TemplateExportTimeIsSendTime`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L246) | unit/verify | revert, verified |
-| positive | [`TestRFC7011CounterTemplateExportTimeIsSendTime`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_template_time_test.go#L19) | unit/verify | revert, verified |
+| negative | [`TestRFC7011TemplateExportTimeNeverRegresses`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L265) | unit/verify | mutant, verified |
+| negative | [`TestRFC7011TemplateRefreshAfterClockRollbackKeepsOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_template_time_test.go#L35) | unit/verify | mutant, verified |
+| positive | [`TestRFC7011TemplateExportTimeIsSendTime`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L246) | unit/verify | mutant, verified |
+| positive | [`TestRFC7011CounterTemplateExportTimeIsSendTime`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_template_time_test.go#L19) | unit/verify | mutant, verified |
 
 ### [`RFC7011-8.2-2`](#rfc7011-8.2-2)
 
@@ -552,8 +552,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7011StaleSnapshotClampedToTemplateTime`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L308) | unit/verify | revert, verified |
-| positive | [`TestRFC7011DataExportTimeNotBeforeTemplate`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L286) | unit/verify | revert, verified |
+| negative | [`TestRFC7011StaleSnapshotClampedToTemplateTime`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L308) | unit/verify | mutant, verified |
+| positive | [`TestRFC7011DataExportTimeNotBeforeTemplate`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L286) | unit/verify | mutant, verified |
 
 ### [`RFC7011-8.2-3`](#rfc7011-8.2-3)
 
@@ -563,8 +563,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7011DataSetNeverPrecedesTemplate`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L500) | unit/verify | revert, verified |
-| positive | [`TestRFC7011TemplateSetPrecedesDataSet`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L483) | unit/verify | revert, verified |
+| negative | [`TestRFC7011DataSetNeverPrecedesTemplate`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L500) | unit/verify | mutant, verified |
+| positive | [`TestRFC7011TemplateSetPrecedesDataSet`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7011_export_test.go#L483) | unit/verify | mutant, verified |
 
 ### [`RFC7011-8.2-4`](#rfc7011-8.2-4)
 
@@ -590,8 +590,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7011CollectorPortOutOfRangeRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_config_test.go#L74) | unit/verify | revert, verified |
-| positive | [`TestRFC7011CollectorPortConfigurable`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_config_test.go#L20) | unit/verify | revert, verified |
+| negative | [`TestRFC7011CollectorPortOutOfRangeRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_config_test.go#L74) | unit/verify | mutant, verified |
+| positive | [`TestRFC7011CollectorPortConfigurable`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_config_test.go#L20) | unit/verify | mutant, verified |
 
 ### [`RFC7011-10.2.2-1`](#rfc7011-10.2.2-1)
 
@@ -627,8 +627,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7011MaxDatagramSizeOutOfRangeRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_datagram_test.go#L56) | unit/verify | revert, verified |
-| positive | [`TestRFC7011MaxDatagramSizeConfigured`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_datagram_test.go#L23) | unit/verify | revert, verified |
+| negative | [`TestRFC7011MaxDatagramSizeOutOfRangeRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_datagram_test.go#L56) | unit/verify | mutant, verified |
+| positive | [`TestRFC7011MaxDatagramSizeConfigured`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc7011_datagram_test.go#L23) | unit/verify | mutant, verified |
 
 ### [`RFC7011-10.4.1-1`](#rfc7011-10.4.1-1)
 

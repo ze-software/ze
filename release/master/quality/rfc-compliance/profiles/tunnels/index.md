@@ -8,8 +8,8 @@ Figures as of the last build, read from [data/rfc/profiles/tunnels.json](../../.
 
 ## Figures
 
-- **MUST bar**: Ze verified 2, OS verified 24, Not built 35
-- **Overview bar**: Ze MUST verified 2, OS verified 24, Not assessed 64, Not built 35
+- **MUST bar**: Ze verified 1, OS verified 24, Tests awaiting verification 1, Not built 35
+- **Overview bar**: Ze MUST verified 1, OS verified 24, Tests awaiting verification 1, Not assessed 64, Not built 35
 
 | Figure | Rows |
 |---|---|
@@ -18,9 +18,9 @@ Figures as of the last build, read from [data/rfc/profiles/tunnels.json](../../.
 | Mandatory requirements complete | not complete |
 | MUST rows | 61 |
 | MUST rows kept (the MUST bar) | 61 |
-| Ze verified | 2 |
+| Ze verified | 1 |
 | OS verified | 24 |
-| Tests awaiting verification | 0 |
+| Tests awaiting verification | 1 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
@@ -60,5 +60,5 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 2473](../../rfc2473/) | Generic Packet Tunneling in IPv6 Specification | Ze verified 1, OS verified 7, Not built 3 | Ze MUST verified 1, OS verified 7, Not assessed 10, Not built 3 |
+| [RFC 2473](../../rfc2473/) | Generic Packet Tunneling in IPv6 Specification | OS verified 7, Tests awaiting verification 1, Not built 3 | OS verified 7, Tests awaiting verification 1, Not assessed 10, Not built 3 |
 | [RFC 2890](../../rfc2890/) | Key and Sequence Number Extensions to GRE | Not built 3 | Not assessed 4, Not built 3 |

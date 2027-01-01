@@ -197,9 +197,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7474SequenceChangeBreaksDigest`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc5709_rfc7474_digest_test.go#L142) | unit/verify | revert, verified |
-| positive | [`TestOSPFAuthType3SequenceTrailer`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L183) | unit/verify | revert, verified |
-| positive | [`TestRFC7474SequenceIncludedInDigest`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc5709_rfc7474_digest_test.go#L102) | unit/verify | revert, verified |
+| negative | [`TestRFC7474SequenceChangeBreaksDigest`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc5709_rfc7474_digest_test.go#L142) | unit/verify | mutant, verified |
+| positive | [`TestOSPFAuthType3SequenceTrailer`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L183) | unit/verify | mutant, verified |
+| positive | [`TestRFC7474SequenceIncludedInDigest`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc5709_rfc7474_digest_test.go#L102) | unit/verify | mutant, verified |
 
 ### [`RFC7474-2-2`](#rfc7474-2-2)
 
@@ -219,8 +219,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestOSPFAuthESNCounterWrapAdvancesBootCount`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L492) | unit/verify | revert, verified |
-| positive | [`TestRFC7474EverySentPacketIncrementsSequence`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_replay_test.go#L147) | unit/verify | revert, verified |
+| positive | [`TestOSPFAuthESNCounterWrapAdvancesBootCount`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L492) | unit/verify | mutant, verified |
+| positive | [`TestRFC7474EverySentPacketIncrementsSequence`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_replay_test.go#L147) | unit/verify | mutant, verified |
 
 ### [`RFC7474-2-4`](#rfc7474-2-4)
 
@@ -242,9 +242,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOSPFAuthReplayEqualSequenceByAuType`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L185) | unit/verify | revert, verified |
-| negative | [`TestRFC7474NotGreaterExtendedSequenceDropped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_replay_test.go#L83) | unit/verify | revert, verified |
-| positive | [`TestRFC7474GreaterExtendedSequenceAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_replay_test.go#L70) | unit/verify | revert, verified |
+| negative | [`TestOSPFAuthReplayEqualSequenceByAuType`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L185) | unit/verify | mutant, verified |
+| negative | [`TestRFC7474NotGreaterExtendedSequenceDropped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_replay_test.go#L83) | unit/verify | mutant, verified |
+| positive | [`TestRFC7474GreaterExtendedSequenceAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_replay_test.go#L70) | unit/verify | mutant, verified |
 
 ### [`RFC7474-2-6`](#rfc7474-2-6)
 
@@ -254,8 +254,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7474ReplayedPacketDropped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_replay_test.go#L111) | unit/verify | revert, verified |
-| positive | [`TestRFC7474ReplayMarkPerNeighborAndType`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_replay_test.go#L97) | unit/verify | revert, verified |
+| negative | [`TestRFC7474ReplayedPacketDropped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_replay_test.go#L111) | unit/verify | mutant, verified |
+| positive | [`TestRFC7474ReplayMarkPerNeighborAndType`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_replay_test.go#L97) | unit/verify | mutant, verified |
 
 ### [`RFC7474-3-1`](#rfc7474-3-1)
 
@@ -265,11 +265,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOSPFAuthCryptoRejectsExtraTrailerBytes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L234) | unit/verify | revert, verified |
-| negative | [`TestOSPFAuthCryptoRejectsKeyIDMismatch`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L262) | unit/verify | revert, verified |
-| negative | [`TestRFC7474SequenceChangeBreaksDigest`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc5709_rfc7474_digest_test.go#L145) | unit/verify | revert, verified |
-| positive | [`TestOSPFAuthType3SequenceTrailer`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L167) | unit/verify | revert, verified |
-| positive | [`TestRFC7474SequenceIncludedInDigest`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc5709_rfc7474_digest_test.go#L106) | unit/verify | revert, verified |
+| negative | [`TestOSPFAuthCryptoRejectsExtraTrailerBytes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L234) | unit/verify | mutant, verified |
+| negative | [`TestOSPFAuthCryptoRejectsKeyIDMismatch`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L262) | unit/verify | mutant, verified |
+| negative | [`TestRFC7474SequenceChangeBreaksDigest`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc5709_rfc7474_digest_test.go#L145) | unit/verify | mutant, verified |
+| positive | [`TestOSPFAuthType3SequenceTrailer`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L167) | unit/verify | mutant, verified |
+| positive | [`TestRFC7474SequenceIncludedInDigest`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc5709_rfc7474_digest_test.go#L106) | unit/verify | mutant, verified |
 
 ### [`RFC7474-5-1`](#rfc7474-5-1)
 
@@ -290,12 +290,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOSPFAuthType3SourceBinding`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L204) | unit/verify | revert, verified |
-| negative | [`TestRFC7474ReceiveApadOtherThanIPHeaderSourceDropped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_apad_source_test.go#L287) | unit/verify | revert, verified |
-| negative | [`TestRFC7474SentApadNotRouterIDOrZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_apad_source_test.go#L238) | unit/verify | revert, verified |
-| positive | [`TestOSPFAuthType3SourceBinding`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L208) | unit/verify | revert, verified |
-| positive | [`TestRFC7474ReceiveApadFromIPHeaderSource`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_apad_source_test.go#L278) | unit/verify | revert, verified |
-| positive | [`TestRFC7474SentApadIsInterfaceSource`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_apad_source_test.go#L228) | unit/verify | revert, verified |
+| negative | [`TestOSPFAuthType3SourceBinding`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L204) | unit/verify | mutant, verified |
+| negative | [`TestRFC7474ReceiveApadOtherThanIPHeaderSourceDropped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_apad_source_test.go#L287) | unit/verify | mutant, verified |
+| negative | [`TestRFC7474SentApadNotRouterIDOrZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_apad_source_test.go#L238) | unit/verify | mutant, verified |
+| positive | [`TestOSPFAuthType3SourceBinding`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L208) | unit/verify | mutant, verified |
+| positive | [`TestRFC7474ReceiveApadFromIPHeaderSource`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_apad_source_test.go#L278) | unit/verify | mutant, verified |
+| positive | [`TestRFC7474SentApadIsInterfaceSource`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc7474_apad_source_test.go#L228) | unit/verify | mutant, verified |
 
 ### [`RFC7474-6-1`](#rfc7474-6-1)
 
@@ -316,8 +316,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7474KoNonZeroPadRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc7474_auth_test.go#L80) | unit/verify | revert, verified |
-| positive | [`TestRFC7474KoZeroPaddedToBlockSize`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc7474_auth_test.go#L52) | unit/verify | revert, verified |
+| negative | [`TestRFC7474KoNonZeroPadRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc7474_auth_test.go#L80) | unit/verify | mutant, verified |
+| positive | [`TestRFC7474KoZeroPaddedToBlockSize`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc7474_auth_test.go#L52) | unit/verify | mutant, verified |
 
 ### [`RFC7474-8-1`](#rfc7474-8-1)
 
@@ -335,8 +335,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestVerifyRejectsOutsideAcceptLifetime`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L535) | unit/verify | revert, verified |
-| positive | [`TestVerifyRejectsOutsideAcceptLifetime`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L541) | unit/verify | revert, verified |
+| negative | [`TestVerifyRejectsOutsideAcceptLifetime`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L535) | unit/verify | mutant, verified |
+| positive | [`TestVerifyRejectsOutsideAcceptLifetime`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L541) | unit/verify | mutant, verified |
 
 ### [`RFC7474-4-2`](#rfc7474-4-2)
 

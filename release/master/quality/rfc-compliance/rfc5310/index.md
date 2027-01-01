@@ -192,8 +192,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Now 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5310Level1SNPRefusesOtherStrings`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_scope_test.go#L66) | unit/verify | revert, verified |
-| positive | [`TestRFC5310Level1SNPUsesAreaString`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_scope_test.go#L49) | unit/verify | revert, verified |
+| negative | [`TestRFC5310Level1SNPRefusesOtherStrings`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_scope_test.go#L66) | unit/verify | mutant, verified |
+| positive | [`TestRFC5310Level1SNPUsesAreaString`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_scope_test.go#L49) | unit/verify | mutant, verified |
 
 ### [`RFC5310-3.2-2`](#rfc5310-3.2-2)
 
@@ -214,8 +214,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5310HelloRefusesAreaAndDomainStrings`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_scope_test.go#L103) | unit/verify | revert, verified |
-| positive | [`TestRFC5310HelloUsesLinkString`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_scope_test.go#L86) | unit/verify | revert, verified |
+| negative | [`TestRFC5310HelloRefusesAreaAndDomainStrings`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_scope_test.go#L103) | unit/verify | mutant, verified |
+| positive | [`TestRFC5310HelloUsesLinkString`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_scope_test.go#L86) | unit/verify | mutant, verified |
 
 ### [`RFC5310-3.2-5`](#rfc5310-3.2-5)
 
@@ -225,8 +225,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5310P2PHelloSignedOverPaddedPDU`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_sent_iih_test.go#L159) | unit/verify | revert, verified |
-| positive | [`TestISISHelloSignedOverPaddedPDU`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/runtime_test.go#L72) | unit/verify | revert, verified |
+| positive | [`TestRFC5310P2PHelloSignedOverPaddedPDU`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_sent_iih_test.go#L159) | unit/verify | mutant, verified |
+| positive | [`TestISISHelloSignedOverPaddedPDU`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/runtime_test.go#L72) | unit/verify | mutant, verified |
 
 ### [`RFC5310-3.2-6`](#rfc5310-3.2-6)
 
@@ -255,8 +255,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Same
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5310P2PHelloSignedOverPaddedPDU`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_sent_iih_test.go#L161) | unit/verify | revert, verified |
-| positive | [`TestISISHelloSignedOverPaddedPDU`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/runtime_test.go#L75) | unit/verify | revert, verified |
+| positive | [`TestRFC5310P2PHelloSignedOverPaddedPDU`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_sent_iih_test.go#L161) | unit/verify | mutant, verified |
+| positive | [`TestISISHelloSignedOverPaddedPDU`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/runtime_test.go#L75) | unit/verify | mutant, verified |
 
 ### [`RFC5310-4-1`](#rfc5310-4-1)
 
@@ -266,8 +266,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestISISAuthLSPChecksumAfterSign`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/auth_verify_test.go#L391) | unit/verify | revert, verified |
-| positive | [`TestRFC5310LifetimeNotAuthenticated`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5310_auth_lifetime_test.go#L17) | unit/verify | revert, verified |
+| positive | [`TestISISAuthLSPChecksumAfterSign`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/auth_verify_test.go#L391) | unit/verify | mutant, verified |
+| positive | [`TestRFC5310LifetimeNotAuthenticated`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc5310_auth_lifetime_test.go#L17) | unit/verify | mutant, verified |
 
 ### [`RFC5310-4-2`](#rfc5310-4-2)
 
@@ -277,9 +277,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5310NonSendingKeyStillUsed`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_scope_test.go#L122) | unit/verify | revert, verified |
-| positive | [`TestISISAuthRotationOverlapAccepts`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/auth_verify_test.go#L662) | unit/verify | revert, verified |
-| positive | [`TestISISAuthRotation`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_keystore_test.go#L78) | unit/verify | revert, verified |
+| negative | [`TestRFC5310NonSendingKeyStillUsed`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_scope_test.go#L122) | unit/verify | mutant, verified |
+| positive | [`TestISISAuthRotationOverlapAccepts`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/auth_verify_test.go#L662) | unit/verify | mutant, verified |
+| positive | [`TestISISAuthRotation`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_keystore_test.go#L78) | unit/verify | mutant, verified |
 
 ### [`RFC5310-3.5-1`](#rfc5310-3.5-1)
 
@@ -289,14 +289,14 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC1195InvalidAuthLSPDiscardedAtReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/auth_discard_rfc1195_test.go#L30) | unit/verify | revert, verified |
-| negative | [`TestISISAuthKeyIDMismatchRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/auth_verify_test.go#L683) | unit/verify | revert, verified |
-| negative | [`TestISISAuthWrongKeyRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/auth_verify_test.go#L637) | unit/verify | revert, verified |
-| negative | [`TestRFC5310MismatchLogsAnErrorEvent`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_error_event_test.go#L47) | unit/verify | revert, verified |
-| negative | [`TestRFC5310MismatchWarnsRateLimited`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_warn_test.go#L28) | unit/verify | revert, verified |
-| positive | [`TestRFC1195InvalidAuthLSPDiscardedAtReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/auth_discard_rfc1195_test.go#L29) | unit/verify | revert, verified |
-| positive | [`TestRFC5310MismatchLogsAnErrorEvent`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_error_event_test.go#L44) | unit/verify | revert, verified |
-| positive | [`TestRFC5310MismatchWarnsRateLimited`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_warn_test.go#L23) | unit/verify | revert, verified |
+| negative | [`TestRFC1195InvalidAuthLSPDiscardedAtReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/auth_discard_rfc1195_test.go#L30) | unit/verify | mutant, verified |
+| negative | [`TestISISAuthKeyIDMismatchRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/auth_verify_test.go#L683) | unit/verify | mutant, verified |
+| negative | [`TestISISAuthWrongKeyRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/auth_verify_test.go#L637) | unit/verify | mutant, verified |
+| negative | [`TestRFC5310MismatchLogsAnErrorEvent`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_error_event_test.go#L47) | unit/verify | mutant, verified |
+| negative | [`TestRFC5310MismatchWarnsRateLimited`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_warn_test.go#L28) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195InvalidAuthLSPDiscardedAtReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/auth_discard_rfc1195_test.go#L29) | unit/verify | mutant, verified |
+| positive | [`TestRFC5310MismatchLogsAnErrorEvent`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_error_event_test.go#L44) | unit/verify | mutant, verified |
+| positive | [`TestRFC5310MismatchWarnsRateLimited`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc5310_auth_warn_test.go#L23) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

@@ -5,7 +5,14 @@
         <link>https://ze-software.net/project/changes/</link>
         <description>Ze update reports, in Zeledon's voice, mined from git history.</description>
         <language>en</language>
-        <lastBuildDate>Mon, 30 Nov 2026 00:00:00 +0000</lastBuildDate>
+        <lastBuildDate>Mon, 07 Dec 2026 00:00:00 +0000</lastBuildDate>
+        <item>
+            <title>2026-12-07 – 2026-12-31 (25 days)</title>
+            <link>https://ze-software.net/project/changes/2026-12-07/</link>
+            <guid isPermaLink="true">https://ze-software.net/project/changes/2026-12-07/</guid>
+            <pubDate>Mon, 07 Dec 2026 00:00:00 +0000</pubDate>
+            <description>This update covers more than three weeks, up to the last day of 2026, and it is the largest so far. One Ze router can now keep several networks apart, Ze manages its own VPP data plane, and it runs containers without Docker. The CLI is drawn on your own machine, and an AI assistant can help on a router which has no Internet access. All of these are experimental, and people running `main` should read "Changes to check" before upgrading, starting with the one about SSH.</description>
+        </item>
         <item>
             <title>2026-11-30 – 2026-12-07 (8 days)</title>
             <link>https://ze-software.net/project/changes/2026-11-30/</link>

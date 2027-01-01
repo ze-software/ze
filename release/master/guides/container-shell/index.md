@@ -286,3 +286,18 @@ container's mount namespace inside the child before calling
 <!-- source: internal/plugins/container/shell_linux.go -- verifyContainerPTS -->
 <!-- source: internal/plugins/container/doctor.go -- codeSessionProcessSurvived, orderSessionProcessSurvived, codeTerminalRefused, orderTerminalRefused -->
 <!-- source: internal/plugins/container/shell_sessions.go -- survivedFindings, terminalRefusedFindings, refuseSessionCap -->
+
+
+## Feature overview
+
+- [Containers on the Router](https://ze-software.net/release/master/features/#feature-containers) — Run standard OCI container images under Ze, without Docker.
+
+
+## Main guide
+
+- [Containers on the Router guide](https://ze-software.net/release/master/guides/containers/)
+
+
+## Browse
+
+- [All guides](https://ze-software.net/release/master/guides/)

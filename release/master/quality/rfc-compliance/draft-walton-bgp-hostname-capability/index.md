@@ -161,8 +161,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestFQDNCapabilityDecidesNothing`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/draft_walton_bgp_hostname_capability_test.go#L30) | unit/verify | not verified |
-| positive | [`TestPeerShowCommandsDisplayFQDN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/peer/draft_walton_bgp_hostname_capability_fqdn_test.go#L45) | unit/verify | revert, verified |
-| positive | [`TestReactorSessionPropagatesAndClearsPeerFQDN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_walton_bgp_hostname_capability_fqdn_peer_status_test.go#L21) | unit/verify | revert, verified |
+| positive | [`TestPeerShowCommandsDisplayFQDN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/peer/draft_walton_bgp_hostname_capability_fqdn_test.go#L45) | unit/verify | mutant, verified |
+| positive | [`TestReactorSessionPropagatesAndClearsPeerFQDN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_walton_bgp_hostname_capability_fqdn_peer_status_test.go#L21) | unit/verify | mutant, verified |
 | positive | [`TestFQDNCapabilityUnilateralReceiveAndDisplay`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/draft_walton_bgp_hostname_capability_test.go#L82) | unit/verify | not verified |
 | positive | [`bgp-peer-fqdn-display.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/bgp-peer-fqdn-display.ci#L27) | functional/verify | revert, verified |
 

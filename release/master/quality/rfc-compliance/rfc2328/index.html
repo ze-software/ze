@@ -754,9 +754,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>C.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2328-C.3-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_config_interface_validate_test.go#L16" title="internal/plugins/ospf/rfc2328_config_interface_validate_test.go" target="_blank" rel="noopener"><code>TestInterfaceCostAndTransmitDelayBoundary</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_cost_default_test.go#L35" title="internal/plugins/ospf/rfc2328_cost_default_test.go" target="_blank" rel="noopener"><code>TestRFC2328DefaultedInterfaceCostIsPositive</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_cost_default_test.go#L36" title="internal/plugins/ospf/rfc2328_cost_default_test.go" target="_blank" rel="noopener"><code>TestRFC2328DefaultedInterfaceCostIsPositive</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_config_interface_validate_test.go#L17" title="internal/plugins/ospf/rfc2328_config_interface_validate_test.go" target="_blank" rel="noopener"><code>TestInterfaceCostAndTransmitDelayBoundary</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_cost_default_test.go#L38" title="internal/plugins/ospf/rfc2328_cost_default_test.go" target="_blank" rel="noopener"><code>TestRFC2328DefaultedInterfaceCostIsPositive</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_cost_default_test.go#L39" title="internal/plugins/ospf/rfc2328_cost_default_test.go" target="_blank" rel="noopener"><code>TestRFC2328DefaultedInterfaceCostIsPositive</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2328-3.6-1">RFC2328-3.6-1</code></td><td colspan="3"><span class="rfc-subject">One or more of the stub area&#39;s area border routers must advertise a default route into the stub area via summary-LSAs. (§3.6)</span></td></tr>
@@ -1293,22 +1293,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc2328_checksum_coverage_test.go#L61" title="internal/plugins/ospf/packet/rfc2328_checksum_coverage_test.go" target="_blank" rel="noopener"><code>TestRFC2328PacketChecksumWrongRangeRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc2328_header_test.go#L100" title="internal/plugins/ospf/packet/rfc2328_header_test.go" target="_blank" rel="noopener"><code>TestPacketVerifyChecksum</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/checksum_test.go#L30" title="internal/plugins/ospf/packet/checksum_test.go" target="_blank" rel="noopener"><code>TestOSPFPacketChecksumExcludesAuth</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc2328_checksum_coverage_test.go#L31" title="internal/plugins/ospf/packet/rfc2328_checksum_coverage_test.go" target="_blank" rel="noopener"><code>TestRFC2328PacketChecksumCoversHeaderExcludesAuth</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1363,22 +1363,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_test.go#L17" title="internal/plugins/ospf/lsdb/rfc2328_test.go" target="_blank" rel="noopener"><code>TestRFC2328BadLSChecksumDiscarded</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_lsupdate_discard_next_test.go#L91" title="internal/plugins/ospf/rfc2328_lsupdate_discard_next_test.go" target="_blank" rel="noopener"><code>TestRFC2328DiscardedLSAThenNextLSAProcessed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go#L30" title="internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go" target="_blank" rel="noopener"><code>TestOSPFFloodOutOtherInterfaces</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_lsupdate_discard_next_test.go#L92" title="internal/plugins/ospf/rfc2328_lsupdate_discard_next_test.go" target="_blank" rel="noopener"><code>TestRFC2328DiscardedLSAThenNextLSAProcessed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1393,22 +1393,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go#L248" title="internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go" target="_blank" rel="noopener"><code>TestOSPFStubAreaDropsType5</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_stub_external_flood_test.go#L112" title="internal/plugins/ospf/lsdb/rfc2328_stub_external_flood_test.go" target="_blank" rel="noopener"><code>TestRFC2328ASExternalFromStubInterfaceGoesNowhere</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_area_type_test.go#L15" title="internal/plugins/ospf/lsdb/rfc2328_area_type_test.go" target="_blank" rel="noopener"><code>TestOSPFStubFloodFilter</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_stub_external_flood_test.go#L63" title="internal/plugins/ospf/lsdb/rfc2328_stub_external_flood_test.go" target="_blank" rel="noopener"><code>TestRFC2328ASExternalNotFloodedIntoStubArea</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1423,22 +1423,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc2328_test.go#L20" title="internal/plugins/ospf/neighbor/rfc2328_test.go" target="_blank" rel="noopener"><code>TestRFC2328FloodingRequiresExchangeOrHigher</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_flood_state_gate_test.go#L83" title="internal/plugins/ospf/rfc2328_flood_state_gate_test.go" target="_blank" rel="noopener"><code>TestRFC2328LSUpdateBelowExchangeDroppedByEngine</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc2328_test.go#L17" title="internal/plugins/ospf/neighbor/rfc2328_test.go" target="_blank" rel="noopener"><code>TestRFC2328FloodingRequiresExchangeOrHigher</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_flood_state_gate_test.go#L120" title="internal/plugins/ospf/rfc2328_flood_state_gate_test.go" target="_blank" rel="noopener"><code>TestRFC2328LSUpdateFromExchangeNeighborProcessed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1453,12 +1453,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_active_neighbor_test.go#L212" title="internal/plugins/ospf/rfc2328_active_neighbor_test.go" target="_blank" rel="noopener"><code>TestRFC2328LSAckBelowExchangeDiscarded</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_active_neighbor_test.go#L174" title="internal/plugins/ospf/rfc2328_active_neighbor_test.go" target="_blank" rel="noopener"><code>TestRFC2328ActiveNeighborPacketsProcessed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1473,22 +1473,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_freshness_order_test.go#L55" title="internal/plugins/ospf/lsdb/rfc2328_freshness_order_test.go" target="_blank" rel="noopener"><code>TestRFC2328LessRecentByEarlierStepRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_test.go#L51" title="internal/plugins/ospf/lsdb/rfc2328_test.go" target="_blank" rel="noopener"><code>TestRFC2328OlderInstanceGetsDatabaseCopyBack</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_freshness_order_test.go#L17" title="internal/plugins/ospf/lsdb/rfc2328_freshness_order_test.go" target="_blank" rel="noopener"><code>TestRFC2328FreshnessStepsAppliedInOrder</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_lsdb_test.go#L126" title="internal/plugins/ospf/lsdb/rfc2328_lsdb_test.go" target="_blank" rel="noopener"><code>TestOSPFFreshnessCompareMatrix</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1523,27 +1523,27 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go#L57" title="internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go" target="_blank" rel="noopener"><code>TestOSPFFloodQueuesExchangeAndLoadingNeighbors</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_retransmit_interval_test.go#L19" title="internal/plugins/ospf/rfc2328_retransmit_interval_test.go" target="_blank" rel="noopener"><code>TestRFC2328RetransmitEveryConfiguredRxmtInterval</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go#L31" title="internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go" target="_blank" rel="noopener"><code>TestOSPFFloodOutOtherInterfaces</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go#L129" title="internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go" target="_blank" rel="noopener"><code>TestOSPFRetransmitTimer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_retransmit_interval_test.go#L14" title="internal/plugins/ospf/rfc2328_retransmit_interval_test.go" target="_blank" rel="noopener"><code>TestRFC2328RetransmitEveryConfiguredRxmtInterval</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1558,22 +1558,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flood_age_test.go#L106" title="internal/plugins/ospf/lsdb/rfc2328_flood_age_test.go" target="_blank" rel="noopener"><code>TestRFC2328FloodIncrementsAgeByInfTransDelay</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_transmit_delay_test.go#L14" title="internal/plugins/ospf/rfc2328_transmit_delay_test.go" target="_blank" rel="noopener"><code>TestRFC2328TransmitDelayMustBePositive</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flood_age_test.go#L90" title="internal/plugins/ospf/lsdb/rfc2328_flood_age_test.go" target="_blank" rel="noopener"><code>TestRFC2328FloodIncrementsAgeByInfTransDelay</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_transmit_delay_test.go#L11" title="internal/plugins/ospf/rfc2328_transmit_delay_test.go" target="_blank" rel="noopener"><code>TestRFC2328TransmitDelayMustBePositive</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1613,22 +1613,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go#L384" title="internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go" target="_blank" rel="noopener"><code>TestOSPFPurgeRetainedForExchangeOrLoading</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_maxage_exchange_test.go#L36" title="internal/plugins/ospf/lsdb/rfc2328_maxage_exchange_test.go" target="_blank" rel="noopener"><code>TestRFC2328MaxAgeKeptWhileNeighborInExchangeOrLoading</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go#L333" title="internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go" target="_blank" rel="noopener"><code>TestOSPFASExternalPurgeRetainedAcrossAreas</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_maxage_exchange_test.go#L47" title="internal/plugins/ospf/lsdb/rfc2328_maxage_exchange_test.go" target="_blank" rel="noopener"><code>TestRFC2328MaxAgeRemovedOnceNoNeighborExchangingOrLoading</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1643,22 +1643,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_edges_test.go#L80" title="internal/plugins/ospf/lsdb/rfc2328_flooding_edges_test.go" target="_blank" rel="noopener"><code>TestOSPFDRRefloodsBackOutReceivingInterface</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go#L93" title="internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go" target="_blank" rel="noopener"><code>TestOSPFAckDecisionTable</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go#L361" title="internal/plugins/ospf/lsdb/rfc2328_flooding_decisions_test.go" target="_blank" rel="noopener"><code>TestOSPFUnknownMaxAgeNoCopyIsAckedAndDiscarded</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_newer_lsa_ack_test.go#L17" title="internal/plugins/ospf/lsdb/rfc2328_newer_lsa_ack_test.go" target="_blank" rel="noopener"><code>TestRFC2328NewerLSAAcknowledgedThroughReceiveUpdate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1673,22 +1673,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_self_detect_test.go#L86" title="internal/plugins/ospf/lsdb/rfc2328_self_detect_test.go" target="_blank" rel="noopener"><code>TestRFC2328ForeignLSANotTakenAsSelfOriginated</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_edges_test.go#L43" title="internal/plugins/ospf/lsdb/rfc2328_flooding_edges_test.go" target="_blank" rel="noopener"><code>TestOSPFSelfOriginatedNoLocalCopyFlush</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_origination_test.go#L426" title="internal/plugins/ospf/lsdb/rfc2328_origination_test.go" target="_blank" rel="noopener"><code>TestOSPFOriginateSelfReceivedHigherSeq</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_self_detect_test.go#L60" title="internal/plugins/ospf/lsdb/rfc2328_self_detect_test.go" target="_blank" rel="noopener"><code>TestRFC2328SelfOriginatedDetectedByRouterIDOrInterfaceAddress</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1703,12 +1703,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_self_older_test.go#L17" title="internal/plugins/ospf/lsdb/rfc2328_self_older_test.go" target="_blank" rel="noopener"><code>TestRFC2328SelfReceivedOlderIsNotReoriginated</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_origination_test.go#L427" title="internal/plugins/ospf/lsdb/rfc2328_origination_test.go" target="_blank" rel="noopener"><code>TestOSPFOriginateSelfReceivedHigherSeq</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1723,12 +1723,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_self_flush_test.go#L81" title="internal/plugins/ospf/lsdb/rfc2328_self_flush_test.go" target="_blank" rel="noopener"><code>TestRFC2328SelfOriginatedStillWantedIsNotFlushed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_self_flush_test.go#L35" title="internal/plugins/ospf/lsdb/rfc2328_self_flush_test.go" target="_blank" rel="noopener"><code>TestRFC2328SelfOriginatedNoLongerWantedIsFlushed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1743,22 +1743,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_spf_test.go#L31" title="internal/plugins/ospf/spf/rfc2328_spf_test.go" target="_blank" rel="noopener"><code>TestOSPFTwoWayCheck</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_spf_vertex_lookup_test.go#L58" title="internal/plugins/ospf/spf/rfc2328_spf_vertex_lookup_test.go" target="_blank" rel="noopener"><code>TestRFC2328SPFSkipsMissingOrMaxAgeVertex</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_spf_test.go#L13" title="internal/plugins/ospf/spf/rfc2328_spf_test.go" target="_blank" rel="noopener"><code>TestOSPFSPFShortestPath</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_spf_vertex_lookup_test.go#L22" title="internal/plugins/ospf/spf/rfc2328_spf_vertex_lookup_test.go" target="_blank" rel="noopener"><code>TestRFC2328SPFExaminesNextLinkAfterSkip</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1773,22 +1773,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_external_test.go#L96" title="internal/plugins/ospf/spf/rfc2328_external_test.go" target="_blank" rel="noopener"><code>TestOSPFExternalE1PreferredOverE2</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_path_preference_test.go#L51" title="internal/plugins/ospf/spf/rfc2328_path_preference_test.go" target="_blank" rel="noopener"><code>TestRFC2328LowerPreferencePathRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_path_preference_test.go#L36" title="internal/plugins/ospf/spf/rfc2328_path_preference_test.go" target="_blank" rel="noopener"><code>TestRFC2328PreferredPathTypeSelected</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_route_test.go#L8" title="internal/plugins/ospf/spf/rfc2328_route_test.go" target="_blank" rel="noopener"><code>TestOSPFRouteTablePreference</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1803,17 +1803,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_interarea_test.go#L76" title="internal/plugins/ospf/spf/rfc2328_interarea_test.go" target="_blank" rel="noopener"><code>TestOSPFABRBackboneOnlyAcceptance</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_interarea_test.go#L43" title="internal/plugins/ospf/spf/rfc2328_interarea_test.go" target="_blank" rel="noopener"><code>TestOSPFInterAreaRoute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_nonabr_summary_test.go#L15" title="internal/plugins/ospf/spf/rfc2328_nonabr_summary_test.go" target="_blank" rel="noopener"><code>TestRFC2328NonABRUsesItsAreaSummaries</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1828,32 +1828,32 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_interarea_test.go#L139" title="internal/plugins/ospf/spf/rfc2328_interarea_test.go" target="_blank" rel="noopener"><code>TestOSPFInterAreaLSInfinityDropped</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_summary_lsinfinity_test.go#L40" title="internal/plugins/ospf/spf/rfc2328_summary_lsinfinity_test.go" target="_blank" rel="noopener"><code>TestRFC2328SummaryAdvertisingLSInfinitySkipped</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_test.go#L20" title="internal/plugins/ospf/spf/rfc2328_test.go" target="_blank" rel="noopener"><code>TestRFC2328InterAreaSkipsMaxAgeSummary</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_test.go#L36" title="internal/plugins/ospf/spf/rfc2328_test.go" target="_blank" rel="noopener"><code>TestRFC2328InterAreaSkipsSelfSummary</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_interarea_test.go#L44" title="internal/plugins/ospf/spf/rfc2328_interarea_test.go" target="_blank" rel="noopener"><code>TestOSPFInterAreaRoute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_summary_lsinfinity_test.go#L35" title="internal/plugins/ospf/spf/rfc2328_summary_lsinfinity_test.go" target="_blank" rel="noopener"><code>TestRFC2328SummaryAdvertisingLSInfinitySkipped</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1868,17 +1868,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_external_test.go#L62" title="internal/plugins/ospf/spf/rfc2328_external_test.go" target="_blank" rel="noopener"><code>TestOSPFExternalLSInfinityDropped</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_test.go#L49" title="internal/plugins/ospf/spf/rfc2328_test.go" target="_blank" rel="noopener"><code>TestRFC2328ExternalSkipsMaxAgeAndSelf</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_external_test.go#L44" title="internal/plugins/ospf/spf/rfc2328_external_test.go" target="_blank" rel="noopener"><code>TestOSPFExternalE1Cost</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1913,17 +1913,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L225" title="internal/plugins/ospf/packet/auth_verify_test.go" target="_blank" rel="noopener"><code>TestOSPFAuthCryptoRejectsExtraTrailerBytes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L47" title="internal/plugins/ospf/packet/auth_verify_test.go" target="_blank" rel="noopener"><code>TestOSPFAuthSignVerifyCrypto</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/transport/rfc2328_digest_ip_length_test.go#L35" title="internal/plugins/ospf/transport/rfc2328_digest_ip_length_test.go" target="_blank" rel="noopener"><code>TestRFC2328DigestCountedInIPLengthNotPacketLength</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1938,22 +1938,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L117" title="internal/plugins/ospf/auth_keystore_test.go" target="_blank" rel="noopener"><code>TestOSPFAuthReplay</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_auth_failed_seq_test.go#L19" title="internal/plugins/ospf/rfc2328_auth_failed_seq_test.go" target="_blank" rel="noopener"><code>TestRFC2328FailedAuthenticationLeavesSequenceAlone</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L116" title="internal/plugins/ospf/auth_keystore_test.go" target="_blank" rel="noopener"><code>TestOSPFAuthReplay</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L172" title="internal/plugins/ospf/auth_keystore_test.go" target="_blank" rel="noopener"><code>TestOSPFAuthReplayEqualSequenceByAuType</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1968,17 +1968,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L118" title="internal/plugins/ospf/auth_keystore_test.go" target="_blank" rel="noopener"><code>TestOSPFAuthReplay</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L134" title="internal/plugins/ospf/auth_keystore_test.go" target="_blank" rel="noopener"><code>TestOSPFAuthReplay</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_crypto_sequence_test.go#L50" title="internal/plugins/ospf/rfc5709_crypto_sequence_test.go" target="_blank" rel="noopener"><code>TestRFC5709CryptoSequenceNonDecreasingOnInterface</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1993,7 +1993,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/checksum_test.go#L53" title="internal/plugins/ospf/packet/checksum_test.go" target="_blank" rel="noopener"><code>TestOSPFPacketChecksumZeroForAuType2</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2008,12 +2008,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L225" title="internal/plugins/ospf/auth_keystore_test.go" target="_blank" rel="noopener"><code>TestOSPFAuthReplayPerNeighborAuType2</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L233" title="internal/plugins/ospf/auth_keystore_test.go" target="_blank" rel="noopener"><code>TestOSPFAuthReplayPerNeighborAuType2</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2053,22 +2053,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc2328_dd_outstanding_test.go#L118" title="internal/plugins/ospf/neighbor/rfc2328_dd_outstanding_test.go" target="_blank" rel="noopener"><code>TestRFC2328MasterSendsNoSecondDDWithoutAck</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc2328_nsm_test.go#L602" title="internal/plugins/ospf/neighbor/rfc2328_nsm_test.go" target="_blank" rel="noopener"><code>TestOSPFDuplicateDD</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc2328_dd_outstanding_test.go#L81" title="internal/plugins/ospf/neighbor/rfc2328_dd_outstanding_test.go" target="_blank" rel="noopener"><code>TestRFC2328MasterHoldsOneOutstandingDD</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc2328_nsm_test.go#L527" title="internal/plugins/ospf/neighbor/rfc2328_nsm_test.go" target="_blank" rel="noopener"><code>TestOSPFDDRetransmit</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2108,22 +2108,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_config_interface_validate_test.go#L17" title="internal/plugins/ospf/rfc2328_config_interface_validate_test.go" target="_blank" rel="noopener"><code>TestInterfaceCostAndTransmitDelayBoundary</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_cost_default_test.go#L38" title="internal/plugins/ospf/rfc2328_cost_default_test.go" target="_blank" rel="noopener"><code>TestRFC2328DefaultedInterfaceCostIsPositive</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_cost_default_test.go#L39" title="internal/plugins/ospf/rfc2328_cost_default_test.go" target="_blank" rel="noopener"><code>TestRFC2328DefaultedInterfaceCostIsPositive</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_config_interface_validate_test.go#L16" title="internal/plugins/ospf/rfc2328_config_interface_validate_test.go" target="_blank" rel="noopener"><code>TestInterfaceCostAndTransmitDelayBoundary</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_cost_default_test.go#L35" title="internal/plugins/ospf/rfc2328_cost_default_test.go" target="_blank" rel="noopener"><code>TestRFC2328DefaultedInterfaceCostIsPositive</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_cost_default_test.go#L36" title="internal/plugins/ospf/rfc2328_cost_default_test.go" target="_blank" rel="noopener"><code>TestRFC2328DefaultedInterfaceCostIsPositive</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2138,12 +2138,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_abr_summary_test.go#L53" title="internal/plugins/ospf/spf/rfc2328_abr_summary_test.go" target="_blank" rel="noopener"><code>TestRFC2328NormalAreaGetsNoDefaultSummary</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_abr_summary_test.go#L34" title="internal/plugins/ospf/spf/rfc2328_abr_summary_test.go" target="_blank" rel="noopener"><code>TestRFC2328StubAreaGetsDefaultSummary</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2158,22 +2158,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/transport/rfc2328_socket_linux_test.go#L97" title="internal/plugins/ospf/transport/rfc2328_socket_linux_test.go" target="_blank" rel="noopener"><code>TestOSPFMulticastMembershipRefusesForeignGroup</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/transport/rfc2328_transport_integration_linux_test.go#L103" title="internal/plugins/ospf/transport/rfc2328_transport_integration_linux_test.go" target="_blank" rel="noopener"><code>TestOSPFTransportAllDRoutersReceive</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/transport/rfc2328_socket_linux_test.go#L76" title="internal/plugins/ospf/transport/rfc2328_socket_linux_test.go" target="_blank" rel="noopener"><code>TestOSPFMulticastMembershipInstalled</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/transport/rfc2328_transport_integration_linux_test.go#L50" title="internal/plugins/ospf/transport/rfc2328_transport_integration_linux_test.go" target="_blank" rel="noopener"><code>TestOSPFTransportVethMulticastRoundTrip</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2208,17 +2208,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/transport/rfc2328_link_test.go#L45" title="internal/plugins/ospf/transport/rfc2328_link_test.go" target="_blank" rel="noopener"><code>TestOSPFTransportPassesNoIndicationForNonOSPFInterface</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_link_indication_test.go#L39" title="internal/plugins/ospf/rfc2328_link_indication_test.go" target="_blank" rel="noopener"><code>TestRFC2328LinkIndicationsReachTheOSPFEngine</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/transport/rfc2328_link_test.go#L8" title="internal/plugins/ospf/transport/rfc2328_link_test.go" target="_blank" rel="noopener"><code>TestOSPFTransportPassesLinkIndicationsToOSPF</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2273,37 +2273,37 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_receive_source_test.go#L68" title="internal/plugins/ospf/rfc2328_receive_source_test.go" target="_blank" rel="noopener"><code>TestOSPFReceiveDropsOffNetworkSourceOnBroadcast</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_receive_test.go#L77" title="internal/plugins/ospf/rfc2328_receive_test.go" target="_blank" rel="noopener"><code>TestOSPFReceiveDropsMismatchedAreaID</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_virtual_area_test.go#L74" title="internal/plugins/ospf/rfc2328_virtual_area_test.go" target="_blank" rel="noopener"><code>TestRFC2328VirtualLinkAreaIDRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_receive_source_test.go#L97" title="internal/plugins/ospf/rfc2328_receive_source_test.go" target="_blank" rel="noopener"><code>TestOSPFReceiveAcceptsOffNetworkSourceOnPointToPoint</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_receive_source_test.go#L83" title="internal/plugins/ospf/rfc2328_receive_source_test.go" target="_blank" rel="noopener"><code>TestOSPFReceiveAcceptsOnNetworkSourceOnBroadcast</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_receive_test.go#L61" title="internal/plugins/ospf/rfc2328_receive_test.go" target="_blank" rel="noopener"><code>TestOSPFReceiveAcceptsMatchingAreaID</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_virtual_area_test.go#L56" title="internal/plugins/ospf/rfc2328_virtual_area_test.go" target="_blank" rel="noopener"><code>TestRFC2328VirtualLinkAreaIDAccepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2318,22 +2318,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_autype_test.go#L49" title="internal/plugins/ospf/rfc2328_autype_test.go" target="_blank" rel="noopener"><code>TestRFC2328NullAuTypeIntoPasswordAreaDroppedForAuType</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_autype_test.go#L79" title="internal/plugins/ospf/rfc2328_autype_test.go" target="_blank" rel="noopener"><code>TestRFC2328PasswordAuTypeIntoNullAreaDropped</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_receive_test.go#L116" title="internal/plugins/ospf/rfc2328_receive_test.go" target="_blank" rel="noopener"><code>TestOSPFReceiveDropsMismatchedAuType</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_receive_test.go#L94" title="internal/plugins/ospf/rfc2328_receive_test.go" target="_blank" rel="noopener"><code>TestOSPFReceiveAcceptsMatchingAuType</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2348,12 +2348,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_packet_authenticated_test.go#L53" title="internal/plugins/ospf/rfc2328_packet_authenticated_test.go" target="_blank" rel="noopener"><code>TestRFC2328UnauthenticatedPacketDropped</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_packet_authenticated_test.go#L39" title="internal/plugins/ospf/rfc2328_packet_authenticated_test.go" target="_blank" rel="noopener"><code>TestRFC2328AuthenticatedPacketAccepted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2368,12 +2368,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_active_neighbor_test.go#L143" title="internal/plugins/ospf/rfc2328_active_neighbor_test.go" target="_blank" rel="noopener"><code>TestRFC2328NonHelloFromUnknownRouterDropped</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_active_neighbor_test.go#L173" title="internal/plugins/ospf/rfc2328_active_neighbor_test.go" target="_blank" rel="noopener"><code>TestRFC2328ActiveNeighborPacketsProcessed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2388,17 +2388,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L408" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328NonDROriginatesNoNetworkLSA</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_network_lsa_adjacency_test.go#L51" title="internal/plugins/ospf/lsdb/rfc2328_network_lsa_adjacency_test.go" target="_blank" rel="noopener"><code>TestRFC2328DRNeedsAFullNeighborForTheNetworkLSA</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L388" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328DROriginatesNetworkLSA</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2413,17 +2413,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc2328_dr_test.go#L92" title="internal/plugins/ospf/iface/rfc2328_dr_test.go" target="_blank" rel="noopener"><code>TestOSPFNBMAPeriodicHelloSkipsIneligibleNeighbor</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc2328_dr_test.go#L75" title="internal/plugins/ospf/iface/rfc2328_dr_test.go" target="_blank" rel="noopener"><code>TestOSPFNBMAEligibleRouterHellosEveryEligibleNeighbor</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc2328_nbma_hello_roles_test.go#L15" title="internal/plugins/ospf/iface/rfc2328_nbma_hello_roles_test.go" target="_blank" rel="noopener"><code>TestRFC2328NBMAHelloTargetsByRole</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2438,12 +2438,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc2328_nbma_hello_state_test.go#L80" title="internal/plugins/ospf/iface/rfc2328_nbma_hello_state_test.go" target="_blank" rel="noopener"><code>TestRFC2328NBMANoHelloWhileDown</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc2328_nbma_hello_state_test.go#L49" title="internal/plugins/ospf/iface/rfc2328_nbma_hello_state_test.go" target="_blank" rel="noopener"><code>TestRFC2328NBMAHelloSentOnceWaiting</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2458,12 +2458,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc2328_hello_test.go#L35" title="internal/plugins/ospf/iface/rfc2328_hello_test.go" target="_blank" rel="noopener"><code>TestRFC2328HelloMismatchRejectedAndNoTwoWayUnlisted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc2328_hello_test.go#L16" title="internal/plugins/ospf/iface/rfc2328_hello_test.go" target="_blank" rel="noopener"><code>TestRFC2328HelloMatchingParametersAndTwoWay</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2478,12 +2478,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc2328_hello_twoway_test.go#L43" title="internal/plugins/ospf/neighbor/rfc2328_hello_twoway_test.go" target="_blank" rel="noopener"><code>TestRFC2328HelloNotListingRouterRunsOneWayReceived</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc2328_hello_twoway_test.go#L18" title="internal/plugins/ospf/neighbor/rfc2328_hello_twoway_test.go" target="_blank" rel="noopener"><code>TestRFC2328HelloListingRouterRunsTwoWayReceived</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2498,22 +2498,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc2328_dd_slave_after_exchange_test.go#L103" title="internal/plugins/ospf/neighbor/rfc2328_dd_slave_after_exchange_test.go" target="_blank" rel="noopener"><code>TestRFC2328SlaveRepeatsOnlyForTheLastMasterDD</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc2328_dd_slave_test.go#L67" title="internal/plugins/ospf/neighbor/rfc2328_dd_slave_test.go" target="_blank" rel="noopener"><code>TestRFC2328SlaveRefusesOutOfSequenceDD</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc2328_dd_slave_after_exchange_test.go#L72" title="internal/plugins/ospf/neighbor/rfc2328_dd_slave_after_exchange_test.go" target="_blank" rel="noopener"><code>TestRFC2328SlaveResendsLastDDInLoadingAndFull</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc2328_dd_slave_test.go#L30" title="internal/plugins/ospf/neighbor/rfc2328_dd_slave_test.go" target="_blank" rel="noopener"><code>TestRFC2328SlaveRepliesAndRepeatsOnDuplicate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2528,17 +2528,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc2328_dd_slave_test.go#L68" title="internal/plugins/ospf/neighbor/rfc2328_dd_slave_test.go" target="_blank" rel="noopener"><code>TestRFC2328SlaveRefusesOutOfSequenceDD</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc2328_dd_slave_next_test.go#L19" title="internal/plugins/ospf/neighbor/rfc2328_dd_slave_next_test.go" target="_blank" rel="noopener"><code>TestRFC2328SlaveAcceptsAndAnswersNextDDInExchange</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc2328_dd_slave_test.go#L31" title="internal/plugins/ospf/neighbor/rfc2328_dd_slave_test.go" target="_blank" rel="noopener"><code>TestRFC2328SlaveRepliesAndRepeatsOnDuplicate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2553,17 +2553,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc2328_dd_slave_test.go#L70" title="internal/plugins/ospf/neighbor/rfc2328_dd_slave_test.go" target="_blank" rel="noopener"><code>TestRFC2328SlaveRefusesOutOfSequenceDD</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc2328_dd_slave_next_test.go#L20" title="internal/plugins/ospf/neighbor/rfc2328_dd_slave_next_test.go" target="_blank" rel="noopener"><code>TestRFC2328SlaveAcceptsAndAnswersNextDDInExchange</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc2328_dd_slave_test.go#L34" title="internal/plugins/ospf/neighbor/rfc2328_dd_slave_test.go" target="_blank" rel="noopener"><code>TestRFC2328SlaveRepliesAndRepeatsOnDuplicate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2578,22 +2578,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L194" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328SequenceWrapWaitsForAck</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_sequence_wrap_test.go#L100" title="internal/plugins/ospf/lsdb/rfc2328_sequence_wrap_test.go" target="_blank" rel="noopener"><code>TestRFC2328SequenceWrapWaitsForEveryNeighbor</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L217" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328SequenceWrapRestartsAfterAck</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_sequence_wrap_test.go#L69" title="internal/plugins/ospf/lsdb/rfc2328_sequence_wrap_test.go" target="_blank" rel="noopener"><code>TestRFC2328SequenceWrapFloodsFlushThenRestarts</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2608,22 +2608,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L174" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328LookupNeedsFullTriple</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_lookup_triple_test.go#L73" title="internal/plugins/ospf/lsdb/rfc2328_lookup_triple_test.go" target="_blank" rel="noopener"><code>TestRFC2328LookupMissesWhenOneElementDiffers</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L160" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328LookupByTriple</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_lookup_triple_test.go#L47" title="internal/plugins/ospf/lsdb/rfc2328_lookup_triple_test.go" target="_blank" rel="noopener"><code>TestRFC2328LookupTellsApartLSAsSharingTwoElements</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2638,22 +2638,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L288" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328AdvertisedSummaryNotFlushed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_unreachable_summary_test.go#L120" title="internal/plugins/ospf/spf/rfc2328_unreachable_summary_test.go" target="_blank" rel="noopener"><code>TestRFC2328SummaryKeptWhileDestinationReachable</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L249" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328WithdrawnSummaryFlushedAtMaxAge</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_unreachable_summary_test.go#L94" title="internal/plugins/ospf/spf/rfc2328_unreachable_summary_test.go" target="_blank" rel="noopener"><code>TestRFC2328SummaryFlushedWhenDestinationUnreachable</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2668,12 +2668,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_external_flush_test.go#L66" title="internal/plugins/ospf/rfc2328_external_flush_test.go" target="_blank" rel="noopener"><code>TestRFC2328ReachableExternalNotFlushed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_external_flush_test.go#L50" title="internal/plugins/ospf/rfc2328_external_flush_test.go" target="_blank" rel="noopener"><code>TestRFC2328UnreachableExternalFlushed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2688,17 +2688,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L289" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328AdvertisedSummaryNotFlushed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L250" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328WithdrawnSummaryFlushedAtMaxAge</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_summary_flush_condense_test.go#L98" title="internal/plugins/ospf/spf/rfc2328_summary_flush_condense_test.go" target="_blank" rel="noopener"><code>TestRFC2328SummaryFlushedWhenDeletedOrNoLongerAdvertisableToArea</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2713,12 +2713,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L354" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328RouterLSAExcludesOtherAreaLinks</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L322" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328SingleRouterLSACarriesEveryLink</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2733,22 +2733,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_abr_summary_test.go#L103" title="internal/plugins/ospf/spf/rfc2328_abr_summary_test.go" target="_blank" rel="noopener"><code>TestRFC2328ABRComponentNeverEscapesRange</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_newly_attached_area_test.go#L106" title="internal/plugins/ospf/spf/rfc2328_newly_attached_area_test.go" target="_blank" rel="noopener"><code>TestRFC2328NewlyAttachedAreaGetsNoSummaryOfItsOwnRoutes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_abr_summary_test.go#L67" title="internal/plugins/ospf/spf/rfc2328_abr_summary_test.go" target="_blank" rel="noopener"><code>TestRFC2328ABRSummarizesAndCondenses</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_newly_attached_area_test.go#L82" title="internal/plugins/ospf/spf/rfc2328_newly_attached_area_test.go" target="_blank" rel="noopener"><code>TestRFC2328NewlyAttachedAreaGetsIntraAndInterAreaSummaries</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2763,22 +2763,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_abr_summary_test.go#L104" title="internal/plugins/ospf/spf/rfc2328_abr_summary_test.go" target="_blank" rel="noopener"><code>TestRFC2328ABRComponentNeverEscapesRange</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_summary_flush_condense_test.go#L195" title="internal/plugins/ospf/spf/rfc2328_summary_flush_condense_test.go" target="_blank" rel="noopener"><code>TestRFC2328NetworkOutsideRangeKeepsOwnSummary</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_abr_summary_test.go#L68" title="internal/plugins/ospf/spf/rfc2328_abr_summary_test.go" target="_blank" rel="noopener"><code>TestRFC2328ABRSummarizesAndCondenses</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_summary_flush_condense_test.go#L180" title="internal/plugins/ospf/spf/rfc2328_summary_flush_condense_test.go" target="_blank" rel="noopener"><code>TestRFC2328RangeCondensesSeveralNetworksIntoOneSummary</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2793,17 +2793,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L144" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328DuplicateKeepsOtherRetransmitLists</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L110" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328ReplacedInstanceLeavesRetransmitLists</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_replaced_retransmit_test.go#L18" title="internal/plugins/ospf/lsdb/rfc2328_replaced_retransmit_test.go" target="_blank" rel="noopener"><code>TestRFC2328ReplacedInstanceLeavesSenderRetransmitList</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2818,17 +2818,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_recalc_test.go#L47" title="internal/plugins/ospf/spf/rfc2328_recalc_test.go" target="_blank" rel="noopener"><code>TestSPFRecalculationBoundedToConfiguredAreas</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_contents_change_recalc_test.go#L113" title="internal/plugins/ospf/rfc2328_contents_change_recalc_test.go" target="_blank" rel="noopener"><code>TestRFC2328ChangedContentsRecalculateEveryArea</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_recalc_test.go#L14" title="internal/plugins/ospf/spf/rfc2328_recalc_test.go" target="_blank" rel="noopener"><code>TestSPFRecalculatesEveryAreaOnOneAreaChange</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2843,12 +2843,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_summary_recalc_test.go#L91" title="internal/plugins/ospf/rfc2328_summary_recalc_test.go" target="_blank" rel="noopener"><code>TestRFC2328SummaryAtInfinityRemovesRoute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_summary_recalc_test.go#L78" title="internal/plugins/ospf/rfc2328_summary_recalc_test.go" target="_blank" rel="noopener"><code>TestRFC2328ChangedSummaryRecalculatesRoute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2863,17 +2863,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L44" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328MinLSArrivalDiscardsWithoutAck</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L79" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328MinLSArrivalElapsedAccepts</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_too_soon_next_lsa_test.go#L17" title="internal/plugins/ospf/lsdb/rfc2328_too_soon_next_lsa_test.go" target="_blank" rel="noopener"><code>TestRFC2328TooSoonDiscardThenNextLSAExamined</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2888,12 +2888,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L469" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328NBMANeverMulticastsNorReachesTwoWay</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L434" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328NBMAUnicastsToEachAdjacency</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2908,12 +2908,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L470" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328NBMANeverMulticastsNorReachesTwoWay</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L435" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328NBMAUnicastsToEachAdjacency</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2938,22 +2938,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_virtual_route_test.go#L98" title="internal/plugins/ospf/rfc2328_virtual_route_test.go" target="_blank" rel="noopener"><code>TestRFC2328VirtualUnusablePathWithdrawsBackboneLink</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_virtual_cost_test.go#L30" title="internal/plugins/ospf/rfc2328_virtual_cost_test.go" target="_blank" rel="noopener"><code>TestRFC2328VirtualCostChangeOriginatesNewInstance</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_virtual_route_test.go#L67" title="internal/plugins/ospf/rfc2328_virtual_route_test.go" target="_blank" rel="noopener"><code>TestRFC2328VirtualCostChangeReoriginatesBackbone</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_virtual_cost_test.go#L15" title="internal/plugins/ospf/spf/rfc2328_virtual_cost_test.go" target="_blank" rel="noopener"><code>TestRFC2328VirtualCostIsTransitPathCost</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2968,12 +2968,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_tiebreak_test.go#L25" title="internal/plugins/ospf/spf/rfc2328_tiebreak_test.go" target="_blank" rel="noopener"><code>TestRFC2328CloserRouterVertexBeforeFartherNetwork</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/spf/rfc2328_tiebreak_test.go#L10" title="internal/plugins/ospf/spf/rfc2328_tiebreak_test.go" target="_blank" rel="noopener"><code>TestRFC2328EqualDistanceNetworkVertexFirst</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2988,12 +2988,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/transport/rfc2328_socket_linux_test.go#L58" title="internal/plugins/ospf/transport/rfc2328_socket_linux_test.go" target="_blank" rel="noopener"><code>TestOSPFSocketTTLFailureIsAnError</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/transport/rfc2328_socket_linux_test.go#L30" title="internal/plugins/ospf/transport/rfc2328_socket_linux_test.go" target="_blank" rel="noopener"><code>TestOSPFSocketTTLIsOne</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3008,22 +3008,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc2328_dr_alldrouters_test.go#L44" title="internal/plugins/ospf/iface/rfc2328_dr_alldrouters_test.go" target="_blank" rel="noopener"><code>TestOSPFElectedDRJoinsAllDRouters</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc2328_dr_test.go#L46" title="internal/plugins/ospf/iface/rfc2328_dr_test.go" target="_blank" rel="noopener"><code>TestOSPFDROtherDoesNotJoinAllDRouters</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc2328_dr_alldrouters_test.go#L29" title="internal/plugins/ospf/iface/rfc2328_dr_alldrouters_test.go" target="_blank" rel="noopener"><code>TestOSPFElectedDRJoinsAllDRouters</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/iface/rfc2328_dr_test.go#L29" title="internal/plugins/ospf/iface/rfc2328_dr_test.go" target="_blank" rel="noopener"><code>TestOSPFElectedBDRJoinsAllDRouters</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3038,12 +3038,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L515" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328Type3SummaryKeepsMask</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc2328_flooding_test.go#L496" title="internal/plugins/ospf/lsdb/rfc2328_flooding_test.go" target="_blank" rel="noopener"><code>TestRFC2328Type4SummaryMaskIsZero</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3058,12 +3058,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_router_id_change_test.go#L203" title="internal/plugins/ospf/rfc2328_router_id_change_test.go" target="_blank" rel="noopener"><code>TestSameRouterIDReloadFlushesNothing</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc2328_router_id_change_test.go#L160" title="internal/plugins/ospf/rfc2328_router_id_change_test.go" target="_blank" rel="noopener"><code>TestRouterIDChangeFlushReachesTheNeighbor</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3607,7 +3607,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

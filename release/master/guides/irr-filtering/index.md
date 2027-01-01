@@ -73,6 +73,18 @@ bgp {
 ```
 <!-- source: internal/component/bgp/yang/ze-bgp-conf.yang -- filter-policy -->
 
+Set `network-instance <name>` under `system { irr { ... } }` (default `"default"`)
+when the IRR whois server is reached through a named VRF. Ze checks
+`system irr source-address` against that instance (`SupportsNetworkInstance`)
+and binds outbound whois TCP connections to that instance's VRF device via
+`SO_BINDTODEVICE` without falling back to `default` if the device is absent.
+The stored prefix datasets are shared across every consumer, including BGP
+peers in named network instances (`bgp-filter-irr`); `system peeringdb` stays
+in the default instance.
+<!-- source: internal/plugins/irr/yang/ze-irr-conf.yang -- system irr network-instance -->
+<!-- source: internal/plugins/irr/register.go -- init -->
+<!-- source: internal/component/resolve/irr/client.go -- IRR.SetNetworkInstance -->
+
 The two bus endpoint blocks load the filter and Adj-RIB-In. The Adj-RIB-In plugin is not required to make the filter decision, but it provides `show rib bgp | adj-rib-in` so you can verify which routes passed. By default, Adj-RIB-In sees peer state changes and incoming UPDATEs, including the separate `bgp:update-filtered` events for filtered routes from route server clients. No per-peer bus settings are required.
 <!-- source: internal/component/bgp/plugins/adj_rib_in/register.go -- adjRIBInBusReceives -->
 
@@ -368,8 +380,8 @@ Ze accepts a change of case.
 Confirm that the status is `ok`, the AS-SET is the one you expect, and the prefix counts are plausible. `| limit peer` takes the name or the address of a configured peer, or of a [listen-range member](#listen-ranges).
 
 `show bgp irr | status` and `| summary` count what the `| limit` selects. `total-asns` counts the AS numbers and `total-policies` the rows. `ok`, `pending`, `error` and `opted-out` count the rows in each state, beside their prefix totals. The operations apply in the order you type them. A `| get` typed before the view selects what it describes, so `show bgp irr | get prefixes | status` answers the status of the prefix rows (their `count`). The view replaces the command's answer, so what follows it works on that answer: `show bgp irr | status | get ok` answers the number of rows whose list is `ok`, and a `| limit` typed after the view is refused with the line that types it first (`show bgp irr | limit peer <peer> | status`).
-<!-- source: internal/component/bgp/plugins/filter_irr/command.go -- showIRRWithPipes, renderIRRView, genericIRRView -->
-<!-- source: internal/component/bgp/plugins/filter_irr/rows.go -- renderIRRStatus -->
+<!-- source: internal/component/bgp/plugins/filter_irr/command.go -- showIRRWithPipes, renderIRRViewInInstance, genericIRRView -->
+<!-- source: internal/component/bgp/plugins/filter_irr/rows.go -- renderIRRStatusInInstance -->
 <!-- source: internal/component/command/pipe_partition.go -- partitionPipeChainWith, lateOperationRefusal -->
 
 Test both a registered and an unregistered route without changing policy:

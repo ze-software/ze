@@ -84,6 +84,7 @@ plugins connect back via TLS.</p>
 <li><a href="#selected-output-receipts">Selected output receipts</a></li>
 <li><a href="#system-routing-views">System routing views</a></li>
 <li><a href="#owned-interface-devices-and-firewall-tables">Owned interface devices and firewall tables</a></li>
+<li><a href="#synchronous-mpls-fib-label-installation-ze-pluginmpls-fib-apply">Synchronous MPLS FIB label installation (ze-plugin:mpls-fib-apply)</a></li>
 <li><a href="#interactive-command-sessions">Interactive command sessions</a></li>
 </ol></li>
 <li><a href="#message-flow-example">Message Flow Example</a></li>
@@ -545,7 +546,7 @@ reader goroutine routes incoming lines by verb: <code>ok</code>/<code>error</cod
 <tr>
 <td><code>fences-live-forwards</code></td>
 <td><code>bool</code></td>
-<td>Hold live changes behind initial replay until the session-ready report; requires <code>signals-session-ready</code></td>
+<td>Hold live changes and Ze's automatic End-of-RIB behind your initial replay until the session-ready report, or until Ze stops waiting for you ("The session-ready report"); requires <code>signals-session-ready</code></td>
 </tr>
 <tr>
 <td><code>routing-distance-key</code></td>
@@ -657,16 +658,20 @@ even when you had nothing to send.</p>
 <td>ze credits it to nothing and logs a WARN naming the peer</td>
 </tr>
 <tr>
-<td>You never report</td>
-<td>Ze sends its End-of-RIB marker once its own table is out. For a peer covered by your live-forward fence, live changes remain held until every fence owner reports for the captured session or that session ends</td>
+<td>You never report, and you declare no fence</td>
+<td>Ze sends its End-of-RIB marker without waiting for you, and holds nothing</td>
+</tr>
+<tr>
+<td>You never report, and you declare the fence</td>
+<td>The End-of-RIB marker and live changes to that peer wait. Ze gives up when no first route was written or decided against for 150 seconds, or at once when your process exits, and logs a warning that names you</td>
 </tr>
 </tbody>
 </table>
-<p>To hold live forwarded changes behind your initial replay, also declare
+<p>To hold live forwarded changes and the End-of-RIB marker behind your initial replay,
+also declare
 <code>fences-live-forwards: true</code>. Stage 1 refuses that flag without
 <code>signals-session-ready: true</code>. Send the captured session-ready report after
-replay is out; it releases the hold for that session. End-of-RIB still waits
-for no report. Without the fence opt-in, your existing non-fencing behavior
+replay is out; it releases the hold for that session. Without the fence opt-in, your existing non-fencing behavior
 remains. Neither flag grants an attachment, a receive subscription or send
 permission. Removal or replacement ends the old process's declaration.
 Ze uses your current authenticated Stage-1 flags even when your process name
@@ -726,6 +731,11 @@ Only an Internal runner can use its compiled defaults.</p>
 <td><code>timeout</code></td>
 <td><code>int</code></td>
 <td>The command's own bound in whole seconds: how long Ze waits for your answer to one run of it. 1 to 3600. Absent or 0 means the default of 30 seconds. A negative value or one above 3600 fails Stage 1 (the <code>command-timeouts</code> check) and is never clamped. A long bound is no license to block: the SDK answers each command on the connection's read loop, so while your handler runs, the plugin answers no other callback (command, config, event). Answer within a few seconds and let longer work go on in a worker your plugin owns, as the container image fetch does: it waits 20 seconds, then answers that the fetch is still running and names the listing that shows its end</td>
+</tr>
+<tr>
+<td><code>after-queued-events</code></td>
+<td><code>bool</code></td>
+<td>Whether the command runs after the events that already wait for your plugin. Ze then sends the command once your plugin has handled them, also when one of them failed. Set it on a command whose result depends on those events, such as one that removes routes an earlier UPDATE can replace. The wait counts toward <code>timeout</code>, and a command whose wait reaches it is refused and never sent. Do not dispatch such a command of your own from your event handler: it would wait for that handler. Absent means the command can overtake queued events</td>
 </tr>
 <tr>
 <td><code>interactive</code></td>
@@ -1851,6 +1861,13 @@ exchange, each bounded separately by the batch timeout. An activated typed
 slot calls the evaluator synchronously under the
 fast-path contract, with no unused route context or timer. A closed slot
 fails the route; it never falls back to the queue.</li>
+<li><strong>A question can come while the plugin handles an event.</strong> A handler that
+waits for Ze to send a route waits for the plugin's own answer about that
+route. The Go SDK answers <code>filter-update</code> on a worker beside the handlers. A
+plugin in another language that waits for Ze inside a handler MUST go on
+reading its connection and answer <code>filter-update</code> meanwhile. Otherwise the
+question reaches the 5 s timeout and the filter's <code>on-error</code> decides the
+route.</li>
 <li><strong>One verdict per route.</strong> A reply with more or fewer verdicts than the
 request held routes is malformed: no verdict of it is applied, and each
 route of the batch takes its filter's <code>on-error</code>. The next batch is judged
@@ -1993,6 +2010,18 @@ empty string.</p>
 <td>boolean: the OPEN Ze sent the session an exported route came from carried the Long-Lived Graceful Restart Capability (RFC 9494 Section 3)</td>
 <td>on import, and on export unless the route was rebuilt from storage (<code>rebuilt</code> is true): the live export rails carry the stale level in <code>stale</code> instead</td>
 <td><code>true</code></td>
+</tr>
+<tr>
+<td><code>source-peer-owner</code></td>
+<td>the runtime identity of the peer an exported route came from, an exact unsigned 64-bit integer, the same across that peer's reconnects</td>
+<td>on import, on a route Ze originated, and on an export rail that names no source</td>
+<td><code>17</code></td>
+</tr>
+<tr>
+<td><code>source-connection-id</code></td>
+<td>the connection an exported route was received on, an exact unsigned 64-bit integer; a later connection of the same peer has a higher one</td>
+<td>as <code>source-peer-owner</code></td>
+<td><code>29</code></td>
 </tr>
 <tr>
 <td><code>src-role</code>, <code>src-peer-role</code></td>
@@ -2544,6 +2573,40 @@ it no retry. Do not
 wait for the peer's DOWN event either: the engine can end a session before that
 event reaches you, and the event can be waiting for the work you are doing.
 Retry any other refusal, because the session can still be established.</p>
+<p><code>SelectRefresh</code> answers <code>failure-cause</code> <code>2</code> to a begin that came before Ze's
+End-of-RIB for the family (<code>rpc.ErrEndOfRIBNotSent</code>). Nothing was sent. If you owe Ze a
+session-ready report for this session, send it first: the End-of-RIB waits for it.
+Then ask again.</p>
+<p>An <code>update-route</code> request bound to one destination session has a <code>failure-cause</code>
+of its own. <code>1</code> says that the session ended, so send it no retry
+(<code>rpc.ErrTargetSessionRetired</code>). <code>2</code> answers a BoRR that came before Ze's
+End-of-RIB for the family (<code>rpc.ErrEndOfRIBNotSent</code>). The session is alive and
+nothing was sent. Send no route and no EoRR for that refresh, keep it, and start
+again with a BoRR after the End-of-RIB. <code>3</code> answers a held route that you offered
+again for a refresh when an export filter with <code>on-error</code> <code>reject</code> gave no answer
+(<code>rpc.ErrExportFilterUnanswered</code>). The route was neither sent nor withdrawn, and the
+peer still holds it. Offer the other routes, but send no EoRR for that family: the
+peer would remove the route there. The failure text names the filter to repair.</p>
+<p><code>4</code> and <code>5</code> answer a held route that you offered again and that Ze left alone. <code>4</code>
+says that Ze is choosing a new route for the prefix, or that a newer message replaced
+the route (<code>rpc.ErrRouteUnsettled</code>). Offer it again a little later. <code>5</code> says that the
+neighbor that sent the route to Ze can no longer send it (<code>rpc.ErrRouteSourceEnded</code>).
+Wait until your copy of the route is replaced or removed. In both cases go on with the
+other routes, and send no EoRR for the family before each route is settled.</p>
+<p><code>4</code> and <code>5</code> speak for the whole request. If it named several routes, Ze may have sent
+some of them, and <code>announced</code> does not say which. Offer all of them again: Ze sends a
+route again only while the peer still holds the version you name.</p>
+<p>The answer to a BoRR that you send with <code>peer-marker</code> can carry <code>last-update-id</code>. It is the
+message ID of the last UPDATE that left on that session before the BoRR. If you build your
+list of sent routes from sent events, apply the event with that ID, or a later one of the
+session, before you read the routes for the refresh. Do not wait for it inside an event
+handler. If it does not come, send no EoRR: the peer would remove the routes that you do
+not know.</p>
+<p>The answer to the offer of a held route can also carry <code>filter-timed-out</code>, with or without a
+failure. It says that Ze waited 5 seconds for a filter that did not answer. Put
+<code>skip-plugin-filters</code> with the boolean <code>true</code> in the <code>meta</code> of each later offer of the
+same refresh. Ze then asks no plugin's filter for it, and each filter's own <code>on-error</code>
+decides. Ze refuses the value on any request that is no offer of a refresh.</p>
 <p>Use <code>SelectRefresh</code> to bracket a selected replay on that same owner's stream.
 Preserve the captured address, <code>peer-owner</code> and <code>destination-session</code>, and name
 one negotiated family. Action <code>1</code> begins and action <code>2</code> ends the replay. Await
@@ -2553,7 +2616,14 @@ enhanced markers were not negotiated. Ordinary announcements and policy
 reoffers omit <code>refresh</code>. Measure each batch with its actual flag.
 The marker receipt echoes those
 identities and action; outcome <code>1</code> means the marker was written, while <code>2</code>
-means enhanced markers were not negotiated. A zero or missing receipt fails.
+means enhanced markers were not negotiated. Outcome <code>3</code> means the session did
+not negotiate the family: drop the refresh, send none of its routes and no End,
+and do not retry it. A zero or missing receipt fails.
+The receipt of Begin can carry <code>last-update-id</code>. It names the last UPDATE before the BoRR
+that Ze did not write for your <code>SelectRoutes</code>, because you have the receipts of those. In
+the answer to a <code>peer-marker</code> BoRR the member names the last UPDATE of any kind.
+If you replay routes that you learn from sent events, apply that event first, and send no
+End when it does not come.
 This uses the effective selecting role and its existing update send grant;
 it grants no right to send a normal refresh request. If our own OPEN advertised GR, Begin
 requires this connection's actual completed EOR for that family.</p>
@@ -2642,6 +2712,10 @@ hop names the table that next hop is looked up in, and its absence means the
 route's own table. Every entry names its
 table, <code>254</code> for the main one. A candidate request or a published entry without
 <code>table-id</code> is refused.</p>
+<p>A path with <code>stale</code> true is a route of the previous run of Ze that its source has
+not selected again. A consumer MUST NOT program it while the kernel still holds
+that route, and MUST program the path that comes without the key afterwards, even
+when every other field is equal.</p>
 <p>A refused publication does not by itself authorize reopening. For a benign
 selected-feed retention reset, a subsequent read on the exact refused session
 may return <code>rejected-publication</code>, a positive operation identity. The consumer
@@ -2770,6 +2844,44 @@ place, the tables of a plugin process that ended are withdrawn, and the
 firewall's orderly stop removes them with every other Ze table
 (<code>docs/architecture/api/process-protocol.md</code>, "Owned interface devices and
 firewall table contribution").</p>
+<h3 id="synchronous-mpls-fib-label-installation-ze-pluginmpls-fib-apply">Synchronous MPLS FIB label installation (<code>ze-plugin:mpls-fib-apply</code>)</h3>
+<p>Plugins that allocate and terminate MPLS labels across both in-process
+DirectBridge and forked TLS transports (such as <code>bgp-rib</code> for L3VPN PE VRF
+egress <code>OpPop</code> labels) install, remove, and replay MPLS forwarding entries
+synchronously via <code>ze-plugin:mpls-fib-apply</code>, gated on bus send message
+<code>mpls-fib:entry</code>. Every entry is validated via <code>mplsfib.ValidateEntry</code>
+(including 20-bit label bounds <code>0..1048575</code>, nonzero <code>source</code>, valid <code>fec</code> and
+<code>next-hop</code> literals, and disallowing replay mixing or extra fields on
+<code>remove-label-source</code>) before touching the engine event bus, and the RPC returns
+<code>{"applied": &lt;count&gt;}</code> only after the active data-plane writer (<code>fib-kernel</code> or
+<code>fib-vpp</code>) acknowledges the batch. If no writer acknowledges or any entry fails,
+the RPC fails closed with an error.</p>
+<table>
+<thead>
+<tr>
+<th>SDK method</th>
+<th>Wire RPC</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ApplyMPLSEntries</code></td>
+<td><code>ze-plugin:mpls-fib-apply</code></td>
+<td>Install or remove a batch of <code>MPLSFIBEntry</code> values synchronously</td>
+</tr>
+<tr>
+<td><code>ApplyMPLSReplayEntries</code></td>
+<td><code>ze-plugin:mpls-fib-apply</code></td>
+<td>Re-apply active MPLS entries tagged with a nonzero <code>replay-token</code> from <code>(mpls-fib, replay-request)</code></td>
+</tr>
+<tr>
+<td><code>RemoveMPLSLabelSource</code></td>
+<td><code>ze-plugin:mpls-fib-apply</code></td>
+<td>Retire all retained swap/pop labels for a nonzero <code>source</code></td>
+</tr>
+</tbody>
+</table>
 <h3 id="interactive-command-sessions">Interactive command sessions</h3>
 <p>Commands declared with <code>"interactive": true</code> and <code>"interactive-one-shot": "bounded"</code>
 use seven RPC methods instead of <code>execute-command</code>:</p>
@@ -2913,6 +3025,18 @@ closes the socket to signal a clean shutdown. Canceling <code>Run</code> also st
 loop cleanly when that cancellation interrupts a synchronous callback reply.
 A reply that fails to write while <code>Run</code> is still active returns an error,
 including when the peer disconnects during the callback.</p>
+<p>All calls and replies of your plugin share one connection. One write that times out,
+because Ze did not read, ends that connection for all of them. <code>Run</code> then returns an
+error that wraps <code>os.ErrDeadlineExceeded</code> and says that a write did not end in time.
+Exit with a non-zero status then, as for any other error of <code>Run</code>.</p>
+<p>Keep reading while your handlers work: when your plugin does not take a whole message
+within the time Ze has for it, 30 seconds at most, Ze closes the connection without a TLS
+close alert, so your TLS library can report an unexpected end instead of a clean one.</p>
+<p>A call whose context ends before its message is written costs nothing. It returns an
+error that <code>errors.As</code> finds as <code>*rpc.NotSentError</code>, Ze has seen nothing of it, and you
+can send it again on the same connection. A deadline that passes while the message is
+being written leaves the write at least one second to end.</p>
+<!-- test: pkg/plugin/sdk/sdk_write_expiry_test.go TestRunNamesTheWriteTimeout -->
 <p><strong>Config reload errors and risk warnings:</strong> <code>config-verify</code> and <code>config-apply</code> return structured results
 with <code>{"status":"ok"}</code> or <code>{"status":"error","error":"..."}</code>. A plugin with no
 <code>OnConfigVerify</code> handler accepts at config-verify. A plugin that registered neither
@@ -3013,7 +3137,7 @@ source provenance before Ze can advertise origin arbitration.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

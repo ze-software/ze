@@ -59,6 +59,7 @@ static routes of its own.</p>
 <ol>
 <li><a href="#named-routing-tables">Named routing tables</a></li>
 <li><a href="#routes-in-a-network-instance">Routes in a network instance</a></li>
+<li><a href="#next-table-routes">Next-table routes</a></li>
 <li><a href="#interface-only-next-hops">Interface-only next-hops</a></li>
 <li><a href="#mixed-ecmp">Mixed ECMP</a></li>
 <li><a href="#multiple-next-hops-ecmp">Multiple next-hops (ECMP)</a></li>
@@ -159,14 +160,58 @@ except these two:</p>
 <li>An interface that you name must be in the instance. In the same way, a route of
 the main table or of a named routing table cannot name an interface of an
 instance. No route can name an instance as its interface, and a route of <code>red</code>
-cannot name <code>red</code>. To send packets from one instance to another, use a
-<a href="../configuration-model/#join-two-network-instances">cross-connect</a>.</li>
-<li><code>redistribute</code> does not import the route yet, because every destination runs in
-the default instance. See
-<a href="../redistribution/#rules-in-a-network-instance">Rules in a Network Instance</a>.</li>
+cannot name <code>red</code>. To steer a prefix across instances at the routing lookup,
+use <a href="#next-table-routes"><code>next-table</code></a> (or a
+<a href="../configuration-model/#join-two-network-instances">cross-connect</a> for point-to-point
+links).</li>
+<li>Within the same instance, <code>redistribute</code> imports the instance's static routes
+into protocols running in that instance (<code>destination bgp</code>, <code>destination ospf</code>,
+<code>destination isis</code>), and <code>import</code> under <code>network</code> or <code>network instance</code> can leak
+them into another instance. See
+<a href="../redistribution/#rules-in-a-network-instance">Rules in a Network Instance</a> and
+<a href="../network-instances/#cross-instance-route-leaking">Cross-instance route leaking</a>.</li>
 </ul>
 <p>To see the routes, use <code>show rib static | limit table red</code>. If a routing table is
 also named <code>red</code>, that command lists the routes of both. <code>show network instance red rib static</code> lists those of the instance only.</p>
+<h3 id="next-table-routes">Next-table routes</h3>
+<p>Use <code>next-table &lt;instance&gt;</code> to continue route lookup for a matching prefix in
+another network instance (<code>default</code> or any declared <code>network instance &lt;name&gt;</code>).
+This is valid in <code>static { table default { ... } }</code> and in
+<code>network { instance &lt;name&gt; { static { ... } } }</code>:</p>
+<pre><code class="language-ze">network {
+    instance surfprotect {
+        table 1001
+        static {
+            route 192.0.2.0/24 {
+                next-table default
+            }
+        }
+    }
+}
+static {
+    table default {
+        route 10.1.0.0/24 {
+            next-table surfprotect
+        }
+    }
+}
+</code></pre>
+<ul>
+<li><strong>Named routing tables refuse <code>next-table</code>.</strong> Routes under
+<code>routing { table &lt;name&gt; { static { ... } } }</code> sit outside network instances
+and bypass the shared Loc-RIB, so configuring <code>next-table</code> there is refused at
+validation and commit.</li>
+<li><strong>Direct self-loops and exact-prefix cycles are refused.</strong> Ze rejects
+<code>default -&gt; default</code>, <code>red -&gt; red</code>, and any multi-instance cycle for the same
+canonical prefix (such as <code>red</code> <code>10.9.0.0/24 -&gt; blue</code> and <code>blue</code>
+<code>10.9.0.0/24 -&gt; red</code>), naming the cyclic prefix and participating instances.</li>
+<li><strong>Overlapping two-way <code>next-table</code> routes are allowed.</strong> A configuration such
+as <code>surfprotect</code> <code>0.0.0.0/0 -&gt; default</code> paired with <code>default</code>
+<code>10.1.0.0/24 -&gt; surfprotect</code> uses distinct prefixes and validates cleanly;
+packets that bounce without matching a more-specific concrete route are dropped
+at the data-plane lookup depth limit (<code>fib-vpp</code> uses VPP's table lookup;
+<code>fib-kernel</code> programming for <code>next-table</code> requires Ze's Linux kernel).</li>
+</ul>
 <h3 id="interface-only-next-hops">Interface-only next-hops</h3>
 <p>For point-to-point links (PPPoE, GRE tunnels) where the next-hop is
 the interface itself:</p>
@@ -435,9 +480,10 @@ ze&gt; show network instance red rib static
 <a href="../network-instances/#run-a-command-in-one-instance">network instance</a>.</p>
 <p><code>show rib static</code> lists every configured static route, in the main table, in
 named tables and in network instances, the routes Ze skipped included, as rows of <code>show rib</code>: one row per
-next hop, and one for a blackhole, reject, or local route (a <code>local</code> route sets
+next hop, and one for a blackhole, reject, <code>next-table</code>, or <code>local</code> route (a <code>local</code> route sets
 <code>attributes.forwarding-action</code> to <code>"local"</code> and top-level <code>interface</code> to its
-configured interface). A row is <code>selected</code> when
+configured interface; a <code>next-table</code> route sets <code>attributes.forwarding-action</code> to
+<code>"next-table"</code> and <code>attributes.next-table</code> to the target instance name). A row is <code>selected</code> when
 static installed that next hop. <code>table</code> is <code>default</code> for the main table, and
 otherwise the name of the routing table or of the network instance. The static fields sit under <code>attributes</code>: the
 <code>forwarding-action</code>, the next hop's <code>weight</code>, <code>bfd-profile</code> and <code>active</code> flag,
@@ -601,7 +647,7 @@ import it into BGP or OSPF, and the more specific routes keep forwarding.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

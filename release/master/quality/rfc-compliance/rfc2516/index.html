@@ -138,6 +138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>4</strong><b>of 37 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>31</strong><b>of 37 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -205,7 +206,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
 </tr>
 <tr><td>Audit verdicts</td>
-<td><span class="rfc-swatch rfc-warn"></span> warn</td>
+<td><span class="rfc-swatch rfc-bad"></span> bad</td>
 <td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
 </tr>
 <tr><td>Mandatory requirements (MUST level)</td>
@@ -611,7 +612,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2516-3-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> both roles allocate the interface (server.go::handlePADR, pppoeclient/dialer.go::Dial) but no tagged test observes the ppp unit, which only a QEMU run can; plan/post-release/features/spec-pppoe-virtual-interface-proof.md</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> both roles allocate the interface (kernel: server.go::handlePADR / pppoeclient/dialer.go::Dial; VPP: dataplane/vpp/api.go::create via pppoe_add_del_session), but no tagged test observes the virtual interface, which only a live run can; plan/post-release/features/spec-pppoe-virtual-interface-proof.md</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2516-4-1">RFC2516-4-1</code></td><td colspan="3"><span class="rfc-subject">A value of 0xffff is reserved for future use and MUST NOT be used (§4)</span></td></tr>
 <tr><td></td>
@@ -700,7 +701,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2516-6-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_session_code_integration_linux_test.go#L38" title="internal/component/l2tp/pppoe/rfc2516_session_code_integration_linux_test.go" target="_blank" rel="noopener"><code>TestPPPoESessionFrameCodeIsZero</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux pppoe (PX_PROTO_OE, drivers/net/ppp/pppoe.c), linux:CONFIG_PPPOE; internal/component/l2tp/pppoe/kernel_linux.go::pppoeCreate connects the AF_PPPOX socket to the session ID, the peer MAC and the device, and the module writes the CODE byte of every session frame itself, so no value Ze writes decides this field</p></td>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Linux pppoe (PX_PROTO_OE, drivers/net/ppp/pppoe.c, linux:CONFIG_PPPOE; internal/component/l2tp/pppoe/kernel_linux.go::pppoeCreate) and VPP pppoe_plugin.so (pppoe.c / pppoe_fixup; internal/component/l2tp/pppoe/dataplane/vpp/api.go::create); the dataplane module writes the CODE byte of every session frame itself, so no value Ze writes decides this field</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2516-7-2">RFC2516-7-2</code></td><td colspan="3"><span class="rfc-subject">An implementation MUST NOT request any of the following options, and MUST reject a request for such an option: Field Check Sequence (FCS) Alternatives, Address-and-Control-Field-Compression (ACFC), Asynchronous-Control-Character-Map (ACCM) (§7)</span></td></tr>
 <tr><td></td>
@@ -825,7 +826,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tbody>
 <tr><td><a href="#rfc2516-3-1"><code>RFC2516-3-1</code></a> Once a PPP session is established, both the Host and the Access Concentrator MUST allocate the resources for a PPP virtual interface (§3)</td>
 <td>{gap}, no test</td>
-<td>both roles allocate the interface (server.go::handlePADR, pppoeclient/dialer.go::Dial) but no tagged test observes the ppp unit, which only a QEMU run can; plan/post-release/features/spec-pppoe-virtual-interface-proof.md</td>
+<td>both roles allocate the interface (kernel: server.go::handlePADR / pppoeclient/dialer.go::Dial; VPP: dataplane/vpp/api.go::create via pppoe_add_del_session), but no tagged test observes the virtual interface, which only a live run can; plan/post-release/features/spec-pppoe-virtual-interface-proof.md</td>
 </tr>
 <tr><td><a href="#rfc2516-x-11"><code>RFC2516-x-11</code></a> A Relay-Session-Id TAG MUST NOT be added if the discovery packet already contains one. (Appendix A, §11)</td>
 <td>{gap}, no test</td>
@@ -895,17 +896,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_admission_test.go#L349" title="internal/component/l2tp/pppoe/rfc2516_admission_test.go" target="_blank" rel="noopener"><code>TestRFC2516NoSentFrameCarriesEndOfList</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_admission_test.go#L348" title="internal/component/l2tp/pppoe/rfc2516_admission_test.go" target="_blank" rel="noopener"><code>TestRFC2516NoSentFrameCarriesEndOfList</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L365" title="internal/component/l2tp/pppoe/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestParseEndOfListTag</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -920,22 +921,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L578" title="internal/component/l2tp/pppoe/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestBuildNoHostUniqEcho</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_admission_test.go#L77" title="internal/component/l2tp/pppoe/rfc2516_admission_test.go" target="_blank" rel="noopener"><code>TestRFC2516AdmittedPADSCarriesTheNewSessionsID</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L129" title="internal/component/l2tp/pppoe/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestBuildPADO</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L178" title="internal/component/l2tp/pppoe/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestBuildPADS</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -970,22 +971,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_admission_test.go#L272" title="internal/component/l2tp/pppoe/rfc2516_admission_test.go" target="_blank" rel="noopener"><code>TestRFC2516RefusingPADSEchoesRelaySessionID</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L658" title="internal/component/l2tp/pppoe/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestRelaySessionIDNoEcho</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_admission_test.go#L271" title="internal/component/l2tp/pppoe/rfc2516_admission_test.go" target="_blank" rel="noopener"><code>TestRFC2516RefusingPADSEchoesRelaySessionID</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L615" title="internal/component/l2tp/pppoe/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestRelaySessionIDEcho</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1030,17 +1031,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L726" title="internal/component/l2tp/pppoe/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestPADOAlwaysCarriesServiceName</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_admission_test.go#L240" title="internal/component/l2tp/pppoe/rfc2516_admission_test.go" target="_blank" rel="noopener"><code>TestRFC2516PADOCarriesACNameAndServiceNames</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L725" title="internal/component/l2tp/pppoe/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestPADOAlwaysCarriesServiceName</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1055,12 +1056,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_admission_test.go#L200" title="internal/component/l2tp/pppoe/rfc2516_admission_test.go" target="_blank" rel="noopener"><code>TestRFC2516UnservedServiceNameIsRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_admission_test.go#L201" title="internal/component/l2tp/pppoe/rfc2516_admission_test.go" target="_blank" rel="noopener"><code>TestRFC2516UnservedServiceNameIsRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1090,7 +1091,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L782" title="internal/component/l2tp/pppoe/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestPADSAlwaysCarriesServiceName</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L179" title="internal/component/l2tp/pppoe/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestBuildPADS</code></a></td>
@@ -1110,17 +1111,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_admission_test.go#L76" title="internal/component/l2tp/pppoe/rfc2516_admission_test.go" target="_blank" rel="noopener"><code>TestRFC2516AdmittedPADSCarriesTheNewSessionsID</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_admission_test.go#L199" title="internal/component/l2tp/pppoe/rfc2516_admission_test.go" target="_blank" rel="noopener"><code>TestRFC2516UnservedServiceNameIsRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_server_test.go#L165" title="internal/component/l2tp/pppoe/rfc2516_server_test.go" target="_blank" rel="noopener"><code>TestPADRWithoutServiceNameGetsServiceNameError</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1135,12 +1136,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_admission_test.go#L161" title="internal/component/l2tp/pppoe/rfc2516_admission_test.go" target="_blank" rel="noopener"><code>TestRFC2516SessionNeverBoundToANonUnicastPeer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_admission_test.go#L75" title="internal/component/l2tp/pppoe/rfc2516_admission_test.go" target="_blank" rel="noopener"><code>TestRFC2516AdmittedPADSCarriesTheNewSessionsID</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1155,22 +1156,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L332" title="internal/component/l2tp/pppoe/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestParseBroadcastSource</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L342" title="internal/component/l2tp/pppoe/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestParseMulticastSource</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_admission_test.go#L303" title="internal/component/l2tp/pppoe/rfc2516_admission_test.go" target="_blank" rel="noopener"><code>TestRFC2516BuildersWriteTheSendersMAC</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L51" title="internal/component/l2tp/pppoe/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestParsePADI</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1200,37 +1201,37 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_ac_mru_ceiling_linux_test.go#L178" title="internal/component/l2tp/pppoe/rfc2516_ac_mru_ceiling_linux_test.go" target="_blank" rel="noopener"><code>TestRFC2516AccessConcentratorRefusesAnMRUAboveThePPPoECeiling</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc2516_host_session_mtu_test.go#L96" title="internal/component/l2tp/pppoeclient/rfc2516_host_session_mtu_test.go" target="_blank" rel="noopener"><code>TestRFC2516HostRefusesASessionMTUAboveThePPPoECeiling</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc2516_mru_ceiling_test.go#L153" title="internal/component/l2tp/pppoeclient/rfc2516_mru_ceiling_test.go" target="_blank" rel="noopener"><code>TestRFC2516ClientRefusesAnMRUAboveThePPPoECeiling</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_ac_mru_ceiling_linux_test.go#L153" title="internal/component/l2tp/pppoe/rfc2516_ac_mru_ceiling_linux_test.go" target="_blank" rel="noopener"><code>TestRFC2516AccessConcentratorNegotiatesMRUAtThePPPoECeiling</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc2516_host_session_mtu_test.go#L34" title="internal/component/l2tp/pppoeclient/rfc2516_host_session_mtu_test.go" target="_blank" rel="noopener"><code>TestRFC2516HostSessionMTUDefaultsToThePPPoECeiling</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc2516_mru_ceiling_test.go#L120" title="internal/component/l2tp/pppoeclient/rfc2516_mru_ceiling_test.go" target="_blank" rel="noopener"><code>TestRFC2516ClientNegotiatesMRUAtThePPPoECeiling</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/session_test.go#L117" title="internal/component/l2tp/pppoeclient/session_test.go" target="_blank" rel="noopener"><code>TestLCPConfigRequestMRU</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1245,12 +1246,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_admission_test.go#L132" title="internal/component/l2tp/pppoe/rfc2516_admission_test.go" target="_blank" rel="noopener"><code>TestRFC2516PADRReplayKeepsTheSessionID</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_admission_test.go#L74" title="internal/component/l2tp/pppoe/rfc2516_admission_test.go" target="_blank" rel="noopener"><code>TestRFC2516AdmittedPADSCarriesTheNewSessionsID</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1269,12 +1270,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_session_id_test.go#L64" title="internal/component/l2tp/pppoe/rfc2516_session_id_test.go" target="_blank" rel="noopener"><code>TestRFC2516SessionID0xffffIsNeverAllocated</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_session_id_test.go#L52" title="internal/component/l2tp/pppoe/rfc2516_session_id_test.go" target="_blank" rel="noopener"><code>TestRFC2516AllocSIDReturnsUsableValue</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1289,12 +1290,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_session_id_test.go#L101" title="internal/component/l2tp/pppoe/rfc2516_session_id_test.go" target="_blank" rel="noopener"><code>TestRFC2516PADIWithNonZeroSessionIDIsDropped</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_session_id_test.go#L85" title="internal/component/l2tp/pppoe/rfc2516_session_id_test.go" target="_blank" rel="noopener"><code>TestRFC2516PADISessionIDIsZero</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1309,12 +1310,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_padi_length_test.go#L18" title="internal/component/l2tp/pppoe/rfc2516_padi_length_test.go" target="_blank" rel="noopener"><code>TestPADINeverExceeds1484Octets</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_padi_length_test.go#L17" title="internal/component/l2tp/pppoe/rfc2516_padi_length_test.go" target="_blank" rel="noopener"><code>TestPADINeverExceeds1484Octets</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1329,12 +1330,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc2516_discovery_test.go#L37" title="internal/component/l2tp/pppoeclient/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestRFC2516PADOWithNonZeroSessionIDIsNotAnOffer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_session_id_test.go#L121" title="internal/component/l2tp/pppoe/rfc2516_session_id_test.go" target="_blank" rel="noopener"><code>TestRFC2516PADOSessionIDIsZero</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1349,12 +1350,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_session_id_test.go#L155" title="internal/component/l2tp/pppoe/rfc2516_session_id_test.go" target="_blank" rel="noopener"><code>TestRFC2516PADRWithNonZeroSessionIDIsDropped</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_session_id_test.go#L138" title="internal/component/l2tp/pppoe/rfc2516_session_id_test.go" target="_blank" rel="noopener"><code>TestRFC2516PADRSessionIDIsZero</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1369,24 +1370,24 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc2516_discovery_test.go#L61" title="internal/component/l2tp/pppoeclient/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestRFC2516PADSWithZeroSessionIDIsARefusal</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_admission_test.go#L73" title="internal/component/l2tp/pppoe/rfc2516_admission_test.go" target="_blank" rel="noopener"><code>TestRFC2516AdmittedPADSCarriesTheNewSessionsID</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_session_id_test.go#L184" title="internal/component/l2tp/pppoe/rfc2516_session_id_test.go" target="_blank" rel="noopener"><code>TestRFC2516PADSCarriesTheSessionsID</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc2516-5.5-3"><code>RFC2516-5.5-3</code></a></h3>
 <p>The DESTINATION_ADDR field is a unicast Ethernet address, the CODE field is set to 0xa7 and the SESSION_ID MUST be set to indicate which session is to be terminated. (§5.5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/pppoeclient/rfc2516_host_termination_test.go::TestRFC2516HostPADTNamesItsAccessConcentratorAndSession, internal/component/l2tp/pppoeclient/rfc2516_host_termination_test.go::TestRFC2516HostPADTNeverAddressesAGroupOrAForeignSession moved. ACTUAL LIVE SOURCE VERDICT, no native stamp or runtime claim. Read full RFC2516 section5.5 and exact summary requirement: destination is unicast Ethernet, CODE0xa7 and SESSION_ID identifies the terminated session. Census five tagged units across three carriers: AC TestRFC2516SessionDownSendsPADTForThatSession and TestRFC2516UnknownSessionIDTerminatesNothing, external pppoe TestBuildPADT, host TestRFC2516HostPADTNamesItsAccessConcentratorAndSession and TestRFC2516HostPADTNeverAddressesAGroupOrAForeignSession. Read full units and actual NewBuilder/BuildPADT/Finish, ParseDiscovery, Host tryReadPADO/PADS/sendPADT, discovery seams, InterfaceServer matching teardown and genuine Driver consumer. BuildPADT positive asserts exact CODE/SID/destination; AC positive preserves exact single PADT code/SID/unicast MAC after actual original worker termination, native close before PADT and disjoint worker survival. Correctly addressed absent-SID PADT reaches unknown-session rule and must preserve actual admitted worker/native/Echo. Host positive discovers real offered AC MAC and assigned0x2345, then directly inspects raw destination unicast bit, literal0xa7 and exact original SID. Negative changes only valid PADO source to broadcast/multicast, and offers complete foreignAC PADS0x3456 before correctAC0x2345; neither may supply the Host termination destination/SID. Actual ParseDiscovery group-source rejection and tryReadPADS source correlation are reached with otherwise valid packets, excluding neighbouring-rule ambiguity. These tests would fail on wrong code/address/session selection, not merely absence of panic. Final AC/host changed declarations match independently judged caa945ad/2291368d proposals; source pins are in7-3 note. The missing host pipe helper was corrected before final comparison. MAIN owes named canonical GREEN and meaningful semantic RED proof refreshes, including wrong PADT SID and absent-SID selects-live cuts from15edda33; no whole-producer panic substitutes for these assertions. Full source judgment covers all three fields and both production roles; supported audit rejudge stamping remains MAIN work after final formatting/source pin confirmation.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. ACTUAL LIVE SOURCE VERDICT, no native stamp or runtime claim. Read full RFC2516 section5.5 and exact summary requirement: destination is unicast Ethernet, CODE0xa7 and SESSION_ID identifies the terminated session. Census five tagged units across three carriers: AC TestRFC2516SessionDownSendsPADTForThatSession and TestRFC2516UnknownSessionIDTerminatesNothing, external pppoe TestBuildPADT, host TestRFC2516HostPADTNamesItsAccessConcentratorAndSession and TestRFC2516HostPADTNeverAddressesAGroupOrAForeignSession. Read full units and actual NewBuilder/BuildPADT/Finish, ParseDiscovery, Host tryReadPADO/PADS/sendPADT, discovery seams, InterfaceServer matching teardown and genuine Driver consumer. BuildPADT positive asserts exact CODE/SID/destination; AC positive preserves exact single PADT code/SID/unicast MAC after actual original worker termination, native close before PADT and disjoint worker survival. Correctly addressed absent-SID PADT reaches unknown-session rule and must preserve actual admitted worker/native/Echo. Host positive discovers real offered AC MAC and assigned0x2345, then directly inspects raw destination unicast bit, literal0xa7 and exact original SID. Negative changes only valid PADO source to broadcast/multicast, and offers complete foreignAC PADS0x3456 before correctAC0x2345; neither may supply the Host termination destination/SID. Actual ParseDiscovery group-source rejection and tryReadPADS source correlation are reached with otherwise valid packets, excluding neighbouring-rule ambiguity. These tests would fail on wrong code/address/session selection, not merely absence of panic. Final AC/host changed declarations match independently judged caa945ad/2291368d proposals; source pins are in7-3 note. The missing host pipe helper was corrected before final comparison. MAIN owes named canonical GREEN and meaningful semantic RED proof refreshes, including wrong PADT SID and absent-SID selects-live cuts from15edda33; no whole-producer panic substitutes for these assertions. Full source judgment covers all three fields and both production roles; supported audit rejudge stamping remains MAIN work after final formatting/source pin confirmation.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1399,12 +1400,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc2516_host_termination_test.go#L163" title="internal/component/l2tp/pppoeclient/rfc2516_host_termination_test.go" target="_blank" rel="noopener"><code>TestRFC2516HostPADTNeverAddressesAGroupOrAForeignSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_discovery_test.go#L225" title="internal/component/l2tp/pppoe/rfc2516_discovery_test.go" target="_blank" rel="noopener"><code>TestBuildPADT</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_session_id_test.go#L225" title="internal/component/l2tp/pppoe/rfc2516_session_id_test.go" target="_blank" rel="noopener"><code>TestRFC2516SessionDownSendsPADTForThatSession</code></a></td>
@@ -1414,7 +1415,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc2516_host_termination_test.go#L142" title="internal/component/l2tp/pppoeclient/rfc2516_host_termination_test.go" target="_blank" rel="noopener"><code>TestRFC2516HostPADTNamesItsAccessConcentratorAndSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1429,32 +1430,32 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_padt_lifetime_linux_test.go#L53" title="internal/component/l2tp/pppoe/rfc2516_padt_lifetime_linux_test.go" target="_blank" rel="noopener"><code>TestRFC2516ACReceivedPADTClosesOnlyMatchingTransport</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc2516_padt_lifetime_test.go#L30" title="internal/component/l2tp/pppoeclient/rfc2516_padt_lifetime_test.go" target="_blank" rel="noopener"><code>TestRFC2516ClientPADTStopsOnlyMatchingSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_padt_lifetime_linux_test.go#L52" title="internal/component/l2tp/pppoe/rfc2516_padt_lifetime_linux_test.go" target="_blank" rel="noopener"><code>TestRFC2516ACReceivedPADTClosesOnlyMatchingTransport</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_padt_lifetime_linux_test.go#L86" title="internal/component/l2tp/pppoe/rfc2516_padt_lifetime_linux_test.go" target="_blank" rel="noopener"><code>TestRFC2516ACSentPADTClosesTransportBeforeSend</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc2516_padt_lifetime_test.go#L29" title="internal/component/l2tp/pppoeclient/rfc2516_padt_lifetime_test.go" target="_blank" rel="noopener"><code>TestRFC2516ClientPADTStopsOnlyMatchingSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc2516_padt_lifetime_test.go#L131" title="internal/component/l2tp/pppoeclient/rfc2516_padt_lifetime_test.go" target="_blank" rel="noopener"><code>TestRFC2516ClientSentPADTStopsPPPBeforeSend</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1484,29 +1485,29 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc2516_options_test.go#L12" title="internal/component/l2tp/ppp/rfc2516_options_test.go" target="_blank" rel="noopener"><code>TestRFC2516ACRejectsForbiddenLCPOptions</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_client_negotiation_test.go#L102" title="internal/component/l2tp/pppoeclient/rfc1661_client_negotiation_test.go" target="_blank" rel="noopener"><code>TestRFC2516ClientRejectsForbiddenLCPOptions</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc2516_options_test.go#L11" title="internal/component/l2tp/ppp/rfc2516_options_test.go" target="_blank" rel="noopener"><code>TestRFC2516ACRejectsForbiddenLCPOptions</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_client_negotiation_test.go#L101" title="internal/component/l2tp/pppoeclient/rfc1661_client_negotiation_test.go" target="_blank" rel="noopener"><code>TestRFC2516ClientRejectsForbiddenLCPOptions</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc2516-7-3"><code>RFC2516-7-3</code></a></h3>
 <p>When LCP terminates, the Host and Access concentrator MUST stop using that PPPoE session. (§7)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/l2tp/pppoeclient/rfc2516_host_termination_test.go::TestRFC2516HostKeepsTheSessionUntilLCPTerminates moved. ACTUAL LIVE SOURCE VERDICT: all four tagged units, both new AC helpers and their type, host networkPhase helper and hostChannel type now match exact frozen caa945ad and2291368d proposals in normalized source comparison. The previously missing networkPhase pipe implementation is corrected and independently reread. Final AC raw source pin ee2cd48656adc3e8e64e342c6f58450af6010e11a866719ee9b25cd6c876a96a and hostc4ad462a2bc64bb6dd81906a8295da268230e4e50104a1a03e502a069c3ad404 are provenance only, not native audit fingerprints. Complete four-tag census confirmed. Source judgment is ready, with actual validation and supported audit stamping owned by MAIN. Read the complete RFC2516 section7 obligation that Host and Access Concentrator stop using that PPPoE session when LCP terminates, its following Discovery obligation, section5.5 and exact summary row. Census is four units in two carriers: pppoe TestRFC2516SessionDownSendsPADTForThatSession and TestRFC2516UnknownSessionIDTerminatesNothing; pppoeclient TestRFC2516HostStopsUsingTheSessionWhenLCPTerminates and TestRFC2516HostKeepsTheSessionUntilLCPTerminates. A authored none and separately APPROVE(a) each after full HEAD/current/proposed source and actual producer/helper reads. AC positive preserves exact PADT count/code/SID/unicast destination/removal, but now actual original worker TermReq77 produces genuine LCPDown, acknowledged through the actual consumer, exact Ack77, genuine Down and consumer cleanup. Its original native pipe writer must be closed before PADT while the reader remains open; the worker must retire/release; another admitted actual worker must stay native-writable and answer Echo, including after old Down replay. AC negative retains absent-SID PADT and absent-session Down and all old no-send/survival assertions; correctly addressed PADT reaches absent-SID selection and real worker/native/Echo survival excludes unconditional teardown. Host positive retains exact Ack5, one logical close, Done and all later guarded-write refusal checks; actual production callback must close original native writer once and direct write must return os.ErrClosed with reader alive. The logical channel deliberately still accepts writes after Close so original guard checks remain discriminating. Host negative retains Echo7/strayAck8/Echo9/TermReq10 sequence, exact replies and lifecycle assertions, adding native survival before actual termination and exact once-close afterward. Actual producers read: Driver/Attempt fixture and native transport ownership, Subsystem LCPDown/Down matching consumers, InterfaceServer finishSessionDown/closeAdmitted/CloseTransport, custom-client keepaliveLoop/superviseNetworkPhase/sessionLink.Close. These are native-owner boundary tests, not a Linux PPP forwarding claim. No renewed PPP-session admission is exercised, so the adjacent return-to-Discovery obligation remains its separate requirement scope. No runtime, observed countercut, compile result or native audit stamp is claimed. MAIN owes focused four-unit canonical GREEN and named behavior-only producer breaks, then supported rejudge stamp.</p>
+<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), fresh. Three of four tagged units enforce their scope: on the AC positive (TestRFC2516SessionDownSendsPADTForThatSession), ppp.Driver LCPTerminateRequest 0x77 drives EventLCPDown, LCPTerminateAck 0x77, and EventSessionDown through Subsystem.handlePPPEvent and InterfaceServer.finishSessionDown, closing the pipe transport (os.ErrClosed) before sending one CodePADT for sid, removing sid, retiring the worker, and preserving a sibling session; on the Host positive (TestRFC2516HostStopsUsingTheSessionWhenLCPTerminates), LCPTerminateRequest 5 drives keepaliveLoop/superviseNetworkPhase to write LCPTerminateAck 5, close the channel and pipe transport once, publish Done, and refuse later writes; on the Host negative (TestRFC2516HostKeepsTheSessionUntilLCPTerminates, updated in 73584279a1 for RFC 1661 S6.4 zero Magic-Number), Echo-Requests 7/9 and stray Terminate-Ack 8 leave the session and pipe open while only Terminate-Request 10 closes them. However, the AC negative (TestRFC2516UnknownSessionIDTerminatesNothing) only sends a PADT for absent SID sid+1 (neighbouring RFC2516-5.5-3, matching its handlePADT mutant) and calls handleSessionDown(nil) before checking Echo survival, never exercising a non-terminating LCP event (such as stray Terminate-Ack or non-terminal LCP renegotiation) on the AC to prove the AC keeps using the PPPoE session when LCP has not terminated.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1544,12 +1545,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc2516_pppoe_client_test.go#L62" title="internal/component/iface/rfc2516_pppoe_client_test.go" target="_blank" rel="noopener"><code>TestRFC2516HostReturnsToDiscoveryForTheNextSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc2516_pppoe_client_test.go#L61" title="internal/component/iface/rfc2516_pppoe_client_test.go" target="_blank" rel="noopener"><code>TestRFC2516HostReturnsToDiscoveryForTheNextSession</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1564,12 +1565,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_padi_length_test.go#L20" title="internal/component/l2tp/pppoe/rfc2516_padi_length_test.go" target="_blank" rel="noopener"><code>TestPADINeverExceeds1484Octets</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_padi_length_test.go#L19" title="internal/component/l2tp/pppoe/rfc2516_padi_length_test.go" target="_blank" rel="noopener"><code>TestPADINeverExceeds1484Octets</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1588,7 +1589,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_session_id_test.go#L356" title="internal/component/l2tp/pppoe/rfc2516_session_id_test.go" target="_blank" rel="noopener"><code>TestRFC2516ErrorTagsCarryNoData</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1603,7 +1604,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc2516_session_id_test.go#L357" title="internal/component/l2tp/pppoe/rfc2516_session_id_test.go" target="_blank" rel="noopener"><code>TestRFC2516ErrorTagsCarryNoData</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1828,7 +1829,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 31 December 2026 13:47 UTC</span>
                 </div>
             </div>
         </footer>

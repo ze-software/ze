@@ -17,6 +17,14 @@ what Ze has
 | Declared gap or no test | 0 | of 8 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
 | Tests shown to detect a fault | 18 | 18 of 30 tests linked to requirements, 12 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
 
+### Negative
+
+what Ze owes
+
+| Measure | Value | Count | What it means |
+|---|---:|---|---|
+| Audit verdicts | 5 | of 8 mandatory requirements reviewed | 1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
+
 ### Neutral
 
 measures that are neither good news nor bad
@@ -54,7 +62,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Optional feature declined | neutral | no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC's own status row, as an implementation gap a later scope decision can revisit |
 | Linux cannot do this | neutral | neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption |
 | Tests shown to detect a fault | ok | green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above |
-| Audit verdicts | warn | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
+| Audit verdicts | bad | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
 | Mandatory requirements (MUST level) | outlined | outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad |
 
 ## At a glance
@@ -178,42 +186,42 @@ A test reads not verified when no record shows it failing after a deliberate fau
 
 A BGP speaker MUST only advertise to a BGP peer the IPv4 or VPN-IPv4 NLRI with an IPv6 Next Hop if the BGP speaker has first ascertained via BGP Capability Advertisement that the BGP peer supports the Extended Next Hop Encoding capability for the relevant AFI/SAFI pair. (§4)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/core/bgp/capability/negotiated_test.go::TestNegotiateExtendedNextHop, internal/core/bgp/capability/negotiated_test.go::TestNegotiateExtendedNextHopMismatch moved. Re-judged 2026-10-24 (independent auditor, authored none of the change). RFC 5549 Section 4: "A BGP speaker MUST only advertise to a BGP peer the IPv4 or VPN-IPv4 NLRI with an IPv6 Next Hop if the BGP speaker has first ascertained via BGP Capability Advertisement that the BGP peer supports the Extended Next Hop Encoding capability for the relevant AFI/SAFI pair." 238bdb62e9 (spec-refuse-instead-of-defaulting) changed nlri.NewINET to take an explicit has-path-id flag; the unit passes false where it passed path id 0, which already meant no ADD-PATH identifier, so the input, the route and every assertion are byte-for-byte the same (TestRFC8950ExplicitIPv6NextHopFollowsTheNegotiatedPair, both tags). The capability-gated IPv6 next-hop assertions are unchanged; 1dbfd1d7b7 only added OPEN-order tests beside TestNegotiateExtendedNextHop, whose units are byte-identical. Verdict unchanged: enforced. Earlier judgement follows. Independent Section 4 rejudgment retains enforced for this superseded RFC8950-4-1 obligation. TestNegotiateExtendedNextHop and TestNegotiateExtendedNextHopMismatch establish advertised tuple intersection and remote absence. The tagged canUseNextHopFor, self and explicit-next-hop tests distinguish the exact 1/1 and 1/128 tuples, including wrong-pair and absent refusal. TestRFC8950ExplicitIPv6NextHopFollowsTheNegotiatedPair installs the same real negotiated result in Session, Peer and send context and checks API refusal with no unlicensed unicast UPDATE. VPN assertions in that test remain resolver assertions, not VPN socket assertions. Negotiate projects the exact tuple to EncodingCaps; resolveNextHop/canUseNextHopFor and both forwarding consumers use that pair. The successor’s separately tagged forwarding and post-policy final-writer tests provide the shared integration evidence. No stale producer-halt record is treated as selective semantic proof.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 5549 Section 4 (obsoleted and restated by RFC8950-4-1) after doc-comment period cleanup in TestNegotiateExtendedNextHop and TestNegotiateExtendedNextHopMismatch. TestNegotiateExtendedNextHop and TestNegotiateExtendedNextHopMismatch verify capability intersection and remote-absence refusal in capability.Negotiate; TestCanUseNextHopFor_ExtendedNH and TestCanUseNextHopFor_CrossFamilyNoCap pin Peer.canUseNextHopFor; TestRFC8950IPv6NextHopFollowsTheNegotiatedPair and TestRFC8950ExplicitIPv6NextHopFollowsTheNegotiatedPair isolate per-pair licensing across <1,1,2> and <1,128,2> for both next-hop self and explicit IPv6 next hops (refusing the unnegotiated pair or absent capability with ErrNextHopIncompatible and asserting zero wire UPDATEs on live AnnounceNLRIBatch for IPv4 unicast), backed by verified mutant discrimination records on internal/component/bgp/reactor/peer.go::canUseNextHopFor. VPN-IPv4 assertions stay at Peer.resolveNextHop, and forwarding-rail withholding is verified under the superseding RFC8950-4-1.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestCanUseNextHopFor_CrossFamilyNoCap`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_test.go#L1314) | unit/verify | not verified |
-| negative | [`TestRFC8950ExplicitIPv6NextHopFollowsTheNegotiatedPair`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_a_rfc8950_explicit_nexthop_test.go#L45) | unit/verify | revert, verified |
-| negative | [`TestRFC8950IPv6NextHopFollowsTheNegotiatedPair`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8950_nexthop_pair_test.go#L39) | unit/verify | revert, verified |
+| negative | [`TestRFC8950ExplicitIPv6NextHopFollowsTheNegotiatedPair`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_a_rfc8950_explicit_nexthop_test.go#L45) | unit/verify | mutant, verified |
+| negative | [`TestRFC8950IPv6NextHopFollowsTheNegotiatedPair`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8950_nexthop_pair_test.go#L39) | unit/verify | mutant, verified |
 | negative | [`TestNegotiateExtendedNextHopMismatch`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/negotiated_test.go#L367) | unit/verify | not verified |
 | positive | [`TestCanUseNextHopFor_ExtendedNH`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_test.go#L1283) | unit/verify | not verified |
-| positive | [`TestRFC8950ExplicitIPv6NextHopFollowsTheNegotiatedPair`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_a_rfc8950_explicit_nexthop_test.go#L44) | unit/verify | revert, verified |
-| positive | [`TestRFC8950IPv6NextHopFollowsTheNegotiatedPair`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8950_nexthop_pair_test.go#L38) | unit/verify | revert, verified |
+| positive | [`TestRFC8950ExplicitIPv6NextHopFollowsTheNegotiatedPair`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_a_rfc8950_explicit_nexthop_test.go#L44) | unit/verify | mutant, verified |
+| positive | [`TestRFC8950IPv6NextHopFollowsTheNegotiatedPair`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8950_nexthop_pair_test.go#L38) | unit/verify | mutant, verified |
 | positive | [`TestNegotiateExtendedNextHop`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/negotiated_test.go#L328) | unit/verify | not verified |
 
 ### [`RFC5549-4-2`](#rfc5549-4-2)
 
 A BGP speaker that wishes to advertise to a BGP peer an IPv6 Next Hop for IPv4 NLRI or for VPN-IPv4 NLRI as per this specification MUST use the Capability Advertisement procedures defined in [RFC5492] with the Extended Next Hop Encoding Capability to establish whether its peer supports this for the NLRI AFI/SAFI pair(s) of interest. (§4)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/core/bgp/capability/capability_test.go::TestExtendedNextHopCapability, internal/core/bgp/capability/capability_test.go::TestExtendedNextHopRoundTrip moved. Row single-polarity positive, superseded by RFC8950-4-2. TestRFC8950PeerSupportDecidedPerPair proves peer support is decided per NLRI pair through the Extended Next Hop capability negotiation (Negotiated and EncodingCaps). The negative tag moved off the RFC8950 negative (approval D-15), consistent with the row's single-polarity marker.
+Audit verdict: weak (the tests pass over code that does not enforce the requirement), fresh. Independent re-audit against RFC 5549 Section 4 (obsoleted and restated by RFC8950-4-2) after doc-comment period cleanup in TestExtendedNextHopRoundTrip: remains weak. None of the three tagged positive tests (TestExtendedNextHopCapability, TestExtendedNextHopRoundTrip, TestRFC8950PeerSupportDecidedPerPair) varies the peer's advertised capability: the first two exercise standalone TLV Parse/WriteTo without calling Negotiate or RFC 5492 Optional Parameter Type 2 framing (and TestExtendedNextHopRoundTrip omits checking two of the six tuple fields), while TestRFC8950PeerSupportDecidedPerPair supplies identical <1,1,2> and <1,128,2> lists for both local and remote. If internal/core/bgp/capability/negotiated.go::negotiateExtendedNextHop ignored remote and copied local tuples unconditionally, all three tagged tests would still pass (the lone mutant record only mutates SAFI to SAFIUnicast). The row's {single-polarity: positive} annotation improperly waives the peer-absence/mismatch negative that RFC8950-4-2 tests via TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop and TestNegotiateExtendedNextHopMismatch.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | positive | [`TestExtendedNextHopCapability`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/capability_test.go#L558) | unit/verify | not verified |
 | positive | [`TestExtendedNextHopRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/capability_test.go#L592) | unit/verify | not verified |
-| positive | [`TestRFC8950PeerSupportDecidedPerPair`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go#L62) | unit/verify | revert, verified |
+| positive | [`TestRFC8950PeerSupportDecidedPerPair`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go#L62) | unit/verify | mutant, verified |
 
 ### [`RFC5549-4-3`](#rfc5549-4-3)
 
 o The Capability Code field MUST be set to 5 (which indicates the Extended Next Hop Encoding capability). (§4)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/core/bgp/capability/capability_test.go::TestCapabilityCodeConstants, internal/core/bgp/capability/capability_test.go::TestExtendedNextHopCapability, internal/core/bgp/capability/capability_test.go::TestExtendedNextHopRoundTrip, internal/core/bgp/capability/rfc8950_capability_encoding_test.go::TestRFC8950CapabilityEncodingOctets moved. Forbidden: a Capability Code other than 5 for Extended Next Hop Encoding. Red on it: TestCapabilityCodeConstants asserts uint8(CodeExtendedNextHop)==5, and TestExtendedNextHopCapability requires a raw code-0x05 TLV to parse as *ExtendedNextHop (require.True on the type assertion). Single-polarity marker on the row.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 5549 Section 4 (obsoleted and restated by RFC8950-4-3) after doc-comment period cleanup in TestExtendedNextHopRoundTrip. TestRFC8950CapabilityEncodingOctets compares ExtendedNextHop.WriteTo output byte-for-byte against literal Capability Code 0x05 (plus length 0x0c and two 6-octet triples), TestExtendedNextHopCapability parses a raw 0x05 TLV through capability.Parse into *ExtendedNextHop, and TestExtendedNextHopRoundTrip verifies encoder/parser agreement, backed by verified mutant discrimination records on internal/core/bgp/capability/capability.go::ExtendedNextHop.WriteTo (CodeExtendedNextHop -> Code(4)). The {single-polarity: positive} annotation holds because CodeExtendedNextHop = 5 is a fixed constant with no alternate-code branch.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | positive | [`TestExtendedNextHopCapability`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/capability_test.go#L561) | unit/verify | not verified |
-| positive | [`TestExtendedNextHopRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/capability_test.go#L596) | unit/verify | revert, verified |
-| positive | [`TestRFC8950CapabilityEncodingOctets`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc8950_capability_encoding_test.go#L25) | unit/verify | revert, verified |
+| positive | [`TestExtendedNextHopRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/capability_test.go#L596) | unit/verify | mutant, verified |
+| positive | [`TestRFC8950CapabilityEncodingOctets`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc8950_capability_encoding_test.go#L25) | unit/verify | mutant, verified |
 
 ### [`RFC5549-4-6`](#rfc5549-4-6)
 
@@ -223,8 +231,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8950CapabilityLengthPastTheValue`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc8950_capability_encoding_test.go#L58) | unit/verify | revert, verified |
-| positive | [`TestRFC8950CapabilityEncodingOctets`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc8950_capability_encoding_test.go#L28) | unit/verify | revert, verified |
+| negative | [`TestRFC8950CapabilityLengthPastTheValue`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc8950_capability_encoding_test.go#L58) | unit/verify | mutant, verified |
+| positive | [`TestRFC8950CapabilityEncodingOctets`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc8950_capability_encoding_test.go#L28) | unit/verify | mutant, verified |
 
 ### [`RFC5549-4-7`](#rfc5549-4-7)
 
@@ -234,8 +242,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8950CapabilityValueNotWholeTriples`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc8950_capability_encoding_test.go#L75) | unit/verify | revert, verified |
-| positive | [`TestRFC8950CapabilityEncodingOctets`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc8950_capability_encoding_test.go#L29) | unit/verify | revert, verified |
+| negative | [`TestRFC8950CapabilityValueNotWholeTriples`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc8950_capability_encoding_test.go#L75) | unit/verify | mutant, verified |
+| positive | [`TestRFC8950CapabilityEncodingOctets`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc8950_capability_encoding_test.go#L29) | unit/verify | mutant, verified |
 
 ### [`RFC5549-3-1`](#rfc5549-3-1)
 
@@ -245,8 +253,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestParseMPReachNLRI_InvalidNextHopLength`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/mpnlri_test.go#L518) | unit/verify | revert, verified |
-| positive | [`TestParseMPReachNLRI_ExtendedNextHop`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/mpnlri_test.go#L366) | unit/verify | revert, verified |
+| negative | [`TestParseMPReachNLRI_InvalidNextHopLength`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/mpnlri_test.go#L518) | unit/verify | mutant, verified |
+| positive | [`TestParseMPReachNLRI_ExtendedNextHop`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/mpnlri_test.go#L366) | unit/verify | mutant, verified |
 | positive | [`TestParseMPReachNLRI_ExtendedNextHop_DualStack`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/mpnlri_test.go#L471) | unit/verify | not verified |
 | positive | [`TestParseMPReachNLRI_ExtendedNextHop_VPN`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/mpnlri_test.go#L424) | unit/verify | not verified |
 
@@ -254,11 +262,11 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 When a next hop address needs to be passed along unchanged (e.g., as a Route Reflector (RR) would do), its encoding MUST NOT be changed. (§5)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRPreservesExtendedNextHop moved. Forbidden: a route reflector changing the encoding of a next hop it passes along unchanged. Red on it: require.Equal(mpReach, attrs[14]) and the next-hop byte compare in TestReactorForwardRRPreservesExtendedNextHop, which reflects a 16-byte IPv6 next hop for IPv4 NLRI through the reactor forward path. Single-polarity marker on the row.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-judgment for RFC 5549 Section 5 (superseded by RFC8950-5-1). Comment-only cleanup in TestReactorForwardRRPreservesExtendedNextHop left every assertion intact: reflecting an IPv4 unicast route carrying a 16-octet IPv6 next hop in MP_REACH_NLRI from an iBGP RR client to a non-client through reactorForwardRS confirms reflection via ORIGINATOR_ID and CLUSTER_LIST injection and asserts byte-identical MP_REACH_NLRI (attrs[14]) and next-hop octets (4:20), backed by a verified mutant record on internal/component/bgp/reactor/forward_next_hop.go applyEgressNextHopScope. The {single-polarity: positive} annotation matches the producers (applyNextHopWireForBase returns on nhModeNone, fwdReencodeMPAttributes keeps next-hop address form when NLRI framing differs, applyEgressNextHopScope handles RFC 2545 Section 3 link-local scope separately, and egressNextHopLacksExtendedNextHop withholds from incapable peers instead of altering encoding); note that rrForward shares one EncodingContext so fwdReencodeMPAttributes is not exercised by this unit.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestReactorForwardRRPreservesExtendedNextHop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/forward_rr_test.go#L261) | unit/verify | revert, verified |
+| positive | [`TestReactorForwardRRPreservesExtendedNextHop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/forward_rr_test.go#L261) | unit/verify | mutant, verified |
 
 ### [`RFC5549-4-4`](#rfc5549-4-4)
 
@@ -270,11 +278,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 |---|---|---|---|
 | negative | [`TestCanUseNextHopFor_CrossFamilyNoCap`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_test.go#L1317) | unit/verify | not verified |
 | negative | [`TestCanUseNextHopFor_NilSendCtx`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_test.go#L1338) | unit/verify | not verified |
-| negative | [`TestRFC8950ExplicitIPv6NextHopFollowsTheNegotiatedPair`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_a_rfc8950_explicit_nexthop_test.go#L47) | unit/verify | revert, verified |
-| negative | [`TestRFC8950IPv6NextHopFollowsTheNegotiatedPair`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8950_nexthop_pair_test.go#L41) | unit/verify | revert, verified |
+| negative | [`TestRFC8950ExplicitIPv6NextHopFollowsTheNegotiatedPair`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_a_rfc8950_explicit_nexthop_test.go#L47) | unit/verify | mutant, verified |
+| negative | [`TestRFC8950IPv6NextHopFollowsTheNegotiatedPair`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8950_nexthop_pair_test.go#L41) | unit/verify | mutant, verified |
 | positive | [`TestCanUseNextHopFor_ExtendedNH`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_test.go#L1286) | unit/verify | not verified |
-| positive | [`TestRFC8950ExplicitIPv6NextHopFollowsTheNegotiatedPair`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_a_rfc8950_explicit_nexthop_test.go#L46) | unit/verify | revert, verified |
-| positive | [`TestRFC8950IPv6NextHopFollowsTheNegotiatedPair`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8950_nexthop_pair_test.go#L40) | unit/verify | revert, verified |
+| positive | [`TestRFC8950ExplicitIPv6NextHopFollowsTheNegotiatedPair`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_a_rfc8950_explicit_nexthop_test.go#L46) | unit/verify | mutant, verified |
+| positive | [`TestRFC8950IPv6NextHopFollowsTheNegotiatedPair`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8950_nexthop_pair_test.go#L40) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

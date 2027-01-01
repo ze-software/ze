@@ -271,7 +271,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: MRT Routing Information Export Format (RFC 6396): both-way encoder/decoder; 7 single-polarity positive + 2 gaps (BGP4MP_MESSAGE_AS4 mislabels 2-byte-peer AS_PATH; RIB entries carry no abbreviated MP_REACH_NLRI next hop) + 1 not-applicable (Type Code allocation starting at 65 binds IANA under Section 5) + 3 gaps in proof (no TABLE_DUMP, no 2-byte BGP4MP_MESSAGE, no informational types)</p>
+<p>Included in automatic checks: MRT Routing Information Export Format (RFC 6396): both-way encoder/decoder and RIB-to-MRT snapshot bridge; 5 full-pair tested MUST requirements (UTF-8 View Name, 4-byte AS_PATH and abbreviated MP_REACH_NLRI in TABLE_DUMP_V2 RIB entries, 2-byte BGP4MP_MESSAGE and 4-byte BGP4MP_MESSAGE_AS4), 7 single-polarity positive requirements (TABLE_DUMP_V2-only export, empty View Name length, PEER_INDEX_TABLE ordering, single BGP message per BGP4MP record, network byte order, no deprecated informational types 0 to 4), and 1 not-applicable requirement (IANA Type Code allocation starting at 65 under Section 5.1); 0 gaps.</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> MRT</p>
@@ -688,7 +688,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_invariants_test.go#L28" title="internal/plugins/mrt/rfc6396_invariants_test.go" target="_blank" rel="noopener"><code>TestRFC6396NoTableDumpV1Emitted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -708,7 +708,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_dump_width_test.go#L20" title="internal/plugins/mrt/rfc6396_dump_width_test.go" target="_blank" rel="noopener"><code>TestDumpV2PeerWidthAndPrefixFamily</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -723,7 +723,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/mrt/mrt_test.go#L165" title="internal/mrt/mrt_test.go" target="_blank" rel="noopener"><code>TestPeerIndexTableEmptyViewName</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -738,22 +738,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/mrt/rfc6396_wire_fields_test.go#L99" title="internal/mrt/rfc6396_wire_fields_test.go" target="_blank" rel="noopener"><code>TestRFC6396ViewNameUTF8</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/mrt/mrt_test.go#L170" title="internal/mrt/mrt_test.go" target="_blank" rel="noopener"><code>TestPeerIndexTableEmptyViewName</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/mrt/rfc6396_wire_fields_test.go#L98" title="internal/mrt/rfc6396_wire_fields_test.go" target="_blank" rel="noopener"><code>TestRFC6396ViewNameUTF8</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_view_name_test.go#L18" title="internal/plugins/mrt/rfc6396_view_name_test.go" target="_blank" rel="noopener"><code>TestRFC6396DumpProducerEmitsNoViewName</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -768,14 +768,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_dump_test.go#L213" title="internal/plugins/mrt/rfc6396_dump_test.go" target="_blank" rel="noopener"><code>TestDumpV2PeerIndexBeforeFirstRIBEntry</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc6396-4.3.4-1"><code>RFC6396-4.3.4-1</code></a></h3>
 <p>All AS numbers in the AS_PATH attribute MUST be encoded as 4-byte AS numbers. (§4.3.4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6396RIBEntryASPathFourByteSessionUnchanged, internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6396RIBEntryASPathStoredFourByte moved. Judge 2026-09-30. rib TestRFC6396TwoByteSessionRouteDumpsFourByteASPath drives a 2-byte-session UPDATE (AS_SEQ 65001 65002, 2-octet) through wireu.CollapseAS4Family, the RIB received-UPDATE entry (context stays ASN4=false), dumpRIBForMRT, the internal/mrt RIB writers and DecodeRIBRecord: the entry AS_PATH is 4-octet. Negative TestRFC6396FourByteSessionRouteDumpsASPathUnchanged: a 4-byte session path with AS 200000 is written octet-equal (no second widening, no narrowing). mrt TestDumpV2RIBEntryASPathIs4Byte (claim reworded to what it asserts) proves writeTableDumpV2 keeps a 4-byte path. Records observed red on revert of CollapseAS4Family, reconstructWireAttrs and writeTableDumpV2. Limit: the rib test composes the record with the same internal/mrt writers the MRT plugin calls rather than the plugin itself; the plugin half is the mrt unit.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Judge 2026-09-30. rib TestRFC6396TwoByteSessionRouteDumpsFourByteASPath drives a 2-byte-session UPDATE (AS_SEQ 65001 65002, 2-octet) through wireu.CollapseAS4Family, the RIB received-UPDATE entry (context stays ASN4=false), dumpRIBForMRT, the internal/mrt RIB writers and DecodeRIBRecord: the entry AS_PATH is 4-octet. Negative TestRFC6396FourByteSessionRouteDumpsASPathUnchanged: a 4-byte session path with AS 200000 is written octet-equal (no second widening, no narrowing). mrt TestDumpV2RIBEntryASPathIs4Byte (claim reworded to what it asserts) proves writeTableDumpV2 keeps a 4-byte path. Records observed red on revert of CollapseAS4Family, reconstructWireAttrs and writeTableDumpV2. Limit: the rib test composes the record with the same internal/mrt writers the MRT plugin calls rather than the plugin itself; the plugin half is the mrt unit.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -783,7 +783,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc6396_mrt_aspath_test.go#L115" title="internal/component/bgp/plugins/rib/rfc6396_mrt_aspath_test.go" target="_blank" rel="noopener"><code>TestRFC6396FourByteSessionRouteDumpsASPathUnchanged</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L625" title="internal/core/bgp/attribute/rfc6793_reconcile_test.go" target="_blank" rel="noopener"><code>TestRFC6396RIBEntryASPathFourByteSessionUnchanged</code></a></td>
@@ -793,7 +793,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc6396_mrt_aspath_test.go#L99" title="internal/component/bgp/plugins/rib/rfc6396_mrt_aspath_test.go" target="_blank" rel="noopener"><code>TestRFC6396TwoByteSessionRouteDumpsFourByteASPath</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L597" title="internal/core/bgp/attribute/rfc6793_reconcile_test.go" target="_blank" rel="noopener"><code>TestRFC6396RIBEntryASPathStoredFourByte</code></a></td>
@@ -803,7 +803,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_dump_test.go#L244" title="internal/plugins/mrt/rfc6396_dump_test.go" target="_blank" rel="noopener"><code>TestDumpV2RIBEntryASPathIs4Byte</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -818,12 +818,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc6396_mrt_mpreach_test.go#L34" title="internal/component/bgp/plugins/rib/rfc6396_mrt_mpreach_test.go" target="_blank" rel="noopener"><code>TestRFC6396MRTAbbreviatesMPReachNLRI</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc6396_mrt_mpreach_test.go#L31" title="internal/component/bgp/plugins/rib/rfc6396_mrt_mpreach_test.go" target="_blank" rel="noopener"><code>TestRFC6396MRTAbbreviatesMPReachNLRI</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -838,12 +838,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_invariants_test.go#L143" title="internal/plugins/mrt/rfc6396_invariants_test.go" target="_blank" rel="noopener"><code>TestRFC6396BGP4MPSubtypeMatchesSessionASWidth</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_invariants_test.go#L142" title="internal/plugins/mrt/rfc6396_invariants_test.go" target="_blank" rel="noopener"><code>TestRFC6396BGP4MPSubtypeMatchesSessionASWidth</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -858,17 +858,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc6396_wire_capture_test.go#L48" title="internal/component/bgp/reactor/rfc6396_wire_capture_test.go" target="_blank" rel="noopener"><code>TestRFC6396WireCaptureIgnoresSemanticSynthesis</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc6396_wire_capture_test.go#L91" title="internal/component/bgp/reactor/rfc6396_wire_capture_test.go" target="_blank" rel="noopener"><code>TestRFC6396WireMessagesNeverCoalesce</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_component_test.go#L85" title="internal/plugins/mrt/rfc6396_component_test.go" target="_blank" rel="noopener"><code>TestOneBGPMessagePerBGP4MPRecord</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -883,12 +883,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_invariants_test.go#L145" title="internal/plugins/mrt/rfc6396_invariants_test.go" target="_blank" rel="noopener"><code>TestRFC6396BGP4MPSubtypeMatchesSessionASWidth</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_invariants_test.go#L144" title="internal/plugins/mrt/rfc6396_invariants_test.go" target="_blank" rel="noopener"><code>TestRFC6396BGP4MPSubtypeMatchesSessionASWidth</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -908,12 +908,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/mrt/rfc6396_remaining_fields_test.go#L13" title="internal/mrt/rfc6396_remaining_fields_test.go" target="_blank" rel="noopener"><code>TestRFC6396RemainingNumericFields</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/mrt/rfc6396_wire_fields_test.go#L14" title="internal/mrt/rfc6396_wire_fields_test.go" target="_blank" rel="noopener"><code>TestRFC6396NumericFieldsUseExternalNetworkOrder</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -932,7 +932,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_invariants_test.go#L60" title="internal/plugins/mrt/rfc6396_invariants_test.go" target="_blank" rel="noopener"><code>TestRFC6396NoDeprecatedInformationalTypesEmitted</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1412,7 +1412,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

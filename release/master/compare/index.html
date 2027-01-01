@@ -47,10 +47,11 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Compare</span>
     <h1 id="how-ze-compares">How Ze compares</h1>
-    <p>Compare BGP implementations, check OSPF and IS-IS support, or compare Ze, VyOS and freeRtr as network operating systems.</p>
+    <p>Compare BGP implementations, check OSPF and IS-IS support, or compare Ze, VyOS, freeRtr, osvbng and Teraplane as network operating systems.</p>
 </div>
 <div class="doc-layout">
 <nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#source-comparisons">Source comparisons</a></li>
 <li><a href="#reading-the-pages">Reading the pages</a></li>
 <li><a href="#evidence-and-fairness-policy">Evidence and fairness policy</a></li>
 </ol></details></nav><div class="doc-body">
@@ -59,7 +60,7 @@
 </blockquote>
 <p><strong>Ze is pre-release.</strong> A <strong>Yes</strong> for Ze means the code does it today. It does not mean that production use has proven it.
 Treat a Ze feature as Experimental unless the <a href="../reference/feature-status/">feature status page</a> says Supported.</p>
-<p><strong>Last reviewed 26 December 2026.</strong> Each page identifies the software versions or source snapshots behind its findings.</p>
+<p><strong>Last reviewed 29 December 2026.</strong> Each page identifies the software versions or source snapshots behind its findings.</p>
 <p>Download one CSV record per feature and implementation, or use the JSON that generates the tables.
 The page review date covers the revision as a whole. A blank date in the CSV means no individual review was recorded.</p>
 <table>
@@ -112,7 +113,7 @@ The page review date covers the revision as a whole. A blank date in the CSV mea
   <a class="card cat-platform compare-card-nos" href="nos/">
     <span class="cat">NOS</span>
     <h3>Open Source Network OS comparison</h3>
-    <p>Ze against VyOS and freeRtr across routing, interfaces, firewall, NAT, VPN, AAA, services, management APIs, automation, packaging, observability, tests, and implementation model.</p>
+    <p>Ze against VyOS, freeRtr, osvbng and Teraplane across routing, interfaces, firewall, NAT, VPN, AAA, services, management APIs, automation, packaging, observability, tests, and implementation model.</p>
     <ul>
       <li>Best for router/NOS product decisions.</li>
       <li>Includes source revisions and links to the evidence.</li>
@@ -120,6 +121,17 @@ The page review date covers the revision as a whole. A blank date in the CSV mea
     </ul>
   </a>
 </div>
+<h2 id="source-comparisons">Source comparisons</h2>
+<p>These pages explain how each project and Ze are built, and what each choice means for an operator.
+Claude Opus 5.6, an AI model, wrote them on 28 and 29 December 2026 from the source code. Each page names its review date and the versions it read.</p>
+<ul>
+<li><a href="source/bird/">BIRD 2 and 3</a></li>
+<li><a href="source/frr/">FRR</a></li>
+<li><a href="source/vyos/">VyOS</a></li>
+<li><a href="source/freertr/">freeRtr</a>, in 25 reports</li>
+<li><a href="source/osvbng/">osvbng</a>, a broadband gateway</li>
+<li><a href="source/teraplane/">Teraplane</a>, a router with its own packet engine</li>
+</ul>
 <h2 id="reading-the-pages">Reading the pages</h2>
 <p><strong>Yes</strong> means the documentation or implementation shows the named operation. <strong>Partial</strong> identifies a limited implementation.
 <strong>No</strong> applies to the operation, version and scope shown in the cell. A missing manual entry alone is inconclusive.
@@ -182,7 +194,7 @@ an incomplete search cannot establish that a feature is absent.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

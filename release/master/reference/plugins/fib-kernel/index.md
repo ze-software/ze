@@ -29,7 +29,7 @@ FIB kernel: programs OS routes from system RIB via netlink/route socket
 
 Order only when both plugins are selected; never auto-loads a plugin.
 
-- Start after: [`bgp-rib`](../bgp-rib/index.md)
+- Start after: [`bgp-rib`](../bgp-rib/index.md), [`network-instance`](../network-instance/index.md)
 - Starts before: None
 
 ## Repository artifacts

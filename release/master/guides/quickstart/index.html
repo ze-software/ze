@@ -490,8 +490,8 @@ a prefix into BGP:</p>
 the same way -- this is how interface and interior-gateway routes reach your peers.</li>
 <li><strong>Direct announcement</strong> (<code>192.168.1.0/24</code>): a prefix declared inline on the peer in its
 <code>update {}</code> block, sent when the session establishes. The automatic End-of-RIB
-marker follows Ze's own routes and the separate peer-up registration barrier,
-not a plugin's session-ready route report.
+marker follows Ze's own routes and the routes that <code>bgp-rib</code> had for the peer
+when the session came up.
 <code>behavior { manual-eor true }</code> suppresses that automatic marker, not the routes.</li>
 </ul>
 <p>This example tests export from Ze (AS 65000) to <code>test-peer</code> (AS 65001).
@@ -654,7 +654,7 @@ before you use <code>./ze signal restart</code>. For r1 and r2, use the
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

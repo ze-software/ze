@@ -114,9 +114,9 @@ one instance clears only that instance's entry. Printed `fix` commands use the
 | `doctor-bgp-router-id-shared` | peer address | `router-id`, `other-peer`, `peer-as` | The peer opened with a router-id that another peer of the same AS already used, and `bgp { session { allow-shared-router-id } }` is absent | The peer's session ends, or a reload sets the leaf to `true` |
 | `doctor-bgp-op-queue-full` | peer address | `operation`, `queue-size`, `queue-max` | The peer's queue filled and Ze dropped the named announcement, withdrawal, teardown, or route-refresh marker. The fix names live-reloadable `behavior { op-queue-size }`. | No clear path exists in the reactor today |
 
-<!-- source: internal/component/bgp/reactor/session_prefix.go -- raisePrefixThreshold, clearPrefixThreshold, raisePrefixStale, clearPrefixStale -->
+<!-- source: internal/component/bgp/reactor/session_prefix.go -- raisePrefixThreshold, clearPrefixThresholdInInstance, raisePrefixStale, clearPrefixStale -->
 <!-- source: internal/component/bgp/reactor/reactor_peers.go -- raisePrefixStale call at AddPeer, clearPrefixStale call at RemovePeer -->
-<!-- source: internal/component/bgp/reactor/session_prefix.go -- raisePrefixHold, clearPrefixHold -->
+<!-- source: internal/component/bgp/reactor/session_prefix.go -- raisePrefixHold, clearPrefixHoldInInstance -->
 <!-- source: internal/component/bgp/reactor/session_health.go -- onStateChange, startStuckTimerLocked, startEORTimer, recordFlapLocked, stop -->
 <!-- source: internal/component/bgp/reactor/peer.go -- raiseOpQueueFull -->
 
@@ -156,7 +156,7 @@ In addition to protocol-specific events, core runtime guards raise structured is
 
 | Code | Source | Severity | Trigger |
 |------|--------|----------|---------|
-| `doctor-internal-defect` | `<component>` | error | A network-input task boundary (`taskguard`) recovered a panic. The affected unit ends while Ze keeps running. The fix names `ze show crashes \| limit name <record>` (or `ze show log recent \| limit level err` if Ze failed to write a crash file). |
+| `doctor-internal-defect` | `<component>` | error | A task boundary (`taskguard`), around network input or a command handler, recovered a panic. The affected unit ends while Ze keeps running. The fix names `ze show crashes \| limit name <record>` (or `ze show log recent \| limit level err` if Ze failed to write a crash file). |
 | `doctor-daemon-stall-detected` | watchdog | error | The liveness watchdog detected scheduler wake-up drift past 5 seconds or a stalled subsystem probe (`config-tx-lock` held past 45 seconds or active hung handlers). Fix: `ze show system watchdog`. |
 | `doctor-command-handler-hung` | command | error | A built-in operator command handler exceeded its 60-second execution deadline and did not return. Fix: `ze show system goroutines \| limit mode blocked`. |
 <!-- source: internal/core/taskguard/guard.go -- Guard.record -->

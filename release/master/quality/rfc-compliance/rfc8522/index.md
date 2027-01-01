@@ -159,25 +159,25 @@ Source: [data/rfc/rfc8522.json](../../../../../data/rfc/rfc8522.json).
 | `RFC8522-2-2` | The client must not be able to execute random commands on the targeting router. (§2) | MUST NOT | 2 | **positive:** `unit/verify` [`TestRFC8522WellKnownPrefixAndRejections`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L236). **negative:** `unit/verify` [`TestRFC8522WellKnownPrefixAndRejections`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L237) |
 | `RFC8522-2-3` | There must not be any direct communication between the client and the router. (§2) | MUST NOT | 2 | **positive:** `unit/verify` [`TestRFC8522WellKnownPrefixAndRejections`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L238). **negative:** `unit/verify` [`TestRFC8522WellKnownPrefixAndRejections`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L239) |
 | `RFC8522-2.2-1` | The server must ignore its value. (§2.2) | MUST | 2.2 | **positive:** `unit/verify` [`TestRFC8522RandomParameterIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L348). **negative:** no negative test. **{single-polarity}:** the server unconditionally ignores the cache-buster random query parameter in parseRFC8522Query (internal/component/lg/handler_rfc8522.go) so no value of random is invalid or rejected; positive verifies empty, alphanumeric, and special-character values dispatch the identical command and return identical data to a baseline request without random |
-| `RFC8522-2.3-1` | The response text must comply with the JSON syntax specification JSend, which is briefly explained in Appendix A. (§2.3) | MUST | 2.3 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L446). **negative:** `unit/verify` [`TestRFC8522NonCanonicalPathAnswersJSend`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1167) |
-| `RFC8522-2.3-2` | Consequently, every response must contain a "status" field of either "success", "fail", or "error" as explained in the following sections. (§2.3) | MUST | 2.3 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L447). **negative:** `unit/verify` [`TestRFC8522NonCanonicalPathAnswersJSend`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1168) |
-| `RFC8522-2.3.1-1` | A successful response must set the "status" field to "success". (§2.3.1) | MUST | 2.3.1 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L448). **negative:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L449) |
-| `RFC8522-2.3.1-2` | It must also contain a "data" object including the following information: (§2.3.1) | MUST | 2.3.1 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L450). **negative:** no negative test. **{single-polarity}:** writeRFC8522Success and rfc8522BaseData (internal/component/lg/handler_rfc8522.go) unconditionally emit a non-null data object on every successful response, leaving no non-conformant input path to reject |
-| `RFC8522-2.3.1-3` | Combined date and time in UTC ISO 8601 [iso8601] indicating when the operation finished. This information must be present. (§2.3.1) | MUST | 2.3.1 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L451). **negative:** no negative test. **{single-polarity}:** rfc8522BaseData (internal/component/lg/handler_rfc8522.go) always stamps performed_at with time.Now().UTC().Format(time.RFC3339) at command completion, with no input that can omit or non-UTC-format it |
-| `RFC8522-2.3.1-4` | Amount of seconds (wallclock) used to run the command. This information must be present. (§2.3.1) | MUST | 2.3.1 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L452). **negative:** no negative test. **{single-polarity}:** rfc8522BaseData (internal/component/lg/handler_rfc8522.go) always computes runtime from now.Sub(start).Seconds() rounded to milliseconds with no input that omits it; positive verifies data.runtime is bounded between its lower bound and the measured request duration plus 1ms on delayed and timed-out commands |
-| `RFC8522-2.3.1-5` | Adding more information to the response is permitted and must be placed inside the "data" object. (§2.3.1) | MUST | 2.3.1 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L453). **negative:** no negative test. **{single-polarity}:** writeRFC8522Success and writeRFC8522Fail accept only a data map and emit a fixed two-key top-level object with "status" and "data", so no code path emits extra top-level keys |
-| `RFC8522-2.3.2-1` | The response message must set the "status" field to "fail" and must contain the "data" object with command-specific content listed in Section 2.3.1. (§2.3.2) | MUST | 2.3.2 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L456). **negative:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L457) |
-| `RFC8522-2.3.3-1` | The response message must set the "status" field to "error" and must contain the "message" key, which keeps a meaningful message, explaining what went wrong. (§2.3.3) | MUST | 2.3.3 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L458). **negative:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L459) |
-| `RFC8522-3.1.1-1` | Implementation of the ping command is mandatory. (§3.1.1) | REQUIRED | 3.1.1 | **positive:** `unit/verify` [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L720). **negative:** `unit/verify` [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L721) |
-| `RFC8522-3.2.1-1` | Implementation of the "show route" command is mandatory. (§3.2.1) | REQUIRED | 3.2.1 | **positive:** `unit/verify` [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L722). **negative:** `unit/verify` [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L723) |
-| `RFC8522-3.3-1` | The following organizational commands must be included in the implementation. (§3.3) | MUST | 3.3 | **positive:** `unit/verify` [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L724). **negative:** `unit/verify` [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L725) |
-| `RFC8522-3.3.2-1` | The response must contain the router's hostname and router index. (§3.3.2) | MUST | 3.3.2 | **positive:** `unit/verify` [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L726). **negative:** `unit/verify` [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L727) |
-| `RFC8522-6-1` | The use of HTTPS is required to ensure a high level of security, privacy, and confidentiality during transit. (§6) | REQUIRED | 6 | **positive:** `unit/verify` [`TestRFC8522ServesHTTPSAndConfiguredPlaintext`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L968). **negative:** `unit/verify` [`TestRFC8522ServesHTTPSAndConfiguredPlaintext`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L969) |
-| `RFC8522-2.3.1-6` | The HTTP status code should be 200. (§2.3.1) | SHOULD | 2.3.1 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L454). **negative:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L455) |
-| `RFC8522-2.3.3-3` | The HTTP status code should be 400 in case of a client-side error, 500 in case of a server-side error, or 502 for errors occurring on the target router. (§2.3.3) | SHOULD | 2.3.3 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L461). **positive:** `unit/verify` [`TestRFC8522RateLimiting`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1127). **negative:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L462) |
-| `RFC8522-2.3.3-4` | Code 504 should be used when a command timed out. (§2.3.3) | SHOULD | 2.3.3 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L463). **negative:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L464) |
-| `RFC8522-6.1-1` | It is recommended that implementers of the Looking Glass API take steps to mitigate the above described abuse. (§6.1) | RECOMMENDED | 6.1 | **positive:** `unit/verify` [`TestRFC8522RateLimiting`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1125). **negative:** `unit/verify` [`TestRFC8522RateLimiting`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1126) |
-| `RFC8522-2.3.3-2` | The response may contain the "data" key with required values listed in Section 2.3.1. (§2.3.3) | MAY | 2.3.3 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L460). **negative:** no negative test. **{single-polarity}:** optional permission to include data with performed_at and runtime on error responses; positive verifies router-failure and timeout error responses include valid performed_at and elapsed runtime |
+| `RFC8522-2.3-1` | The response text must comply with the JSON syntax specification JSend, which is briefly explained in Appendix A. (§2.3) | MUST | 2.3 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L447). **negative:** `unit/verify` [`TestRFC8522NonCanonicalPathAnswersJSend`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1168) |
+| `RFC8522-2.3-2` | Consequently, every response must contain a "status" field of either "success", "fail", or "error" as explained in the following sections. (§2.3) | MUST | 2.3 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L448). **negative:** `unit/verify` [`TestRFC8522NonCanonicalPathAnswersJSend`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1169) |
+| `RFC8522-2.3.1-1` | A successful response must set the "status" field to "success". (§2.3.1) | MUST | 2.3.1 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L449). **negative:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L450) |
+| `RFC8522-2.3.1-2` | It must also contain a "data" object including the following information: (§2.3.1) | MUST | 2.3.1 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L451). **negative:** no negative test. **{single-polarity}:** writeRFC8522Success and rfc8522BaseData (internal/component/lg/handler_rfc8522.go) unconditionally emit a non-null data object on every successful response, leaving no non-conformant input path to reject |
+| `RFC8522-2.3.1-3` | Combined date and time in UTC ISO 8601 [iso8601] indicating when the operation finished. This information must be present. (§2.3.1) | MUST | 2.3.1 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L452). **negative:** no negative test. **{single-polarity}:** rfc8522BaseData (internal/component/lg/handler_rfc8522.go) always stamps performed_at with time.Now().UTC().Format(time.RFC3339) at command completion, with no input that can omit or non-UTC-format it |
+| `RFC8522-2.3.1-4` | Amount of seconds (wallclock) used to run the command. This information must be present. (§2.3.1) | MUST | 2.3.1 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L453). **negative:** no negative test. **{single-polarity}:** rfc8522BaseData (internal/component/lg/handler_rfc8522.go) always computes runtime from now.Sub(start).Seconds() rounded to milliseconds with no input that omits it; positive verifies data.runtime is bounded between its lower bound and the measured request duration plus 1ms on delayed and timed-out commands |
+| `RFC8522-2.3.1-5` | Adding more information to the response is permitted and must be placed inside the "data" object. (§2.3.1) | MUST | 2.3.1 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L454). **negative:** no negative test. **{single-polarity}:** writeRFC8522Success and writeRFC8522Fail accept only a data map and emit a fixed two-key top-level object with "status" and "data", so no code path emits extra top-level keys |
+| `RFC8522-2.3.2-1` | The response message must set the "status" field to "fail" and must contain the "data" object with command-specific content listed in Section 2.3.1. (§2.3.2) | MUST | 2.3.2 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L457). **negative:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L458) |
+| `RFC8522-2.3.3-1` | The response message must set the "status" field to "error" and must contain the "message" key, which keeps a meaningful message, explaining what went wrong. (§2.3.3) | MUST | 2.3.3 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L459). **negative:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L460) |
+| `RFC8522-3.1.1-1` | Implementation of the ping command is mandatory. (§3.1.1) | REQUIRED | 3.1.1 | **positive:** `unit/verify` [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L721). **negative:** `unit/verify` [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L722) |
+| `RFC8522-3.2.1-1` | Implementation of the "show route" command is mandatory. (§3.2.1) | REQUIRED | 3.2.1 | **positive:** `unit/verify` [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L723). **negative:** `unit/verify` [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L724) |
+| `RFC8522-3.3-1` | The following organizational commands must be included in the implementation. (§3.3) | MUST | 3.3 | **positive:** `unit/verify` [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L725). **negative:** `unit/verify` [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L726) |
+| `RFC8522-3.3.2-1` | The response must contain the router's hostname and router index. (§3.3.2) | MUST | 3.3.2 | **positive:** `unit/verify` [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L727). **negative:** `unit/verify` [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L728) |
+| `RFC8522-6-1` | The use of HTTPS is required to ensure a high level of security, privacy, and confidentiality during transit. (§6) | REQUIRED | 6 | **positive:** `unit/verify` [`TestRFC8522ServesHTTPSAndConfiguredPlaintext`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L969). **negative:** `unit/verify` [`TestRFC8522ServesHTTPSAndConfiguredPlaintext`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L970) |
+| `RFC8522-2.3.1-6` | The HTTP status code should be 200. (§2.3.1) | SHOULD | 2.3.1 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L455). **negative:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L456) |
+| `RFC8522-2.3.3-3` | The HTTP status code should be 400 in case of a client-side error, 500 in case of a server-side error, or 502 for errors occurring on the target router. (§2.3.3) | SHOULD | 2.3.3 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L462). **positive:** `unit/verify` [`TestRFC8522RateLimiting`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1128). **negative:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L463) |
+| `RFC8522-2.3.3-4` | Code 504 should be used when a command timed out. (§2.3.3) | SHOULD | 2.3.3 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L464). **negative:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L465) |
+| `RFC8522-6.1-1` | It is recommended that implementers of the Looking Glass API take steps to mitigate the above described abuse. (§6.1) | RECOMMENDED | 6.1 | **positive:** `unit/verify` [`TestRFC8522RateLimiting`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1126). **negative:** `unit/verify` [`TestRFC8522RateLimiting`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1127) |
+| `RFC8522-2.3.3-2` | The response may contain the "data" key with required values listed in Section 2.3.1. (§2.3.3) | MAY | 2.3.3 | **positive:** `unit/verify` [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L461). **negative:** no negative test. **{single-polarity}:** optional permission to include data with performed_at and runtime on error responses; positive verifies router-failure and timeout error responses include valid performed_at and elapsed runtime |
 
 ## Gaps and untested MUSTs
 
@@ -195,8 +195,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8522WellKnownPrefixAndRejections`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L235) | unit/verify | revert, verified |
-| positive | [`TestRFC8522WellKnownPrefixAndRejections`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L234) | unit/verify | revert, verified |
+| negative | [`TestRFC8522WellKnownPrefixAndRejections`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L235) | unit/verify | mutant, verified |
+| positive | [`TestRFC8522WellKnownPrefixAndRejections`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L234) | unit/verify | mutant, verified |
 
 ### [`RFC8522-2-2`](#rfc8522-2-2)
 
@@ -206,8 +206,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8522WellKnownPrefixAndRejections`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L237) | unit/verify | revert, verified |
-| positive | [`TestRFC8522WellKnownPrefixAndRejections`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L236) | unit/verify | revert, verified |
+| negative | [`TestRFC8522WellKnownPrefixAndRejections`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L237) | unit/verify | mutant, verified |
+| positive | [`TestRFC8522WellKnownPrefixAndRejections`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L236) | unit/verify | mutant, verified |
 
 ### [`RFC8522-2-3`](#rfc8522-2-3)
 
@@ -217,18 +217,18 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8522WellKnownPrefixAndRejections`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L239) | unit/verify | revert, verified |
-| positive | [`TestRFC8522WellKnownPrefixAndRejections`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L238) | unit/verify | revert, verified |
+| negative | [`TestRFC8522WellKnownPrefixAndRejections`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L239) | unit/verify | mutant, verified |
+| positive | [`TestRFC8522WellKnownPrefixAndRejections`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L238) | unit/verify | mutant, verified |
 
 ### [`RFC8522-2.2-1`](#rfc8522-2.2-1)
 
 The server must ignore its value. (§2.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.2 ('The server must ignore its value.' for query parameter random) and handler_rfc8522.go (parseRFC8522Query unconditionally skipping case "random") after commits 63f3a8c948 (checked baseData map assertion and rfc8522Data helper) and 7823db2e84. TestRFC8522RandomParameterIgnored compares empty, alphanumeric, and case-insensitive special-character random/RANDOM values against a baseline ping request, asserting HTTP 200, jsendSuccess, identical payload fields via reflect.DeepEqual, and exact "show ping 192.0.2.1" dispatch. {single-polarity: positive} holds.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 2.2 ('The server must ignore its value.' for random) and Section 2 (case-insensitive parameters). parseRFC8522Query (internal/component/lg/handler_rfc8522.go) lowercases query keys and skips case "random" without recording or forwarding it. TestRFC8522RandomParameterIgnored compares a baseline ping request against empty (?random=), RFC-example (?random=517A93B50), unescaped semicolon (?RANDOM=ignored;value|test, dropped by url.ParseQuery before parseRFC8522Query), and percent-encoded (?RANDOM=ignored%3Bvalue|test, which exercises case "random" with uppercase key and special characters) targets, asserting HTTP 200, strict JSend success, identical non-timing data fields via reflect.DeepEqual, and identical "show ping 192.0.2.1" dispatch. {single-polarity: positive} is honest per Section 2.2 because random has no invalid value or alternate behavior outside ignoring it.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC8522RandomParameterIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L348) | unit/verify | revert, verified |
+| positive | [`TestRFC8522RandomParameterIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L348) | unit/verify | mutant, verified |
 
 ### [`RFC8522-2.3-1`](#rfc8522-2.3-1)
 
@@ -238,8 +238,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8522NonCanonicalPathAnswersJSend`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1167) | unit/verify | revert, verified |
-| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L446) | unit/verify | revert, verified |
+| negative | [`TestRFC8522NonCanonicalPathAnswersJSend`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1168) | unit/verify | mutant, verified |
+| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L447) | unit/verify | mutant, verified |
 
 ### [`RFC8522-2.3-2`](#rfc8522-2.3-2)
 
@@ -249,8 +249,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8522NonCanonicalPathAnswersJSend`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1168) | unit/verify | revert, verified |
-| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L447) | unit/verify | revert, verified |
+| negative | [`TestRFC8522NonCanonicalPathAnswersJSend`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1169) | unit/verify | mutant, verified |
+| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L448) | unit/verify | mutant, verified |
 
 ### [`RFC8522-2.3.1-1`](#rfc8522-2.3.1-1)
 
@@ -260,8 +260,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L449) | unit/verify | revert, verified |
-| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L448) | unit/verify | revert, verified |
+| negative | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L450) | unit/verify | mutant, verified |
+| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L449) | unit/verify | mutant, verified |
 
 ### [`RFC8522-2.3.1-2`](#rfc8522-2.3.1-2)
 
@@ -271,7 +271,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L450) | unit/verify | revert, verified |
+| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L451) | unit/verify | mutant, verified |
 
 ### [`RFC8522-2.3.1-3`](#rfc8522-2.3.1-3)
 
@@ -281,7 +281,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L451) | unit/verify | revert, verified |
+| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L452) | unit/verify | mutant, verified |
 
 ### [`RFC8522-2.3.1-4`](#rfc8522-2.3.1-4)
 
@@ -291,7 +291,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L452) | unit/verify | revert, verified |
+| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L453) | unit/verify | mutant, verified |
 
 ### [`RFC8522-2.3.1-5`](#rfc8522-2.3.1-5)
 
@@ -301,7 +301,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L453) | unit/verify | revert, verified |
+| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L454) | unit/verify | mutant, verified |
 
 ### [`RFC8522-2.3.2-1`](#rfc8522-2.3.2-1)
 
@@ -311,8 +311,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L457) | unit/verify | revert, verified |
-| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L456) | unit/verify | revert, verified |
+| negative | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L458) | unit/verify | mutant, verified |
+| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L457) | unit/verify | mutant, verified |
 
 ### [`RFC8522-2.3.3-1`](#rfc8522-2.3.3-1)
 
@@ -322,8 +322,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L459) | unit/verify | revert, verified |
-| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L458) | unit/verify | revert, verified |
+| negative | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L460) | unit/verify | mutant, verified |
+| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L459) | unit/verify | mutant, verified |
 
 ### [`RFC8522-3.1.1-1`](#rfc8522-3.1.1-1)
 
@@ -333,8 +333,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L721) | unit/verify | revert, verified |
-| positive | [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L720) | unit/verify | revert, verified |
+| negative | [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L722) | unit/verify | mutant, verified |
+| positive | [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L721) | unit/verify | mutant, verified |
 
 ### [`RFC8522-3.2.1-1`](#rfc8522-3.2.1-1)
 
@@ -344,8 +344,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L723) | unit/verify | revert, verified |
-| positive | [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L722) | unit/verify | revert, verified |
+| negative | [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L724) | unit/verify | mutant, verified |
+| positive | [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L723) | unit/verify | mutant, verified |
 
 ### [`RFC8522-3.3-1`](#rfc8522-3.3-1)
 
@@ -355,8 +355,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L725) | unit/verify | revert, verified |
-| positive | [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L724) | unit/verify | revert, verified |
+| negative | [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L726) | unit/verify | mutant, verified |
+| positive | [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L725) | unit/verify | mutant, verified |
 
 ### [`RFC8522-3.3.2-1`](#rfc8522-3.3.2-1)
 
@@ -366,8 +366,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L727) | unit/verify | revert, verified |
-| positive | [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L726) | unit/verify | revert, verified |
+| negative | [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L728) | unit/verify | mutant, verified |
+| positive | [`TestRFC8522MandatoryCommands`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L727) | unit/verify | mutant, verified |
 
 ### [`RFC8522-6-1`](#rfc8522-6-1)
 
@@ -377,8 +377,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Both
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8522ServesHTTPSAndConfiguredPlaintext`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L969) | unit/verify | revert, verified |
-| positive | [`TestRFC8522ServesHTTPSAndConfiguredPlaintext`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L968) | unit/verify | revert, verified |
+| negative | [`TestRFC8522ServesHTTPSAndConfiguredPlaintext`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L970) | unit/verify | mutant, verified |
+| positive | [`TestRFC8522ServesHTTPSAndConfiguredPlaintext`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L969) | unit/verify | mutant, verified |
 
 ### [`RFC8522-2.3.1-6`](#rfc8522-2.3.1-6)
 
@@ -388,8 +388,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L455) | unit/verify | revert, verified |
-| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L454) | unit/verify | revert, verified |
+| negative | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L456) | unit/verify | mutant, verified |
+| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L455) | unit/verify | mutant, verified |
 
 ### [`RFC8522-2.3.3-3`](#rfc8522-2.3.3-3)
 
@@ -399,9 +399,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L462) | unit/verify | revert, verified |
-| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L461) | unit/verify | revert, verified |
-| positive | [`TestRFC8522RateLimiting`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1127) | unit/verify | revert, verified |
+| negative | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L463) | unit/verify | mutant, verified |
+| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L462) | unit/verify | mutant, verified |
+| positive | [`TestRFC8522RateLimiting`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1128) | unit/verify | mutant, verified |
 
 ### [`RFC8522-2.3.3-4`](#rfc8522-2.3.3-4)
 
@@ -411,8 +411,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L464) | unit/verify | revert, verified |
-| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L463) | unit/verify | revert, verified |
+| negative | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L465) | unit/verify | mutant, verified |
+| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L464) | unit/verify | mutant, verified |
 
 ### [`RFC8522-6.1-1`](#rfc8522-6.1-1)
 
@@ -422,8 +422,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8522RateLimiting`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1126) | unit/verify | revert, verified |
-| positive | [`TestRFC8522RateLimiting`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1125) | unit/verify | revert, verified |
+| negative | [`TestRFC8522RateLimiting`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1127) | unit/verify | mutant, verified |
+| positive | [`TestRFC8522RateLimiting`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L1126) | unit/verify | mutant, verified |
 
 ### [`RFC8522-2.3.3-2`](#rfc8522-2.3.3-2)
 
@@ -433,7 +433,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L460) | unit/verify | revert, verified |
+| positive | [`TestRFC8522JSendEnvelopeAndTiming`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc8522_handler_test.go#L461) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

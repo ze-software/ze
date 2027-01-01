@@ -10,11 +10,11 @@ what Ze has
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Tested both ways | 0 | of 8 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
+| Tested both ways | 4 | of 8 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
 | One polarity plus reason | 0 | of 8 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 8 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 8 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 0 | 0 of 0 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
+| Tests shown to detect a fault | 10 | 10 of 10 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
 
 ### Negative
 
@@ -22,7 +22,7 @@ what Ze owes
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Declared gap or no test | 8 | of 8 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
+| Declared gap or no test | 4 | of 8 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
 
 ### Neutral
 
@@ -73,39 +73,39 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Requirements | 13 |
 | Mandatory requirements (MUST level) | 8 |
 | Not applicable, so out of scope | 0 |
-| Declared gaps | 8 |
+| Declared gaps | 4 |
 | Declared gaps a test demonstrates | 0 |
 | Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 0 |
-| Tests linked to requirements | 0 |
-| Recorded audit verdicts | 0 |
-| Fault test records | 0 |
+| Test tags | 10 |
+| Tests linked to requirements | 10 |
+| Recorded audit verdicts | 4 |
+| Fault test records | 10 |
 | Summary | `standards/rfc/short/rfc4364.md` |
 | Requirement table | `standards/rfc/requirements/rfc4364.md` |
 | RFC text | `standards/rfc/full/rfc4364.txt` |
 
 ## Automatic checks
 
-Included in automatic checks: BGP/MPLS IP Virtual Private Networks (L3VPN): eight MUST-level requirements, all eight gaps: six the code does not meet and two gaps in proof, met but untested. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 (SAFI 128) routes from configuration (internal/component/bgp/message/update_build_vpn.go::BuildVPN), decodes them with Route-Distinguisher, label and Route-Target (internal/component/bgp/plugins/nlri/vpn/vpn.go) and reflects them (internal/component/bgp/plugins/rr), but it has no VRF, no PE/CE protocol and no MPLS-VPN forwarding data path. The gated MUSTs (CE Route-Target authorization and filtering, customer-route to VPN-IPv4 conversion, Downstream on Demand label distribution on LC-ATM and LC-FR interfaces, backbone labeled-packet acceptance, and MPLS-in-IP/GRE tunneling with IPsec or egress-PE source validation) are PE data-plane, forwarding and VRF-policy duties of a role ze fills, and no owner decision declines them, so each is owed. LDP support (RFC4364-4.3.2-1) and Downstream Unsolicited mode on interfaces that are neither LC-ATM nor LC-FR (RFC4364-4.3.2-2) are met by ze's LDP, which runs Downstream Unsolicited on every session (internal/plugins/ldp/session.go, RFC 5036 Section 3.5.3); no test carries either RFC 4364 id, so both are gaps in proof.
+Included in automatic checks: BGP/MPLS IP Virtual Private Networks (L3VPN): eight MUST-level requirements. Ze implements the L3VPN PE control plane and MPLS VRF data plane: `route-distinguisher` and `route-target` (`import`, `export`, `both`, `allow-ce`) on named network instances (`internal/component/bgp/plugins/rib/yang/ze-rib.yang`), per-`(VRF, AF)` VRF `OpPop` labels via `ze-plugin:mpls-fib-apply` (`internal/component/bgp/plugins/rib/rib_l3vpn_label.go`), CE BGP and non-BGP VRF import/export with zero-copy `attrpool.Handle` reuse, §4.3.1 CE RT stripping and `allow-ce` filtering (`internal/component/bgp/plugins/rib/rib_l3vpn_export.go::sanitizeCEExtCommunities`), §4.3.6 same-PE VRF-to-VRF exchange, `sysrib` `[transport, vpn]` label stacking (`internal/component/sysrib/nhresolver.go`), Linux `l3mdev` and VPP DEAG `OpPop`, and LDP Downstream Unsolicited sessions (`internal/plugins/ldp/session.go`). Four MUSTs (`RFC4364-4.3.1-1`, `RFC4364-4.3.1-2`, `RFC4364-4.3.2-1`, `RFC4364-4.3.2-2`) now carry RFC-tagged unit tests with discrimination/audit records, while the remaining four (`RFC4364-4.3.2-3` LC-ATM/LC-FR DoD, `RFC4364-6-1` backbone top-label sender validation, and `RFC4364-13.1-1`/`13.1-2` MPLS-in-IP/GRE tunneling with IPsec or source validation) remain `{gap}`.
 
 ## Published support status
 
 **Area:** BGP/MPLS IP VPNs
 
-**Test verification:** 0 of 8 MUST proven
+**Test verification:** 4 of 8 MUST proven
 
-**Evidence:** -
+**Evidence:** unit 4
 
-**Unmet:** RFC4364-13.1-1, RFC4364-13.1-2, RFC4364-4.3.1-1, RFC4364-4.3.1-2, RFC4364-4.3.2-1, RFC4364-4.3.2-2, RFC4364-4.3.2-3, RFC4364-6-1
+**Unmet:** RFC4364-13.1-1, RFC4364-13.1-2, RFC4364-4.3.2-3, RFC4364-6-1
 
 
 ## Coverage
 
 | Bucket | Count | What it counts |
 |---|---|---|
-| Positive and negative tests | 0 | one part of the mandatory requirements |
-| Annotated (including scoped evidence) | 8 | one part of the mandatory requirements |
+| Positive and negative tests | 4 | one part of the mandatory requirements |
+| Annotated (including scoped evidence) | 4 | one part of the mandatory requirements |
 | Only a positive or negative test | 0 | one part of the mandatory requirements |
 | No test and no annotation | 0 | one part of the mandatory requirements |
 | Partial test coverage (subset of annotated; zero whole-requirement credit) | 0 | also counted in one of the groups above |
@@ -113,12 +113,14 @@ Included in automatic checks: BGP/MPLS IP Virtual Private Networks (L3VPN): eigh
 | Derived from other rows | 0 | excluded from the total: each summarizes the status of other requirements, which are already counted above |
 | **Mandatory requirements (MUST level)** | **8** | every mandatory requirement appears in exactly one group above |
 
-**Annotated (including scoped evidence) (8):** [`RFC4364-4.3.1-1`](#rfc4364-4.3.1-1), [`RFC4364-4.3.1-2`](#rfc4364-4.3.1-2), [`RFC4364-4.3.2-1`](#rfc4364-4.3.2-1), [`RFC4364-4.3.2-2`](#rfc4364-4.3.2-2), [`RFC4364-4.3.2-3`](#rfc4364-4.3.2-3), [`RFC4364-6-1`](#rfc4364-6-1), [`RFC4364-13.1-1`](#rfc4364-13.1-1), [`RFC4364-13.1-2`](#rfc4364-13.1-2)
+**Positive and negative tests (4):** [`RFC4364-4.3.1-1`](#rfc4364-4.3.1-1), [`RFC4364-4.3.1-2`](#rfc4364-4.3.1-2), [`RFC4364-4.3.2-1`](#rfc4364-4.3.2-1), [`RFC4364-4.3.2-2`](#rfc4364-4.3.2-2)
+
+**Annotated (including scoped evidence) (4):** [`RFC4364-4.3.2-3`](#rfc4364-4.3.2-3), [`RFC4364-6-1`](#rfc4364-6-1), [`RFC4364-13.1-1`](#rfc4364-13.1-1), [`RFC4364-13.1-2`](#rfc4364-13.1-2)
 
 ## Figures
 
-- **MUST bar**: Not built 8
-- **Overview bar**: Not assessed 5, Not built 8
+- **MUST bar**: Ze verified 4, Not built 4
+- **Overview bar**: Ze MUST verified 4, Not assessed 5, Not built 4
 
 | Figure | Rows |
 |---|---|
@@ -127,13 +129,13 @@ Included in automatic checks: BGP/MPLS IP Virtual Private Networks (L3VPN): eigh
 | Mandatory requirements complete | not complete |
 | MUST rows | 8 |
 | MUST rows kept (the MUST bar) | 8 |
-| Ze verified | 0 |
+| Ze verified | 4 |
 | OS verified | 0 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
-| Not built | 8 |
+| Not built | 4 |
 | MUST rows not owed | 0 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
@@ -159,14 +161,14 @@ Source: [data/rfc/rfc4364.json](../../../../../data/rfc/rfc4364.json).
 
 | Requirement | Text | Level | Section | Tests |
 |---|---|---|---|---|
-| `RFC4364-4.3.1-1` | If the CE is allowed to attach RTs to its routes, the PE MUST filter out all routes that contain RTs that the customer is not allowed to use. (§4.3.1) | MUST | 4.3.1 - The Route Target Attribute | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze runs no PE/CE attachment and applies no authorization to the Route Targets a CE attaches. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it |
-| `RFC4364-4.3.1-2` | If the CE is not allowed to attach RTs to its routes, but does so anyway, the PE MUST remove the RT before converting the customer's route to a VPN- IPv4 route. (§4.3.1) | MUST | 4.3.1 - The Route Target Attribute | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze converts no customer route to a VPN-IPv4 route, so no disallowed Route Target is removed before a conversion. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it |
-| `RFC4364-4.3.2-1` | To ensure interoperability among systems that implement this VPN architecture using MPLS label switched paths as the tunneling technology, all such systems MUST support Label Distribution Protocol (LDP) [MPLS-LDP]. (§4.3.2) | MUST | 4.3.2 - Route Distribution Among PEs by BGP | **positive:** no positive test. **negative:** no negative test. **{gap}:** gap in proof: ze meets it, because ze ships LDP (internal/plugins/ldp, RFC 5036 sessions in internal/plugins/ldp/session.go); no test asserts it |
-| `RFC4364-4.3.2-2` | In particular, Downstream Unsolicited mode MUST be supported on interfaces that are neither Label Controlled ATM (LC-ATM) [MPLS-ATM] nor Label Controlled Frame Relay (LC-FR) [MPLS-FR] interfaces (§4.3.2) | MUST | 4.3.2 - Route Distribution Among PEs by BGP | **positive:** no positive test. **negative:** no negative test. **{gap}:** gap in proof: ze meets it, because every LDP session runs Downstream Unsolicited whatever the peer proposes and sends unsolicited Label Mappings (internal/plugins/ldp/session.go::Session.handleInit and Session.SendLabelMapping, RFC 5036 Section 3.5.3); no test asserts it |
-| `RFC4364-4.3.2-3` | Downstream on Demand mode MUST be supported on LC-ATM interfaces and LC-FR interfaces. (§4.3.2) | MUST | 4.3.2 - Route Distribution Among PEs by BGP | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze has no LC-ATM or LC-FR interface, so no Downstream on Demand mode is run on one for VPN LSPs. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it |
-| `RFC4364-6-1` | If MPLS is being used as the tunneling technology, this means that a router in the backbone MUST NOT accept a labeled packet from any adjacent non-backbone device unless the following two conditions hold: 1. the label at the top of the label stack was actually distributed by that backbone router to that non-backbone device, and 2. the backbone router can determine that use of that label will cause the packet to leave the backbone before any labels lower in the stack will be inspected, and before the IP header will be inspected. (§6) | MUST NOT | 6 - Maintaining Proper Isolation of VPNs | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze enables MPLS label input per interface (internal/component/iface/config_sysctl.go writes net.mpls.conf.<iface>.input from the interface's MPLS setting), and then any label in the platform table is accepted on that interface: neither that path nor the VPP FIB backend checks that the top label was distributed to the sending non-backbone device. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it |
-| `RFC4364-13.1-1` | Any implementation of BGP/MPLS IP VPNs that allows VPN packets to be tunneled as described in that document MUST contain an implementation of IPsec that can be used as therein described. (§13.1) | MUST | 13.1 - Data Plane | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze tunnels no VPN packet over MPLS-in-IP or MPLS-in-GRE; it has an IKE and IPsec engine (internal/component/ike), but no VPN tunnel path to apply it to. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it |
-| `RFC4364-13.1-2` | Any implementation that allows MPLS-in-IP and/or MPLS-in-GRE tunneling to be used without IPsec MUST allow the egress PE to validate in this manner the IP source address of any tunneled packet that it receives. (§13.1) | MUST | 13.1 - Data Plane | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze receives no VPN packet over MPLS-in-IP or MPLS-in-GRE, so it validates no tunneled packet's source address at an egress PE. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it |
+| `RFC4364-4.3.1-1` | If the CE is allowed to attach RTs to its routes, the PE MUST filter out all routes that contain RTs that the customer is not allowed to use. (§4.3.1) | MUST | 4.3.1 - The Route Target Attribute | **positive:** `unit/verify` [`TestRFC4364AllowCEFiltersUnauthorizedRouteTargets`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go#L119). **negative:** `unit/verify` [`TestRFC4364AllowCEAcceptsAuthorizedRouteTargets`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go#L218) |
+| `RFC4364-4.3.1-2` | If the CE is not allowed to attach RTs to its routes, but does so anyway, the PE MUST remove the RT before converting the customer's route to a VPN- IPv4 route. (§4.3.1) | MUST | 4.3.1 - The Route Target Attribute | **positive:** `unit/verify` [`TestRFC4364DefaultStripsCERouteTargets`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go#L255). **negative:** `unit/verify` [`TestRFC4364DefaultPreservesNonRouteTargetExtCommunities`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go#L282) |
+| `RFC4364-4.3.2-1` | To ensure interoperability among systems that implement this VPN architecture using MPLS label switched paths as the tunneling technology, all such systems MUST support Label Distribution Protocol (LDP) [MPLS-LDP]. (§4.3.2) | MUST | 4.3.2 - Route Distribution Among PEs by BGP | **positive:** `unit/verify` [`TestRFC4364CrossTableL3VPNStacksLDPTransportLabel`](https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4364_ldp_transport_test.go#L25). **positive:** `unit/verify` [`TestRFC4364LDPProtocolPublishesFECBinding`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc4364_ldp_binding_test.go#L111). **negative:** `unit/verify` [`TestRFC4364CrossTableL3VPNWithoutLDPBindingKeepsVPNLabelOnly`](https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4364_ldp_transport_test.go#L73). **negative:** `unit/verify` [`TestRFC4364LDPProtocolWithdrawsFECBinding`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc4364_ldp_binding_test.go#L143) |
+| `RFC4364-4.3.2-2` | In particular, Downstream Unsolicited mode MUST be supported on interfaces that are neither Label Controlled ATM (LC-ATM) [MPLS-ATM] nor Label Controlled Frame Relay (LC-FR) [MPLS-FR] interfaces (§4.3.2) | MUST | 4.3.2 - Route Distribution Among PEs by BGP | **positive:** `unit/verify` [`TestRFC4364NonATMInitProposesDownstreamUnsolicited`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc4364_du_mode_test.go#L33). **negative:** `unit/verify` [`TestRFC4364NonATMRejectsOnDemandShiftKeepsDownstreamUnsolicited`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc4364_du_mode_test.go#L82) |
+| `RFC4364-4.3.2-3` | Downstream on Demand mode MUST be supported on LC-ATM interfaces and LC-FR interfaces. (§4.3.2) | MUST | 4.3.2 - Route Distribution Among PEs by BGP | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze has no LC-ATM or LC-FR interface and internal/plugins/ldp implements Downstream Unsolicited sessions only, so no Downstream on Demand mode is run for VPN LSPs |
+| `RFC4364-6-1` | If MPLS is being used as the tunneling technology, this means that a router in the backbone MUST NOT accept a labeled packet from any adjacent non-backbone device unless the following two conditions hold: 1. the label at the top of the label stack was actually distributed by that backbone router to that non-backbone device, and 2. the backbone router can determine that use of that label will cause the packet to leave the backbone before any labels lower in the stack will be inspected, and before the IP header will be inspected. (§6) | MUST NOT | 6 - Maintaining Proper Isolation of VPNs | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze enables MPLS label input per interface (internal/component/iface/config_sysctl.go writes net.mpls.conf.<iface>.input from the interface's MPLS setting), and then any label in the platform table is accepted on that interface: neither that path nor the VPP FIB backend checks that the top label was distributed to the sending non-backbone device |
+| `RFC4364-13.1-1` | Any implementation of BGP/MPLS IP VPNs that allows VPN packets to be tunneled as described in that document MUST contain an implementation of IPsec that can be used as therein described. (§13.1) | MUST | 13.1 - Data Plane | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze tunnels VPN packets over MPLS LSPs and not over MPLS-in-IP or MPLS-in-GRE; it has an IKE and IPsec engine (internal/component/ike), but no MPLS-in-IP/GRE VPN tunnel path to apply it to |
+| `RFC4364-13.1-2` | Any implementation that allows MPLS-in-IP and/or MPLS-in-GRE tunneling to be used without IPsec MUST allow the egress PE to validate in this manner the IP source address of any tunneled packet that it receives. (§13.1) | MUST | 13.1 - Data Plane | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze tunnels VPN packets over MPLS LSPs and receives no VPN packet over MPLS-in-IP or MPLS-in-GRE, so it validates no tunneled packet's source address at an egress PE |
 | `RFC4364-4.3.2-4` | A PE router, UNLESS it is a route reflector (see Section 4.3.3) or an Autonomous System Border Router (ASBR) for an inter-provider VPN (see Section 10), should not install a VPN-IPv4 route unless it has at least one VRF with an Import Target identical to one of the route's Route Target attributes. (§4.3.2) | SHOULD | 4.3.2 - Route Distribution Among PEs by BGP | **positive:** no positive test. **negative:** no negative test |
 | `RFC4364-4.3.2-5` | Inbound filtering should be used to cause such routes to be discarded. (§4.3.2) | SHOULD | 4.3.2 - Route Distribution Among PEs by BGP | **positive:** no positive test. **negative:** no negative test |
 | `RFC4364-13.2-1` | To ensure security, neither BGP nor LDP connections should be made with untrusted peers. The TCP/IP MD5 authentication option [TCP-MD5] should be used with both these protocols. (§13.2) | SHOULD | 13.2 - Control Plane | **positive:** no positive test. **negative:** no negative test |
@@ -177,14 +179,10 @@ Source: [data/rfc/rfc4364.json](../../../../../data/rfc/rfc4364.json).
 
 | Requirement | State | Reason |
 |---|---|---|
-| [`RFC4364-4.3.1-1`](#rfc4364-4.3.1-1) If the CE is allowed to attach RTs to its routes, the PE MUST filter out all routes that contain RTs that the customer is not allowed to use. (§4.3.1) | {gap}, no test | ze runs no PE/CE attachment and applies no authorization to the Route Targets a CE attaches. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it |
-| [`RFC4364-4.3.1-2`](#rfc4364-4.3.1-2) If the CE is not allowed to attach RTs to its routes, but does so anyway, the PE MUST remove the RT before converting the customer's route to a VPN- IPv4 route. (§4.3.1) | {gap}, no test | ze converts no customer route to a VPN-IPv4 route, so no disallowed Route Target is removed before a conversion. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it |
-| [`RFC4364-4.3.2-1`](#rfc4364-4.3.2-1) To ensure interoperability among systems that implement this VPN architecture using MPLS label switched paths as the tunneling technology, all such systems MUST support Label Distribution Protocol (LDP) [MPLS-LDP]. (§4.3.2) | {gap}, no test | gap in proof: ze meets it, because ze ships LDP (internal/plugins/ldp, RFC 5036 sessions in internal/plugins/ldp/session.go); no test asserts it |
-| [`RFC4364-4.3.2-2`](#rfc4364-4.3.2-2) In particular, Downstream Unsolicited mode MUST be supported on interfaces that are neither Label Controlled ATM (LC-ATM) [MPLS-ATM] nor Label Controlled Frame Relay (LC-FR) [MPLS-FR] interfaces (§4.3.2) | {gap}, no test | gap in proof: ze meets it, because every LDP session runs Downstream Unsolicited whatever the peer proposes and sends unsolicited Label Mappings (internal/plugins/ldp/session.go::Session.handleInit and Session.SendLabelMapping, RFC 5036 Section 3.5.3); no test asserts it |
-| [`RFC4364-4.3.2-3`](#rfc4364-4.3.2-3) Downstream on Demand mode MUST be supported on LC-ATM interfaces and LC-FR interfaces. (§4.3.2) | {gap}, no test | ze has no LC-ATM or LC-FR interface, so no Downstream on Demand mode is run on one for VPN LSPs. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it |
-| [`RFC4364-6-1`](#rfc4364-6-1) If MPLS is being used as the tunneling technology, this means that a router in the backbone MUST NOT accept a labeled packet from any adjacent non-backbone device unless the following two conditions hold: 1. the label at the top of the label stack was actually distributed by that backbone router to that non-backbone device, and 2. the backbone router can determine that use of that label will cause the packet to leave the backbone before any labels lower in the stack will be inspected, and before the IP header will be inspected. (§6) | {gap}, no test | ze enables MPLS label input per interface (internal/component/iface/config_sysctl.go writes net.mpls.conf.<iface>.input from the interface's MPLS setting), and then any label in the platform table is accepted on that interface: neither that path nor the VPP FIB backend checks that the top label was distributed to the sending non-backbone device. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it |
-| [`RFC4364-13.1-1`](#rfc4364-13.1-1) Any implementation of BGP/MPLS IP VPNs that allows VPN packets to be tunneled as described in that document MUST contain an implementation of IPsec that can be used as therein described. (§13.1) | {gap}, no test | ze tunnels no VPN packet over MPLS-in-IP or MPLS-in-GRE; it has an IKE and IPsec engine (internal/component/ike), but no VPN tunnel path to apply it to. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it |
-| [`RFC4364-13.1-2`](#rfc4364-13.1-2) Any implementation that allows MPLS-in-IP and/or MPLS-in-GRE tunneling to be used without IPsec MUST allow the egress PE to validate in this manner the IP source address of any tunneled packet that it receives. (§13.1) | {gap}, no test | ze receives no VPN packet over MPLS-in-IP or MPLS-in-GRE, so it validates no tunneled packet's source address at an egress PE. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it |
+| [`RFC4364-4.3.2-3`](#rfc4364-4.3.2-3) Downstream on Demand mode MUST be supported on LC-ATM interfaces and LC-FR interfaces. (§4.3.2) | {gap}, no test | ze has no LC-ATM or LC-FR interface and internal/plugins/ldp implements Downstream Unsolicited sessions only, so no Downstream on Demand mode is run for VPN LSPs |
+| [`RFC4364-6-1`](#rfc4364-6-1) If MPLS is being used as the tunneling technology, this means that a router in the backbone MUST NOT accept a labeled packet from any adjacent non-backbone device unless the following two conditions hold: 1. the label at the top of the label stack was actually distributed by that backbone router to that non-backbone device, and 2. the backbone router can determine that use of that label will cause the packet to leave the backbone before any labels lower in the stack will be inspected, and before the IP header will be inspected. (§6) | {gap}, no test | ze enables MPLS label input per interface (internal/component/iface/config_sysctl.go writes net.mpls.conf.<iface>.input from the interface's MPLS setting), and then any label in the platform table is accepted on that interface: neither that path nor the VPP FIB backend checks that the top label was distributed to the sending non-backbone device |
+| [`RFC4364-13.1-1`](#rfc4364-13.1-1) Any implementation of BGP/MPLS IP VPNs that allows VPN packets to be tunneled as described in that document MUST contain an implementation of IPsec that can be used as therein described. (§13.1) | {gap}, no test | ze tunnels VPN packets over MPLS LSPs and not over MPLS-in-IP or MPLS-in-GRE; it has an IKE and IPsec engine (internal/component/ike), but no MPLS-in-IP/GRE VPN tunnel path to apply it to |
+| [`RFC4364-13.1-2`](#rfc4364-13.1-2) Any implementation that allows MPLS-in-IP and/or MPLS-in-GRE tunneling to be used without IPsec MUST allow the egress PE to validate in this manner the IP source address of any tunneled packet that it receives. (§13.1) | {gap}, no test | ze tunnels VPN packets over MPLS LSPs and receives no VPN packet over MPLS-in-IP or MPLS-in-GRE, so it validates no tunneled packet's source address at an egress PE |
 
 ## Test status
 
@@ -194,33 +192,47 @@ A test reads not verified when no record shows it failing after a deliberate fau
 
 If the CE is allowed to attach RTs to its routes, the PE MUST filter out all routes that contain RTs that the customer is not allowed to use. (§4.3.1)
 
-Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
+Audit verdict: enforced (the tests do what the requirement demands), fresh. positive (TestRFC4364AllowCEFiltersUnauthorizedRouteTargets) isolates allow-ce with connected CE next-hop resolution and proves single unauthorized RTs, mixed authorized+unauthorized RTs, and a lower-MED/lower-IP unauthorized rival are excluded at VRF best-path candidacy (ceRouteTargetsAllowed via candidateAdmissionExclusion) across VRF Loc-RIB, same-PE VRF distribution, and default VPNv4 origination without shadowing a valid competing route; negative (TestRFC4364AllowCEAcceptsAuthorizedRouteTargets) proves the nearest boundary case carrying only authorized RTs installs in VRF Loc-RIB and originates into VPNv4 with both CE and VRF export RTs; both hold verified gomu mutant breaks in RFC4364-4.3.1-1.json
 
-No test carries RFC4364-4.3.1-1, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestRFC4364AllowCEAcceptsAuthorizedRouteTargets`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go#L218) | unit/verify | mutant, verified |
+| positive | [`TestRFC4364AllowCEFiltersUnauthorizedRouteTargets`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go#L119) | unit/verify | mutant, verified |
 
 ### [`RFC4364-4.3.1-2`](#rfc4364-4.3.1-2)
 
 If the CE is not allowed to attach RTs to its routes, but does so anyway, the PE MUST remove the RT before converting the customer's route to a VPN- IPv4 route. (§4.3.1)
 
-Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
+Audit verdict: enforced (the tests do what the requirement demands), fresh. positive parses the originated VPNv4 wire attributes and asserts CE-supplied RT 65000:99 is stripped while VRF export RT 65000:20 is attached when allow-ce is absent; negative proves non-RT extended community (Site-of-Origin) survives stripping alongside export RT
 
-No test carries RFC4364-4.3.1-2, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestRFC4364DefaultPreservesNonRouteTargetExtCommunities`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go#L282) | unit/verify | mutant, verified |
+| positive | [`TestRFC4364DefaultStripsCERouteTargets`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go#L255) | unit/verify | mutant, verified |
 
 ### [`RFC4364-4.3.2-1`](#rfc4364-4.3.2-1)
 
 To ensure interoperability among systems that implement this VPN architecture using MPLS label switched paths as the tunneling technology, all such systems MUST support Label Distribution Protocol (LDP) [MPLS-LDP]. (§4.3.2)
 
-Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
+Audit verdict: enforced (the tests do what the requirement demands), fresh. positive proves real LDP runSession publishes LabelBindingAdd on wire LabelMapping and sysrib (both placements) stacks [ldp, vpn] for cross-table L3VPN routes; negative proves LDP LabelWithdraw publishes LabelBindingWithdraw and sysrib does not fabricate an LDP label from an unrelated FEC binding
 
-No test carries RFC4364-4.3.2-1, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestRFC4364CrossTableL3VPNWithoutLDPBindingKeepsVPNLabelOnly`](https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4364_ldp_transport_test.go#L73) | unit/verify | mutant, verified |
+| negative | [`TestRFC4364LDPProtocolWithdrawsFECBinding`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc4364_ldp_binding_test.go#L143) | unit/verify | mutant, verified |
+| positive | [`TestRFC4364CrossTableL3VPNStacksLDPTransportLabel`](https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4364_ldp_transport_test.go#L25) | unit/verify | mutant, verified |
+| positive | [`TestRFC4364LDPProtocolPublishesFECBinding`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc4364_ldp_binding_test.go#L111) | unit/verify | mutant, verified |
 
 ### [`RFC4364-4.3.2-2`](#rfc4364-4.3.2-2)
 
 In particular, Downstream Unsolicited mode MUST be supported on interfaces that are neither Label Controlled ATM (LC-ATM) [MPLS-ATM] nor Label Controlled Frame Relay (LC-FR) [MPLS-FR] interfaces (§4.3.2)
 
-Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
+Audit verdict: enforced (the tests do what the requirement demands), fresh. positive proves real LDP runSession proposes Downstream Unsolicited (A=0), automatically transmits unsolicited LabelMapping on Operational, and accepts unsolicited peer LabelMapping without sending LabelRequest; negative proves peer A=1 (DoD) draws KeepAlive without Notification and keeps Downstream Unsolicited advertisement
 
-No test carries RFC4364-4.3.2-2, so there is no linked test.
+| Polarity | Test | Kind and tier | Test status |
+|---|---|---|---|
+| negative | [`TestRFC4364NonATMRejectsOnDemandShiftKeepsDownstreamUnsolicited`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc4364_du_mode_test.go#L82) | unit/verify | mutant, verified |
+| positive | [`TestRFC4364NonATMInitProposesDownstreamUnsolicited`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc4364_du_mode_test.go#L33) | unit/verify | mutant, verified |
 
 ### [`RFC4364-4.3.2-3`](#rfc4364-4.3.2-3)
 

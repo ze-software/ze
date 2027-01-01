@@ -363,7 +363,9 @@ for `default`, tables `1000..1999` for named VRFs), never falling back across
 tables. A forked RIB asks the engine through `route-metrics` with a mandatory
 `table-id` matching its instance table; its bounded cache includes the
 candidate destination and path fields and is cleared when the routing revision
-changes.
+changes. Prefixes share one answer when a single route decided it and none of them
+covers the next hop
+([one BGP event](https://github.com/ze-software/ze/blob/main/docs/architecture/forked-route-install.md#one-bgp-event-sends-its-routes-together)).
 <!-- source: internal/component/bgp/plugins/rib/rib_aigp.go -- runAIGPSelection, reselectAIGPRoutes -->
 <!-- source: internal/component/bgp/plugins/rib/rib_remote.go -- igpDistance, runRemoteMetrics -->
 <!-- source: internal/component/bgp/plugins/rib/rib_next_hop.go -- prospectiveDistance, prospectiveMetricKey -->
@@ -376,10 +378,61 @@ so an engine outage does not flood logs while keeping fail-closed lookups
 uncached. The remote-metric worker also coalesces lookup failures into one
 `doctor-bgp-next-hop-metrics` warning through the SDK report bus and clears it
 after a successful retry; report calls run outside peer admission and the
-remote cache lock. A revision-feed failure raises a bounded error report before
-closing the plugin, retaining the feed's mandatory-dependency behavior.
-<!-- source: internal/component/bgp/plugins/rib/rib_next_hop.go -- prospectiveDistance -->
-<!-- source: internal/component/bgp/plugins/rib/rib_remote.go -- igpDistance, noteMetricFailure, metricFailureActive, runRemoteMetrics, reportRemoteMetricIssue, reportRemoteMetricFailure -->
+remote cache lock. When a reload removes a network instance, the plugin clears a
+warning that it raised for that instance, because the next RIB of the instance does not
+know of it.
+
+The one-second revision poll, the feed, has the same bound. How it fails decides what
+follows:
+
+| The poll | What follows |
+|----------|--------------|
+| was sent whole, and no answer came in time, or was never sent, because other messages held the connection until its time was over | The plugin keeps running and polls again. It raises the same warning, and logs it when the warning begins: a lookup that is answered meanwhile ends the warning, and the next late poll begins it again |
+| is the latest of the polls of an instance, and the engine answered none in time for 60 seconds (`metricSilenceMax`) | The feed fails as a refused one does, and the cause says how long the engine was silent |
+| was refused, or its write timed out or stopped part-way | The feed is fatal. The plugin raises an error report, closes its connection, and ends with status 1. Its log names the feed, the network instance and the cause. When the feeds of several instances fail, the first cause stands. After a failed write the report cannot arrive, because that write closed the connection |
+| met a connection that had ended | The feed ends and the plugin with it. This alone does not make the status 1, because a daemon stop closes the connection in the same way. The log has one line at level info, and nothing asks for a restart |
+
+A poll whose write timed out or stopped part-way is fatal, because the engine cannot read
+what follows a part of a message, and the sender then closes the connection. A poll that
+was never sent leaves the connection as it was
+([one caller's expiry](https://github.com/ze-software/ze/blob/main/docs/architecture/api/ipc_protocol.md#rpc-response-either-direction)).
+<!-- source: pkg/plugin/rpc/write_cancel.go -- NotSentError, finishWrite -->
+
+An answered poll clears the warning. It clears the cached distances only when the
+routing revision changed. It selects the retained paths again when the revision changed,
+or when a next-hop lookup failed since the last answered poll. That lookup is then asked
+again, and the distances in the cache are not.
+
+During an outage the distances already in the cache stay in use, because dropping them
+would withdraw routes that still forward. The price is that a cached distance can be out
+of date until a poll is answered. An engine that answers late still applies what the
+plugin installs, so a route can meanwhile stay on a next hop that is gone. A next hop
+that is not in the cache stays unresolved until the engine answers.
+
+An UPDATE whose next hop is not in the cache waits up to five seconds for each lookup,
+inside the handler of its delivery. A route request that gets no answer holds that handler
+for 60 seconds, and one that waits behind other messages can hold it longer
+([a sink per installer](https://github.com/ze-software/ze/blob/main/docs/architecture/forked-route-install.md#a-sink-per-installer-not-a-remote-loc-rib)).
+The engine waits five seconds for a delivery, and one that failed stays
+failed until the plugin restarts
+([one BGP event](https://github.com/ze-software/ze/blob/main/docs/architecture/forked-route-install.md#one-bgp-event-sends-its-routes-together)). So
+after a long outage `ze show doctor` can report that `bgp-rib` failed to apply an event
+(`doctor-plugin-panic`) although it runs, and the engine refuses work that needs every
+event applied, such as a source policy change, until `bgp-rib` restarts.
+
+A long outage with many instances can end the plugin sooner. When the engine answers at
+last, more than 100 late answers in a row, with no other line between them, close the
+connection. The plugin can then end with status 0, because it reads the closed connection
+as a stop.
+<!-- source: internal/component/bgp/plugins/rib/rib_next_hop.go -- prospectiveDistance, askProspectiveLocked -->
+<!-- source: internal/component/bgp/plugins/rib/rib_remote.go -- igpDistance, noteMetricFailure, metricFailureActive, runRemoteMetrics, metricSilenceMax, metricAnswerLate, requestNotSent, failMetricFeed, metricConnectionClosed, reportRemoteMetricIssue, clearRemovedMetricWarning, reportRemoteMetricFailure -->
+<!-- source: internal/component/plugin/process/delivery.go -- deliverBatch, deliveryTimeoutFromEnv, DrainEventsApplied -->
+<!-- source: internal/component/plugin/doctor/checks_delivery.go -- panicRows -->
+<!-- source: internal/component/plugin/server/source_policy.go -- SourcePolicyOwner.Call -->
+<!-- source: pkg/plugin/rpc/mux.go -- discardOrphanResponse, badLine, maxConsecutiveBadLines -->
+<!-- source: internal/component/bgp/plugins/rib/rib.go -- runRIBPlugin -->
+<!-- test: internal/component/bgp/plugins/rib/rib_remote_issue_test.go TestRemoteMetricLateAnswerKeepsTheFeed, TestRemoteMetricPollThatWasNotSentKeepsTheFeed, TestRemoteMetricFailedLookupIsRetried, TestRemoteMetricOutageEndsWithAChangedRevision, TestRemoteMetricSilentEngineEndsTheFeed, TestRemoteMetricHalfWrittenPollIsFatal, TestMetricFeedKeepsNoCauseForAnEndedConnection, TestRIBPluginExitNamesTheFailedMetricFeed, TestFirstFailedMetricFeedNamesTheCause, TestRemovedInstanceClearsItsMetricWarning, TestEndedConnectionAsksForNoRestart -->
+<!-- test: internal/component/plugin/doctor/checks_delivery_test.go TestDoctorClassChecks -->
 
 Excluded routes remain visible to operators rather than disappearing silently:
 
@@ -483,9 +536,9 @@ later loses too.
 | 11 | `lost-as-path-length` | Shortest AS_PATH wins | 4271 | AS_SET counts as 1 |
 | 12 | `lost-origin` | Lowest ORIGIN wins (IGP=0 < EGP=1 < INCOMPLETE=2) | 4271 | |
 | 13 | `lost-med` | Lowest MED wins (same neighbor AS only) | 4271 | Compared only when the neighbor AS matches. The neighbor AS is the leftmost AS of the AS_PATH; an IBGP-learned route with an empty AS_PATH was originated inside the local AS, so its neighbor AS is the local AS and two such routes compare MED. A path that begins with an AS_SET has no leftmost AS (the set is unordered, `firstASInPath`), so an IBGP aggregate led by one also takes the local AS, as Section 9.1.2.2 (c) says. An EBGP route with no leftmost AS (empty or AS_SET-led), or a route whose session class is unknown, compares no MED (`neighborAS`, `bestpath.go`). Section 9.1.2.2 (c) gives a route that carries no MULTI_EXIT_DISC the lowest possible value, 0, so an absent attribute wins this step |
-| 14 | `lost-ebgp-over-ibgp` | eBGP preferred over iBGP | 4271 | eBGP = PeerASN != LocalASN |
+| 14 | `lost-ebgp-over-ibgp` | eBGP preferred over iBGP | 4271 | eBGP = PeerASN != LocalASN; an unknown local AS (`LocalASN == 0`) ranks after both eBGP and iBGP rather than skipping the step |
 | 15 | `lost-igp-cost` | Lowest resolved interior distance to next-hop | 4271/7311 | Recursive BGP hops contribute received AIGP, not MED; an unresolved next hop ranks last and is distinct from zero. The RFC 4271 skip for a reachable next hop with no cost never arises, because every Loc-RIB path carries a metric |
-| 16 | `lost-router-id` | Lowest Router ID / ORIGINATOR_ID wins | 4271/4456 | Numeric IP comparison |
+| 16 | `lost-router-id` | Lowest Router ID / ORIGINATOR_ID wins | 4271/4456 | Numeric IP comparison; a missing Router ID / ORIGINATOR_ID ranks after every known value rather than skipping the step |
 | 17 | `lost-cluster-list-length` | Shortest CLUSTER_LIST wins | 4456 | Section 9 inserts this between RFC 4271 steps f) and g). Counted in CLUSTER_IDs; an absent attribute counts zero. Unconditional |
 | 18 | `lost-peer-address` | Lowest peer IP address wins | 4271 | Numeric IP comparison |
 | 19 | `lost-path-id` | Lowest received ADD-PATH path identifier wins (final tiebreak) | Ze | Not RFC text: RFC 7911 gives the identifier no rank. It orders two paths of one session that tie on every step above, so the elected path does not depend on storage order |
@@ -554,7 +607,8 @@ A same-best decision acquires no new peer reference.
 Same-best also requires the same attribute set. The record keeps the winner's
 `AttrFingerprint`, so a re-announcement that changes only an attribute (a
 COMMUNITY, a LOCAL_PREF) publishes a best change, and BMP's Loc-RIB follows it.
-A zero fingerprint is unknown and never compares equal. A published change
+A zero fingerprint is unknown and never compares equal. Attaching a community to
+a stored route changes its fingerprint once, so it publishes one change. A published change
 carries the winner's attribute set as an owned copy (`storedAttributes`), read
 before the candidates are released; a handle that no longer resolves publishes
 the change without it and logs a warning, and a consumer that needs the set
@@ -657,6 +711,8 @@ with the route's own next hop. A negotiated 16- or 32-octet IPv6 next hop remain
 in MP_REACH during reconstruction, including recovery after a cost withdrawal.
 Withdrawals, replacements and disconnects invalidate retained generations; queued
 replays check the generation and destination session again before writing.
+An invalidation does not wait for a replay whose export filter is slow
+([a slow export filter](https://github.com/ze-software/ze/blob/main/docs/architecture/bgp/structural-forwarding.md#a-slow-export-filter)).
 A replay already queued for a record with the same outcome is not queued again,
 so one batch never writes the same UPDATE twice. The forward worker releases
 that claim when its batch ends, whether the write emitted the UPDATE or nothing
@@ -688,15 +744,18 @@ gathers the path of every peer holding the prefix.
 <!-- source: internal/component/bgp/plugins/rib/rib_aigp.go -- runAIGPSelection, reselectAIGPRoutes -->
 
 The RIB reads interior distances from the engine's registered `route-metrics`
-RPC when it runs in a subprocess. A one-second revision poll invalidates its
-next-hop cache and reruns selection, including recursive BGP metric changes.
+RPC when it runs in a subprocess. When the routing revision changed, a
+one-second revision poll invalidates its next-hop cache and reruns selection, including
+recursive BGP metric changes. After a failed lookup it reruns selection alone.
 The metric response preserves whether resolution was recursive, so the forked
 cache also distinguishes a computed recursive zero from a direct zero.
 Selected paths and withdrawals return through `route-install` and `route-remove`.
 The subprocess remembers the last path it sent for each route. It skips a path
 the engine Loc-RIB would treat as unchanged, so an UPDATE that keeps the same
 best path sends no RPC.
-Failure of the mandatory metric feed terminates the subprocess connection.
+The metric feed is mandatory: a refused or half-written poll, or an engine that answered
+none in time for 60 seconds, ends the subprocess with status 1. One late answer does not
+(Phase 2 above).
 Derived bindings are deleted. With nothing written, `bgp-rib` receives
 `bgp:update` and `bgp:state` from every peer by its registered participant
 defaults. Only an explicitly written `aigp` configuration activates the

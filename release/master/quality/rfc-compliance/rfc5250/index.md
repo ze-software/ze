@@ -188,13 +188,13 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Ever
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5250DuplicateOpaqueNotReflooded`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_opaque_format_flood_test.go#L146) | unit/verify | revert, verified |
-| negative | [`TestRFC5250UnalignedOpaqueBodyDiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_opaque_format_flood_test.go#L112) | unit/verify | revert, verified |
-| negative | [`TestOpaqueScopeRouting`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go#L88) | unit/verify | revert, verified |
-| negative | [`TestLSTypeKnownValues`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/types/rfc5250_lstype_test.go#L25) | unit/verify | revert, verified |
-| positive | [`TestRFC5250AlignedOpaqueStoredAndFlooded`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_opaque_format_flood_test.go#L68) | unit/verify | revert, verified |
-| positive | [`TestOpaqueScopeRouting`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go#L73) | unit/verify | revert, verified |
-| positive | [`TestLSTypeKnownValues`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/types/rfc5250_lstype_test.go#L38) | unit/verify | revert, verified |
+| negative | [`TestRFC5250DuplicateOpaqueNotReflooded`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_opaque_format_flood_test.go#L146) | unit/verify | mutant, verified |
+| negative | [`TestRFC5250UnalignedOpaqueBodyDiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_opaque_format_flood_test.go#L112) | unit/verify | mutant, verified |
+| negative | [`TestOpaqueScopeRouting`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go#L88) | unit/verify | mutant, verified |
+| negative | [`TestLSTypeKnownValues`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/types/rfc5250_lstype_test.go#L25) | unit/verify | mutant, verified |
+| positive | [`TestRFC5250AlignedOpaqueStoredAndFlooded`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_opaque_format_flood_test.go#L68) | unit/verify | mutant, verified |
+| positive | [`TestOpaqueScopeRouting`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go#L73) | unit/verify | mutant, verified |
+| positive | [`TestLSTypeKnownValues`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/types/rfc5250_lstype_test.go#L38) | unit/verify | mutant, verified |
 
 ### [`RFC5250-3.1-1`](#rfc5250-3.1-1)
 
@@ -204,10 +204,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOpaqueType9WrongInterfaceDiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go#L120) | unit/verify | revert, verified |
-| negative | [`TestRFC5250Type9NotAcknowledgedOnOtherInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_type9_ack_test.go#L69) | unit/verify | revert, verified |
-| positive | [`TestOpaqueType9WrongInterfaceDiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go#L116) | unit/verify | revert, verified |
-| positive | [`TestRFC5250Type9AcknowledgedOnArrivalInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_type9_ack_test.go#L57) | unit/verify | revert, verified |
+| negative | [`TestOpaqueType9WrongInterfaceDiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go#L120) | unit/verify | mutant, verified |
+| negative | [`TestRFC5250Type9NotAcknowledgedOnOtherInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_type9_ack_test.go#L69) | unit/verify | mutant, verified |
+| positive | [`TestOpaqueType9WrongInterfaceDiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go#L116) | unit/verify | mutant, verified |
+| positive | [`TestRFC5250Type9AcknowledgedOnArrivalInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_type9_ack_test.go#L57) | unit/verify | mutant, verified |
 
 ### [`RFC5250-3.1-2`](#rfc5250-3.1-2)
 
@@ -229,9 +229,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Rais
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOpaqueType11NSSADiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go#L207) | unit/verify | revert, verified |
+| negative | [`TestOpaqueType11NSSADiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go#L207) | unit/verify | mutant, verified |
 | negative | [`TestOpaqueType11StubDiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go#L152) | unit/verify | mutant, verified |
-| positive | [`TestOpaqueType11NSSADiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go#L208) | unit/verify | revert, verified |
+| positive | [`TestOpaqueType11NSSADiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go#L208) | unit/verify | mutant, verified |
 | positive | [`TestOpaqueType11StubDiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_opaque_scope_test.go#L161) | unit/verify | not verified |
 
 ### [`RFC5250-3.1-4`](#rfc5250-3.1-4)
@@ -265,8 +265,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5250HelloOBitIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5250_obit_hello_test.go#L94) | unit/verify | revert, verified |
-| positive | [`TestRFC5250HelloSentWithoutOBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5250_obit_hello_test.go#L77) | unit/verify | revert, verified |
+| negative | [`TestRFC5250HelloOBitIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5250_obit_hello_test.go#L94) | unit/verify | mutant, verified |
+| positive | [`TestRFC5250HelloSentWithoutOBit`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5250_obit_hello_test.go#L77) | unit/verify | mutant, verified |
 
 ### [`RFC5250-5-1`](#rfc5250-5-1)
 
@@ -276,8 +276,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5250Type11LooksUpOriginatorRoutingEntry`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5250_asbr_lookup_test.go#L49) | unit/verify | revert, verified |
-| positive | [`TestRFC5250Type11LooksUpOriginatorRoutingEntry`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5250_asbr_lookup_test.go#L67) | unit/verify | revert, verified |
+| negative | [`TestRFC5250Type11LooksUpOriginatorRoutingEntry`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5250_asbr_lookup_test.go#L49) | unit/verify | mutant, verified |
+| positive | [`TestRFC5250Type11LooksUpOriginatorRoutingEntry`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5250_asbr_lookup_test.go#L67) | unit/verify | mutant, verified |
 
 ### [`RFC5250-5-4`](#rfc5250-5-4)
 
@@ -287,8 +287,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Firs
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5250Type11LooksUpOriginatorRoutingEntry`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5250_asbr_lookup_test.go#L70) | unit/verify | revert, verified |
-| positive | [`TestRFC5250Type11LooksUpOriginatorRoutingEntry`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5250_asbr_lookup_test.go#L54) | unit/verify | revert, verified |
+| negative | [`TestRFC5250Type11LooksUpOriginatorRoutingEntry`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5250_asbr_lookup_test.go#L70) | unit/verify | mutant, verified |
+| positive | [`TestRFC5250Type11LooksUpOriginatorRoutingEntry`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5250_asbr_lookup_test.go#L54) | unit/verify | mutant, verified |
 
 ### [`RFC5250-5-2`](#rfc5250-5-2)
 
@@ -298,8 +298,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5250DiscontinueOpaqueFromUnreachableOriginator`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5250_discontinue_test.go#L64) | unit/verify | revert, verified |
-| positive | [`TestRFC5250DiscontinueOpaqueFromUnreachableOriginator`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5250_discontinue_test.go#L51) | unit/verify | revert, verified |
+| negative | [`TestRFC5250DiscontinueOpaqueFromUnreachableOriginator`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5250_discontinue_test.go#L64) | unit/verify | mutant, verified |
+| positive | [`TestRFC5250DiscontinueOpaqueFromUnreachableOriginator`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5250_discontinue_test.go#L51) | unit/verify | mutant, verified |
 
 ### [`RFC5250-5-3`](#rfc5250-5-3)
 
@@ -309,9 +309,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5250Type11OriginatorAdvertisesASBR`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_asbr_ebit_test.go#L45) | unit/verify | revert, verified |
-| positive | [`TestRFC5250Type11OriginatorAdvertisesASBR`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_asbr_ebit_test.go#L59) | unit/verify | revert, verified |
-| positive | [`TestRFC5250TwoRoutersType11OriginatorReachable`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5250_asbr_originator_test.go#L115) | unit/verify | revert, verified |
+| negative | [`TestRFC5250Type11OriginatorAdvertisesASBR`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_asbr_ebit_test.go#L45) | unit/verify | mutant, verified |
+| positive | [`TestRFC5250Type11OriginatorAdvertisesASBR`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_asbr_ebit_test.go#L59) | unit/verify | mutant, verified |
+| positive | [`TestRFC5250TwoRoutersType11OriginatorReachable`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5250_asbr_originator_test.go#L115) | unit/verify | mutant, verified |
 
 ### [`RFC5250-3.2-1`](#rfc5250-3.2-1)
 
@@ -321,10 +321,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Prod
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5250SummaryOmitsGlobalLSAsInStubAndNSSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_dd_summary_test.go#L58) | unit/verify | revert, verified |
-| negative | [`TestRFC5250SummaryOmitsOtherAreaAndLinkLSAs`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc5250_summary_entire_area_test.go#L124) | unit/verify | revert, verified |
-| positive | [`TestRFC5250SummaryListsOpaqueAndGlobalLSAs`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_dd_summary_test.go#L24) | unit/verify | revert, verified |
-| positive | [`TestRFC5250SummaryListsEntireAreaDatabase`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc5250_summary_entire_area_test.go#L111) | unit/verify | revert, verified |
+| negative | [`TestRFC5250SummaryOmitsGlobalLSAsInStubAndNSSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_dd_summary_test.go#L58) | unit/verify | mutant, verified |
+| negative | [`TestRFC5250SummaryOmitsOtherAreaAndLinkLSAs`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc5250_summary_entire_area_test.go#L124) | unit/verify | mutant, verified |
+| positive | [`TestRFC5250SummaryListsOpaqueAndGlobalLSAs`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_dd_summary_test.go#L24) | unit/verify | mutant, verified |
+| positive | [`TestRFC5250SummaryListsEntireAreaDatabase`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc5250_summary_entire_area_test.go#L111) | unit/verify | mutant, verified |
 
 ### [`RFC5250-3.2-2`](#rfc5250-3.2-2)
 
@@ -345,8 +345,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5250SummaryListsOpaqueAndGlobalLSAs`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_dd_summary_test.go#L27) | unit/verify | revert, verified |
-| positive | [`TestRFC5250SummaryOmitsGlobalLSAsInStubAndNSSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_dd_summary_test.go#L54) | unit/verify | revert, verified |
+| negative | [`TestRFC5250SummaryListsOpaqueAndGlobalLSAs`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_dd_summary_test.go#L27) | unit/verify | mutant, verified |
+| positive | [`TestRFC5250SummaryOmitsGlobalLSAsInStubAndNSSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/lsdb/rfc5250_dd_summary_test.go#L54) | unit/verify | mutant, verified |
 
 ### [`RFC5250-3.2-4`](#rfc5250-3.2-4)
 
@@ -356,8 +356,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5250SummaryOmitsOtherInterfaceType9`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc5250_dd_summary_test.go#L61) | unit/verify | revert, verified |
-| positive | [`TestRFC5250SummaryListsOwnInterfaceType9`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc5250_dd_summary_test.go#L33) | unit/verify | revert, verified |
+| negative | [`TestRFC5250SummaryOmitsOtherInterfaceType9`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc5250_dd_summary_test.go#L61) | unit/verify | mutant, verified |
+| positive | [`TestRFC5250SummaryListsOwnInterfaceType9`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/neighbor/rfc5250_dd_summary_test.go#L33) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

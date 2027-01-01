@@ -181,7 +181,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestReactorForwardRSEBGPPrepend`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_forward_rs_test.go#L332) | unit/verify | revert, verified |
+| negative | [`TestReactorForwardRSEBGPPrepend`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_forward_rs_test.go#L332) | unit/verify | mutant, verified |
 | negative | [`TestRelayStoredRoutePlainEBGPPrependsLocalAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_reactor_api_relay_test.go#L262) | unit/verify | not verified |
 | negative | [`bgp-rs-relay-aspath-transparency.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/bgp-rs-relay-aspath-transparency.ci#L8) | functional/verify | not verified |
 | positive | [`TestReactorForwardRSTransparent`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_forward_rs_test.go#L455) | unit/verify | mutant, verified |
@@ -208,7 +208,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`med-not-propagated-across-as.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/med-not-propagated-across-as.ci#L15) | functional/verify | not verified |
-| positive | [`TestForwardKeepsMEDForRouteServerClient`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/forward_med_test.go#L348) | unit/verify | revert, verified |
+| positive | [`TestForwardKeepsMEDForRouteServerClient`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/forward_med_test.go#L348) | unit/verify | mutant, verified |
 | positive | [`TestReactorForwardRSTransparent`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_forward_rs_test.go#L462) | unit/verify | not verified |
 | positive | [`med-not-propagated-across-as.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/med-not-propagated-across-as.ci#L11) | functional/verify | not verified |
 
@@ -220,8 +220,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7947ClientPolicyControlsWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_consumer_test.go#L96) | unit/verify | revert, verified |
-| positive | [`TestRFC7947ClientPolicyControlsWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_consumer_test.go#L95) | unit/verify | revert, verified |
+| negative | [`TestRFC7947ClientPolicyControlsWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_consumer_test.go#L96) | unit/verify | mutant, verified |
+| positive | [`TestRFC7947ClientPolicyControlsWire`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_consumer_test.go#L95) | unit/verify | mutant, verified |
 
 ### [`RFC7947-x-5`](#rfc7947-x-5)
 
@@ -244,10 +244,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRouteServerTransparencyStopsAtOrdinaryPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_consumer_test.go#L60) | unit/verify | revert, verified |
+| negative | [`TestRouteServerTransparencyStopsAtOrdinaryPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_consumer_test.go#L60) | unit/verify | mutant, verified |
 | negative | [`bgp-rs-opaque-transparency-forked.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/bgp-rs-opaque-transparency-forked.ci#L39) | functional/verify | mutant, verified |
 | negative | [`bgp-rs-opaque-transparency.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/bgp-rs-opaque-transparency.ci#L32) | functional/verify | mutant, verified |
-| positive | [`TestRFC7947AllAttributesReachClient`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_consumer_test.go#L35) | unit/verify | revert, verified |
+| positive | [`TestRFC7947AllAttributesReachClient`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_consumer_test.go#L35) | unit/verify | mutant, verified |
 | positive | [`bgp-rs-opaque-transparency-forked.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/bgp-rs-opaque-transparency-forked.ci#L35) | functional/verify | mutant, verified |
 | positive | [`bgp-rs-opaque-transparency.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/bgp-rs-opaque-transparency.ci#L28) | functional/verify | mutant, verified |
 
@@ -261,7 +261,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 |---|---|---|---|
 | negative | [`TestEnforceFirstASConfigDisablesCheckPerPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_enforce_first_as_test.go#L79) | unit/verify | mutant, verified |
 | negative | [`TestSessionASPAFirstASRoles`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_session_first_as_test.go#L190) | unit/verify | mutant, verified |
-| positive | [`TestEnforceFirstASConfigDisablesCheckPerPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_enforce_first_as_test.go#L78) | unit/verify | revert, verified |
+| positive | [`TestEnforceFirstASConfigDisablesCheckPerPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_enforce_first_as_test.go#L78) | unit/verify | mutant, verified |
 | positive | [`TestSessionASPAFirstASRoles`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_session_first_as_test.go#L185) | unit/verify | mutant, verified |
 
 ### [`RFC7947-2.2.4-1`](#rfc7947-2.2.4-1)
@@ -283,8 +283,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7947OrdinaryPeerDeniedUpdateAbsentFromAdjRIBIn`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_filtered_conformance_test.go#L137) | unit/verify | revert, verified |
-| positive | [`TestRFC7947ClientDeniedUpdateRetainedInAdjRIBIn`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_filtered_conformance_test.go#L32) | unit/verify | revert, verified |
+| negative | [`TestRFC7947OrdinaryPeerDeniedUpdateAbsentFromAdjRIBIn`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_filtered_conformance_test.go#L137) | unit/verify | mutant, verified |
+| positive | [`TestRFC7947ClientDeniedUpdateRetainedInAdjRIBIn`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7947_filtered_conformance_test.go#L32) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

@@ -373,7 +373,7 @@ Cluster ID defaults to Router ID per RFC 4456 Section 7.</p>
 <tr>
 <td>Graceful Restart</td>
 <td><code>graceful-restart</code></td>
-<td><code>short-lived</code> (<code>restart-time</code> 0-4095s, optional <code>family</code>), <code>long-lived</code> (<code>family</code> with per-family <code>stale-time</code> 0-16777215s)</td>
+<td><code>short-lived</code> (<code>restart-time</code> 0-4095s, optional <code>family</code>), <code>long-lived</code> (<code>family</code> with per-family <code>stale-time</code> 0-16777215s and <code>max-stale-time</code> 0-16777215s, default 86400s), <code>end-of-rib-wait</code> (1-4095s, default 360s), <code>forwarding-state-always</code> (address families, default none)</td>
 </tr>
 <tr>
 <td>Role</td>
@@ -509,7 +509,7 @@ No reporting helper creates the displayed relationships. The command filters Ze&
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

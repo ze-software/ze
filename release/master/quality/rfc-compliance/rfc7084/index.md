@@ -23,7 +23,7 @@ what Ze owes
 |---|---:|---|---|
 | Partial test coverage | 2 | of 41 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 15 | of 41 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Audit verdicts | 1 | of 41 mandatory requirements reviewed | 1 weak, wrong or unimplemented, 1 no longer current. Each is named below under its own requirement id |
+| Audit verdicts | 1 | of 41 mandatory requirements reviewed | 1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -318,7 +318,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7084WANUnitTurnsOnSLAAC`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc7084_ce_router_test.go#L29) | unit/verify | revert, verified |
+| positive | [`TestRFC7084WANUnitTurnsOnSLAAC`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc7084_ce_router_test.go#L29) | unit/verify | mutant, verified |
 
 ### [`RFC7084-4.2-2`](#rfc7084-4.2-2)
 
@@ -348,7 +348,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7084DiscoveredRouterBecomesTheDefaultRoute`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc7084_ce_router_test.go#L89) | unit/verify | revert, verified |
+| positive | [`TestRFC7084DiscoveredRouterBecomesTheDefaultRoute`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc7084_ce_router_test.go#L89) | unit/verify | mutant, verified |
 
 ### [`RFC7084-4.2-5`](#rfc7084-4.2-5)
 
@@ -358,7 +358,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7084RequestingRouterSolicitsIAPD`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc7084_dhcp_v6_ce_linux_test.go#L32) | unit/verify | revert, verified |
+| positive | [`TestRFC7084RequestingRouterSolicitsIAPD`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc7084_dhcp_v6_ce_linux_test.go#L32) | unit/verify | mutant, verified |
 
 ### [`RFC7084-4.2-6`](#rfc7084-4.2-6)
 
@@ -368,7 +368,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestDHCPv6DefaultDUIDStable`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L622) | unit/verify | revert, verified |
+| positive | [`TestDHCPv6DefaultDUIDStable`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L622) | unit/verify | mutant, verified |
 
 ### [`RFC7084-4.2-7`](#rfc7084-4.2-7)
 
@@ -378,7 +378,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestDHCPv6DefaultDUIDStable`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L623) | unit/verify | revert, verified |
+| negative | [`TestDHCPv6DefaultDUIDStable`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L623) | unit/verify | mutant, verified |
 
 ### [`RFC7084-4.2-8`](#rfc7084-4.2-8)
 
@@ -402,12 +402,12 @@ No test carries RFC7084-4.2-9, so there is no linked test.
 
 WLL-3: If the WAN interface supports PPP encapsulation, in a dual- stack environment with IPCP and IPV6CP running over one PPP logical channel, the Network Control Protocols (NCPs) MUST be treated as independent of each other and start and terminate independently. (§4.2)
 
-Audit verdict: weak (the tests pass over code that does not enforce the requirement), stale-unit: internal/component/l2tp/pppoeclient/connected_session.go::newNegotiatedSession, internal/component/l2tp/pppoeclient/ipcp_independent.go::connectedSession.handleIPCP, internal/component/l2tp/pppoeclient/phases.go::negotiatePhases, internal/component/l2tp/pppoeclient/session.go::runIPCP moved. Rejudged after c2c098981c changed runIPCP (pppoeclient/session.go): its stopCh arm now returns the named sentinel errStopDuringIPCP in place of an anonymous error with the same text, and no other line changed. Re-read RFC 7084 Section 4.2 WLL-3 ('If the WAN interface supports PPP encapsulation, in a dual-stack environment with IPCP and IPV6CP running over one PPP logical channel, the Network Control Protocols (NCPs) MUST be treated as independent of each other and start and terminate independently.'). The finding stands. The three tagged units are byte-identical: TestRFC7084WLL3NCPIndependence and TestRFC7084WLL3IPCPIndependence enforce independent termination and connected-session IPCP reopen once IPCP has first opened (IPv6CP Protocol-Reject/Configure-Reject/silence/Terminate leaves IPv4 untouched; IPCP Terminate drops IPv4 only and reopens while IPv6CP stays up; closing the last NCP arms the RFC 1661 Section 3.7 no-NCP idle timer before closing LCP). Neither proves independent initial start, and the producers still couple it to IPCP: negotiatePhases (phases.go) calls runIPCP in its epoch loop and returns on any IPCP error, runIPCP loops until IPCP reaches Opened, and newNegotiatedSession (connected_session.go) refuses a result without global-unicast IPv4 local and peer addresses, so IPv6CP cannot bring a PPPoE session up at initial start when IPCP fails, times out or is rejected.
+Audit verdict: weak (the tests pass over code that does not enforce the requirement), fresh. Section 4.2 WLL-3: the NCPs "MUST be treated as independent of each other and start and terminate independently". Re-judged after the PPPoE client code changed; the finding stands. Proven: once the session is connected, IPv6CP rejected, ignored or terminated leaves IPv4 untouched, and IPCP terminates and reopens alone while IPv6CP and LCP stay up. Not met and not tested: independent start. IPv6CP now sends its request beside IPCP's (runIPCP), but its result is applied only after IPCP opens. runIPCP returns an error when IPCP times out, is Protocol-Rejected or is terminated during initial negotiation or an LCP restart, negotiatePhases returns that error, and newNegotiatedSession refuses a result with no IPv4 addresses, so the session ends even when IPv6CP is Opened. No tagged test covers an IPCP that never opens. To reach enforced: admit a session on IPv6CP alone, with a tagged test in which IPCP is rejected or silent from the start and IPv6 still comes up, and its recorded break. Until then the row owes a partial annotation naming the start.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7084WLL3IPCPIndependence`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc7084_ncp_independence_test.go#L221) | unit/verify | revert, verified |
-| positive | [`TestRFC7084WLL3IPCPIndependence`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc7084_ncp_independence_test.go#L216) | unit/verify | revert, verified |
+| negative | [`TestRFC7084WLL3IPCPIndependence`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc7084_ncp_independence_test.go#L221) | unit/verify | mutant, verified |
+| positive | [`TestRFC7084WLL3IPCPIndependence`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc7084_ncp_independence_test.go#L216) | unit/verify | mutant, verified |
 | positive | [`TestRFC7084WLL3NCPIndependence`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc7084_ncp_independence_test.go#L62) | unit/verify | mutant, verified |
 
 ### [`RFC7084-4.2-11`](#rfc7084-4.2-11)
@@ -418,7 +418,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7084WANUnitTurnsOnSLAAC`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc7084_ce_router_test.go#L28) | unit/verify | revert, verified |
+| positive | [`TestRFC7084WANUnitTurnsOnSLAAC`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc7084_ce_router_test.go#L28) | unit/verify | mutant, verified |
 
 ### [`RFC7084-4.2-12`](#rfc7084-4.2-12)
 
@@ -470,7 +470,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7084SolMaxRTRequestedAndHonoured`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc7084_dhcp_v6_ce_linux_test.go#L55) | unit/verify | revert, verified |
+| positive | [`TestRFC7084SolMaxRTRequestedAndHonoured`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc7084_dhcp_v6_ce_linux_test.go#L55) | unit/verify | mutant, verified |
 
 ### [`RFC7084-4.2-18`](#rfc7084-4.2-18)
 
@@ -490,7 +490,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7084RequestingRouterSolicitsIAPD`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc7084_dhcp_v6_ce_linux_test.go#L33) | unit/verify | revert, verified |
+| positive | [`TestRFC7084RequestingRouterSolicitsIAPD`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc7084_dhcp_v6_ce_linux_test.go#L33) | unit/verify | mutant, verified |
 
 ### [`RFC7084-4.2-20`](#rfc7084-4.2-20)
 
@@ -508,7 +508,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7084DelegatedPrefixOtherThanHintWithoutAddresses`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc7084_dhcp_v6_ce_linux_test.go#L73) | unit/verify | revert, verified |
+| positive | [`TestRFC7084DelegatedPrefixOtherThanHintWithoutAddresses`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc7084_dhcp_v6_ce_linux_test.go#L73) | unit/verify | mutant, verified |
 
 ### [`RFC7084-4.2-22`](#rfc7084-4.2-22)
 
@@ -526,7 +526,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7084DelegatedPrefixOtherThanHintWithoutAddresses`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc7084_dhcp_v6_ce_linux_test.go#L74) | unit/verify | revert, verified |
+| positive | [`TestRFC7084DelegatedPrefixOtherThanHintWithoutAddresses`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc7084_dhcp_v6_ce_linux_test.go#L74) | unit/verify | mutant, verified |
 
 ### [`RFC7084-4.2-24`](#rfc7084-4.2-24)
 
@@ -536,7 +536,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7084InterfaceOnlyConfigStartsNoRoutingProtocol`](https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc7084_wan_routing_test.go#L26) | unit/verify | revert, verified |
+| negative | [`TestRFC7084InterfaceOnlyConfigStartsNoRoutingProtocol`](https://github.com/ze-software/ze/blob/main/internal/component/plugin/server/rfc7084_wan_routing_test.go#L26) | unit/verify | mutant, verified |
 
 ### [`RFC7084-4.3-1`](#rfc7084-4.3-1)
 
@@ -546,7 +546,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7084ULAPrefixComesFromTheConfigAlone`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc7084_ce_router_test.go#L71) | unit/verify | revert, verified |
+| positive | [`TestRFC7084ULAPrefixComesFromTheConfigAlone`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc7084_ce_router_test.go#L71) | unit/verify | mutant, verified |
 
 ### [`RFC7084-4.3-2`](#rfc7084-4.3-2)
 
@@ -618,7 +618,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC4861OnlyAnAdvertisingInterfaceSends`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L101) | unit/verify | revert, verified |
+| positive | [`TestRFC4861OnlyAnAdvertisingInterfaceSends`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc4861_router_configuration_test.go#L101) | unit/verify | mutant, verified |
 
 ### [`RFC7084-4.3-9`](#rfc7084-4.3-9)
 
@@ -628,7 +628,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRAConfigParse`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc7084_config_ra_test.go#L104) | unit/verify | revert, verified |
+| positive | [`TestRAConfigParse`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc7084_config_ra_test.go#L104) | unit/verify | mutant, verified |
 
 ### [`RFC7084-4.3-10`](#rfc7084-4.3-10)
 

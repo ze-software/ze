@@ -177,9 +177,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Rece
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestISISIgnoreObsoleteTLVs131And133`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/tlv_opaque_test.go#L60) | unit/verify | revert, verified |
-| positive | [`TestRFC1195UnknownTLVsFloodedUnchanged`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/unknown_tlv_flood_rfc1195_test.go#L24) | unit/verify | revert, verified |
-| positive | [`TestISISIgnoreObsoleteTLVs131And133`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/tlv_opaque_test.go#L57) | unit/verify | revert, verified |
+| negative | [`TestISISIgnoreObsoleteTLVs131And133`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/tlv_opaque_test.go#L60) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195UnknownTLVsFloodedUnchanged`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/unknown_tlv_flood_rfc1195_test.go#L24) | unit/verify | mutant, verified |
+| positive | [`TestISISIgnoreObsoleteTLVs131And133`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/tlv_opaque_test.go#L57) | unit/verify | mutant, verified |
 
 ### [`RFC3787-3.2-1`](#rfc3787-3.2-1)
 
@@ -189,8 +189,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3787TLV133NeverAuthenticates`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc3787_tlv133_test.go#L69) | unit/verify | revert, verified |
-| positive | [`TestRFC3787TLV133IgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc3787_tlv133_test.go#L44) | unit/verify | revert, verified |
+| negative | [`TestRFC3787TLV133NeverAuthenticates`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc3787_tlv133_test.go#L69) | unit/verify | mutant, verified |
+| positive | [`TestRFC3787TLV133IgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/packet/rfc3787_tlv133_test.go#L44) | unit/verify | mutant, verified |
 
 ### [`RFC3787-4-1`](#rfc3787-4-1)
 
@@ -210,10 +210,10 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3787NarrowMetricStyleRefusesUnrepresentableMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc3787_metric_style_test.go#L194) | unit/verify | revert, verified |
+| negative | [`TestRFC3787NarrowMetricStyleRefusesUnrepresentableMetric`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc3787_metric_style_test.go#L194) | unit/verify | mutant, verified |
 | positive | [`checkISISNarrowMetric`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_isis_narrow.go#L42) | interop/nightly | mutant, verified |
-| positive | [`TestRFC3787NarrowMetricStylePseudonodeListsMembersInTLV2`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc3787_metric_style_test.go#L45) | unit/verify | revert, verified |
-| positive | [`TestRFC3787NarrowMetricStyleOriginatesNarrowTLVs`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc3787_metric_style_test.go#L133) | unit/verify | revert, verified |
+| positive | [`TestRFC3787NarrowMetricStylePseudonodeListsMembersInTLV2`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/lsdb/rfc3787_metric_style_test.go#L45) | unit/verify | mutant, verified |
+| positive | [`TestRFC3787NarrowMetricStyleOriginatesNarrowTLVs`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc3787_metric_style_test.go#L133) | unit/verify | mutant, verified |
 
 ### [`RFC3787-x-2`](#rfc3787-x-2)
 
@@ -223,11 +223,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3787PeerWithoutIPProtocolsSupportedIsRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc3787_absence_test.go#L58) | unit/verify | revert, verified |
-| positive | [`TestISISHelloTLV132RequiresInterfaceAddr`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/hello_test.go#L233) | unit/verify | revert, verified |
-| positive | [`TestISISIIHOriginationTLVs`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/hello_test.go#L168) | unit/verify | revert, verified |
-| positive | [`TestRFC1195ISHTransmitReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/protocol_rfc1195_test.go#L244) | unit/verify | revert, verified |
-| positive | [`TestRFC1195NodeProtocolsAcrossInterfaces`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/protocol_rfc1195_test.go#L141) | unit/verify | revert, verified |
+| negative | [`TestRFC3787PeerWithoutIPProtocolsSupportedIsRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc3787_absence_test.go#L58) | unit/verify | mutant, verified |
+| positive | [`TestISISHelloTLV132RequiresInterfaceAddr`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/hello_test.go#L233) | unit/verify | mutant, verified |
+| positive | [`TestISISIIHOriginationTLVs`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/hello_test.go#L168) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195ISHTransmitReceive`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/protocol_rfc1195_test.go#L244) | unit/verify | mutant, verified |
+| positive | [`TestRFC1195NodeProtocolsAcrossInterfaces`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/protocol_rfc1195_test.go#L141) | unit/verify | mutant, verified |
 
 ### [`RFC3787-10-1`](#rfc3787-10-1)
 
@@ -237,9 +237,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestISISHelloTLV132RequiresInterfaceAddr`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/hello_test.go#L227) | unit/verify | revert, verified |
-| negative | [`TestRFC3787PeerWithoutIPInterfaceAddressHasNoNextHop`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc3787_absence_test.go#L95) | unit/verify | revert, verified |
-| positive | [`TestISISIIHOriginationTLVs`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/hello_test.go#L172) | unit/verify | revert, verified |
+| negative | [`TestISISHelloTLV132RequiresInterfaceAddr`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/hello_test.go#L227) | unit/verify | mutant, verified |
+| negative | [`TestRFC3787PeerWithoutIPInterfaceAddressHasNoNextHop`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc3787_absence_test.go#L95) | unit/verify | mutant, verified |
+| positive | [`TestISISIIHOriginationTLVs`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/hello_test.go#L172) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

@@ -72,13 +72,21 @@ hub, the hub tells that client, and the client fetches and applies the change.</
 <li><a href="#when-a-client-refuses-your-change">When a Client Refuses Your Change</a></li>
 <li><a href="#when-a-client-holds">When a Client Holds</a>
 <ol>
-<li><a href="#see-that-a-client-holds">See That a Client Holds</a></li>
+<li><a href="#see-that-a-client-holds">See That a Client Holds</a>
+<ol>
+<li><a href="#which-devices-an-account-sees">Which Devices an Account Sees</a></li>
+</ol></li>
 <li><a href="#end-the-hold">End the Hold</a></li>
 </ol></li>
 <li><a href="#inspect-the-fleet">Inspect the Fleet</a>
 <ol>
-<li><a href="#metric-history-settings">Metric History Settings</a></li>
+<li><a href="#metric-history-settings">Metric History Settings</a>
+<ol>
+<li><a href="#what-a-set-total-covers-and-known-limits">What a set total covers and known limits</a></li>
+<li><a href="#set-query-concurrency-and-measured-dashboard-capacity">Set-query concurrency and measured dashboard capacity</a></li>
+</ol></li>
 <li><a href="#centralized-fleet-audit-log">Centralized Fleet Audit Log</a></li>
+<li><a href="#fleet-tasks">Fleet Tasks</a></li>
 <li><a href="#fleet-alarm-settings">Fleet Alarm Settings</a></li>
 </ol></li>
 <li><a href="#changing-the-hubs-certificate-without-cutting-devices-off">Changing the Hub&#39;s Certificate Without Cutting Devices Off</a></li>
@@ -92,8 +100,8 @@ hub, the hub tells that client, and the client fetches and applies the change.</
 </ol></li>
 </ol></details></nav><div class="doc-body">
 <blockquote>
-<p><strong>Status:</strong> Implemented (Experimental / post-release). The first release
-supports BGP and BMP. Fleet Management ships as an Experimental capability.
+<p><strong>Status:</strong> Implemented (Experimental / post-release). Fleet Management
+ships as an Experimental capability.
 The hub serves each client its configuration, and a client fetches, applies,
 caches, and reconnects.</p>
 </blockquote>
@@ -343,6 +351,16 @@ refusal prints the exact command without requiring a new <code>ze init</code>):<
 </code></pre>
 <p>When the first start lacks a value, it stops and names the value and the flag
 that gives it.</p>
+<p>A hub can answer that it has no configuration for this client. <code>ze start</code> then
+prints the reason, stays connected and waits. Correct the cause on the hub: the
+client starts by itself when the hub has a configuration for it. Press Ctrl+C to
+stop the wait. No configuration was written, and <code>ze start</code> asks the hub again.
+With <code>--hub-trust-first-use</code>, the client keeps the authority it accepted. If that
+was the wrong hub, run <code>ze init --managed --force</code> again before <code>ze start</code>.</p>
+<p>A hub of this version does not send that answer yet. When it has no
+configuration for the client, it answers with an error, and the first start
+stops with it. Give the hub the client's configuration, then run <code>ze start</code>
+again.</p>
 <h2 id="change-a-clients-configuration">Change a Client's Configuration</h2>
 <p>Edit the client's file and give it to the running hub again:</p>
 <pre><code class="language-bash">ze data import client-edge-01.conf
@@ -433,10 +451,16 @@ configuration name after the destination.</p>
 <td>The first start, with no copy yet, and the hub is down</td>
 <td>It stops with an error: it has no configuration to run</td>
 </tr>
+<tr>
+<td>The hub goes down while a first start waits for a configuration</td>
+<td>It keeps waiting and tries the hub again</td>
+</tr>
 </tbody>
 </table>
 <p>The client waits 1 second before the first new attempt, then twice as long
-each time, up to 60 seconds.</p>
+each time, up to 60 seconds. The wait starts again from 1 second once the hub
+has answered the client's request for its configuration. A hub that accepts the
+connection and answers nothing, or answers with an error, does not shorten it.</p>
 <h3 id="correcting-a-missing-dns-server-on-a-managed-client">Correcting a Missing DNS Server on a Managed Client</h3>
 <p>If a managed client's fetched configuration names its hub (or another server) by
 hostname with no usable DNS server, the hub connection fails with
@@ -584,11 +608,28 @@ connection of a running client:</p>
 <td><code>none</code>, <code>diff</code>, <code>full-replay</code></td>
 <td>How the client applied its most recent hub-driven configuration change in this daemon run</td>
 </tr>
+<tr>
+<td><code>relay-grant</code></td>
+<td><code>granted</code>, <code>not-granted</code></td>
+<td>Whether the configuration the client runs lets its hub run commands on it</td>
+</tr>
+<tr>
+<td><code>relay-profile</code></td>
+<td><code>&lt;profile&gt;</code>, <code>none</code></td>
+<td>The authorization profile that limits those commands</td>
+</tr>
+<tr>
+<td><code>relay-held</code></td>
+<td><code>0</code> to <code>4</code></td>
+<td>How many commands of the hub were ended and have not stopped. Each keeps one of the four places for commands of the hub until it stops. <code>ze show system goroutines | limit mode blocked</code> on the client shows what they wait for, and a restart of <code>ze</code> ends them</td>
+</tr>
 </tbody>
 </table>
-<p>When the client is stopped, <code>client</code>, <code>connection</code>, <code>holding</code>, and <code>chain-state</code>
-say <code>no-daemon</code>, <code>last-resync</code> says <code>none</code>, and <code>chain-hash</code> still reports the
-persisted chain head from the store (or <code>none</code>).</p>
+<p>A client that was started outside the fleet says <code>not-granted</code>, <code>none</code> and <code>0</code>.</p>
+<p>When no daemon runs on the client, <code>client</code>, <code>connection</code>, <code>holding</code>,
+<code>chain-state</code>, <code>relay-grant</code>, <code>relay-profile</code> and <code>relay-held</code> say <code>no-daemon</code>, <code>last-resync</code>
+says <code>none</code>, and <code>chain-hash</code> still reports the persisted chain head from the
+store (or <code>none</code>).</p>
 <p>Use the two commands to leave and to rejoin. Another write of
 <code>meta/instance/managed</code>, with <code>update data key</code> or <code>ze data write</code>, decides
 the next start and does not close a connection that is open.</p>
@@ -682,10 +723,39 @@ ze cli -c "show fleet divergence | limit name edge-01"
 client's configuration was written and when the hub received the copy, and
 <code>declared</code> false for an orphaned copy. The show of one client adds the
 changes from the hub's configuration to the client's, every secret masked,
-and their count. It never shows either configuration's text. When the client's
-configuration holds a section of an external plugin the hub did not start, the
-hub cannot compare the two: the show says so and names the plugins, and adopt
-and revert still work.</p>
+those inside a template too, and their count. A change marked <code>secret-changed</code>
+is a template in which a secret changed and the masked texts do not show it. The
+answer never shows either configuration's text. When the client's configuration
+holds a section of an external plugin the hub did not start, the hub cannot
+compare the two: the show says so and names the plugins, and adopt and revert
+still work.</p>
+<h4 id="which-devices-an-account-sees">Which Devices an Account Sees</h4>
+<p>In a running hub, the list, the show, adopt and revert act only on the devices
+your account may read: the ones for which its profile allows
+<code>show fleet device | limit name &lt;device&gt;</code>. This profile lets its users see and
+resolve the devices whose name starts with <code>edge-</code>, and no other:</p>
+<pre><code class="language-ze">system {
+    authorization {
+        profile edge-operator {
+            run {
+                default-action deny;
+                entry 10 { action allow; match "show fleet divergence"; }
+                entry 20 { action allow; regex true; match "^show fleet device [|] limit name edge-"; }
+            }
+            edit {
+                default-action deny;
+                entry 10 { action allow; regex true; match "^(update|request) fleet divergence name edge-"; }
+            }
+        }
+    }
+}
+</code></pre>
+<p>The list leaves out every other device. The show, adopt and revert of another
+device are refused as if the device did not exist, and nothing changes. An
+account whose profile allows every command sees every device, and so does every
+account when no authorization is configured. When <code>ze show</code> reads the store
+itself on the hub's host, the permissions of the store's files decide instead.</p>
+<!-- test: test/managed/fleet-divergence-scope.ci -->
 <h3 id="end-the-hold">End the Hold</h3>
 <p>The hold ends when the hub and the client hold the same configuration. You
 keep the client's change on the hub with adopt, or discard it with revert.</p>
@@ -708,6 +778,8 @@ you looked. The refusal names the hash the hub keeps. Read the show again</li>
 <code>show fleet divergence list</code></li>
 <li>no server block declares the client. Add the client entry with
 <code>ze config edit</code></li>
+<li>your account may not read the device. The refusal is the one of a client no
+server block declares ("Which Devices an Account Sees")</li>
 <li>a change to <code>client-edge-01.conf</code> is staged. Commit or discard it with
 <code>ze config edit client-edge-01.conf</code></li>
 </ul>
@@ -790,7 +862,14 @@ it is changed.</p>
 <p>On the hub, <code>show fleet devices</code> lists every declared device plus any removed
 device whose history record still exists. Each row shows connection state,
 configuration state (<code>in-sync</code>, <code>pending</code>, <code>rejected</code>, <code>diverged</code>,
-<code>never-fetched</code>), labels, versions, fetch timestamps, and remote address. Managed devices also push bounded hardware inventory
+<code>never-fetched</code>), labels, versions, fetch timestamps, and remote address.
+<code>running-version</code> is the version the device last said it runs, on a fetch or
+when it acknowledged a configuration as applied. <code>unreadable</code> is true when the
+hub cannot read its saved record of the device, so an empty time in that row
+does not mean that the device never connected. <code>relay-grant</code> and <code>relay-profile</code>
+say what the device last stated that this hub may run on it: <code>granted</code> with the
+name of the profile, <code>not-granted</code> with <code>none</code>, or <code>not-known</code> twice for a device
+that stated nothing. Managed devices also push bounded hardware inventory
 summaries (on connect and every 24 hours, excluding raw SMART data and
 block-device serials), per-component health reports (on connect and every 5
 minutes, matching <code>/health</code>), and a fixed set of 15 operational metric figures
@@ -801,7 +880,7 @@ byte caps). The hub continuously derives open fleet alarms and bounded closed
 episode history from those facts (<code>device-offline</code>, <code>component-down</code>,
 <code>component-degraded</code>, <code>config-diverged</code>, <code>config-rejected</code>,
 <code>config-resync-failed</code>, <code>resource-high</code>,
-<code>software-behind</code>, and <code>history-full</code>), tuned under <code>bus { hub { alarms { ... } } }</code>,
+<code>software-behind</code>, <code>history-full</code>, and <code>relay-not-granted</code>), tuned under <code>bus { hub { alarms { ... } } }</code>,
 and records fleet lifecycle events in a centralized fleet audit log (<code>show fleet audit</code>), tuned under <code>bus { hub { audit { ... } } }</code>.
 All eleven hub commands work on every command surface (CLI, SSH,
 MCP, REST, gRPC, and the web command line), scoped locally to the devices the
@@ -809,13 +888,17 @@ authenticated operator is authorized to read:</p>
 <pre><code>show fleet devices
 show fleet devices | limit label site=lon
 show fleet device | limit name edge-01
+show fleet device inventory
 show fleet device inventory | limit name edge-01
+show fleet device health
 show fleet device health | limit name edge-01
 show fleet health
 show fleet sample latest
 show fleet sample latest | limit rank cpu-used | first 10
 show fleet sample latest | limit label site=lon | reduce
-show fleet sample series | limit figure cpu-used | limit label site=lon | limit from 2026-11-24T00:00:00Z | limit until 2026-11-25T00:00:00Z | reduce | points 300
+show fleet sample series | limit declared true | limit figure cpu-used | limit label site=lon | limit from 2026-11-24T00:00:00Z | limit until 2026-11-25T00:00:00Z | reduce | points 300
+show fleet sample series | limit declared true | limit label-absent site | limit figure traffic-in | reduce
+show fleet sample series | limit declared true | limit version 1.3.9 | limit label site=lon | limit figure traffic-in | reduce
 show fleet sample storage
 show fleet alarm
 show fleet alarm | limit hidden false
@@ -827,7 +910,18 @@ show fleet alarm history | limit name edge-01 | first 50
 show fleet audit
 show fleet audit | limit device edge-01 | limit type config.fetch
 show fleet audit | limit since 2026-11-28T00:00:00Z | limit until 2026-11-29T00:00:00Z
+show fleet audit | limit actor device:edge-01 | first 100
+show fleet audit | limit outcome rejected | count
 </code></pre>
+<p><code>show fleet device inventory</code> and <code>show fleet device health</code> each list every
+device you may read, one row for each, in the order of <code>show fleet devices</code>. A
+device that sent no report reads <code>not-reported</code>, and a device the hub only
+remembers is marked <code>removed</code>. With <code>| limit name &lt;name&gt;</code> the answer is the same
+list with the row of that device, so a script reads the row under <code>data</code> in the
+JSON answer. <code>show fleet device</code> needs a name.</p>
+<p><code>show doctor</code> and <code>show errors</code> report on the whole hub, so they can name
+devices that an account limited to some devices may not read. Allow them only to
+an account that may know the name of every device.</p>
 <p>The pipe form above is the canonical spelling. Each of these commands also
 takes one word typed after it as the value of its default <code>| limit</code> key, and
 runs it as the pipe form: <code>show fleet device edge-01</code> runs as
@@ -896,6 +990,76 @@ the same refusal, so it cannot be told from one the hub does not hold.</p>
 </tr>
 </tbody>
 </table>
+<h4 id="what-a-set-total-covers-and-known-limits">What a set total covers and known limits</h4>
+<p>When <code>show fleet sample series</code> runs with <code>| reduce</code>, periods are a whole
+number of UTC sampling slots folded from per-minute readings using the longest
+sampling interval in range (<code>bus hub history interval</code>, each device's
+<code>last-interval-sec</code>, and any retained <code>earlier-interval-sec</code>). Each contributor's
+slot-mean readings count in full when present in at least <code>K - 1</code> of the <code>K</code>
+active slots in the period, or weighted by <code>k / K</code> when present in fewer.
+Reduced set rows carry <code>whole-period</code> (contributors present in at least <code>S - 1</code>
+of all <code>S</code> sampling slots of the period, including empty slots where no device
+reported), <code>part-period</code>, <code>contributors</code>, and <code>missing</code>, and omit <code>max</code>
+whenever any active minute lacks a contributor.</p>
+<p>What stays inexact:</p>
+<ul>
+<li>A total can be lower than real traffic when any device is missing or
+reported for only a part of the period, because the hub cannot tell a stopped
+device from one that still forwards without a session.</li>
+<li>Forgiving one missing sampling slot can make a total slightly higher than real
+traffic when that device truly carried less during the missed slot.</li>
+<li>A device whose samples arrive near the edge of a sampling slot can land two
+samples in one slot (the second is rate-limited) and none in the next; missing
+two or more slots marks the device as <code>part-period</code> and weights its share.</li>
+</ul>
+<p>Known limits of set totals (L-1 to L-6) and single-device charts (R-3):</p>
+<ul>
+<li><strong>L-1:</strong> <code>Ingest</code> records the hub's configured interval at receipt rather than
+the client's timer. After lowering the interval, a device whose config fetch
+fails keeps sending at its older slower rate and reads low with <code>part-period</code>
+or <code>missing</code> marks until it fetches the new interval.</li>
+<li><strong>L-2:</strong> When sampling is turned off (<code>interval 0</code>) after hourly samples,
+queries ending on a whole minute inside an hourly slot can read low in the
+first or last boundary period while middle whole-slot periods stay exact.</li>
+<li><strong>L-3:</strong> Single-slot periods (<code>S = 1</code>, such as bare <code>| reduce</code> at a 1-minute
+interval) cannot forgive a missed slot, so a late or lost sample drops that
+device from that row (<code>missing</code>).</li>
+<li><strong>L-4:</strong> Long-offline declared devices, devices that do not emit the figure,
+and newly declared devices count as <code>missing</code> across earlier periods, keeping
+partial coverage marks visible without indicating a new fault.</li>
+<li><strong>L-5:</strong> If an interval was lowered from 1 hour to 1 minute, any range still
+reaching back to an hourly sample uses 1-hour slots across the range and can
+mask an outage under three hours because one missed slot is forgiven.</li>
+<li><strong>L-6:</strong> Samples recorded before upgrading to retained <code>earlier-interval-sec</code>
+metadata lack saved earlier intervals, so lowering the interval across those
+pre-upgrade samples can read low with partial marks until they expire (up to
+7 days).</li>
+<li><strong>R-3:</strong> Single-device charts request points derived from the hub's current
+interval (<code>interval 0</code> uses 1 minute); older periods after lowering the
+interval or disabling sampling can display gaps where no sample was missed,
+whereas set queries widen periods automatically.</li>
+</ul>
+<h4 id="set-query-concurrency-and-measured-dashboard-capacity">Set-query concurrency and measured dashboard capacity</h4>
+<p>Across all command and web surfaces, the hub admits at most two set queries (no
+<code>| limit device</code>) at once, queues up to ten initial waiters for up to 5 seconds,
+and limits any single authenticated account (plus all anonymous callers as one
+shared account) to one running and three waiting queries. When all slots are
+occupied or an account hits its queue limit, the hub fails with <code>"the hub is busy with other history queries"</code> and tells callers to ask again in 10 seconds.
+Unfiltered queries across multiple figures yield their slot and requeue between
+figures without counting against the waiting caps or busy timeout once
+admitted.</p>
+<p>Measured on a 16-core Mac (<code>./le test integration stress-fleet</code>,
+<code>TestFleetHistorySetQueryCost</code>, 4,096 devices with 4 labels each and 1 full week
+of 1-minute history): one reduced week-long estate query holds
+<code>ManagedHistoryStore.mu</code> for <code>305.8 ms</code> in total in slices of at most
+<code>1.18 ms</code>, holds <code>ManagedServer.mu</code> for <code>0.62 ms</code> to copy device metadata, and
+allocates <code>1.70 MiB</code> (<code>1,787,664 B</code>). With two estate-query streams running
+concurrently against <code>5,205</code> arriving sample reports over <code>6.26 s</code>, arriving
+samples waited at most <code>8.02 ms</code> for the store lock, server-lock probes waited
+at most <code>0.57 ms</code>, and the hub answered <code>191.8</code> set queries per minute. At three
+set queries per estate or group dashboard refreshing no faster than every
+60 seconds, that throughput sustains up to <code>63</code> concurrently open estate/group
+dashboards (above the 50 queries/minute / 16-dashboard design floor).</p>
 <h3 id="centralized-fleet-audit-log">Centralized Fleet Audit Log</h3>
 <p>The hub records fleet lifecycle events in an append-only, bounded audit log
 persisted in ZeFS pages under <code>meta/fleet/audit</code>. Tune retention under
@@ -926,7 +1090,7 @@ persisted in ZeFS pages under <code>meta/fleet/audit</code>. Tune retention unde
 </tr>
 </tbody>
 </table>
-<p>Query the log on any command surface with <code>show fleet audit</code>. Four pipe filters
+<p>Query the log on any command surface with <code>show fleet audit</code>. These pipe filters
 narrow results, and every query is scoped to devices the caller is authorized to
 read:</p>
 <ul>
@@ -936,8 +1100,24 @@ read:</p>
 <li><code>| limit type &lt;event-type&gt;</code> selects entries by dot-separated event type.</li>
 <li><code>| limit since &lt;rfc3339&gt;</code> selects entries with <code>event-time</code> at or after the timestamp.</li>
 <li><code>| limit until &lt;rfc3339&gt;</code> selects entries with <code>event-time</code> at or before the timestamp.</li>
+<li><code>| limit actor &lt;name&gt;</code> selects entries by who acted: <code>service:managed-hub</code> for
+what the hub records itself, <code>device:&lt;name&gt;</code> for a receipt a device delivered,
+or the user name of an operator.</li>
+<li><code>| limit outcome &lt;outcome&gt;</code> selects entries by outcome: <code>success</code>, <code>error</code>,
+<code>denied</code>, <code>holding</code> or <code>rejected</code>.</li>
+<li><code>| limit task &lt;task-id&gt;</code> selects the entries of one <a href="#fleet-tasks">fleet task</a>,
+such as <code>task-12</code>.</li>
 </ul>
-<p>The hub records twelve built-in fleet audit event types:</p>
+<p>One answer holds at most 1,000 entries, or fewer with <code>| first &lt;n&gt;</code>. When older
+entries match, the answer has <code>has-more</code> true and a <code>cursor</code>. Repeat the command
+with the same filters and <code>| limit cursor &lt;cursor&gt;</code> to read the next page:</p>
+<pre><code>show fleet audit | limit device edge-01
+show fleet audit | limit device edge-01 | limit cursor 48213
+</code></pre>
+<p><code>| count</code> counts every matching entry, not only one page of them. Entries that
+<code>max-entries</code> pruned are no longer in the log, so neither a page nor a count
+includes them.</p>
+<p>The hub records fifteen built-in fleet audit event types:</p>
 <table>
 <thead>
 <tr>
@@ -994,6 +1174,18 @@ read:</p>
 <td><code>fleet.receipt.gap</code></td>
 <td>Device reported an overflow gap in its offline receipt outbox</td>
 </tr>
+<tr>
+<td><code>command.relay</code></td>
+<td>Hub command relay attempt (allowed, failed, or denied), plus counted summary entries past the 24/hour pre-dispatch refusal limit</td>
+</tr>
+<tr>
+<td><code>task.cancel</code></td>
+<td>Operator canceled a fleet task, one entry for each device it stopped</td>
+</tr>
+<tr>
+<td><code>task.retry</code></td>
+<td>Operator retried a fleet task, one entry for each device of the new task</td>
+</tr>
 </tbody>
 </table>
 <p>Offline <code>request fleet disable</code> and <code>request fleet enable</code> transitions are
@@ -1003,6 +1195,88 @@ device next authenticates to its hub, it drains retained receipts in batches of
 up to 32 entries until the hub acknowledges them. If more than 1,024
 unacknowledged mode changes occur while offline, the oldest receipts evict and
 the device reports the sequence gap (<code>fleet.receipt.gap</code>) on reconnect.</p>
+<h3 id="fleet-tasks">Fleet Tasks</h3>
+<p>The hub keeps a task for each piece of work it does on its devices, with one
+result for each device. Three kinds of work open a task:</p>
+<table>
+<thead>
+<tr>
+<th>Kind</th>
+<th>Opened by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>config-push</code></td>
+<td>A new version of a device's configuration on the hub. Changes to several devices within five minutes can share one task</td>
+</tr>
+<tr>
+<td><code>divergence-resolution</code></td>
+<td><code>update fleet divergence name &lt;client&gt; adopt</code> and <code>request fleet divergence name &lt;client&gt; revert</code></td>
+</tr>
+<tr>
+<td><code>relayed-command</code></td>
+<td><code>request fleet command label &lt;key=value&gt; run</code>, recorded when the devices have answered</td>
+</tr>
+</tbody>
+</table>
+<p>List the tasks, newest first, or open one to read its result for each device:</p>
+<pre><code>show fleet task
+show fleet task | limit state waiting
+show fleet task | limit id task-12
+</code></pre>
+<p><code>show fleet task task-12</code> is the short form of the last line. The <code>| limit</code> keys are
+<code>actor</code>, <code>cursor</code>, <code>device</code>, <code>id</code>, <code>kind</code> and <code>state</code>. One answer holds the results of
+at most 128 devices. When <code>has-more</code> is true, repeat the command with <code>| limit id</code> and
+<code>| limit cursor &lt;cursor&gt;</code>. You see a task only when you may read one of its devices,
+and its counts cover only the devices you may read. The answers of a
+<code>relayed-command</code> task also need the right to run read commands on the device.</p>
+<p>A task is <code>pending</code>, <code>running</code>, <code>waiting</code>, <code>succeeded</code>, <code>failed</code>, <code>partly-failed</code> or
+<code>canceled</code>. A configuration push to a device that is not connected is <code>waiting</code>: the
+device takes the version when it connects. A connected device that gives no answer
+within 120 seconds makes its result <code>failed</code>.</p>
+<!-- test: test/managed/fleet-task-show.ci -->
+<p>To repeat the work on the devices that failed, or whose result is not known, retry the
+task. Ze opens a new task that names the first one in <code>retry-of</code>:</p>
+<pre><code>request fleet task id task-12 retry
+</code></pre>
+<p>You need the right to do the same work on each device again. The answer lists the
+devices it left out and why. A device that a newer retry already covers is not tried
+twice. A divergence is retried only while the device and the hub still hold the
+versions that the decision named.</p>
+<p>Do not retry a <code>relayed-command</code> task: Ze opens the new task and sends no command, so it
+stays <code>pending</code>. That part is not built yet. Type the <code>request fleet command label</code> line
+again. <code>request fleet task id &lt;id&gt; cancel</code> ends such a task. It does not stop a
+configuration push or a divergence decision.</p>
+<p>The hub saves its tasks in its store. Set how many finished tasks it keeps under
+<code>bus { hub { tasks { ... } } }</code>. A reload applies the value, and removes the oldest
+finished tasks above it:</p>
+<pre><code class="language-ze">bus {
+    hub {
+        tasks {
+            max-finished 200;
+        }
+    }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Leaf</th>
+<th>Range</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>max-finished</code></td>
+<td><code>1..384</code></td>
+<td><code>200</code></td>
+<td>Finished fleet tasks the hub keeps</td>
+</tr>
+</tbody>
+</table>
 <h3 id="fleet-alarm-settings">Fleet Alarm Settings</h3>
 <p>Alarm delays, thresholds, and closed-episode retention caps live under
 <code>bus { hub { alarms { ... } } }</code> and apply live on reload without restarting the
@@ -1032,7 +1306,11 @@ offline, its stale <code>component-down</code>, <code>component-degraded</code>,
 <code>config-resync-failed</code>, and <code>resource-high</code>
 alarms stay open and carry <code>hidden-behind</code> naming the open <code>device-offline</code>
 alarm identifier, whereas <code>config-diverged</code>, <code>config-rejected</code>,
-<code>software-behind</code>, and <code>history-full</code> remain visible. <code>config-resync-failed</code>
+<code>software-behind</code>, <code>history-full</code>, and <code>relay-not-granted</code> remain visible.
+<code>relay-not-granted</code> (<strong>Device lets its hub run no command</strong>, Informational) is for
+a declared device that can run commands for its hub and names no usable
+<code>relay-profile</code>. It clears when the device grants a profile, or states no relay at
+its next fetch. <code>config-resync-failed</code>
 (<strong>Configuration resync failed</strong>, Warning) opens when a non-holding device fails
 both diff-based resync and full configuration replay for a non-verify delivery,
 decode, hash, or commit cause (a YANG validation refusal opens
@@ -1180,6 +1458,11 @@ before they reconnect.</p>
 <td>Nothing in most cases: the hub disconnects that client, and it fetches when it reconnects</td>
 </tr>
 <tr>
+<td><code>doctor-managed-device-config-unreadable</code> on the hub, and <code>show fleet devices</code> answers <code>unable to read the device registry</code></td>
+<td>The hub cannot read the configuration it stores for the device the finding names</td>
+<td>Run <code>ze show data check</code> to inspect the store. The commands answer again once that configuration can be read</td>
+</tr>
+<tr>
 <td><code>doctor-hub-unreachable</code> on the client</td>
 <td>The client cannot reach the hub's address</td>
 <td>Check the address and the route. The client keeps running and retrying</td>
@@ -1200,6 +1483,16 @@ before they reconnect.</p>
 <td>Check the link to the hub, then run <code>ze start</code> again</td>
 </tr>
 <tr>
+<td><code>ze start</code> prints <code>managed: the hub has no configuration for this device now</code> and does not return</td>
+<td>The hub has no configuration for this client, which has none of its own to run. The text gives the reason, and the label that is not set when that is the cause</td>
+<td>Correct the cause on the hub. The client starts by itself then. Before you run <code>ze init --managed --force</code> on the client, stop the wait with Ctrl+C</td>
+</tr>
+<tr>
+<td><code>ze start</code> prints <code>managed: still waiting, and connecting to the hub again in ...</code></td>
+<td>The connection to the hub ended while the client waited for its first configuration. The lines after it give the cause</td>
+<td>Follow the <code>fix:</code> line. The client tries again by itself, except when it cannot verify the certificate of the hub: stop the wait first, then run <code>ze init</code> as the line says, then <code>ze start</code></td>
+</tr>
+<tr>
 <td><code>doctor-hub-client-missing</code> on the client</td>
 <td>The client applied a configuration with no <code>client</code> block, so it follows no hub</td>
 <td>Add the <code>client</code> block to its configuration on the hub. Then run <code>ze init --managed --force</code> on the client, and start it</td>
@@ -1212,7 +1505,17 @@ before they reconnect.</p>
 <tr>
 <td><code>doctor-managed-config-refused</code> on the client</td>
 <td>The configuration the hub sent does not pass the client's checks. The client keeps the configuration it runs</td>
-<td>Run <code>ze show log recent | limit level warn | limit component daemon.managed</code> on the client to read the cause. Then correct the client's configuration on the hub and commit it there. The warning clears when the client accepts the next configuration, or when the hub holds the configuration the client runs</td>
+<td>Run <code>ze show log recent | limit level warn | limit component daemon.managed</code> on the client to read the cause. Then correct the client's configuration on the hub and commit it there. The warning clears when the client accepts the next configuration, when the hub holds the configuration the client runs, or when the hub has no configuration for the client any more</td>
+</tr>
+<tr>
+<td><code>doctor-managed-config-waiting</code> on the client</td>
+<td>The hub has no configuration for this client now. The warning says why, and names the label that is not set when that is the cause. The client keeps the configuration it runs and stays connected</td>
+<td>Correct the cause on the hub: <code>ze show fleet assignment</code> there shows what each device is assigned. Nothing is wrong on the client. It fetches again by itself when the hub has a configuration for it, and the warning clears then</td>
+</tr>
+<tr>
+<td><code>doctor-managed-relay-profile-invalid</code> on the client</td>
+<td>The <code>relay-profile</code> of the client's <code>client</code> block names no authorization profile, or its name has more than 256 bytes or a character that does not print. The hub may run no command on the client</td>
+<td>On the hub, open the client's configuration with <code>ze config edit client-&lt;name&gt;.conf</code>. Name a defined profile, <code>read-only</code> or <code>admin</code>: <code>set bus hub client &lt;name&gt; relay-profile read-only</code>, then commit. A commit on the client is refused, because the hub owns its configuration</td>
 </tr>
 <tr>
 <td><code>doctor-managed-report-failed</code> on the client</td>
@@ -1419,8 +1722,33 @@ for a first start and for troubleshooting.</p>
 <td><code>source-address &lt;ip | auto&gt;</code></td>
 <td>Required. The local address the client connects from, or <code>auto</code> to let the operating system choose (<code>0.0.0.0</code> and <code>::</code> are refused). At <code>ze start</code>, a client block without a usable source stays in the configuration and is not contacted while the device runs its local configuration; the first start before any configuration exists uses the operating system's choice</td>
 </tr>
+<tr>
+<td><code>relay-profile &lt;profile&gt;</code></td>
+<td>Optional. The authorization profile that limits the commands the hub may run on this client: a profile under <code>system authorization</code>, or the built-in <code>read-only</code> or <code>admin</code>. Without it the hub may run none. The client runs at most four of them at once. Operators run commands from the hub via `request fleet command device <name> run</td>
+</tr>
 </tbody>
 </table>
+<p>Ze refuses a commit whose <code>relay-profile</code> names no profile. It also refuses a name
+of more than 256 bytes, or one with a character that does not print, because the
+client states the name to its hub. To use such a profile, rename it under
+<code>system authorization</code>. If the client starts with a name Ze refuses, it keeps its hub connection, takes its configuration as
+before, and reports <code>doctor-managed-relay-profile-invalid</code>. Correct the name on
+the hub, in the client's configuration. If the client already holds a change
+made on the client itself, the correction applies only when
+<a href="#end-the-hold">the hold ends</a>.</p>
+<p>Before you grant a profile that allows <code>update data key</code>, such as <code>admin</code>, note
+that this command can also write the password of the client's local
+administrator. That password still works after you remove <code>relay-profile</code>. To keep
+the hub from it, grant <code>read-only</code>, or a profile that denies <code>update data key</code>.</p>
+<p>On the hub, check <code>relay-grant</code> and <code>relay-profile</code> in <code>show fleet devices</code> or
+<code>show fleet device | limit name &lt;name&gt;</code>, then run commands with <code>request fleet command device &lt;name&gt; run "&lt;cmd&gt;"</code>, <code>operate "&lt;cmd&gt;"</code>, <code>help ["&lt;prefix&gt;"]</code>,
+<code>request fleet command label &lt;k=v&gt; run "&lt;cmd&gt;"</code>, or <code>monitor fleet command device &lt;name&gt; run "&lt;cmd&gt;"</code> (each execution bounded to 4 concurrent device slots,
+64 hub-wide, 4 MiB total output, and 5 minutes; on-request inner-line Tab
+completion times out at 2 seconds). If a cancelled command ignores cancellation
+or waits in a plugin, Ze answers the operator within the stop grace while the
+unfinished work holds its device slot (<code>relay-held</code> in <code>show fleet | status</code>;
+inspect with <code>ze show system goroutines | limit mode blocked</code> on the device, or
+restart <code>ze</code> to end it).</p>
 <p>A client that was provisioned with <code>--hub-ca</code> or <code>--hub-trust-first-use</code> needs
 no <code>ca</code>. Use <code>ca</code> to put the hub's root in the configuration instead: paste
 what <code>ze show pki local-ca pem</code> prints into a <code>pki ca</code> block, and name that
@@ -1520,6 +1848,10 @@ MIIB...
                         <span class="page-sidebar-link-label">Check runtime health</span>
                         <small>Find a component reporting a failure.</small>
                     </a>
+                    <a class="page-sidebar-link" href="../fleet-interface/">
+                        <span class="page-sidebar-link-label">Watch a fleet in the browser</span>
+                        <small>See when a hub serves web pages for its devices.</small>
+                    </a>
                 </section>
                 <section class="page-sidebar-group">
                     <h2>Feature overview</h2>
@@ -1553,7 +1885,7 @@ MIIB...
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:15 UTC</span>
                 </div>
             </div>
         </footer>

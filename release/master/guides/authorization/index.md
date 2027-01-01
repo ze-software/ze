@@ -457,6 +457,17 @@ authorized like any SSH session.
 <!-- source: cmd/ze/hub/service_ssh.go -- sshSessionPolicy -->
 <!-- source: internal/component/config/cli/cmd_edit.go -- runStoredEditor, runBackupModel -->
 
+### The plugin debug session
+
+`ze bgp plugin cli` opens a session that speaks the plugin protocol over SSH. A user
+needs the permission string `plugin protocol` in the `edit` section to open it. No
+command has that name, so `system command list` does not show it. Each command given in
+the session is judged by the same profile as the user's other commands. The permission
+gives no command, no route, no event and no part of the configuration by itself. See
+[plugins.md](../plugins/index.md#who-may-open-it-and-what-it-may-do).
+<!-- source: internal/component/plugin/server/operator_session.go -- admitAdHocSession, identifyCommand -->
+<!-- source: internal/component/config/infra/authz.go -- matchesConfigPermission -->
+
 ### Web pages that a command grants
 
 Some web pages act on the device without running a command. They are
@@ -849,6 +860,59 @@ Sensitive commands that expose secret material register `RequireExplicitAuthz`
 and `NotReadOnly`. Today `show pki certificate bundle pem confirm | limit name <name>`
 uses this gate.
 
+### Fleet command relay
+
+Before a hub relays a command to a managed device, `AuthorizeFleetRelayClass`
+checks both that the caller may see the device (`AuthorizeFleetDevice`) and that
+the caller's hub profile grants the requested relay class. Every class check
+projects a canonical state-changing line evaluated against the **`edit`** section
+(never `run`):
+
+| Class | Projected line for device `edge-01` | Admits |
+|-------|-------------------------------------|--------|
+| `read` | `request fleet command device edge-01 run` | Read-only commands, monitors, completion, and help |
+| `operate` | `request fleet command device edge-01 operate` | Any command the device's own `relay-profile` allows |
+| `console` | `request fleet command device edge-01 console` | Opening a per-device console session |
+
+- **Read-only commands vs. class checks:** `request fleet command device ...`
+  starts with `request`, so both `run` and `operate` are classified in the
+  `edit` section at the dispatcher as well as in `AuthorizeFleetRelayClass`.
+  `monitor fleet command ...` starts with `monitor` (read-only at stream
+  admission), and is then checked against the `read` projection in `edit`
+  before anything reaches the device.
+- **Built-in profiles:** The built-in `read-only` profile grants none of the
+  three relay classes (because `edit` defaults to deny), while `admin` grants
+  all three. An authorizer that does not implement `aaa.LocalScopeAuthorizer`
+  fails closed.
+- **Hub vs. device authorization:** A hub profile gates which devices and relay
+  classes a hub operator may target; the device's own `relay-profile`
+  independently bounds which commands actually execute on that device. For relay
+  commands, the hub authorizer receives the words of the inner command line as
+  typed (both quoted and unquoted, both on execution and on Tab completion),
+  so a hub-side `match` entry compares typed words literally (for example `show bgp`
+  does not match `show network instance red bgp`, and TACACS+ receives the typed
+  case), whereas the device's `relay-profile` evaluates the resolved command.
+
+```ze
+system {
+    authorization {
+        profile fleet-operator {
+            run {
+                default-action deny
+                entry 10 { action allow; match "show fleet device | limit name edge-01" }
+            }
+            edit {
+                default-action deny
+                entry 10 { action allow; match "request fleet command device edge-01 run" }
+                entry 20 { action allow; match "request fleet command device edge-01 console" }
+            }
+        }
+    }
+}
+```
+<!-- source: internal/component/aaa/command_args.go -- FleetRelayCommandBase, FleetRelayClassTokens -->
+<!-- source: internal/component/managed/hub/fleet_visibility.go -- FleetDeviceScope.AllowsRelayClass, AuthorizeFleetRelayClass -->
+
 An explicit-grant command always defaults to deny. It refuses unconfigured
 RBAC, `default-action allow` (including `admin`), `read-only`, and the recovery
 account. It also refuses shared or unauthenticated API callers, internal RPC,
@@ -892,8 +956,8 @@ system {
 ```
 
 A `deny` entry with a lower sequence number overrides a later `allow` entry.
-When TACACS+ command authorization is enabled, Ze sends the command tokens over
-RFC 8907. If the server is unreachable and strict fallback is off, Ze falls back
+When TACACS+ command authorization is enabled, Ze sends the command tokens of an
+operator over RFC 8907. If the server is unreachable and strict fallback is off, Ze falls back
 only to local explicit-grant evaluation.
 
 ## Validation

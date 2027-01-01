@@ -344,7 +344,7 @@ steps:[
 "Remember the date 2024-01-01 in the login warning."],
 ["@$ sshpass -e ssh ze-demo 'show health","Check current health",
 "We’ll use show health to check which services are running.",
-"IPsec is down because its key exchange service (IKE) isn’t running. That’s a separate issue."],
+"BGP is healthy: old prefix data is a warning, not a failure. IPsec has no line, because this router doesn’t configure it."],
 ["@$ sshpass -e ssh ze-demo 'show warnings","Narrow the warnings",
 "We’ll limit the warnings to BGP and look for the same date.",
 "The prefix-stale warning names the affected peer, 127.0.0.2."],

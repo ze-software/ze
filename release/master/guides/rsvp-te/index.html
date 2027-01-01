@@ -70,12 +70,21 @@ requires <code>CAP_NET_RAW</code>.</p>
 </ol></li>
 </ol></details></nav><div class="doc-body">
 <blockquote>
-<p><strong>Status: experimental.</strong> The engine emits push/swap/pop entries on the
-<code>mpls-fib</code> event bus. Under <code>interface { backend kernel; }</code> <code>fib-kernel</code>
-installs IP routes with labels for push and AF_MPLS routes for swap/pop; under
-<code>backend vpp</code> <code>fib-vpp</code> installs them in VPP, which has no form for a
-facility-backup push. The native Linux carrier exercises these paths
-with three Ze daemons. Independent-peer coverage is freeRouter only, in the
+<p><strong>Status: experimental.</strong> Table-0 ingress LSPs go through <code>locrib</code>/<code>sysrib</code>,
+and transit swaps/pops go through the <code>(mpls-fib, entry)</code> bus. Under
+<code>interface { backend kernel; }</code>, <code>fib-kernel</code> installs IP routes with labels
+for push, <code>AF_MPLS</code> routes for swap/pop, and private mark-selected bypass
+contexts. Under <code>interface { backend vpp; }</code>, <code>fib-vpp</code> installs table-0
+pushes and VPP MPLS table 0 swaps/pops, while <code>rsvp-te bypass</code> requires
+<code>interface { backend kernel; }</code> (refused at validate, commit, reload, and
+<code>ze doctor</code>, and excluded alone at <code>ze start</code> under
+<code>doctor-dataplane-mismatch</code>, with <code>fib-vpp</code> also refusing nonzero-<code>TableID</code>
+<code>OpPush</code> at runtime); head-end <code>tunnel fast-reroute</code> requests remain accepted
+on VPP. The native Linux carrier exercises these paths
+with three Ze daemons, and <code>rsvpte-transit-swap</code> in
+<a href="../../architecture/testing/interop/">interop.md</a> registers a standalone VPP
+v26.06 transit-swap scenario (<code>PATH</code>/<code>RESV</code>/<code>PathTear</code> over LCP TAPs and
+<code>0x8847</code> swap forwarding). Independent-peer coverage is freeRouter only, in the
 Docker suite <code>./le test integration interop-rsvpte</code>, where a Ze transit
 expands a loose hop, forwards a strict hop and refuses an outside strict hop
 with PathErr 24/2, and freeRouter parses and relays the PATH, PathErr,
@@ -157,11 +166,17 @@ With <code>one-to-one</code>, Ze signals the request but never builds the detour
 setting gives no protection by itself: use <code>facility</code> with a configured
 <code>bypass</code>. <code>node-protection true</code> asks for a backup around the next node, so the backup
 avoids the next link and the next router; <code>bandwidth-protection</code> and <code>hop-limit</code> (default 16) tune the
-backup. Presence of the container is what enables protection.</li>
+backup. Presence of the container is what enables protection. Tunnel
+<code>fast-reroute</code> requests remain accepted under <code>interface { backend vpp; }</code>.</li>
 <li><code>bypass</code> -- a facility-backup bypass LSP from this node (a Point of Local
 Repair) to a <code>merge-point</code> along an <code>explicit-route</code> that avoids the protected
 resource. Configure the bypass path explicitly. <code>node-protection true</code> marks
-a bypass that merges at a next-next hop (for node protection).</li>
+a bypass that merges at a next-next hop (for node protection). <code>bypass</code>
+requires <code>interface { backend kernel; }</code> (<code>ze:backend "kernel"</code>): under
+<code>interface { backend vpp; }</code>, Ze refuses <code>rsvp-te bypass</code> at <code>ze config validate</code>,
+commit, and reload (<code>doctor-dataplane-mismatch</code>), hides <code>rsvp-te bypass</code> in VPP
+CLI completion, and excludes only <code>rsvp-te bypass</code> at <code>ze start</code> while
+raising <code>doctor-dataplane-mismatch</code>.</li>
 </ul>
 <h3 id="reservation-policy">Reservation policy</h3>
 <p><code>reservation-policy</code> controls local RSVP reservation admission by sender and
@@ -367,8 +382,8 @@ not establish transit, Ze-originated interoperability, fast reroute,
 make-before-break, admission/preemption or complete RFC conformance.</p>
 <h3 id="building-the-peer-artifacts">Building the peer artifacts</h3>
 <p>The source pin is the freeRouter commit that <code>ZE_SOURCE_COMMIT</code> names in
-<code>test/interop-rsvpte/Dockerfile.freertr</code>. freeRouter publishes no stable
-release, so the pin follows upstream master and is moved at least monthly with
+<code>test/interop-rsvpte/Dockerfile.freertr</code>. freeRouter tags a dated
+version nearly every day, with no separate stable series in its repository, so the pin follows upstream master and is moved at least monthly with
 <code>./le lab pin update dockerfile test/interop-rsvpte/Dockerfile.freertr</code>: the image
 build refuses a pin more than one month old (see
 <code>docs/architecture/testing/interop.md</code>, "Source-built peers").
@@ -461,7 +476,7 @@ path handles these messages and programs the kernel label through <code>fib-kern
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

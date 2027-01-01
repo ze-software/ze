@@ -210,8 +210,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9514ISISSRv6CapabilitiesSingleInstance`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_test.go#L91) | unit/verify | revert, verified |
-| positive | [`TestRFC9514ISISSRv6CapabilitiesSingleInstance`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_test.go#L82) | unit/verify | revert, verified |
+| negative | [`TestRFC9514ISISSRv6CapabilitiesSingleInstance`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_test.go#L91) | unit/verify | mutant, verified |
+| positive | [`TestRFC9514ISISSRv6CapabilitiesSingleInstance`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_test.go#L82) | unit/verify | mutant, verified |
 
 ### [`RFC9514-3.1-2`](#rfc9514-3.1-2)
 
@@ -221,8 +221,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9514NativeSRv6ReservedCleared`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_test.go#L58) | unit/verify | revert, verified |
-| positive | [`TestRFC9514NativeSRv6Advertisements`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_test.go#L40) | unit/verify | revert, verified |
+| negative | [`TestRFC9514NativeSRv6ReservedCleared`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_test.go#L58) | unit/verify | mutant, verified |
+| positive | [`TestRFC9514NativeSRv6Advertisements`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_test.go#L40) | unit/verify | mutant, verified |
 
 ### [`RFC9514-3.1-3`](#rfc9514-3.1-3)
 
@@ -232,10 +232,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. D2 r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9514PoisonedSourceReservedNeverOriginated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_sentence_test.go#L44) | unit/verify | revert, verified |
-| negative | [`TestRFC9514CapabilitiesReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L145) | unit/verify | revert, verified |
-| positive | [`TestRFC9514OriginatedReservedWordsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_sentence_test.go#L34) | unit/verify | revert, verified |
-| positive | [`TestRFC9514CapabilitiesDecode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L133) | unit/verify | revert, verified |
+| negative | [`TestRFC9514PoisonedSourceReservedNeverOriginated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_sentence_test.go#L44) | unit/verify | mutant, verified |
+| negative | [`TestRFC9514CapabilitiesReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L145) | unit/verify | mutant, verified |
+| positive | [`TestRFC9514OriginatedReservedWordsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_sentence_test.go#L34) | unit/verify | mutant, verified |
+| positive | [`TestRFC9514CapabilitiesDecode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L133) | unit/verify | mutant, verified |
 
 ### [`RFC9514-4.1-1`](#rfc9514-4.1-1)
 
@@ -245,8 +245,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9514ISISEndXReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_test.go#L110) | unit/verify | revert, verified |
-| positive | [`TestRFC9514ISISEndXReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_test.go#L107) | unit/verify | revert, verified |
+| negative | [`TestRFC9514ISISEndXReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_test.go#L110) | unit/verify | mutant, verified |
+| positive | [`TestRFC9514ISISEndXReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_test.go#L107) | unit/verify | mutant, verified |
 
 ### [`RFC9514-4.1-2`](#rfc9514-4.1-2)
 
@@ -257,9 +257,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. D2 r
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9514EndXSIDReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L46) | unit/verify | mutant, verified |
-| negative | [`TestRFC9514ISISEndXAllOnesNeverReachReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_sentence_test.go#L52) | unit/verify | revert, verified |
+| negative | [`TestRFC9514ISISEndXAllOnesNeverReachReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_sentence_test.go#L52) | unit/verify | mutant, verified |
 | positive | [`TestRFC9514EndXSIDReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L45) | unit/verify | mutant, verified |
-| positive | [`TestRFC9514ISISEndXOriginatedReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_sentence_test.go#L42) | unit/verify | revert, verified |
+| positive | [`TestRFC9514ISISEndXOriginatedReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_sentence_test.go#L42) | unit/verify | mutant, verified |
 
 ### [`RFC9514-4.2-1`](#rfc9514-4.2-1)
 
@@ -269,8 +269,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9514ISISEndXReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_test.go#L111) | unit/verify | revert, verified |
-| positive | [`TestRFC9514ISISEndXReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_test.go#L108) | unit/verify | revert, verified |
+| negative | [`TestRFC9514ISISEndXReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_test.go#L111) | unit/verify | mutant, verified |
+| positive | [`TestRFC9514ISISEndXReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_test.go#L108) | unit/verify | mutant, verified |
 
 ### [`RFC9514-4.2-2`](#rfc9514-4.2-2)
 
@@ -281,9 +281,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. D2 r
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9514EndXSIDReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L48) | unit/verify | mutant, verified |
-| negative | [`TestRFC9514ISISEndXAllOnesNeverReachReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_sentence_test.go#L53) | unit/verify | revert, verified |
+| negative | [`TestRFC9514ISISEndXAllOnesNeverReachReserved`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_sentence_test.go#L53) | unit/verify | mutant, verified |
 | positive | [`TestRFC9514EndXSIDReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L47) | unit/verify | mutant, verified |
-| positive | [`TestRFC9514ISISEndXOriginatedReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_sentence_test.go#L43) | unit/verify | revert, verified |
+| positive | [`TestRFC9514ISISEndXOriginatedReservedZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_sentence_test.go#L43) | unit/verify | mutant, verified |
 
 ### [`RFC9514-5.1-1`](#rfc9514-5.1-1)
 
@@ -293,8 +293,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9514NativeSRv6ReservedCleared`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_test.go#L59) | unit/verify | revert, verified |
-| positive | [`TestRFC9514NativeSRv6Advertisements`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_test.go#L41) | unit/verify | revert, verified |
+| negative | [`TestRFC9514NativeSRv6ReservedCleared`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_test.go#L59) | unit/verify | mutant, verified |
+| positive | [`TestRFC9514NativeSRv6Advertisements`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_test.go#L41) | unit/verify | mutant, verified |
 
 ### [`RFC9514-5.1-2`](#rfc9514-5.1-2)
 
@@ -304,10 +304,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. D2 r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9514PoisonedSourceReservedNeverOriginated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_sentence_test.go#L45) | unit/verify | revert, verified |
-| negative | [`TestRFC9514LocatorReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L185) | unit/verify | revert, verified |
-| positive | [`TestRFC9514OriginatedReservedWordsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_sentence_test.go#L35) | unit/verify | revert, verified |
-| positive | [`TestRFC9514LocatorDecode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L157) | unit/verify | revert, verified |
+| negative | [`TestRFC9514PoisonedSourceReservedNeverOriginated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_sentence_test.go#L45) | unit/verify | mutant, verified |
+| negative | [`TestRFC9514LocatorReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L185) | unit/verify | mutant, verified |
+| positive | [`TestRFC9514OriginatedReservedWordsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_sentence_test.go#L35) | unit/verify | mutant, verified |
+| positive | [`TestRFC9514LocatorDecode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L157) | unit/verify | mutant, verified |
 
 ### [`RFC9514-6-1`](#rfc9514-6-1)
 
@@ -317,7 +317,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9514NativeSRv6Advertisements`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_test.go#L42) | unit/verify | revert, verified |
+| positive | [`TestRFC9514NativeSRv6Advertisements`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_test.go#L42) | unit/verify | mutant, verified |
 
 ### [`RFC9514-7.1-1`](#rfc9514-7.1-1)
 
@@ -327,8 +327,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9514NativeSIDRequiresEndpointBehavior`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_test.go#L68) | unit/verify | revert, verified |
-| positive | [`TestRFC9514NativeSRv6Advertisements`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_test.go#L43) | unit/verify | revert, verified |
+| negative | [`TestRFC9514NativeSIDRequiresEndpointBehavior`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_test.go#L68) | unit/verify | mutant, verified |
+| positive | [`TestRFC9514NativeSRv6Advertisements`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_test.go#L43) | unit/verify | mutant, verified |
 
 ### [`RFC9514-7.1-2`](#rfc9514-7.1-2)
 
@@ -338,8 +338,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9514ISISEndpointBehaviorFlagsZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_test.go#L137) | unit/verify | revert, verified |
-| positive | [`TestRFC9514ISISEndpointBehaviorFlagsZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_test.go#L136) | unit/verify | revert, verified |
+| negative | [`TestRFC9514ISISEndpointBehaviorFlagsZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_test.go#L137) | unit/verify | mutant, verified |
+| positive | [`TestRFC9514ISISEndpointBehaviorFlagsZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_test.go#L136) | unit/verify | mutant, verified |
 
 ### [`RFC9514-7.1-4`](#rfc9514-7.1-4)
 
@@ -349,10 +349,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. D2 r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9514EndpointBehaviorUndefinedFlagsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L73) | unit/verify | revert, verified |
-| negative | [`TestRFC9514ISISEndpointBehaviorNativeFlagsNeverOriginated`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_sentence_test.go#L85) | unit/verify | revert, verified |
-| positive | [`TestRFC9514EndpointBehaviorUndefinedFlagsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L72) | unit/verify | revert, verified |
-| positive | [`TestRFC9514ISISEndpointBehaviorOriginatedFlagsZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_sentence_test.go#L76) | unit/verify | revert, verified |
+| negative | [`TestRFC9514EndpointBehaviorUndefinedFlagsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L73) | unit/verify | mutant, verified |
+| negative | [`TestRFC9514ISISEndpointBehaviorNativeFlagsNeverOriginated`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_sentence_test.go#L85) | unit/verify | mutant, verified |
+| positive | [`TestRFC9514EndpointBehaviorUndefinedFlagsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L72) | unit/verify | mutant, verified |
+| positive | [`TestRFC9514ISISEndpointBehaviorOriginatedFlagsZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_sentence_test.go#L76) | unit/verify | mutant, verified |
 
 ### [`RFC9514-7.1-3`](#rfc9514-7.1-3)
 
@@ -362,7 +362,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9514ISISEndpointBehaviorAlgorithm`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_test.go#L154) | unit/verify | revert, verified |
+| positive | [`TestRFC9514ISISEndpointBehaviorAlgorithm`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/rfc9514_bgpls_export_test.go#L154) | unit/verify | mutant, verified |
 
 ### [`RFC9514-7.2-1`](#rfc9514-7.2-1)
 
@@ -390,8 +390,8 @@ Audit verdict: partial (the tests enforce only the declared tested scope; the wh
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9514PeerNodeSIDReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L111) | unit/verify | revert, verified |
-| positive | [`TestRFC9514PeerNodeSIDReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L110) | unit/verify | revert, verified |
+| negative | [`TestRFC9514PeerNodeSIDReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L111) | unit/verify | mutant, verified |
+| positive | [`TestRFC9514PeerNodeSIDReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L110) | unit/verify | mutant, verified |
 
 ### [`RFC9514-7.2-3`](#rfc9514-7.2-3)
 
@@ -411,8 +411,8 @@ Audit verdict: partial (the tests enforce only the declared tested scope; the wh
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9514PeerNodeSIDReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L124) | unit/verify | revert, verified |
-| positive | [`TestRFC9514PeerNodeSIDReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L123) | unit/verify | revert, verified |
+| negative | [`TestRFC9514PeerNodeSIDReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L124) | unit/verify | mutant, verified |
+| positive | [`TestRFC9514PeerNodeSIDReservedIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/ls/rfc9514_reserved_test.go#L123) | unit/verify | mutant, verified |
 
 ### [`RFC9514-8-1`](#rfc9514-8-1)
 
@@ -422,8 +422,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9514NativeSIDStructureBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_test.go#L86) | unit/verify | revert, verified |
-| positive | [`TestRFC9514NativeSIDStructureBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_test.go#L85) | unit/verify | revert, verified |
+| negative | [`TestRFC9514NativeSIDStructureBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_test.go#L86) | unit/verify | mutant, verified |
+| positive | [`TestRFC9514NativeSIDStructureBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/ls_export/rfc9514_export_test.go#L85) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

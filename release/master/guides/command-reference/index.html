@@ -96,6 +96,10 @@ and <strong>runtime commands</strong> sent to the running daemon via SSH.</p>
 <li><a href="#show-fleet-divergence">show fleet divergence</a></li>
 <li><a href="#update-fleet-divergence-name-adopt">update fleet divergence name adopt</a></li>
 <li><a href="#request-fleet-divergence-name-revert">request fleet divergence name revert</a></li>
+<li><a href="#request-fleet-command">request fleet command</a></li>
+<li><a href="#show-fleet-task">show fleet task</a></li>
+<li><a href="#request-fleet-task">request fleet task</a></li>
+<li><a href="#monitor-fleet-command">monitor fleet command</a></li>
 <li><a href="#show-host">show host</a></li>
 <li><a href="#show-system-kernel">show system kernel</a></li>
 <li><a href="#show-host-trend">show host trend</a></li>
@@ -130,7 +134,7 @@ and <strong>runtime commands</strong> sent to the running daemon via SSH.</p>
 <li><a href="#show-uptime">show uptime</a></li>
 <li><a href="#show-system-ntp">show system ntp</a></li>
 <li><a href="#show-system-sockets">show system sockets</a></li>
-<li><a href="#show-system-kernel-log">show system kernel-log</a></li>
+<li><a href="#show-system-kernel-log">show system kernel log</a></li>
 <li><a href="#show-system-goroutines">show system goroutines</a></li>
 <li><a href="#show-tcp-check">show tcp-check</a></li>
 <li><a href="#show-mtu">show mtu</a></li>
@@ -224,6 +228,7 @@ and <strong>runtime commands</strong> sent to the running daemon via SSH.</p>
 <li><a href="#rib-commands">RIB Commands</a></li>
 <li><a href="#fib-dummy-commands">FIB Dummy Commands</a></li>
 <li><a href="#other-fib-backends">Other FIB Backends</a></li>
+<li><a href="#vpp-commands">VPP Commands</a></li>
 <li><a href="#watchdog-commands">Watchdog Commands</a></li>
 <li><a href="#irr-filter-commands">IRR Filter Commands</a></li>
 <li><a href="#reject-asn-filter-commands">Reject-ASN Filter Commands</a></li>
@@ -443,7 +448,7 @@ Press Escape to move back through the menu and return to the shell.</code></pre>
 </tr>
 <tr>
 <td><code>-V</code>, <code>--version</code></td>
-<td>Show version (also available as <code>ze show version</code>; <code>ze version</code> rejects unknown words and directs to <code>ze show version list</code>)</td>
+<td>Show version (also available as <code>ze show version</code>; <code>ze version</code> rejects unknown words and directs to <code>ze show version list</code>). <code>ze version --extended</code> adds the build details, with a <code>vpp</code> line that says whether this <code>ze</code> has VPP</td>
 </tr>
 </tbody>
 </table>
@@ -518,7 +523,7 @@ ze cli -c "show config validation &lt;config-file&gt; | json"   # the same verdi
 <tbody>
 <tr>
 <td><code>-v</code></td>
-<td>Verbose output: a summary of a valid config, with one line per BGP peer</td>
+<td>Verbose output: a summary of the config, a refused one included, with one line per BGP peer</td>
 </tr>
 <tr>
 <td><code>-q</code></td>
@@ -537,6 +542,18 @@ missing global local AS never reaches the summary: validation refuses it first.<
   - edge-b 192.0.2.2 AS64501 group edge (connect disabled)
   - bare-a: incomplete, the daemon does not start it: missing required session &gt; asn &gt; remote
 </code></pre>
+<p>A peer with no remote AS or no remote IP after inheritance makes the config invalid,
+because every commit of it is refused. The error names the peer and the command that
+completes it:</p>
+<pre><code class="language-text">configuration invalid: router.conf
+
+Errors:
+  bgp peer bare-a has no session asn remote, so its session cannot start and a commit is refused
+    fix: set bgp peer bare-a session asn remote &lt;value&gt;
+</code></pre>
+<p><code>ze start</code> still starts with such a file and leaves that peer down, so you can correct it
+from the editor.</p>
+<!-- test: internal/component/config/cli/cmd_validate_missing_peer_test.go TestValidateRefusesAPeerNoCommitAccepts -->
 <p>Exit codes: 0 = valid, 1 = invalid, 2 = file not found.</p>
 <p>A value the schema does not accept (outside an enumeration, a range, a length
 or a format, a list key included) is refused with the line, the setting's full
@@ -554,7 +571,7 @@ each such refusal is one diagnostic whose <code>code</code> names its kind
 examples: <a href="https://github.com/ze-software/ze/blob/main/docs/architecture/config/yang-config-design.md#value-refusals" target="_blank" rel="noopener">Value refusals</a>.</p>
 <p>Validation includes the commit-time backend capability gate: a config whose
 active <code>backend</code> leaf does not implement a feature it uses (e.g. <code>backend vpp</code>
-with a <code>bridge</code>, <code>tunnel</code>, <code>wireguard</code>, <code>veth</code>, or <code>mirror</code> entry) is
+with a <code>veth</code>, <code>xfrm</code>, or <code>pppoe-client</code> interface entry) is
 rejected with one error per offending YANG path, matching the diagnostic
 the running daemon produces on reload. See
 <a href="../configuration-model/#backend-capability-errors">Backend Capability Errors</a>.</p>
@@ -580,7 +597,7 @@ validates on the host it is written for:</p>
 </tr>
 <tr>
 <td><code>config-host-backend</code></td>
-<td>A subsystem names no backend and this OS has no default (interface, firewall and traffic-control default to kernel on Linux only), the config has a named <a href="../network-instances/">network instance</a> and this OS is not Linux, a hardware inventory a verifier reads (the CPU list for VPP) is absent here, or the command does not run with a privilege the config needs (an enabled container needs root)</td>
+<td>A subsystem names no backend and this OS has no default (interface, firewall and traffic-control default to kernel on Linux only), the config has a named <a href="../network-instances/">network instance</a> and this OS is not Linux, a hardware inventory a verifier reads (the CPU list for VPP) is absent here, a configured value exceeds a hardware or driver numeric bound measured on this host (such as a kernel-driver NIC channel limit), or the command does not run with a privilege the config needs (an enabled container needs root)</td>
 </tr>
 </tbody>
 </table>
@@ -675,7 +692,12 @@ configurations: the <code>bgp</code> block as resolved values (a value a peer in
 from its group shows on the peer, at <code>peer/&lt;name&gt;/...</code>), every other root as
 written (<code>~ bus/hub/client/edge-01/address: 10.0.0.1 -&gt; 10.0.0.2</code>), and the
 order of every <code>ordered-by user</code> list. A changed secret is listed with
-<code>/* SECRET-DATA */</code> on both sides.</p>
+<code>/* SECRET-DATA */</code> on both sides. The text of a configuration template is shown
+with each secret in it masked. When a secret in it changed and the two masked
+texts do not show it, the line ends with <code> (secret changed)</code> and the JSON entry
+has <code>"secret-changed": true</code>.</p>
+<p><code>ze config dump</code> keeps a <code>$9$</code> secret inside a template and masks a password hash
+or a clear secret there. With <code>--strip-private</code> it masks all of them.</p>
 <p><code>show config diff</code> and <code>show config supplied diff</code> answer one document of three
 keyed sets, <code>added</code>, <code>removed</code> and <code>changed</code>, which <code>| json</code> and <code>| yaml</code> print
 as it is. Their text output, the bare command included, is the lines
@@ -1058,7 +1080,7 @@ also takes <code>artifact &lt;id&gt; name &lt;config&gt;</code>.</p>
 </tr>
 <tr>
 <td><code>request config artifact session discard</code></td>
-<td>Drop the edits of your account only</td>
+<td>Drop your pending edits. When a copy or a rename of yours made an entry that somebody else changed, the discard is refused and names the commands to run first (<a href="../web-interface/#offline-backup-workspace">what they remove</a>)</td>
 </tr>
 <tr>
 <td><code>request config artifact session commit [force]</code></td>
@@ -1388,7 +1410,7 @@ runs a third-party program that answers the same <code>decode capability &lt;cod
 local <code>ze</code> process runs a program path, so the <code>plugin</code> keyword takes a name.</p>
 <p>The <code>pcap</code> keyword precedes the path, so the first word after <code>decode</code> is always
 a keyword or a hex payload and never an ambiguous file name. A capture may be
-one <code>show capture-raw dump bgp pcap</code> wrote or one from tcpdump: the reader takes
+one <code>show capture raw dump bgp pcap</code> wrote or one from tcpdump: the reader takes
 either byte order and the Ethernet, raw IP and Linux cooked link types, reads
 only TCP flows with port 179 at either end, and reassembles each direction
 before it frames messages. A hole in the capture is reported and never read
@@ -2496,7 +2518,9 @@ ze cli -c "request fleet disable"
 ends the hub connection, and answers once the connection has ended. A
 configuration the device was applying is applied first. The device keeps the
 configuration it runs. The command needs no hub and no connection, so it also
-works on a managed device whose configuration names no hub.</p>
+works on a managed device whose configuration names no hub. When sent over a
+hub command relay (<code>request fleet command</code>), it is refused because severing the
+connection requires local access on the device (<code>ze request fleet disable</code>).</p>
 <p>With no daemon running, <code>ze request fleet disable</code> writes the flag into the
 store and the next <code>ze start</code> follows it. While a daemon owns the store, the
 same line is sent to that daemon.</p>
@@ -2658,6 +2682,18 @@ two you are reading.</p>
 <td><code>last-resync</code></td>
 <td>Delivery method of the last configuration change applied in this daemon run: <code>none</code>, <code>diff</code>, or <code>full-replay</code></td>
 </tr>
+<tr>
+<td><code>relay-grant</code></td>
+<td><code>granted</code> when the configuration the device runs lets its hub run commands on it, <code>not-granted</code> when it does not. A daemon that started unmanaged says <code>not-granted</code>. <code>no-daemon</code> when no daemon answered</td>
+</tr>
+<tr>
+<td><code>relay-profile</code></td>
+<td>The authorization profile that limits those commands (<code>relay-profile</code> in the <code>client</code> block), or <code>none</code>. <code>no-daemon</code> when no daemon answered</td>
+</tr>
+<tr>
+<td><code>relay-held</code></td>
+<td>How many commands of the hub were ended and have not stopped, <code>0</code> to <code>4</code>. Each keeps one of the four places for commands of the hub until it stops. <code>no-daemon</code> when no daemon answered</td>
+</tr>
 </tbody>
 </table>
 <p>The command refuses, and prints no status, when the store cannot be opened or
@@ -2687,12 +2723,24 @@ declaration assigns the label <code>site=lon</code>. A removed device has no lab
 <td>The hash the hub currently serves, the hash the device presented on its last fetch, when it fetched, and whether the hub served a configuration, confirmed it was current or returned an error</td>
 </tr>
 <tr>
+<td><code>running-version</code></td>
+<td>The hash the device last said it runs: the one it presented on a fetch or the one it acknowledged as applied, whichever came last. After a push it is the new hash, while <code>device-version</code> is still the one before. A configuration edited on the device shows here from its next fetch on</td>
+</tr>
+<tr>
 <td><code>config-state</code>, <code>diverged</code></td>
 <td>A held configuration is <code>diverged</code>. Otherwise a device that has never fetched is <code>never-fetched</code>, a refused acknowledgement is <code>rejected</code>, and an applied acknowledgement for the hub's current hash is <code>in-sync</code>. The other devices are <code>pending</code></td>
 </tr>
 <tr>
 <td><code>labels</code>, <code>removed</code></td>
 <td>The labels on the current declaration and whether the hub retains history for a device whose declaration is gone</td>
+</tr>
+<tr>
+<td><code>unreadable</code></td>
+<td>Whether the hub holds a history record of the device that it cannot read. The empty times and versions of such a row are then unknown, and do not mean that the device never connected. <code>ze show doctor</code> names the record</td>
+</tr>
+<tr>
+<td><code>relay-grant</code>, <code>relay-profile</code></td>
+<td>What the device last stated that this hub may run on it, connected or not. <code>granted</code> comes with the name of the authorization profile, <code>not-granted</code> with <code>none</code>. Both read <code>not-known</code> for a device that stated nothing, such as one that has not connected yet or one that runs an older version of Ze</td>
 </tr>
 </tbody>
 </table>
@@ -2704,6 +2752,7 @@ the hub does not hold, or one you may not read, is refused the same way: the
 refusal lists up to 16 of the devices the hub holds that you may read and
 directs you to <code>show fleet devices</code>. When the running hub cannot supply
 its registry, the error directs you to <code>ze show doctor</code>.</p>
+<!-- test: internal/component/managed/cmd_devices_test.go TestShowFleetDevicesRelayGrant -->
 <h3 id="show-fleet-divergence-list">show fleet divergence list</h3>
 <p>On a hub: every managed client whose held configuration the hub keeps. A
 managed client that holds, because its own configuration was changed on the
@@ -2760,6 +2809,9 @@ running or stopped. Only the running hub knows which clients its server
 serves, so <code>ze show fleet divergence list</code> asks a running hub first and shows
 its answer. With no hub running, <code>declared</code> is read from the server blocks of
 the hub's stored configuration: the clients the next <code>ze start</code> serves.</p>
+<p>A running hub lists only the devices your account may read: those for which
+its profile allows <code>show fleet device | limit name &lt;device&gt;</code>
+(<a href="../fleet-config/#which-devices-an-account-sees">Which Devices an Account Sees</a>).</p>
 <h3 id="show-fleet-divergence">show fleet divergence</h3>
 <p>On a hub: what differs between the configuration the hub serves a managed
 client and the one the client holds. Narrow to one client with <code>| limit name &lt;client&gt;</code>.</p>
@@ -2788,7 +2840,7 @@ client and the one the client holds. Narrow to one client with <code>| limit nam
 </tr>
 <tr>
 <td><code>changes</code></td>
-<td>Each change from the hub's configuration to the client's: <code>path</code>, <code>change</code> (<code>added</code>, <code>removed</code> or <code>changed</code>), <code>old</code> and <code>new</code>. A value under a secret leaf is shown masked</td>
+<td>Each change from the hub's configuration to the client's: <code>path</code>, <code>change</code> (<code>added</code>, <code>removed</code> or <code>changed</code>), <code>old</code> and <code>new</code>. A value under a secret leaf is shown masked, and so is each secret inside a template. <code>secret-changed</code> is <code>true</code> when a secret inside a template changed and the two masked texts do not show it</td>
 </tr>
 <tr>
 <td><code>diff-unavailable</code></td>
@@ -2806,7 +2858,8 @@ client's secrets. The diff compares the whole configuration, as
 holds a section of an external plugin the hub did not start, the answer still
 carries the hashes and the times, <code>diff-available</code> is <code>false</code>, and
 <code>diff-unavailable</code> names the plugins. A client with no copy is refused, and
-the refusal names <code>show fleet divergence list</code>. A word after the client name is
+the refusal names <code>show fleet divergence list</code>. A running hub refuses a device
+your account may not read in the same words. A word after the client name is
 refused, beside a running hub and with the hub stopped alike, and the refusal
 names the word; <code>update ... adopt</code> and <code>request ... revert</code> refuse a word they
 do not declare the same way.</p>
@@ -2847,8 +2900,8 @@ hash as its baseline. The check of the hash, the write and the removal run
 under one lock, so a newer copy from the client cannot slip between them.
 Nothing is written when the hash is not the copy's (the refusal names the
 copy's hash, then <code>show fleet divergence | limit name &lt;client&gt;</code>), when the hub keeps
-no copy for the client, when no server block declares it, or when a change
-to <code>client-&lt;name&gt;.conf</code> is staged (the fix is
+no copy for the client, when no server block declares it or your account may
+not read it (one refusal for both), or when a change to <code>client-&lt;name&gt;.conf</code> is staged (the fix is
 <code>ze config edit client-&lt;name&gt;.conf</code>). Beside a running hub, <code>ze update</code>
 sends the line to it. With the hub stopped it is refused, fix <code>ze start</code>:
 only the running hub records the audit action <code>fleet-divergence-adopt</code>, so an
@@ -2895,13 +2948,94 @@ for the client on the hub makes it <code>void</code> in the show. Nothing is sto
 <code>version</code> is not the copy's hash, or <code>hub-version</code> is not the hash of what
 the hub serves the client now (each refusal names the current hash, then
 <code>show fleet divergence | limit name &lt;client&gt;</code>), when the hub keeps no copy for the
-client, when no server block declares it, or when the hub holds no
-configuration for it. Beside a running hub, <code>ze request</code> sends the line to
+client, when no server block declares it or your account may not read it (one
+refusal for both), or when the hub holds no configuration for it. Beside a running hub, <code>ze request</code> sends the line to
 it; with the hub stopped it is refused with <code>ze start</code> as the fix, because
 only the running hub records the decision in its audit log and offers it.
 <code>request</code> needs the edit permission, and the hub records the audit action
 <code>fleet-divergence-revert</code>.</p>
 <!-- test: internal/component/managed/cmd_divergence_revert_test.go TestRevertStoresDecisionAndNotifies, TestRevertRefusesStaleHash, TestRevertRefusesHubWrittenSinceShow, TestRevertThroughDaemonSendsBothHashes, TestRevertRefusesUndeclaredClient, TestRevertLocalOnStoppedHubRefused, TestShowDivergenceReportsVoidDecision -->
+<h3 id="request-fleet-command">request fleet command</h3>
+<p>On a hub: relay an operational command, help lookup, or labeled group read to
+connected managed devices over their existing hub-client session. A device only
+accepts relayed commands when its own configuration sets <code>relay-profile</code> under
+its <code>hub client</code> block.</p>
+<pre><code>ze cli -c 'request fleet command device edge-01 run "show system uptime"'
+ze cli -c 'request fleet command device edge-01 operate "clear bgp peer 192.0.2.1"'
+ze cli -c 'request fleet command device edge-01 help "show fleet"'
+ze cli -c 'request fleet command label rack=r1 run "show fleet"'
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Subcommand</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>device &lt;name&gt; run "&lt;cmd&gt;"</code></td>
+<td>Execute a read-only command on <code>&lt;name&gt;</code> (<code>read</code> class). Streaming-only commands are refused (<code>monitor fleet command</code> runs monitors).</td>
+</tr>
+<tr>
+<td><code>device &lt;name&gt; operate "&lt;cmd&gt;"</code></td>
+<td>Execute a state-changing or operational command on <code>&lt;name&gt;</code> (<code>operate</code> class), subject to the device's <code>relay-profile</code>.</td>
+</tr>
+<tr>
+<td><code>device &lt;name&gt; help ["&lt;prefix&gt;"]</code></td>
+<td>Fetch command help from <code>&lt;name&gt;</code> for an optional command prefix (<code>read</code> class).</td>
+</tr>
+<tr>
+<td><code>label &lt;key=value&gt; run "&lt;cmd&gt;"</code></td>
+<td>Fan out a read-only command across every connected, authorized device carrying <code>&lt;key=value&gt;</code> (returning per-device results bounded at 4 MiB total).</td>
+</tr>
+</tbody>
+</table>
+<p>Single-device <code>run</code>, <code>operate</code>, and <code>help</code> answer their caller at once and open no
+background task; each relayed execution is bounded on the device by up to four
+concurrent relay slots, 4 MiB response output (and 1 MiB per wire line), and a
+5-minute deadline. On-request
+Tab and <code>?</code> completion after the device or label name completes the inner line
+from the target device within a 2-second timeout. Every accepted attempt writes a
+<code>command.relay</code> audit entry on both the hub and the device; pre-dispatch refusals
+and hub admission denials are audited on the hub (up to 24 entries per account
+per hour, followed by a counted summary entry). Devices named <code>run</code>, <code>operate</code>,
+or <code>help</code> cannot be addressed by relay commands until renamed.</p>
+<!-- test: test/managed/fleet-command-relay.ci -->
+<h3 id="show-fleet-task">show fleet task</h3>
+<p>On a hub: list the tasks it keeps, or open one. A task is a configuration push, a
+divergence decision, or a command run on a label.</p>
+<pre><code>ze show fleet task
+ze show fleet task task-12
+ze show fleet task '|' limit state failed
+ze show fleet task '|' limit id task-12 '|' limit cursor &lt;cursor&gt;
+</code></pre>
+<p>One task answers <code>results</code>, with the <code>state</code>, <code>reason</code> and times of each device that you
+may read, and <code>audit-ids</code>, the entries of <code>show fleet audit</code> that belong to it.
+<code>degraded</code> is true when the hub could not read all of its saved tasks, and <code>not-saved</code>
+marks a task it could not save. See
+<a href="../fleet-config/#fleet-tasks">Fleet Tasks</a>.</p>
+<!-- test: test/managed/fleet-task-show.ci -->
+<h3 id="request-fleet-task">request fleet task</h3>
+<p>On a hub: retry the failed devices of a finished task, or cancel an active one.</p>
+<pre><code>ze cli -c 'request fleet task id task-12 retry'
+ze cli -c 'request fleet task id task-12 cancel'
+</code></pre>
+<p>A retry needs the right to do the same work on each device. It answers the new task's
+<code>id</code>, <code>retry-of</code>, the <code>devices</code> it covers, and <code>left-out</code> with a reason for each device
+it did not take. Do not retry a <code>relayed-command</code> task: the new task sends no command
+and stays <code>pending</code>. Both commands write a fleet audit entry for each device.</p>
+<h3 id="monitor-fleet-command">monitor fleet command</h3>
+<p>On a hub: stream a continuous monitoring command from one connected managed
+device over SSH, the web terminal stream (<code>/cli/stream</code>), REST stream, or gRPC
+stream until stopped by the caller or device disconnect.</p>
+<pre><code>ze cli -c 'monitor fleet command device edge-01 run "monitor event"'
+</code></pre>
+<p>Only streaming-capable monitor commands are accepted under <code>monitor fleet command device &lt;name&gt; run "&lt;cmd&gt;"</code>. Each hub and device authorization check and
+<code>command.relay</code> audit rule matches <code>request fleet command</code>, bounded by four
+concurrent device relay slots (64 across the hub), 4 MiB total streamed output, a
+5-minute maximum stream duration, and 10-second consumer stall cancellation.</p>
+<!-- test: test/managed/fleet-command-relay.ci -->
 <!-- test: internal/component/managed/cmd_fleet_test.go TestFleetStatusHeldFields -->
 <h3 id="show-host">show host</h3>
 <p>Host hardware inventory. Read-only. Walks sysfs/procfs (and issues best-effort
@@ -3004,11 +3138,11 @@ appliance (or fails those checks) it refuses and changes no disk.</p>
 <tbody>
 <tr>
 <td><code>cpu</code></td>
-<td><code>vendor</code>, <code>model-name</code>, <code>family</code>, <code>model</code>, <code>stepping</code>, <code>logical-cpus</code>, <code>physical-cores</code>, <code>threads-per-core</code>, <code>hybrid</code>, <code>scaling-driver</code>, <code>hwp-available</code>, <code>base-freq-mhz</code>, <code>max-freq-mhz</code>, <code>microcode</code>, <code>cores[]</code> with per-core <code>role</code> (<code>performance</code>/<code>efficient</code>/<code>uniform</code>), <code>current-freq-mhz</code>, <code>core-throttle-count</code>, <code>package-throttle-count</code></td>
+<td><code>vendor</code>, <code>model-name</code>, <code>family</code>, <code>model</code>, <code>stepping</code>, <code>logical-cpus</code>, <code>physical-cores</code>, <code>threads-per-core</code>, <code>hybrid</code>, <code>scaling-driver</code>, <code>hwp-available</code>, <code>base-freq-mhz</code>, <code>max-freq-mhz</code>, <code>microcode</code>, <code>numa-nodes[]</code> (multi-node hosts), <code>cores[]</code> with per-core <code>role</code> (<code>performance</code>/<code>efficient</code>/<code>uniform</code>), <code>numa-node</code> (multi-node hosts), <code>smt-siblings[]</code> (when SMT siblings exist), <code>current-freq-mhz</code>, <code>core-throttle-count</code>, <code>package-throttle-count</code></td>
 </tr>
 <tr>
 <td><code>nics</code></td>
-<td>Per physical interface: <code>name</code>, <code>driver</code>, <code>pci-vendor</code>, <code>pci-device</code>, <code>mac</code>, <code>link-speed-mbps</code>, <code>duplex</code>, <code>carrier</code>, <code>rx-queues</code>, <code>tx-queues</code>, <code>ring-rx</code>, <code>ring-tx</code>, <code>firmware-version</code></td>
+<td>Per physical interface: <code>name</code>, <code>driver</code>, <code>pci-vendor</code>, <code>pci-device</code>, <code>numa-node</code> (multi-node hosts), <code>mac</code>, <code>link-speed-mbps</code>, <code>duplex</code>, <code>carrier</code>, <code>rx-queues</code>, <code>tx-queues</code>, <code>ring-rx</code>, <code>ring-tx</code>, <code>firmware-version</code></td>
 </tr>
 <tr>
 <td><code>dmi</code></td>
@@ -3429,8 +3563,7 @@ ze show traffic control '|' limit name &lt;ifname&gt;  # Detail for one interfac
 <p>One word after the command is the interface: <code>ze show traffic control eth0</code>
 runs as <code>ze show traffic control '|' limit name eth0</code>. A name the backend cannot
 read is refused, listing the interfaces traffic control holds. Under
-<code>backend vpp</code>, which works but is not supported in the first release, the
-same refusal answers a name no applied traffic control config covers.</p>
+<code>backend vpp</code>, the same refusal answers a name no applied traffic control config covers.</p>
 <p>Each summary row reports <code>interface</code>, <code>qdisc</code> (the real kernel qdisc kind such as
 <code>htb</code>, <code>tbf</code>, <code>fq_codel</code>, <code>pfifo_fast</code>, or <code>noqueue</code>), <code>handle</code>, <code>rate-bps</code>,
 <code>class-count</code>, and <code>filter-count</code>. When the backend reports queue statistics
@@ -3565,11 +3698,14 @@ with the same <code>prefix</code>, <code>next-hop</code> and <code>interface</co
 address it was asked about.</p>
 <p>Without an instance both commands answer for the default one. In a
 <a href="../network-instances/">network instance</a> they read the table of that instance alone,
-and the pipes work as before. The list includes the unreachable default routes
-that Ze writes there, with metric 4278198272: they end a lookup that no other route
-answers. <code>route lookup</code> refuses an address with no route in the instance, and does
-not answer from the default one. The VPP backend refuses a named instance.
-<code>show neighbor</code> does not answer for one instance.</p>
+and the pipes work as before. On the <code>kernel</code> backend, the list includes the unreachable
+default routes that Ze writes there, with metric 4278198272: they end a lookup that no
+other route answers. <code>route lookup</code> refuses an address with no route in the instance, and
+does not answer from the default one. On the <code>vpp</code> backend, <code>ListKernelRoutes</code>,
+<code>RouteLookup</code>, and <code>AddressIsLocal</code> map <code>default</code> (table 254) to <code>fib vpp table-id</code> (<code>0</code>
+by default) and named instances to their matching VPP FIB table (<code>1000..1999</code>), refusing
+with an operator error when VPP does not hold the requested table. <code>show neighbor</code> does
+not answer for one instance.</p>
 <p>OSPF's computed routes, OSPFv2 and OSPFv3 together, are <strong><code>show rib ospf</code></strong>
 (the short form of <code>show rib | limit protocol ospf</code>), in the same row form as
 bare <code>show rib</code>: one row per equal-cost next hop with <code>protocol</code> <code>ospf</code>, the
@@ -4055,16 +4191,17 @@ ze show system sockets tcp port 179             # Filter by port
 </code></pre>
 <p>Returns JSON array of sockets with protocol, local-addr, local-port,
 remote-addr, remote-port, state, tx-queue, rx-queue. Linux only.</p>
-<h3 id="show-system-kernel-log">show system kernel-log</h3>
-<pre><code>ze show system kernel-log                                   # Last 50 entries
-ze show system kernel-log '|' first 20                      # Last 20 entries
-ze show system kernel-log '|' limit level err               # Errors and above
-ze show system kernel-log '|' limit level err '|' first 10  # Combined
+<h3 id="show-system-kernel-log">show system kernel log</h3>
+<pre><code>ze show system kernel log                                   # Last 50 entries
+ze show system kernel log '|' first 20                      # Last 20 entries
+ze show system kernel log '|' limit level err               # Errors and above
+ze show system kernel log '|' limit level err '|' first 10  # Combined
 </code></pre>
 <p>Reads /dev/kmsg. Returns entries with level, sequence, timestamp-us, message.
 Levels: emerg, alert, crit, err, warning, notice, info, debug, or their
 numbers 0 to 7. <code>| first</code> takes a count from 1 to 10000; any other count is
-refused. Linux only.</p>
+refused. Linux only. The daemon reads the log, so with no daemon answer the
+command refuses, naming the cause and its fix.</p>
 <h3 id="show-system-goroutines">show system goroutines</h3>
 <pre><code>ze show system goroutines '|' summary            # Count by state (the default)
 ze show system goroutines '|' limit mode blocked  # Only waiting goroutines
@@ -4386,10 +4523,12 @@ installed. These three read the kernel back, so a kernel expiry, an external
 flush, or a policy a rekey stranded becomes visible.</p>
 <p><code>show vpn ipsec</code> lists, under <code>virtual-ip</code>, the inner addresses an IKE SA
 leased its peer from a <code>remote-access</code> pool (RFC 7296 Section 2.19), and an
-empty list for a peer bound to no <code>virtual-ip-pool</code>.</p>
+empty list for a peer bound to no <code>virtual-ip-pool</code>. Under <code>child-sa</code>, it also
+reports whether 64-bit Extended Sequence Numbers were negotiated (<code>esn</code>).</p>
 <p><code>sa</code> lists each installed ESP SA with its SPI, addresses, if_id, mode, reqid,
-encryption and integrity algorithm names, replay window, byte and packet
-counters, and the add and use timestamps. It never renders key material.
+encryption and integrity algorithm names, replay window, Extended Sequence
+Numbers (<code>esn</code>), byte and packet counters, and the add and use timestamps. It
+never renders key material.
 <code>policy</code> lists each policy with its selector prefixes and ports, direction,
 priority, upper-layer protocol, if_id, tunnel endpoints, and the peer that
 installed it. A port reads <code>any</code> under a zero mask, a decimal number under mask
@@ -4421,8 +4560,10 @@ peer's SAs and returns the peer name. The bare <code>clear vpn ipsec sa</code> i
 refused and names both forms, so a prefix typed by mistake never
 terminates every SA. Peers configured with <code>connection-type initiate</code> re-establish
 automatically; <code>respond</code>-only peers wait for the remote side.</p>
-<p>Peer name must be 1-255 characters. A missing name after <code>peer</code>
-returns an error. An unknown peer name returns "peer not found".</p>
+<p>When no IKEv2 engine runs, both commands refuse with <code>ipsec engine not running</code>
+and <code>fix: show vpn ipsec | status</code>. Neither returns <code>terminated: 0</code> or
+<code>"peer not found"</code>. While the engine runs, peer names take 1-255 characters. A
+missing name returns an error, and an unknown peer returns "peer not found".</p>
 <h3 id="show-system-profile">show system profile</h3>
 <pre><code>ze show system profile heap                     # Heap profile (base64 pprof)
 ze show system profile cpu duration 10s         # CPU profile (1s-60s)
@@ -5331,9 +5472,10 @@ ze install local --dry-run           # preview what would be done
 sudo ze install systemd              # write and enable ze.service
 sudo ze install systemd --start      # install, enable, and start
 ze install systemd --dry-run         # print the unit file, no writes
-ze install remote --interface eth0 --network 10.0.0.0/24 \
+sudo ./bin/ze-host install remote --interface eth0 --network 10.0.0.0/24 \
   --image /path/to/gokrazy.img \
-  --ssh-username admin --ssh-password secret
+  --ipxe-dir ./ipxe-boot \
+  --ssh-username admin --ssh-password-stdin
 </code></pre>
 <h4 id="ze-install-local">ze install local</h4>
 <table>
@@ -5424,8 +5566,20 @@ For a store in <code>/etc/ze</code>, the following command opens an SSH session.
 <td>Admin username for installed target (required)</td>
 </tr>
 <tr>
-<td><code>--ssh-password</code></td>
-<td>Admin password, bcrypt-hashed before use (required)</td>
+<td><code>--ssh-password-stdin</code></td>
+<td>Read one password from standard input (required). Takes no value. Terminal input is hidden.</td>
+</tr>
+<tr>
+<td><code>--kernel</code>, <code>--initrd</code></td>
+<td>Copy the installer kernel and initrd into the boot directory</td>
+</tr>
+<tr>
+<td><code>--ipxe-dir</code></td>
+<td>Directory containing <code>ipxe.pxe</code> and <code>ipxe.efi</code>. Files already in the TFTP directory take precedence.</td>
+</tr>
+<tr>
+<td><code>--pxe-dir</code></td>
+<td>Root of the <code>boot</code> and <code>tftp</code> directories (default <code>build/pxe</code>)</td>
 </tr>
 <tr>
 <td><code>--address</code></td>
@@ -5437,10 +5591,10 @@ For a store in <code>/etc/ze</code>, the following command opens an SSH session.
 </tr>
 </tbody>
 </table>
-<p>Zero-touch provisioning server. Generates a ze config from CLI flags and
-forks <code>ze -</code> to start DHCP+PXE, TFTP, and HTTP servers for PXE-booting
-target machines with a gokrazy image. The DHCP pool range scales with
-subnet size. Requires root on Linux.</p>
+<p>On the Linux build host, use <code>./bin/ze-host</code> to start DHCP, TFTP and HTTP
+on an isolated network. The example assumes that you already staged the
+kernel and initrd. Supply both <a href="../ze-install/#ipxe-boot-files">iPXE boot files</a>
+and enter the target password at the prompt (1 to 72 bytes).</p>
 <h3 id="ze-uninstall">ze uninstall</h3>
 <p>Remove the systemd service or the local state. To remove the program, use
 <code>ze uninstall version &lt;release&gt;</code> or <code>ze uninstall all</code>.</p>
@@ -6020,6 +6174,11 @@ SSH exec log and the session transcript record the command with
 <code>&lt;redacted&gt;</code> in place of the content. The built-in read-only profile is denied
 the command. The credential keys named above can be restored this way from a
 copy, without stopping ze.</p>
+<p>On a managed device, <code>delete data key</code> and <code>update data key</code> refuse the keys that
+hold how the device follows its hub when the hub sends the command, because the
+change could end the connection between them. These keys are <code>meta/instance/managed</code>,
+<code>meta/instance/name</code> and the keys under <code>meta/managed/hub/</code>. Log in to the device to
+change them.</p>
 <p><code>update data config name &lt;name&gt; content &lt;base64&gt;</code> imports one config while ze
 runs and answers <code>name</code>, <code>version</code> and <code>bytes</code>. <code>name</code> is a file name with no
 directory; a path, <code>.</code> and <code>..</code> are refused. For the daemon's own config, the
@@ -6056,7 +6215,9 @@ address family, Ze names the configuration and reference and refuses before
 staging. Refresh the required input on the source and take a new backup.</p>
 <p>A <code>full</code> restore stages the entire artifact. The daemon returns an acceptance
 receipt with its byte count and digest and applies the recovery after a clean
-shutdown. This form takes neither a config name nor a managed client.</p>
+shutdown. This form takes neither a config name nor a managed client. A managed
+device refuses it when the hub sends it, because the backup also replaces what
+the device knows about its hub.</p>
 <p><code>client &lt;name&gt;</code> restores the config a hub serves to one managed client when
 the selected config requires no saved filter inputs. It becomes a new active
 version of <code>client-&lt;name&gt;.conf</code> under the store guard, and
@@ -6724,7 +6885,7 @@ For filters on the peer list, see <a href="#show-bgp-peer">show bgp peer</a>.</p
 <tr>
 <td><code>show bgp update-delay</code></td>
 <td>read-only</td>
-<td>The startup convergence hold: whether this speaker is withholding its first advertisement, which condition ended a hold that has finished (<code>converged</code>, <code>establish-wait</code>, <code>max-delay</code>), and how many of the expected peers have converged. Read it when a speaker has come up and advertised nothing: it separates a working hold from a wedged daemon</td>
+<td>The startup convergence hold of the default network instance: whether Ze is withholding its first advertisement there, which condition ended a hold that has finished (<code>converged</code>, <code>establish-wait</code>, <code>max-delay</code>, <code>selection-not-reported</code>), and how many of the expected peers have converged. While Ze still selects its routes, it answers <code>holding</code> true with every expected peer converged. <code>max-delay-default</code> is true when Ze holds after a restart although no <code>max-delay</code> is written. <code>show network instance blue bgp update-delay</code> answers the hold of the instance <code>blue</code>. Read it when a speaker has come up and advertised nothing: it separates a working hold from a wedged daemon</td>
 </tr>
 <tr>
 <td><code>request peer &lt;sel&gt; pause</code></td>
@@ -7283,7 +7444,7 @@ unicast; <code>mp &lt;family&gt; add &lt;prefixes&gt;</code>, <code>mp &lt;famil
 <tr>
 <td><code>clear bgp rib out &lt;selector&gt; [family &lt;family&gt;]</code></td>
 <td>write</td>
-<td>Regenerate and re-advertise Adj-RIB-Out (<code>*</code> for all peers; the bare <code>clear bgp rib out</code> is refused). Each family is sent between a BoRR and an EoRR to a peer that negotiated Enhanced Route Refresh (RFC 7313). <code>family</code> limits the replay to one family, typed after its keyword: <code>clear bgp rib out * family ipv4/unicast</code>; a family with no keyword is refused</td>
+<td>Regenerate and re-advertise Adj-RIB-Out (<code>*</code> for all peers; the bare <code>clear bgp rib out</code> is refused, and so is a selector other than <code>*</code> that matches no peer of that network instance). Each family is sent between a BoRR and an EoRR to a peer that negotiated Enhanced Route Refresh (RFC 7313). <code>family</code> limits the replay to one family, typed after its keyword: <code>clear bgp rib out * family ipv4/unicast</code>; a family with no keyword is refused. Before Ze has sent its End-of-RIB for a family, the refresh of that family is postponed: the answer lists the peer and the family under <code>postponed</code> with the reason and what ends the wait, and the routes follow the End-of-RIB. With <code>manual-eor</code> that is when the End-of-RIB is requested. A family with a route that Ze cannot send yet, because a route election has not decided it, is listed there too: its other routes are sent at once, and Ze offers that route again every second until the refresh is complete. A family is also listed there, at any time in a session, while Ze has not recorded every route that it sent before the refresh. When a record is still missing 10 seconds after the BoRR, Ze sends the routes it has and no EoRR, and logs it. It sends the whole refresh again when the record arrives. For a peer whose routes <code>bgp-rib</code> selects, the command only queues the refresh and lists nothing under <code>postponed</code>: the refresh waits in the same way. A route that export policy withdrew from the peer earlier on the session is offered again: it is sent and counted in <code>resent</code> if policy now permits it, and is in neither count if it stays withdrawn. When an export filter with <code>on-error reject</code> gives no answer about a route the peer holds, when such a route is refused or its recorded export input cannot be read, or when a BoRR or an EoRR could not be sent, the command serves every other peer and family and then answers an error that names the peer, the family and the reason, with the filter where one gave no answer. No EoRR leaves for that family, so that peer keeps the routes it was not sent again: repair the cause and run the command again for that peer and family. <code>request bgp reset peer-group soft out</code> gives such a peer the result <code>failed</code>, or <code>postponed</code>, with the same reason</td>
 </tr>
 <tr>
 <td><code>clear bgp rib advertised &lt;selector&gt; [family &lt;family&gt;]</code></td>
@@ -7293,7 +7454,7 @@ unicast; <code>mp &lt;family&gt; add &lt;prefixes&gt;</code>, <code>mp &lt;famil
 <tr>
 <td><code>clear bgp rib out-excluding-owner owner &lt;id&gt; [family &lt;family&gt;]</code></td>
 <td>write</td>
-<td>Replay to live destinations except one nonzero unsigned 64-bit configured owner. Same-address owners remain separate. Ordinary destinations use selected routes; auxiliary destinations reoffer held output under the captured receipt (original export input for full policy, sent view for opted-only stale policy). On an overtaken held-row receipt (transactional <code>ReplayPhaseCancelled</code> or non-transactional <code>UpdateRouteOutput</code> warning), auxiliary replay waits 1 s, re-reads the current SENT row under the same session, and retries inside the open BoRR/EoRR bracket (skipping any row withdrawn meanwhile) until every surviving row settles or the 30 s budget ends. A previously policy-withdrawn auxiliary route has no SENT bytes and is included in the captured family only while its source lease and denial token W remain current; full policy can restore it on that session while an unchanged output cut holds (a cut gap refuses the old proof and requires a fresh current-owner offer), continued denial sends no further withdrawal, and source or destination retirement removes it. Completion waits for the captured session's output; continued churn, an overtaken row at budget expiry, an unknown outcome, or a replaced or unresolved destination withholds End (no EoRR) and returns one operator error naming each failed peer, family, and cause with one precedence-selected fix command. Returns refreshed and refused destination counts on completion.</td>
+<td>Replay to live destinations except one nonzero unsigned 64-bit configured owner. Same-address owners remain separate. Ordinary destinations use selected routes; auxiliary destinations reoffer held output under the captured receipt (original export input for full policy, sent view for opted-only stale policy). When a newer change replaces a route that the peer holds while the command offers it, or a route election has not decided that route yet, auxiliary replay sends every other route first, then waits 1 s, reads the route again under the same session, and offers it again between the same BoRR and EoRR, until each route is sent or withdrawn or the 30 s budget ends. A route that export policy withdrew from the peer earlier on the session is offered too, while its source still offers it: it is sent if policy now permits it. One that stays withdrawn does not fail the refresh, because the peer does not hold it, and Ze logs why it was refused. Completion waits for the captured session's output. A BoRR that did not leave, a route the peer holds that could not be sent again, an answer that was lost, or a session that ended fails that peer: Ze sends it no EoRR, and the command returns one operator error naming each failed peer, family, and cause with one fix command. Returns refreshed and refused destination counts on completion. A neighbor that negotiated none of the families is sent nothing and is in neither count.</td>
 </tr>
 <tr>
 <td><code>request bgp rib source retain-routes owner &lt;id&gt; connection &lt;id&gt; on-down families &lt;afi/safi&gt;...</code></td>
@@ -7306,9 +7467,9 @@ unicast; <code>mp &lt;family&gt; add &lt;prefixes&gt;</code>, <code>mp &lt;famil
 <td>Mark only the original retained received and sent provenance</td>
 </tr>
 <tr>
-<td><code>request bgp rib source purge-stale owner &lt;id&gt; connection &lt;id&gt; [family &lt;afi/safi&gt;]</code></td>
+<td><code>request bgp rib source purge-stale owner &lt;id&gt; connection &lt;id&gt; [family &lt;afi/safi&gt;] [if-held]</code></td>
 <td>internal write</td>
-<td>Purge original stale routes and join their captured output</td>
+<td>Purge original stale routes and join their captured output. A connection the RIB no longer holds is refused, or answered with zero under <code>if-held</code></td>
 </tr>
 <tr>
 <td><code>request bgp rib source release-routes owner &lt;id&gt; connection &lt;id&gt;</code></td>
@@ -7318,12 +7479,17 @@ unicast; <code>mp &lt;family&gt; add &lt;prefixes&gt;</code>, <code>mp &lt;famil
 <tr>
 <td><code>request bgp rib source attach-community owner &lt;id&gt; connection &lt;id&gt; family &lt;afi/safi&gt; community &lt;hex&gt;</code></td>
 <td>internal write</td>
-<td>Decorate the original stale routes; the community is exactly eight hexadecimal digits</td>
+<td>Decorate the original stale routes; the community is exactly eight hexadecimal digits. Only LLGR_STALE (<code>ffff0006</code>) also raises them to stale level 2, least preferred; any other community leaves their stale level as it was</td>
 </tr>
 <tr>
 <td><code>request bgp rib source delete-with-community owner &lt;id&gt; connection &lt;id&gt; family &lt;afi/safi&gt; community &lt;hex&gt;</code></td>
 <td>internal write</td>
 <td>Delete matching original stale routes and join their captured output</td>
+</tr>
+<tr>
+<td><code>request bgp rib source readvertise owner &lt;id&gt; connection &lt;id&gt; family &lt;afi/safi&gt;</code></td>
+<td>internal write</td>
+<td>Send the marked routes of one original connection again, once, to each neighbor whose routes <code>bgp-rib</code> does not choose, when their long-lived period starts</td>
 </tr>
 <tr>
 <td><code>request bgp rib inject &lt;peer&gt; &lt;family&gt; &lt;prefix&gt; [attrs...]</code></td>
@@ -7438,6 +7604,33 @@ outside the system RIB and do not appear in <code>show fib dummy</code>.</p>
 </table>
 <p>Each command is answered by its own plugin and takes no argument. To see every
 kernel route, whoever installed it, use <code>show route</code>.</p>
+<h3 id="vpp-commands">VPP Commands</h3>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Access</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>show vpp</code></td>
+<td>read-only</td>
+<td>How Ze runs VPP (<code>enabled</code>, <code>start-method</code>, <code>connected</code>, <code>api-socket</code>), and the state of its statistics under <code>telemetry</code>. <code>show vpp | telemetry</code> shows the second part only</td>
+</tr>
+<tr>
+<td><code>show vpp runtime</code></td>
+<td>read-only</td>
+<td>Statistics of each VPP graph node, as text in <code>output</code></td>
+</tr>
+<tr>
+<td><code>show vpp trace start [node &lt;node&gt;] [packets &lt;n&gt;]</code>, <code>show vpp trace show</code>, <code>show vpp trace clear</code></td>
+<td>read-only</td>
+<td>Trace the next packets that enter at a node, show them, and discard them (<a href="../vpp/#observing-what-vpp-is-doing">VPP guide</a>)</td>
+</tr>
+</tbody>
+</table>
 <h3 id="watchdog-commands">Watchdog Commands</h3>
 <p>A watchdog is a named group of routes that you announce and withdraw together.
 To add routes to a group, put <code>watchdog { name &lt;name&gt;; }</code> in an <code>update</code> block at
@@ -7805,7 +7998,7 @@ ze show routing rule '|' limit table tproxy  # rules targeting routing table tpr
 <tr>
 <td><code>show network instance</code></td>
 <td>read-only</td>
-<td>List the network instances (<code>name</code>, <code>table-id</code>, <code>state</code>, <code>interfaces</code>)</td>
+<td>List the network instances (<code>name</code>, <code>table-id</code>, <code>state</code>, <code>interfaces</code>, and optional <code>route-distinguisher</code>, <code>route-target-import</code>, <code>route-target-export</code>, <code>route-target-allow-ce</code> when configured)</td>
 </tr>
 <tr>
 <td><code>show network instance | limit name &lt;name&gt;</code></td>
@@ -7830,7 +8023,10 @@ of <code>default</code> are the configured interfaces that no instance lists, wi
 under its device name (<code>eth0.100</code>) and both ends of a veth pair. The loopback is not
 listed. Those of a named instance are the ones the kernel has in it, so an interface
 that did not join is absent. <code>state</code> is <code>active</code>, or <code>failed</code> when the Linux device of
-the instance is missing or has another table. The command needs no <code>network</code> block in
+the instance is missing or has another table. When a named instance configures a
+<code>route-distinguisher</code> or <code>route-target</code> (<code>import</code>, <code>export</code>, <code>allow-ce</code>), those
+canonical fields appear on that instance's row; <code>default</code> and non-VPN instances omit
+them. The command needs no <code>network</code> block in
 the config, and refuses a filter value that no instance holds.</p>
 <pre><code>ze show network instance                     # every instance
 ze show network instance default             # default selector (same as | limit name default)
@@ -8098,6 +8294,21 @@ The existing bare and <code>all</code> observer summary forms remain available.<
 <td><code>show pppoe interfaces</code></td>
 <td>run</td>
 <td>Configured PPPoE access interfaces</td>
+</tr>
+<tr>
+<td><code>clear pppoe session id &lt;sid&gt; [interface &lt;name&gt;] [cause &lt;code&gt;] [reason &lt;text&gt;]</code></td>
+<td>run</td>
+<td>Disconnect one live PPPoE session by local session ID; shared SIDs require <code>interface</code></td>
+</tr>
+<tr>
+<td><code>clear pppoe session user &lt;name&gt; [cause &lt;code&gt;] [reason &lt;text&gt;]</code></td>
+<td>run</td>
+<td>Disconnect the single live PPPoE session matching <code>&lt;name&gt;</code></td>
+</tr>
+<tr>
+<td><code>clear pppoe session address &lt;ip&gt; [cause &lt;code&gt;] [reason &lt;text&gt;]</code></td>
+<td>run</td>
+<td>Disconnect the single live PPPoE session holding assigned IP <code>&lt;ip&gt;</code></td>
 </tr>
 </tbody>
 </table>
@@ -8425,14 +8636,14 @@ active after enabling debug or applying a profile.</p>
 <td>Connection, configuration, fetch, and acknowledgement history of one managed device on a hub</td>
 </tr>
 <tr>
-<td><code>show fleet device inventory | limit name &lt;name&gt;</code></td>
+<td><code>show fleet device inventory</code></td>
 <td>read-only</td>
-<td>Latest reported hardware and software inventory of one managed device on a hub, or explicit <code>not-reported</code></td>
+<td>Latest reported hardware and software inventory of every managed device on a hub that you may read, one row for each device, with explicit <code>not-reported</code> and <code>removed</code> marks (<code>| limit name &lt;name&gt;</code> answers the same list with the row of one device)</td>
 </tr>
 <tr>
-<td><code>show fleet device health | limit name &lt;name&gt;</code></td>
+<td><code>show fleet device health</code></td>
 <td>read-only</td>
-<td>Latest reported per-component health of one managed device on a hub, or explicit <code>not-reported</code></td>
+<td>Latest reported per-component health of every managed device on a hub that you may read, one row for each device, with explicit <code>not-reported</code> and <code>removed</code> marks (<code>| limit name &lt;name&gt;</code> answers the same list with the row of one device)</td>
 </tr>
 <tr>
 <td><code>show fleet health</code></td>
@@ -8447,7 +8658,7 @@ active after enabling debug or applying a profile.</p>
 <tr>
 <td><code>show fleet sample series</code></td>
 <td>read-only</td>
-<td>Dual-resolution metric history series across authorized managed devices over a half-open UTC range (<code>| limit device</code>, <code>| limit label</code>, <code>| limit figure</code>, <code>| limit from</code>, <code>| limit until</code>, <code>| reduce</code>, <code>| points</code>)</td>
+<td>Dual-resolution metric history series across authorized managed devices over a half-open UTC range (<code>| limit declared</code>, <code>| limit device</code>, <code>| limit label</code>, <code>| limit label-absent</code>, <code>| limit version</code>, <code>| limit figure</code>, <code>| limit from</code>, <code>| limit until</code>, <code>| reduce</code>, <code>| points</code>), with <code>whole-period</code> and <code>part-period</code> contributor counts on reduced set rows</td>
 </tr>
 <tr>
 <td><code>show fleet sample storage</code></td>
@@ -8467,7 +8678,22 @@ active after enabling debug or applying a profile.</p>
 <tr>
 <td><code>show fleet audit</code></td>
 <td>read-only</td>
-<td>Centralized hub fleet audit log entries visible to the caller, newest first, recording connect/disconnect, config delivery, hold, divergence resolution, and offline mode-change receipts (<code>| limit device</code>, <code>| limit type</code>, <code>| limit since</code>, <code>| limit until</code>)</td>
+<td>Centralized hub fleet audit log entries visible to the caller, newest first, recording connect/disconnect, config delivery, hold, divergence resolution, and offline mode-change receipts (<code>| limit device</code>, <code>| limit type</code>, <code>| limit actor</code>, <code>| limit outcome</code>, <code>| limit since</code>, <code>| limit until</code>, <code>| limit task</code>), at most 1,000 entries a page (<code>| limit cursor</code>, <code>| first</code>), with <code>| count</code> over every match</td>
+</tr>
+<tr>
+<td><code>show fleet task [&lt;id&gt;]</code></td>
+<td>read-only</td>
+<td>The tasks a hub keeps, newest first, or one task with its result for each device that you may read, 128 a page (<code>| limit id</code>, <code>| limit state</code>, <code>| limit kind</code>, <code>| limit device</code>, <code>| limit actor</code>, <code>| limit cursor</code>)</td>
+</tr>
+<tr>
+<td><code>request fleet task id &lt;id&gt; retry</code></td>
+<td>write</td>
+<td>Open a new task for the devices that failed, or whose result is not known, in a finished task</td>
+</tr>
+<tr>
+<td><code>request fleet task id &lt;id&gt; cancel</code></td>
+<td>write</td>
+<td>End the outstanding work of a task that can be stopped. A configuration push and a divergence decision cannot</td>
 </tr>
 <tr>
 <td><code>show event list</code></td>
@@ -8668,7 +8894,7 @@ active after enabling debug or applying a profile.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:15 UTC</span>
                 </div>
             </div>
         </footer>

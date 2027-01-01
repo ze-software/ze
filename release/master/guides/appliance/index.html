@@ -90,6 +90,7 @@
 <ol>
 <li><a href="#from-a-json-config-recommended">From a JSON config (recommended)</a>
 <ol>
+<li><a href="#an-image-without-vpp">An image without VPP</a></li>
 <li><a href="#reserving-hugepages-for-vpp">Reserving hugepages for VPP</a></li>
 </ol></li>
 <li><a href="#manual-steps">Manual steps</a></li>
@@ -146,12 +147,17 @@ but selecting another <code>image.arch</code> does not make a foreign kernel bui
 <td>BGP daemon with DHCP client and all internal plugins</td>
 </tr>
 <tr>
+<td>VPP bundle</td>
+<td>Ze's pinned self-contained VPP runtime under <code>/usr/lib/ze/vpp</code> (selected via <code>ZE_FOLDER=/usr/lib/ze</code>), unless the appliance <a href="#an-image-without-vpp">opts out</a></td>
+</tr>
+<tr>
 <td>ze-serial-shell</td>
 <td>Authenticated emergency shell on serial console (login required)</td>
 </tr>
 </tbody>
 </table>
-<p>The image also includes gokrazy's optional <code>cmd/heartbeat</code> telemetry client. When passed <code>-gus_server &lt;address&gt;</code>, <code>cmd/heartbeat</code> posts machine metadata to that server every minute; Ze passes no <code>-gus_server</code> flag in <code>deploy/appliance/ze/config.json</code>, so <code>cmd/heartbeat</code> exits immediately at boot (status 125) without contacting any server or feeding a watchdog. <code>TestApplianceHeartbeatHasNoServer</code> guards against adding <code>-gus_server</code> to the appliance configuration.</p>
+<p>When building an image, <code>./bin/ze-host appliance build</code> places Ze's pinned VPP bundle at <code>/usr/lib/ze/vpp</code> in the read-only root filesystem and sets <code>ZE_FOLDER=/usr/lib/ze</code> so Ze starts VPP directly with no external package. Before writing anything, the builder verifies that the cached bundle exists for the target architecture (refusing a cold cache with <code>./le build vpp bundle arch &lt;arch&gt;</code>) and refuses any packed root filesystem that exceeds its GPT partition capacity, naming both measured byte counts.</p>
+<p>The image also includes gokrazy's optional <code>cmd/heartbeat</code> telemetry client. When passed <code>-gus_server &lt;address&gt;</code>, <code>cmd/heartbeat</code> posts machine metadata to that server every minute; Ze passes no <code>-gus_server</code> flag in <code>deploy/appliance/ze/config.json</code>, so <code>cmd/heartbeat</code> exits immediately at boot (status 125) without contacting any server or feeding a watchdog. <code>TestApplianceHeartbeatHasNoServer</code> guards against adding <code>-gus_server</code> to the appliance configuration. <!-- doc-links: ignore (cmd/heartbeat is gokrazy's upstream telemetry package, not a Ze path) --></p>
 <p>Ze owns network configuration in the appliance. The gokrazy default DHCP and
 NTP packages are excluded from the image; the shipped Ze seed template enables
 interface DHCP auto-discovery with <code>set interface dhcp-auto true</code> and leaves Ze
@@ -339,7 +345,7 @@ name and a <code>device</code> field with the device that asked for it.</p>
 <tbody>
 <tr>
 <td><code>a kernel driver module did not load, so the device that needs it has no driver</code></td>
-<td><code>read the module's own reason in the kernel log: show system kernel-log | limit level warning</code></td>
+<td><code>read the module's own reason in the kernel log: show system kernel log | limit level warning</code></td>
 </tr>
 <tr>
 <td><code>a kernel driver module was not loaded because a module it needs did not load</code></td>
@@ -361,7 +367,7 @@ name and a <code>device</code> field with the device that asked for it.</p>
 </table>
 <p>For the first two, run this on the appliance. The kernel prints why it refused
 the module:</p>
-<pre><code>show system kernel-log | limit level warning
+<pre><code>show system kernel log | limit level warning
 </code></pre>
 <p>For the others, rebuild the image on the build machine and push it:</p>
 <pre><code class="language-bash">./bin/ze-host appliance build &lt;name&gt;
@@ -613,16 +619,6 @@ run as the store owner after the daemon stops.</p>
 <td>Configuration folder containing the live <code>database/</code> tree</td>
 </tr>
 <tr>
-<td><code>ze.bgp.api.socketpath</code></td>
-<td><span class="ev-src"><span class="ev-ref"><code>/tmp/ze.socket</code></span></span></td>
-<td>API socket location</td>
-</tr>
-<tr>
-<td><code>ze.bgp.daemon.drop</code></td>
-<td><code>false</code></td>
-<td>No privilege dropping (no <code>zeuser</code> on gokrazy)</td>
-</tr>
-<tr>
 <td><code>ze.log</code></td>
 <td><code>info</code></td>
 <td>Log level</td>
@@ -644,6 +640,8 @@ run as the store owner after the daemon stops.</p>
 </tr>
 </tbody>
 </table>
+<p>The file also sets <code>ze.bgp.api.socketpath</code> and <code>ze.bgp.daemon.drop</code>. Ze reads neither
+one, so they have no effect.</p>
 <h3 id="kernel-crash-capture">Kernel crash capture</h3>
 <p>An appliance that suffers a kernel panic reboots and tells you nothing. Root is
 read-only SquashFS, the logs were in memory, and the kernel that faulted is gone.
@@ -706,6 +704,13 @@ the device's disk identities and persistent configuration. <code>--testboot</cod
 gokrazy for a temporary boot of the new root, with the previous root selected
 for a subsequent reboot. It does not verify routing health. Use <code>--no-reboot</code>
 to schedule the restart separately.</p>
+<p>After <code>--no-reboot</code>, the device refuses another push until it reboots, because
+the next boot already starts the root slot that push would write. A push whose
+switch or testboot step failed has the same effect. You cannot replace a pushed
+image before the device has booted it. Reboot the device, wait until it answers,
+then push again:</p>
+<pre><code class="language-bash">ssh -p &lt;ssh-port&gt; &lt;username&gt;@&lt;device-address&gt; "request reboot"
+</code></pre>
 <p>The two root slots protect the previous root filesystem. The boot filesystem
 is shared, so keep installer media and a configuration/secret backup for an
 interrupted boot write. A partition-layout change requires reinstalling the
@@ -725,8 +730,11 @@ Check the version and retained configuration again after recovery.</p>
 <p>To keep the tested image, sign it again and push it without <code>--testboot</code>. The
 second push needs a new signature because the device refuses a statement that is
 not newer than the last one it accepted, and the test push used the first one.
-Reboot the device first, so that the push replaces the tested slot and leaves
-the previous root in the other one. Wait until it answers before you push:</p>
+Reboot the device first: during the test boot it runs from the slot that the
+push would write, so it refuses every update until it reboots. The push then
+replaces the tested slot and leaves the previous root in the other one. An image
+from before this check does not refuse, and a push during its test boot
+overwrites the system that runs. Wait until the device answers before you push:</p>
 <pre><code class="language-bash">ssh -p &lt;ssh-port&gt; &lt;username&gt;@&lt;device-address&gt; "request reboot"
 ./bin/ze-host appliance sign image &lt;name&gt; ~/.config/ze/appliances/&lt;name&gt;/ze-YYYYMMDD-HHMMSS.img
 ./bin/ze-host appliance push --image ze-YYYYMMDD-HHMMSS.img &lt;name&gt;
@@ -802,7 +810,7 @@ parameters in <code>/proc/cmdline</code> are replaced with <code>&lt;redacted&gt
 <p>During normal operation on gokrazy, <code>/boot</code> (partition 1) stays unmounted.
 <code>show system kernel</code> stays read-only and never opens raw block devices, so
 <code>installed-boot-image</code> reports <code>unavailable</code> when <code>/boot</code> is unmounted,
-including after <code>ze appliance push --no-reboot</code> before a reboot.</p>
+including after <code>./bin/ze-host appliance push --no-reboot</code> before a reboot.</p>
 <p><code>ze doctor</code> runs the <code>host-kernel-audit</code> pre-config check on appliances. It
 warns with <code>doctor-host-kernel-manifest-malformed</code> (fix:
 <code>show system kernel | provenance</code>) when <code>/etc/ze/kernel-manifest.json</code> is
@@ -884,6 +892,23 @@ plain OpenSSH public-key lines, before initializing the named appliance. These k
 log in as <code>credentials.username</code>; password recovery remains available. Supply
 unrestricted recovery public keys: assembly refuses SSH certificates and
 <code>authorized_keys</code> options such as <code>from=</code> or <code>command=</code> because Ze cannot enforce them.</p>
+<h4 id="an-image-without-vpp">An image without VPP</h4>
+<p>Every image carries Ze's VPP by default, so the build needs the VPP bundle in
+the cache of the build host, and <code>./le build vpp bundle</code> needs Docker to make
+it. To build an image without VPP, set <code>vpp</code> to <code>false</code> under <code>image</code> in the
+appliance's build file, <code>appliance.json</code>:</p>
+<pre><code class="language-json">"image": {
+    "arch": "amd64",
+    "size-bytes": 2147483648,
+    "vpp": false
+}
+</code></pre>
+<p>The build then needs neither the bundle nor Docker for VPP. It says that the
+image has no VPP, and names the setting and the file.</p>
+<p>The build does not check the device configuration, so it does not refuse one
+that enables VPP. On the device, Ze then leaves VPP stopped, and <code>ze doctor</code>
+reports <code>doctor-vpp-bundle-missing</code>. To get VPP on that device, remove the
+setting, build the image again and push it.</p>
 <h4 id="reserving-hugepages-for-vpp">Reserving hugepages for VPP</h4>
 <p>When the appliance runs VPP, reserve hugepages at boot by adding <code>image.hugepages</code>
 to the config. <code>./bin/ze-host appliance build</code> bakes <code>default_hugepagesz</code>/<code>hugepagesz</code>/<code>hugepages</code>
@@ -901,9 +926,25 @@ case-insensitive, 1024-based):</p>
 </code></pre>
 <p><code>hugepages.size</code> is the total reservation and <code>page-size</code> is <code>2mb</code> or <code>1gb</code>; the
 page count is <code>size / page-size</code> (so <code>size</code> must be a whole multiple of
-<code>page-size</code>). The reservation is bounded to 512 GiB and, when <code>memory</code> is set, to
-50% of it. 1gb pages need CPU <code>pdpe1gb</code> support and <code>CONFIG_HUGETLBFS</code> in the
-kernel profile (both surfaced by <code>./bin/ze-host doctor</code>).</p>
+<code>page-size</code>). On multi-socket systems, replace <code>size</code> with <code>nodes</code> to reserve
+per-NUMA-node hugepage pools (<code>size</code> and <code>nodes</code> are mutually exclusive):</p>
+<pre><code class="language-json">"image": {
+    "arch": "amd64",
+    "size-bytes": 2147483648,
+    "memory": "8gb",
+    "hugepages": {
+        "page-size": "2mb",
+        "nodes": { "0": "1gb", "1": "1gb" }
+    }
+}
+</code></pre>
+<p>Each <code>nodes</code> key is a non-negative base-10 NUMA node ID and each value is a
+positive whole multiple of <code>page-size</code>. The builder emits
+<code>default_hugepagesz=&lt;sz&gt;</code>, <code>hugepagesz=&lt;sz&gt;</code>, sorted <code>hugepages=&lt;node&gt;:&lt;count&gt;,...</code>,
+and <code>numa_balancing=disable</code> onto the kernel command line. In both modes the
+total reservation is bounded to 512 GiB and, when <code>memory</code> is set, to 50% of it.
+1gb pages need CPU <code>pdpe1gb</code> support and <code>CONFIG_HUGETLBFS</code> in the kernel profile
+(both surfaced by <code>./bin/ze-host doctor</code>).</p>
 <p>Build the full ISO through the structured appliance actions:</p>
 <pre><code class="language-bash">./bin/ze-host appliance init --config prod.json prod
 ./bin/ze-host appliance kernel prod
@@ -928,15 +969,23 @@ artifact:</p>
 ./bin/ze-host appliance iso prod
 
 # Provision the resulting image over the network when needed.
+# Supply the two iPXE boot files in ./ipxe-boot.
 # A target disk that holds other data is refused; --reformat accept erases it.
 ZE_IMAGE='/absolute/path/from-image-ready/ze-YYYYMMDD-HHMMSS.img'
 sudo ./bin/ze-host install remote \
   --interface eth0 \
   --network 10.0.0.0/24 \
   --image "$ZE_IMAGE" \
+  --kernel build/kernel/Image \
+  --initrd build/initrd/initrd.img.gz \
+  --ipxe-dir ./ipxe-boot \
   --ssh-username admin \
-  --ssh-password 'choose-a-strong-one'
+  --ssh-password-stdin
 </code></pre>
+<p>Prepare the <a href="../ze-install/#ipxe-boot-files">iPXE boot files</a> before you start
+the provisioning server. Enter the <a href="../ze-install/#ssh-credentials">bootstrap password</a>
+at the prompt. For automation, supply one line on standard input.
+An image with its own seed database keeps its credentials.</p>
 <p>The <code>kernel</code> and <code>initrd</code> commands first check the XDG cache. If
 <code>ze.appliance.kernel.url</code> or <code>ze.appliance.initrd.url</code> is set, the matching
 command then tries that configured prebuilt-artifact URL; otherwise it builds
@@ -1341,21 +1390,38 @@ is absent. An unresolved pointer fails rather than selecting the legacy entry.
 If the legacy entry is missing, startup creates one from the seed template and
 interface discovery, or from discovery alone. The stored instance name selects the
 configuration name, with <code>ze.conf</code> as the default.</p>
-<p>The separate boot inbox <code>/perm/ze/config-pushed.conf</code> validates its contents and
-writes the legacy active entry. Invalid contents cause deletion of that inbox
-file. The startup hash records this legacy entry in <code>meta/config/active-hash</code>
-inside the live store. It does not establish the current canonical version.
-Use authenticated <code>show config running</code> to inspect the running configuration.</p>
+<p><strong>Boot inbox:</strong> copy a configuration to <code>/perm/ze/config-pushed.conf</code> and restart
+Ze. Ze gives the file one try. It starts with the file, and the stored
+configuration does not change until Ze serves. Then the file is the active
+configuration and is removed from the inbox, and the previous configuration is in
+the history. A commit made afterwards stays. To go back, use <code>ze config rollback</code>:
+Ze does not undo a pushed configuration by itself.</p>
+<p>Ze judges the file as it judges a commit, and refuses all of it for one fault. A
+BGP peer with no remote AS, two services on one port, or a listener that takes a
+password off loopback without TLS is such a fault. So is a container on a Ze that
+is not root, or a feature that the kernel lacks. Before you copy the file, run
+<code>ze config validate &lt;file&gt;</code>, which finds the faults that do not depend on the
+appliance. One case is different: when an MCP, REST or gRPC listener has no
+credential in the file, Ze uses the file, leaves that listener down and reports it.</p>
+<p>When the start does not get that far, Ze runs the configuration it already had
+and keeps your file, unchanged, as <code>/perm/ze/config-pushed.conf.refused</code>. A bad
+file therefore costs one start. So does a valid file whose first start is cut by a
+power failure. The console and the log give the reason, and
+<code>ze show doctor</code> reports the file until Ze restarts. Correct the file, then use
+it again:</p>
+<pre><code class="language-bash">ze config validate /perm/ze/config-pushed.conf.refused
+mv /perm/ze/config-pushed.conf.refused /perm/ze/config-pushed.conf
+ze signal restart
+</code></pre>
+<p>If <code>/perm/ze/config-pushed.conf.taken</code> stays there, Ze could not remove or rename the
+file, and takes no new file from the inbox. <code>ze show doctor</code> reports
+<code>doctor-config-push-not-cleared</code>. Correct the cause that the log gives, then remove
+that file.</p>
+<p>A managed appliance does not read the inbox. To change a running appliance, use
+<code>config-push</code>.</p>
 <p><strong>Last-known-good hash:</strong> at build time, <code>./bin/ze-host appliance build</code> writes the SHA-256
 of the assembled seed config to <code>meta/config/last-known-good</code> in the seed blob.
 First boot imports this build-time integrity baseline into the live tree.</p>
-<p><strong>Boot-time pushed-file monitor:</strong> When a pushed config file is consumed at
-boot, the monitor watches BGP peer close events for 30 seconds. A close event
-writes the previous config back into the legacy active entry, falling back to
-the seed if necessary. This store write neither promotes the active pointer nor
-reloads the running daemon. Completing the window records that entry's hash in
-<code>meta/config/last-known-good-pushed</code>. Live <code>config-push</code> has no automatic
-health-window rollback.</p>
 <h3 id="batch-init">Batch init</h3>
 <p>Initialize multiple appliances from a JSON manifest:</p>
 <pre><code>./bin/ze-host appliance init --batch manifest.json
@@ -1448,7 +1514,7 @@ mode with its own <code>init</code>.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:15 UTC</span>
                 </div>
             </div>
         </footer>

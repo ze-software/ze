@@ -23,7 +23,7 @@ what Ze owes
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
 | Declared gap or no test | 24 | of 35 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Audit verdicts | 12 | of 35 mandatory requirements reviewed | 1 weak, wrong or unimplemented, 1 no longer current. Each is named below under its own requirement id |
+| Audit verdicts | 12 | of 35 mandatory requirements reviewed | 1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -254,7 +254,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC8277BuilderLabelLayout`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8277_label_layout_test.go#L28) | unit/verify | revert, verified |
+| positive | [`TestRFC8277BuilderLabelLayout`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8277_label_layout_test.go#L28) | unit/verify | mutant, verified |
 | positive | [`TestLabeledSingleLabelSection22Encoding`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/labeled/rfc8277_test.go#L33) | unit/verify | not verified |
 
 ### [`RFC8277-2.1-1`](#rfc8277-2.1-1)
@@ -385,8 +385,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8277RelayedStackSBitRewritten`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/labeled/rfc8277_sbit_relay_test.go#L30) | unit/verify | revert, verified |
-| positive | [`TestRFC8277BuilderLabelLayout`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8277_label_layout_test.go#L29) | unit/verify | revert, verified |
+| negative | [`TestRFC8277RelayedStackSBitRewritten`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/labeled/rfc8277_sbit_relay_test.go#L30) | unit/verify | mutant, verified |
+| positive | [`TestRFC8277BuilderLabelLayout`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8277_label_layout_test.go#L29) | unit/verify | mutant, verified |
 | positive | [`TestLabeledSingleLabelSection22Encoding`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/labeled/rfc8277_test.go#L34) | unit/verify | not verified |
 
 ### [`RFC8277-2.2-2`](#rfc8277-2.2-2)
@@ -405,13 +405,13 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8277RsrvClearedOnRelay`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8277_label_rsrv_test.go#L67) | unit/verify | revert, verified |
-| negative | [`TestRFC8277RsrvClearedOnTheReceivePath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8277_label_rsrv_test.go#L112) | unit/verify | revert, verified |
-| negative | [`TestRFC8277RsrvIgnoredOnReceiveLabelStack`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/nlrisplit/rfc8277_rsrv_stack_test.go#L28) | unit/verify | revert, verified |
+| negative | [`TestRFC8277RsrvClearedOnRelay`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8277_label_rsrv_test.go#L67) | unit/verify | mutant, verified |
+| negative | [`TestRFC8277RsrvClearedOnTheReceivePath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8277_label_rsrv_test.go#L112) | unit/verify | mutant, verified |
+| negative | [`TestRFC8277RsrvIgnoredOnReceiveLabelStack`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/nlrisplit/rfc8277_rsrv_stack_test.go#L28) | unit/verify | mutant, verified |
 | negative | [`TestLabeledRsrvIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/nlrisplit/rfc8277_test.go#L24) | unit/verify | not verified |
-| positive | [`TestRFC8277BuilderLabelLayout`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8277_label_layout_test.go#L32) | unit/verify | revert, verified |
-| positive | [`TestRFC8277ZeroRsrvRelayedZeroCopy`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8277_label_rsrv_test.go#L130) | unit/verify | revert, verified |
-| positive | [`TestRFC8277RsrvIgnoredOnReceiveLabelStack`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/nlrisplit/rfc8277_rsrv_stack_test.go#L27) | unit/verify | revert, verified |
+| positive | [`TestRFC8277BuilderLabelLayout`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8277_label_layout_test.go#L32) | unit/verify | mutant, verified |
+| positive | [`TestRFC8277ZeroRsrvRelayedZeroCopy`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8277_label_rsrv_test.go#L130) | unit/verify | mutant, verified |
+| positive | [`TestRFC8277RsrvIgnoredOnReceiveLabelStack`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/nlrisplit/rfc8277_rsrv_stack_test.go#L27) | unit/verify | mutant, verified |
 | positive | [`TestLabeledRsrvIgnoredOnReceive`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/nlrisplit/rfc8277_test.go#L23) | unit/verify | not verified |
 
 ### [`RFC8277-2.3-1`](#rfc8277-2.3-1)
@@ -422,8 +422,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8277RelayedStackSBitRewritten`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/labeled/rfc8277_sbit_relay_test.go#L31) | unit/verify | revert, verified |
-| positive | [`TestRFC8277BuilderLabelLayout`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8277_label_layout_test.go#L30) | unit/verify | revert, verified |
+| negative | [`TestRFC8277RelayedStackSBitRewritten`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/labeled/rfc8277_sbit_relay_test.go#L31) | unit/verify | mutant, verified |
+| positive | [`TestRFC8277BuilderLabelLayout`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8277_label_layout_test.go#L30) | unit/verify | mutant, verified |
 | positive | [`TestLabeledLabelStackSBitPlacement`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/labeled/rfc8277_test.go#L77) | unit/verify | not verified |
 
 ### [`RFC8277-2.3-2`](#rfc8277-2.3-2)
@@ -434,8 +434,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8277RelayedStackSBitRewritten`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/labeled/rfc8277_sbit_relay_test.go#L32) | unit/verify | revert, verified |
-| positive | [`TestRFC8277BuilderLabelLayout`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8277_label_layout_test.go#L31) | unit/verify | revert, verified |
+| negative | [`TestRFC8277RelayedStackSBitRewritten`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/labeled/rfc8277_sbit_relay_test.go#L32) | unit/verify | mutant, verified |
+| positive | [`TestRFC8277BuilderLabelLayout`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8277_label_layout_test.go#L31) | unit/verify | mutant, verified |
 | positive | [`TestLabeledLabelStackSBitPlacement`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/labeled/rfc8277_test.go#L78) | unit/verify | not verified |
 
 ### [`RFC8277-2.4-1`](#rfc8277-2.4-1)
@@ -446,35 +446,35 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestVPNWithdrawalJSONConsumersIgnoreCompatibility`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/format/rfc8277_vpn_consumer_test.go#L34) | unit/verify | revert, verified |
-| negative | [`TestLabeledWithdrawalEventIgnoresOtherCompatibilityValues`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/format/rfc8277_withdraw_event_test.go#L96) | unit/verify | revert, verified |
-| negative | [`TestRFC8277LabeledWithdrawAddPathIgnoresCompatibility`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go#L103) | unit/verify | revert, verified |
-| negative | [`TestRFC8277LabeledWithdrawIgnoresCompatibility`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go#L55) | unit/verify | revert, verified |
-| negative | [`TestVPNWithdrawIgnoresCompatibilityValue`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go#L121) | unit/verify | revert, verified |
-| negative | [`TestVPNWithdrawPromotesTheOtherPE`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_vpn_withdraw_best_test.go#L26) | unit/verify | revert, verified |
+| negative | [`TestVPNWithdrawalJSONConsumersIgnoreCompatibility`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/format/rfc8277_vpn_consumer_test.go#L34) | unit/verify | mutant, verified |
+| negative | [`TestLabeledWithdrawalEventIgnoresOtherCompatibilityValues`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/format/rfc8277_withdraw_event_test.go#L96) | unit/verify | mutant, verified |
+| negative | [`TestRFC8277LabeledWithdrawAddPathIgnoresCompatibility`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go#L103) | unit/verify | mutant, verified |
+| negative | [`TestRFC8277LabeledWithdrawIgnoresCompatibility`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go#L55) | unit/verify | mutant, verified |
+| negative | [`TestVPNWithdrawIgnoresCompatibilityValue`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go#L121) | unit/verify | mutant, verified |
+| negative | [`TestVPNWithdrawPromotesTheOtherPE`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_vpn_withdraw_best_test.go#L26) | unit/verify | mutant, verified |
 | negative | [`TestVPNWithdrawalLeavesExactReflectorInventory`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rr/rfc8277_vpn_withdrawal_test.go#L39) | unit/verify | mutant, verified |
 | negative | [`TestLabeledWithdrawalLeavesTheWithdrawalMap`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rr/rfc8277_withdrawal_test.go#L63) | unit/verify | mutant, verified |
-| negative | [`TestVPNWithdrawalLeavesExactRouteServerInventory`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go#L31) | unit/verify | revert, verified |
-| negative | [`TestLabeledWithdrawalLeavesTheRouteServerSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/rfc8277_withdrawal_test.go#L77) | unit/verify | revert, verified |
-| negative | [`TestLabeledWithdrawalCodecConsumersIgnoreCompatibility`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc8277_labeled_consumer_test.go#L28) | unit/verify | revert, verified |
-| negative | [`TestVPNWithdrawalCodecConsumersIgnoreCompatibility`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc8277_vpn_consumer_test.go#L27) | unit/verify | revert, verified |
-| negative | [`TestRPCDecodeNLRIRealSDKConsumers`](https://github.com/ze-software/ze/blob/main/internal/component/plugin/ipc/rfc8277_rpc_decode_nlri_context_test.go#L27) | unit/verify | revert, verified |
-| positive | [`TestVPNWithdrawalJSONConsumersIgnoreCompatibility`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/format/rfc8277_vpn_consumer_test.go#L33) | unit/verify | revert, verified |
-| positive | [`TestLabeledWithdrawalEventNamesThePrefix`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/format/rfc8277_withdraw_event_test.go#L71) | unit/verify | revert, verified |
-| positive | [`TestLabeledWithdrawalEventNeverReachesTheLabelDecoder`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/format/rfc8277_withdraw_event_test.go#L151) | unit/verify | revert, verified |
-| positive | [`TestRFC8277LabeledWithdrawAddPathIgnoresCompatibility`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go#L102) | unit/verify | revert, verified |
-| positive | [`TestRFC8277LabeledWithdrawIgnoresCompatibility`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go#L54) | unit/verify | revert, verified |
-| positive | [`TestVPNWithdrawIgnoresCompatibilityValue`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go#L120) | unit/verify | revert, verified |
-| positive | [`TestVPNWithdrawPromotesTheOtherPE`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_vpn_withdraw_best_test.go#L25) | unit/verify | revert, verified |
-| positive | [`TestVPNReflectorPeerDownEmitsOnlyRetainedNativeRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rr/rfc8277_vpn_withdrawal_test.go#L154) | unit/verify | revert, verified |
+| negative | [`TestVPNWithdrawalLeavesExactRouteServerInventory`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go#L31) | unit/verify | mutant, verified |
+| negative | [`TestLabeledWithdrawalLeavesTheRouteServerSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/rfc8277_withdrawal_test.go#L77) | unit/verify | mutant, verified |
+| negative | [`TestLabeledWithdrawalCodecConsumersIgnoreCompatibility`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc8277_labeled_consumer_test.go#L28) | unit/verify | mutant, verified |
+| negative | [`TestVPNWithdrawalCodecConsumersIgnoreCompatibility`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc8277_vpn_consumer_test.go#L27) | unit/verify | mutant, verified |
+| negative | [`TestRPCDecodeNLRIRealSDKConsumers`](https://github.com/ze-software/ze/blob/main/internal/component/plugin/ipc/rfc8277_rpc_decode_nlri_context_test.go#L27) | unit/verify | mutant, verified |
+| positive | [`TestVPNWithdrawalJSONConsumersIgnoreCompatibility`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/format/rfc8277_vpn_consumer_test.go#L33) | unit/verify | mutant, verified |
+| positive | [`TestLabeledWithdrawalEventNamesThePrefix`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/format/rfc8277_withdraw_event_test.go#L71) | unit/verify | mutant, verified |
+| positive | [`TestLabeledWithdrawalEventNeverReachesTheLabelDecoder`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/format/rfc8277_withdraw_event_test.go#L151) | unit/verify | mutant, verified |
+| positive | [`TestRFC8277LabeledWithdrawAddPathIgnoresCompatibility`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go#L102) | unit/verify | mutant, verified |
+| positive | [`TestRFC8277LabeledWithdrawIgnoresCompatibility`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go#L54) | unit/verify | mutant, verified |
+| positive | [`TestVPNWithdrawIgnoresCompatibilityValue`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go#L120) | unit/verify | mutant, verified |
+| positive | [`TestVPNWithdrawPromotesTheOtherPE`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_vpn_withdraw_best_test.go#L25) | unit/verify | mutant, verified |
+| positive | [`TestVPNReflectorPeerDownEmitsOnlyRetainedNativeRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rr/rfc8277_vpn_withdrawal_test.go#L154) | unit/verify | mutant, verified |
 | positive | [`TestVPNWithdrawalLeavesExactReflectorInventory`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rr/rfc8277_vpn_withdrawal_test.go#L38) | unit/verify | mutant, verified |
 | positive | [`TestLabeledWithdrawalLeavesTheWithdrawalMap`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rr/rfc8277_withdrawal_test.go#L62) | unit/verify | mutant, verified |
-| positive | [`TestVPNRouteServerPeerDownEmitsOnlyRetainedNativeRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go#L157) | unit/verify | revert, verified |
-| positive | [`TestVPNWithdrawalLeavesExactRouteServerInventory`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go#L30) | unit/verify | revert, verified |
-| positive | [`TestLabeledWithdrawalLeavesTheRouteServerSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/rfc8277_withdrawal_test.go#L76) | unit/verify | revert, verified |
-| positive | [`TestLabeledWithdrawalCodecConsumersIgnoreCompatibility`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc8277_labeled_consumer_test.go#L27) | unit/verify | revert, verified |
-| positive | [`TestVPNWithdrawalCodecConsumersIgnoreCompatibility`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc8277_vpn_consumer_test.go#L26) | unit/verify | revert, verified |
-| positive | [`TestRPCDecodeNLRIRealSDKConsumers`](https://github.com/ze-software/ze/blob/main/internal/component/plugin/ipc/rfc8277_rpc_decode_nlri_context_test.go#L26) | unit/verify | revert, verified |
+| positive | [`TestVPNRouteServerPeerDownEmitsOnlyRetainedNativeRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go#L157) | unit/verify | mutant, verified |
+| positive | [`TestVPNWithdrawalLeavesExactRouteServerInventory`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go#L30) | unit/verify | mutant, verified |
+| positive | [`TestLabeledWithdrawalLeavesTheRouteServerSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/rfc8277_withdrawal_test.go#L76) | unit/verify | mutant, verified |
+| positive | [`TestLabeledWithdrawalCodecConsumersIgnoreCompatibility`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc8277_labeled_consumer_test.go#L27) | unit/verify | mutant, verified |
+| positive | [`TestVPNWithdrawalCodecConsumersIgnoreCompatibility`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc8277_vpn_consumer_test.go#L26) | unit/verify | mutant, verified |
+| positive | [`TestRPCDecodeNLRIRealSDKConsumers`](https://github.com/ze-software/ze/blob/main/internal/component/plugin/ipc/rfc8277_rpc_decode_nlri_context_test.go#L26) | unit/verify | mutant, verified |
 
 ### [`RFC8277-2.1-15`](#rfc8277-2.1-15)
 
@@ -494,7 +494,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 |---|---|---|---|
 | negative | [`TestLabeledImplicitWithdrawalNoAddPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L101) | unit/verify | not verified |
 | positive | [`TestLabeledImplicitWithdrawalNoAddPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L100) | unit/verify | not verified |
-| positive | [`TestRFC8277VPNRelabelReplacesTheRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go#L72) | unit/verify | revert, verified |
+| positive | [`TestRFC8277VPNRelabelReplacesTheRoute`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go#L72) | unit/verify | mutant, verified |
 
 ### [`RFC8277-2.5-2`](#rfc8277-2.5-2)
 
@@ -504,11 +504,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8277AddPathSameNextHopKeepsIndependentLabels`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go#L35) | unit/verify | revert, verified |
+| negative | [`TestRFC8277AddPathSameNextHopKeepsIndependentLabels`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go#L35) | unit/verify | mutant, verified |
 | negative | [`TestLabeledImplicitWithdrawalAddPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L147) | unit/verify | not verified |
-| positive | [`TestRFC8277AddPathSameNextHopKeepsIndependentLabels`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go#L34) | unit/verify | revert, verified |
+| positive | [`TestRFC8277AddPathSameNextHopKeepsIndependentLabels`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go#L34) | unit/verify | mutant, verified |
 | positive | [`TestLabeledImplicitWithdrawalAddPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L146) | unit/verify | not verified |
-| positive | [`TestRFC8277AddPathLabelsBoundPerPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L203) | unit/verify | revert, verified |
+| positive | [`TestRFC8277AddPathLabelsBoundPerPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L203) | unit/verify | mutant, verified |
 
 ### [`RFC8277-2.5-3`](#rfc8277-2.5-3)
 
@@ -518,15 +518,15 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8277AddPathSameIdentifierRebinds`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L249) | unit/verify | revert, verified |
-| positive | [`TestRFC8277AddPathSameNextHopKeepsIndependentLabels`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go#L33) | unit/verify | revert, verified |
-| positive | [`TestRFC8277AddPathLabelsBoundPerPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L202) | unit/verify | revert, verified |
+| negative | [`TestRFC8277AddPathSameIdentifierRebinds`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L249) | unit/verify | mutant, verified |
+| positive | [`TestRFC8277AddPathSameNextHopKeepsIndependentLabels`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go#L33) | unit/verify | mutant, verified |
+| positive | [`TestRFC8277AddPathLabelsBoundPerPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L202) | unit/verify | mutant, verified |
 
 ### [`RFC8277-3.1-1`](#rfc8277-3.1-1)
 
 These two routes MUST be considered to be comparable, even if they specify different labels. (§3.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange, internal/component/bgp/plugins/rib/rib_commands.go::gatherKeyCandidatesForLocked, internal/component/bgp/plugins/rib/rib_commands.go::gatherPrefixCandidatesForLocked moved. Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 8277 Section 3.1: "These two routes MUST be considered to be comparable, even if they specify different labels." Stale only because e78b5dc8b7 changed rib_bestchange.go::checkRouteBestChange: it now calls selectMultipathInto (bestpath.go), whose primary is still selectBestCandidates's winner over all gathered candidates, and records multipath siblings and unrecorded elections. Candidate gathering (gather*CandidatesLocked), routeIdentity, RouteKey and keyVPN are unchanged, so routes that differ only in label still share one election key and compete in one decision process. Tagged test bodies are unchanged. Verdict remains enforced; producer guard keys retained.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-judgment against RFC 8277 Section 3.1. Read standards/rfc/full/rfc8277.txt Section 3.1 before checking summary, tests, and HEAD producers. All 5 tagged entries across 4 test files are unchanged and enforce comparability regardless of label across different sessions and across different ADD-PATH path identifiers on one session for both SAFI-4 and SAFI-128, plus label-swap invariance with one best-path record. Producer changes since prior audit: rib_bestchange.go::checkRouteBestChange now delegates to electRoute and checkRouteBestChangeLocked (both added to code map so the live election body stays guarded), which still compute one label-free key via parsePrevKey or routeIdentity and elect via selectMultipathInto / selectBestCandidates; gatherPrefixCandidatesForLocked and gatherKeyCandidatesForLocked only added VRF leak / VPN import gathering and next-hop loop logging without altering BGP peer path collection by prefix or label-stripped route key.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -534,7 +534,7 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 | positive | [`TestRFC8277AddPathRoutesOnOneSessionAreComparable`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_addpath_comparable_test.go#L47) | unit/verify | mutant, verified |
 | positive | [`TestAddPathOpaqueMixedModeMeetInOneElection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_addpath_opaque_best_per_route_test.go#L121) | unit/verify | mutant, verified |
 | positive | [`TestLabeledRoutesWithDifferentLabelsAreComparable`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L287) | unit/verify | mutant, verified |
-| positive | [`TestRFC8277VPNAddPathLabelsAreOneElection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_addpath_test.go#L20) | unit/verify | revert, verified |
+| positive | [`TestRFC8277VPNAddPathLabelsAreOneElection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_addpath_test.go#L20) | unit/verify | mutant, verified |
 
 ### [`RFC8277-3.2.1-1`](#rfc8277-3.2.1-1)
 
@@ -604,8 +604,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestWithdrawalCompatibilityOnSend`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8277_withdrawal_compatibility_test.go#L44) | unit/verify | mutant, verified |
-| positive | [`TestWithdrawalCompatibilityEveryWriter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8277_withdrawal_compatibility_test.go#L139) | unit/verify | revert, verified |
-| positive | [`TestWithdrawalCompatibilityOnSend`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8277_withdrawal_compatibility_test.go#L43) | unit/verify | revert, verified |
+| positive | [`TestWithdrawalCompatibilityEveryWriter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8277_withdrawal_compatibility_test.go#L139) | unit/verify | mutant, verified |
+| positive | [`TestWithdrawalCompatibilityOnSend`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8277_withdrawal_compatibility_test.go#L43) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

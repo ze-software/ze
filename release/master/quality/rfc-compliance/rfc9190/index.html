@@ -128,8 +128,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <h3>Positive</h3>
 <p>what Ze has</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>34</strong><b>of 53 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
-<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>8</strong><b>of 53 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
+<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>30</strong><b>of 53 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>2</strong><b>of 53 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 53 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>126</strong><b>126 of 134 tests linked to requirements, 8 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
@@ -144,7 +144,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-neutral"><span>Out of scope</span><strong>0</strong><b>of 53 mandatory requirements</b><p>an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page</p></article>
 <article class="rfc-card rfc-neutral"><span>Not applicable</span><strong>0</strong><b>of 53 mandatory requirements</b><p>a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
-<article class="rfc-card rfc-neutral"><span>Met below Ze</span><strong>1</strong><b>of 53 mandatory requirements</b><p>a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze&#39;s own code. Until there is such a test, the requirement is an OS testing gap.</p></article>
+<article class="rfc-card rfc-neutral"><span>Met below Ze</span><strong>11</strong><b>of 53 mandatory requirements</b><p>a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze&#39;s own code. Until there is such a test, the requirement is an OS testing gap.</p></article>
 <article class="rfc-card rfc-neutral"><span>Optional feature declined</span><strong>0</strong><b>of 53 mandatory requirements</b><p>a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to</p></article>
 <article class="rfc-card rfc-neutral"><span>Linux cannot do this</span><strong>0</strong><b>of 53 mandatory requirements</b><p>Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze&#39;s code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit</p></article>
 </div>
@@ -286,11 +286,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Bucket</th><th>Count</th><th>What it counts</th></tr></thead>
 <tbody>
 <tr><td>Positive and negative tests</td>
-<td><strong>34</strong></td>
+<td><strong>30</strong></td>
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Annotated (including scoped evidence)</td>
-<td><strong>16</strong></td>
+<td><strong>20</strong></td>
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Only a positive or negative test</td>
@@ -317,16 +317,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tbody>
 </table>
 </div>
-<p class="rfc-id-list"><strong>Positive and negative tests (34):</strong> <a href="#rfc9190-1-1"><code>RFC9190-1-1</code></a>, <a href="#rfc9190-2.1-2"><code>RFC9190-2.1-2</code></a>, <a href="#rfc9190-2.1-8"><code>RFC9190-2.1-8</code></a>, <a href="#rfc9190-2.1.1-1"><code>RFC9190-2.1.1-1</code></a>, <a href="#rfc9190-2.1.1-2"><code>RFC9190-2.1.1-2</code></a>, <a href="#rfc9190-2.1.2-1"><code>RFC9190-2.1.2-1</code></a>, <a href="#rfc9190-2.1.3-1"><code>RFC9190-2.1.3-1</code></a>, <a href="#rfc9190-2.1.3-2"><code>RFC9190-2.1.3-2</code></a>, <a href="#rfc9190-2.1.4-1"><code>RFC9190-2.1.4-1</code></a>, <a href="#rfc9190-2.1.4-2"><code>RFC9190-2.1.4-2</code></a>, <a href="#rfc9190-2.1.4-3"><code>RFC9190-2.1.4-3</code></a>, <a href="#rfc9190-2.1.8-1"><code>RFC9190-2.1.8-1</code></a>, <a href="#rfc9190-2.1.8-2"><code>RFC9190-2.1.8-2</code></a>, <a href="#rfc9190-2.1.8-3"><code>RFC9190-2.1.8-3</code></a>, <a href="#rfc9190-2.1.8-4"><code>RFC9190-2.1.8-4</code></a>, <a href="#rfc9190-2.1.9-1"><code>RFC9190-2.1.9-1</code></a>, <a href="#rfc9190-2.1.9-2"><code>RFC9190-2.1.9-2</code></a>, <a href="#rfc9190-2.3-2"><code>RFC9190-2.3-2</code></a>, <a href="#rfc9190-2.3-3"><code>RFC9190-2.3-3</code></a>, <a href="#rfc9190-2.4-1"><code>RFC9190-2.4-1</code></a>, <a href="#rfc9190-2.4-2"><code>RFC9190-2.4-2</code></a>, <a href="#rfc9190-2.5-1"><code>RFC9190-2.5-1</code></a>, <a href="#rfc9190-5.4-1"><code>RFC9190-5.4-1</code></a>, <a href="#rfc9190-5.4-2"><code>RFC9190-5.4-2</code></a>, <a href="#rfc9190-5.4-3"><code>RFC9190-5.4-3</code></a>, <a href="#rfc9190-5.4-4"><code>RFC9190-5.4-4</code></a>, <a href="#rfc9190-5.4-5"><code>RFC9190-5.4-5</code></a>, <a href="#rfc9190-5.7-1"><code>RFC9190-5.7-1</code></a>, <a href="#rfc9190-5.7-2"><code>RFC9190-5.7-2</code></a>, <a href="#rfc9190-5.7-3"><code>RFC9190-5.7-3</code></a>, <a href="#rfc9190-5.7-4"><code>RFC9190-5.7-4</code></a>, <a href="#rfc9190-5.7-5"><code>RFC9190-5.7-5</code></a>, <a href="#rfc9190-5.7-6"><code>RFC9190-5.7-6</code></a>, <a href="#rfc9190-5.10-1"><code>RFC9190-5.10-1</code></a></p>
-<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (16):</strong> <a href="#rfc9190-2.1-3"><code>RFC9190-2.1-3</code></a>, <a href="#rfc9190-2.1-4"><code>RFC9190-2.1-4</code></a>, <a href="#rfc9190-2.1-5"><code>RFC9190-2.1-5</code></a>, <a href="#rfc9190-2.1-6"><code>RFC9190-2.1-6</code></a>, <a href="#rfc9190-2.1-7"><code>RFC9190-2.1-7</code></a>, <a href="#rfc9190-2.1.2-2"><code>RFC9190-2.1.2-2</code></a>, <a href="#rfc9190-2.1.2-3"><code>RFC9190-2.1.2-3</code></a>, <a href="#rfc9190-2.1.2-4"><code>RFC9190-2.1.2-4</code></a>, <a href="#rfc9190-2.3-1"><code>RFC9190-2.3-1</code></a>, <a href="#rfc9190-2.3-4"><code>RFC9190-2.3-4</code></a>, <a href="#rfc9190-2.5-2"><code>RFC9190-2.5-2</code></a>, <a href="#rfc9190-5.6-1"><code>RFC9190-5.6-1</code></a>, <a href="#rfc9190-5.6-2"><code>RFC9190-5.6-2</code></a>, <a href="#rfc9190-5.8-1"><code>RFC9190-5.8-1</code></a>, <a href="#rfc9190-5.8-2"><code>RFC9190-5.8-2</code></a>, <a href="#rfc9190-5.8-3"><code>RFC9190-5.8-3</code></a></p>
+<p class="rfc-id-list"><strong>Positive and negative tests (30):</strong> <a href="#rfc9190-1-1"><code>RFC9190-1-1</code></a>, <a href="#rfc9190-2.1-8"><code>RFC9190-2.1-8</code></a>, <a href="#rfc9190-2.1.1-1"><code>RFC9190-2.1.1-1</code></a>, <a href="#rfc9190-2.1.1-2"><code>RFC9190-2.1.1-2</code></a>, <a href="#rfc9190-2.1.2-1"><code>RFC9190-2.1.2-1</code></a>, <a href="#rfc9190-2.1.3-1"><code>RFC9190-2.1.3-1</code></a>, <a href="#rfc9190-2.1.4-1"><code>RFC9190-2.1.4-1</code></a>, <a href="#rfc9190-2.1.4-2"><code>RFC9190-2.1.4-2</code></a>, <a href="#rfc9190-2.1.4-3"><code>RFC9190-2.1.4-3</code></a>, <a href="#rfc9190-2.1.8-1"><code>RFC9190-2.1.8-1</code></a>, <a href="#rfc9190-2.1.8-2"><code>RFC9190-2.1.8-2</code></a>, <a href="#rfc9190-2.1.8-3"><code>RFC9190-2.1.8-3</code></a>, <a href="#rfc9190-2.1.8-4"><code>RFC9190-2.1.8-4</code></a>, <a href="#rfc9190-2.1.9-1"><code>RFC9190-2.1.9-1</code></a>, <a href="#rfc9190-2.1.9-2"><code>RFC9190-2.1.9-2</code></a>, <a href="#rfc9190-2.3-2"><code>RFC9190-2.3-2</code></a>, <a href="#rfc9190-2.3-3"><code>RFC9190-2.3-3</code></a>, <a href="#rfc9190-2.4-1"><code>RFC9190-2.4-1</code></a>, <a href="#rfc9190-2.5-1"><code>RFC9190-2.5-1</code></a>, <a href="#rfc9190-5.4-1"><code>RFC9190-5.4-1</code></a>, <a href="#rfc9190-5.4-2"><code>RFC9190-5.4-2</code></a>, <a href="#rfc9190-5.4-3"><code>RFC9190-5.4-3</code></a>, <a href="#rfc9190-5.4-4"><code>RFC9190-5.4-4</code></a>, <a href="#rfc9190-5.4-5"><code>RFC9190-5.4-5</code></a>, <a href="#rfc9190-5.7-1"><code>RFC9190-5.7-1</code></a>, <a href="#rfc9190-5.7-2"><code>RFC9190-5.7-2</code></a>, <a href="#rfc9190-5.7-3"><code>RFC9190-5.7-3</code></a>, <a href="#rfc9190-5.7-4"><code>RFC9190-5.7-4</code></a>, <a href="#rfc9190-5.7-5"><code>RFC9190-5.7-5</code></a>, <a href="#rfc9190-5.7-6"><code>RFC9190-5.7-6</code></a></p>
+<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (20):</strong> <a href="#rfc9190-2.1-2"><code>RFC9190-2.1-2</code></a>, <a href="#rfc9190-2.1-3"><code>RFC9190-2.1-3</code></a>, <a href="#rfc9190-2.1-4"><code>RFC9190-2.1-4</code></a>, <a href="#rfc9190-2.1-5"><code>RFC9190-2.1-5</code></a>, <a href="#rfc9190-2.1-6"><code>RFC9190-2.1-6</code></a>, <a href="#rfc9190-2.1-7"><code>RFC9190-2.1-7</code></a>, <a href="#rfc9190-2.1.2-2"><code>RFC9190-2.1.2-2</code></a>, <a href="#rfc9190-2.1.2-3"><code>RFC9190-2.1.2-3</code></a>, <a href="#rfc9190-2.1.2-4"><code>RFC9190-2.1.2-4</code></a>, <a href="#rfc9190-2.1.3-2"><code>RFC9190-2.1.3-2</code></a>, <a href="#rfc9190-2.3-1"><code>RFC9190-2.3-1</code></a>, <a href="#rfc9190-2.3-4"><code>RFC9190-2.3-4</code></a>, <a href="#rfc9190-2.4-2"><code>RFC9190-2.4-2</code></a>, <a href="#rfc9190-2.5-2"><code>RFC9190-2.5-2</code></a>, <a href="#rfc9190-5.6-1"><code>RFC9190-5.6-1</code></a>, <a href="#rfc9190-5.6-2"><code>RFC9190-5.6-2</code></a>, <a href="#rfc9190-5.8-1"><code>RFC9190-5.8-1</code></a>, <a href="#rfc9190-5.8-2"><code>RFC9190-5.8-2</code></a>, <a href="#rfc9190-5.8-3"><code>RFC9190-5.8-3</code></a>, <a href="#rfc9190-5.10-1"><code>RFC9190-5.10-1</code></a></p>
 <p class="rfc-id-list"><strong>No test and no annotation (3):</strong> <a href="#rfc9190-2.2-1"><code>RFC9190-2.2-1</code></a>, <a href="#rfc9190-5.6-3"><code>RFC9190-5.6-3</code></a>, <a href="#rfc9190-5.6-4"><code>RFC9190-5.6-4</code></a></p>
 <p class="rfc-id-list"><strong>Partial test coverage (subset of annotated; zero whole-requirement credit) (1):</strong> <a href="#rfc9190-2.3-1"><code>RFC9190-2.3-1</code></a></p>
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc9190:must">Ze verified 42, OS verified 1, Not assessed 3, Not built 7</div>
+<div data-ze-rfc-bar="rfc9190:must">Ze verified 32, OS verified 11, Not assessed 3, Not built 7</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc9190:overview">Ze MUST verified 42, OS verified 1, SHOULD verified 2, Not assessed 44, Not built 7</div>
+<div data-ze-rfc-bar="rfc9190:overview">Ze MUST verified 32, OS verified 11, SHOULD verified 2, Not assessed 44, Not built 7</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -347,10 +347,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc9190:must.kept">53</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc9190:must.ze-proven">42</span></td>
+<td><span data-ze-rfc="rfc9190:must.ze-proven">32</span></td>
 </tr>
 <tr><td>OS verified</td>
-<td><span data-ze-rfc="rfc9190:must.os-verified">1</span></td>
+<td><span data-ze-rfc="rfc9190:must.os-verified">11</span></td>
 </tr>
 <tr><td>Tests awaiting verification</td>
 <td><span data-ze-rfc="rfc9190:must.proof-pending">0</span></td>
@@ -442,7 +442,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9190-2.1-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L145" title="internal/core/eap/rfc9190_handshake_rules_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13PeerClientHelloOffersNoEarlyDataOrPostHandshakeAuth</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L430" title="internal/core/eap/rfc9190_tls_layer_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13AuthenticatorRefusesAClientHelloOfferingEarlyData</code></a></span></div>
-</div></td>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Go&#39;s TLS library, go:crypto/tls; internal/core/eap/peer.go::PeerSession.tlsClientConfig and internal/core/eap/eap_tls.go::newTLSMethod build the tls.Config instances over stream transport without QUIC, so Go crypto/tls never emits ClientHello early_data on the peer while the server refusal of ClientHello early_data is covered by TestEAPTLS13AuthenticatorRefusesAClientHelloOfferingEarlyData; internal/core/eap/rfc9190_handshake_rules_test.go::TestEAPTLS13PeerClientHelloOffersNoEarlyDataOrPostHandshakeAuth reads the peer ClientHello directly. Recorded finding, approved by the owner on 2026-12-30</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9190-2.1-3">RFC9190-2.1-3</code></td><td colspan="3"><span class="rfc-subject">EAP-TLS servers MUST NOT send an early_data extension (§2.1)</span></td></tr>
 <tr><td></td>
@@ -451,7 +451,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9190-2.1-3">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L317" title="internal/core/eap/rfc9190_tls_layer_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13AuthenticatorConfigSendsNoEarlyDataOrPostHandshakeRequest</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{single-polarity}:</strong> Go crypto/tls performs this: it writes early_data into EncryptedExtensions only on a QUIC connection (serverHandshakeStateTLS13), and ze runs it over the EAP-TLS stream transport with the tls.Config internal/core/eap/eap_tls.go::newTLSMethod builds, so no input to ze&#39;s authenticator yields the extension a negative would need; the positive asserts that config and decrypts the EncryptedExtensions; owner decision 2026-10-11, &#34;Test Ze&#39;s TLS config + name Go TLS&#34;</p></td>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Go&#39;s TLS library, go:crypto/tls; internal/core/eap/eap_tls.go::newTLSMethod builds the tls.Config over EAP-TLS stream transport, and Go crypto/tls writes early_data into EncryptedExtensions only on QUIC connections; internal/core/eap/rfc9190_tls_layer_test.go::TestEAPTLS13AuthenticatorConfigSendsNoEarlyDataOrPostHandshakeRequest verifies the server EncryptedExtensions contains no early_data. Recorded finding, approved by the owner on 2026-12-30</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9190-2.1-4">RFC9190-2.1-4</code></td><td colspan="3"><span class="rfc-subject">clients MUST NOT send an EndOfEarlyData message (§2.1)</span></td></tr>
 <tr><td></td>
@@ -460,7 +460,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9190-2.1-4">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L149" title="internal/core/eap/rfc9190_handshake_rules_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13PeerClientHelloOffersNoEarlyDataOrPostHandshakeAuth</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{single-polarity}:</strong> Go crypto/tls performs this: it sends EndOfEarlyData only after a server accepted early data, which it offers only on QUIC and only with a matching ALPN, and the tls.Config internal/core/eap/peer.go::tlsClientConfig builds offers neither, so no input to ze&#39;s peer yields the message a negative would need; owner decision 2026-10-11, &#34;Test Ze&#39;s TLS config + name Go TLS&#34;</p></td>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Go&#39;s TLS library, go:crypto/tls; internal/core/eap/peer.go::PeerSession.tlsClientConfig builds the peer tls.Config over stream transport with no QUIC or early data, so Go crypto/tls never sends EndOfEarlyData; internal/core/eap/rfc9190_handshake_rules_test.go::TestEAPTLS13PeerClientHelloOffersNoEarlyDataOrPostHandshakeAuth verifies the peer ClientHello and handshake messages directly. Recorded finding, approved by the owner on 2026-12-30</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9190-2.1-5">RFC9190-2.1-5</code></td><td colspan="3"><span class="rfc-subject">Post-handshake authentication MUST NOT be used in EAP-TLS (§2.1)</span></td></tr>
 <tr><td></td>
@@ -478,7 +478,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9190-2.1-6">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L154" title="internal/core/eap/rfc9190_handshake_rules_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13PeerClientHelloOffersNoEarlyDataOrPostHandshakeAuth</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{single-polarity}:</strong> Go crypto/tls performs this: its client has no post_handshake_auth extension to send, so no input to the peer built by internal/core/eap/peer.go::tlsClientConfig yields one for a negative; owner decision 2026-10-11, &#34;Test Ze&#39;s TLS config + name Go TLS&#34;</p></td>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Go&#39;s TLS library, go:crypto/tls; internal/core/eap/peer.go::PeerSession.tlsClientConfig builds the peer tls.Config without any post-handshake auth toggle because Go crypto/tls client has no post_handshake_auth extension to emit; internal/core/eap/rfc9190_handshake_rules_test.go::TestEAPTLS13PeerClientHelloOffersNoEarlyDataOrPostHandshakeAuth inspects the ClientHello directly. Recorded finding, approved by the owner on 2026-12-30</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9190-2.1-7">RFC9190-2.1-7</code></td><td colspan="3"><span class="rfc-subject">Servers MUST NOT request post-handshake client authentication (§2.1)</span></td></tr>
 <tr><td></td>
@@ -533,7 +533,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9190-2.1.2-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L111" title="internal/core/eap/rfc9190_resumption_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{single-polarity}:</strong> Go 1.27.3 crypto/tls Conn.sendSessionTicket fixes the advertised lifetime at maxSessionTicketLifetime (7 days), and Conn.handleNewSessionTicket rejects a longer lifetime before caching; internal/core/eap/eap_tls.go::newTLSMethod uses that patched lower-layer producer with no configurable issuance lifetime, so no Ze input yields an over-limit issuance for a negative; owner ruling 2026-10-11, &#34;Test Ze&#39;s TLS config + name Go TLS&#34;</p></td>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Go&#39;s TLS library, go:crypto/tls; internal/core/eap/resumption.go::Resumption.TicketKeys supplies [32]byte session ticket encryption keys to internal/core/eap/eap_tls.go::newTLSMethod, and Go crypto/tls Conn.sendSessionTicket fixes the advertised ticket lifetime at maxSessionTicketLifetime (7 days) with no configurable lifetime knob; internal/core/eap/rfc9190_resumption_test.go::TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems verifies the issued ticket lifetime directly. Recorded finding, approved by the owner on 2026-12-30</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9190-2.1.2-3">RFC9190-2.1.2-3</code></td><td colspan="3"><span class="rfc-subject">The NewSessionTicket message MUST NOT include an &#34;early_data&#34; extension (§2.1.2)</span></td></tr>
 <tr><td></td>
@@ -543,7 +543,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L330" title="internal/core/eap/rfc9190_tls_layer_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13AuthenticatorConfigSendsNoEarlyDataOrPostHandshakeRequest</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L118" title="internal/core/eap/rfc9190_resumption_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{single-polarity}:</strong> Go crypto/tls performs this: it writes max_early_data into a NewSessionTicket only on a QUIC connection, and ze runs the authenticator built by internal/core/eap/eap_tls.go::newTLSMethod over the EAP-TLS stream transport, so no input yields the extension a negative would need; owner decision 2026-10-11, &#34;Test Ze&#39;s TLS config + name Go TLS&#34;</p></td>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Go&#39;s TLS library, go:crypto/tls; internal/core/eap/resumption.go::Resumption.TicketKeys and internal/core/eap/eap_tls.go::newTLSMethod run the authenticator over stream transport, and Go crypto/tls omits early_data from NewSessionTicket outside QUIC; TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems and TestEAPTLS13AuthenticatorConfigSendsNoEarlyDataOrPostHandshakeRequest inspect the issued tickets directly. Recorded finding, approved by the owner on 2026-12-30</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9190-2.1.2-4">RFC9190-2.1.2-4</code></td><td colspan="3"><span class="rfc-subject">If the &#34;early_data&#34; extension is received, then it MUST be ignored (§2.1.2)</span></td></tr>
 <tr><td></td>
@@ -552,7 +552,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9190-2.1.2-4">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L459" title="internal/core/eap/rfc9190_tls_layer_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13PeerOffersNoEarlyDataFromATicketThatPermitsIt</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{single-polarity}:</strong> Go crypto/tls performs this: it records early-data permission from a NewSessionTicket only on QUIC and offers 0-RTT only with the ALPN the ticket was issued for, and the tls.Config internal/core/eap/peer.go::tlsClientConfig builds offers none, so no input to ze&#39;s peer yields early data for a negative; owner decision 2026-10-11, &#34;Test Ze&#39;s TLS config + name Go TLS&#34;</p></td>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Go&#39;s TLS library, go:crypto/tls; internal/core/eap/peer.go::PeerSession.tlsClientConfig builds the peer tls.Config over EAP-TLS stream transport, and Go crypto/tls ignores ticket early_data outside QUIC and never offers 0-RTT; internal/core/eap/rfc9190_tls_layer_test.go::TestEAPTLS13PeerOffersNoEarlyDataFromATicketThatPermitsIt verifies the peer behavior directly. Recorded finding, approved by the owner on 2026-12-30</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9190-2.1.3-1">RFC9190-2.1.3-1</code></td><td colspan="3"><span class="rfc-subject">When EAP-TLS is used with TLS version 1.3, EAP-TLS SHALL use a resumption mechanism compatible with version 1.3 of TLS. (§2.1.3)</span></td></tr>
 <tr><td></td>
@@ -571,7 +571,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L126" title="internal/core/eap/rfc9190_resumption_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L158" title="internal/core/eap/rfc9190_handshake_rules_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13PeerClientHelloOffersNoEarlyDataOrPostHandshakeAuth</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L66" title="internal/core/eap/rfc9190_resumption_refusal_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13IssuesNoTicketToAClientThatOffersNoPSKMode</code></a></span></div>
-</div></td>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Go&#39;s TLS library, go:crypto/tls; internal/core/eap/peer.go::PeerSession.tlsClientConfig and internal/core/eap/eap_tls.go::newTLSMethod configure TLS 1.3 resumption on Go crypto/tls, which emits psk_dhe_ke in ClientHello psk_key_exchange_modes and refuses to issue NewSessionTicket when a client offers only psk_ke, while TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems also verifies Ze&#39;s redeemTLS13Only guard directly. Recorded finding, approved by the owner on 2026-12-30</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9190-2.1.4-1">RFC9190-2.1.4-1</code></td><td colspan="3"><span class="rfc-subject">If the EAP-TLS peer authenticates successfully, the EAP-TLS server MUST send an EAP-Request packet with EAP-Type=EAP-TLS containing TLS records conforming to the version of TLS used (§2.1.4)</span></td></tr>
 <tr><td></td>
@@ -716,7 +716,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9190-2.4-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cipher_suites_test.go#L50" title="internal/core/eap/rfc9190_cipher_suites_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13PeerOffersOnlySuitesWithConfidentiality</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cipher_suites_test.go#L109" title="internal/core/eap/rfc9190_cipher_suites_test.go" target="_blank" rel="noopener"><code>TestEAPTLSAuthenticatorRefusesSuitesWithoutConfidentiality</code></a></span></div>
-</div></td>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Go&#39;s TLS library, go:crypto/tls; internal/core/eap/peer.go::PeerSession.tlsClientConfig builds the peer tls.Config on Go crypto/tls, which unconditionally advertises its confidential TLS 1.3 cipher suites with no null-encryption suite available while authenticator-side enforcement is covered by TestEAPTLSAuthenticatorRefusesSuitesWithoutConfidentiality; internal/core/eap/rfc9190_cipher_suites_test.go::TestEAPTLS13PeerOffersOnlySuitesWithConfidentiality reads the ClientHello cipher suites directly. Recorded finding, approved by the owner on 2026-12-30</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9190-2.5-1">RFC9190-2.5-1</code></td><td colspan="3"><span class="rfc-subject">To provide a protected success result indication and to decrease the uncertainty for the EAP-TLS peer, the following procedure MUST be followed: When an EAP-TLS server has successfully processed the TLS client Finished and sent its last handshake message (Finished or a post- handshake message), it sends an encrypted TLS record with application data 0x00. The encrypted TLS record with application data 0x00 is a protected success result indication, as defined in [RFC3748]. After sending an EAP-Request that contains the protected success result indication, the EAP-TLS server must not send any more EAP-Requests and may only send an EAP-Success. (§2.5)</span></td></tr>
 <tr><td></td>
@@ -727,8 +727,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_test.go#L156" title="internal/core/eap/rfc9190_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13SendsProtectedSuccessIndication</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_test.go#L310" title="internal/core/eap/rfc9190_test.go" target="_blank" rel="noopener"><code>TestEAPTLS12SendsNoProtectedSuccessIndication</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_test.go#L265" title="internal/core/eap/rfc9190_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13RefusedClientGetsNoSuccessIndication</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L582" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkResponderEAPTLS13</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L588" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkResponderEAPTLS13</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L586" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkResponderEAPTLS13</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L592" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkResponderEAPTLS13</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9190-2.5-2">RFC9190-2.5-2</code></td><td colspan="3"><span class="rfc-subject">The EAP-TLS server MUST NOT send an encrypted TLS record with application data 0x00 before it has successfully processed the client Finished and sent its last handshake message (§2.5)</span></td></tr>
@@ -754,7 +754,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L325" title="internal/core/eap/rfc9190_revocation_test.go" target="_blank" rel="noopener"><code>TestEAPTLS12CompletesWithNoRevocationList</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L299" title="internal/core/eap/rfc9190_revocation_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13CompletesWithAnUnrevokedChain</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L221" title="internal/core/eap/rfc9190_resumption_refusal_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13ResumptionStillNeedsARevocationSource</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L625" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkResponderEAPTLS13RevokedClient</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L629" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkResponderEAPTLS13RevokedClient</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9190-5.4-2">RFC9190-5.4-2</code></td><td colspan="3"><span class="rfc-subject">EAP-TLS servers supporting TLS 1.3 MUST implement Certificate Status Requests (OCSP stapling) as specified in [RFC6066] and Section 4.4.2.1 of [RFC8446]. (§5.4)</span></td></tr>
@@ -949,7 +949,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L769" title="internal/core/eap/rfc9190_attack_mitigation_test.go" target="_blank" rel="noopener"><code>TestRFC9190MitigationRefusesACompressingClientHello</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L900" title="internal/core/eap/rfc9190_attack_mitigation_test.go" target="_blank" rel="noopener"><code>TestRFC9190MitigationRefusesAMethodDowngrade</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L476" title="internal/core/eap/rfc9190_attack_mitigation_test.go" target="_blank" rel="noopener"><code>TestRFC9190MitigationRefusesTLS11</code></a></span></div>
-</div></td>
+</div><p class="rfc-mark"><strong>{lower-layer}:</strong> Go&#39;s TLS library, go:crypto/tls; internal/core/eap/peer.go::PeerSession.startTLSClient and internal/core/eap/eap_tls.go::newTLSMethod drive the TLS 1.2/1.3 handshakes through Go crypto/tls, which enforces extended_master_secret, renegotiation_info, null-only compression, named ECDHE groups, and no post-handshake auth with no Ze knobs while Ze-enforced version/suite/method-downgrade mitigations keep their mutant records in internal/core/eap/rfc9190_attack_mitigation_test.go. Recorded finding, approved by the owner on 2026-12-30</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9190-2.1-1">RFC9190-2.1-1</code></td><td colspan="3"><span class="rfc-subject">Implementations SHOULD NOT send this message (§2.1)</span></td></tr>
 <tr><td></td>
@@ -1406,12 +1406,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_version_cap_test.go#L111" title="internal/core/eap/rfc9190_version_cap_test.go" target="_blank" rel="noopener"><code>TestEAPTLSVersionCapLeavesTLS12Reachable</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_version_cap_test.go#L52" title="internal/core/eap/rfc9190_version_cap_test.go" target="_blank" rel="noopener"><code>TestEAPTLSCapsBothRolesAtTLS13</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1426,7 +1426,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L430" title="internal/core/eap/rfc9190_tls_layer_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13AuthenticatorRefusesAClientHelloOfferingEarlyData</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L145" title="internal/core/eap/rfc9190_handshake_rules_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13PeerClientHelloOffersNoEarlyDataOrPostHandshakeAuth</code></a></td>
@@ -1476,7 +1476,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L321" title="internal/core/eap/rfc9190_tls_layer_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13AuthenticatorConfigSendsNoEarlyDataOrPostHandshakeRequest</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1506,7 +1506,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L326" title="internal/core/eap/rfc9190_tls_layer_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13AuthenticatorConfigSendsNoEarlyDataOrPostHandshakeRequest</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1521,12 +1521,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L345" title="internal/core/eap/rfc9190_handshake_rules_test.go" target="_blank" rel="noopener"><code>TestEAPTLS12EachEndAnswersWithRecordsOfTheNegotiatedVersion</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L307" title="internal/core/eap/rfc9190_handshake_rules_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13EachEndAnswersWithRecordsOfTheNegotiatedVersion</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1541,12 +1541,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L232" title="internal/core/eap/rfc9190_handshake_rules_test.go" target="_blank" rel="noopener"><code>TestEAPTLSAuthenticatorWithoutACertificateIsRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L206" title="internal/core/eap/rfc9190_handshake_rules_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13AuthenticatorAuthenticatesWithItsCertificate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1561,12 +1561,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L642" title="internal/core/eap/rfc9190_tls_layer_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13PSKTheAuthenticatorDidNotIssueIsNotUsed</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L612" title="internal/core/eap/rfc9190_tls_layer_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13PSKIsUsedToResumeATicketTheAuthenticatorIssued</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1581,17 +1581,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L60" title="internal/core/eap/rfc9190_resumption_refusal_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13IssuesNoTicketToAClientThatOffersNoPSKMode</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L356" title="internal/core/eap/rfc9190_resumption_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13ResumptionOffRunsAFullHandshakeAndStillIssuesATicket</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L106" title="internal/core/eap/rfc9190_resumption_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1656,12 +1656,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L361" title="internal/core/eap/rfc9190_resumption_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13ResumptionOffRunsAFullHandshakeAndStillIssuesATicket</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L122" title="internal/core/eap/rfc9190_resumption_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1686,7 +1686,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L126" title="internal/core/eap/rfc9190_resumption_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13IssuesASessionTicketTheNextExchangeRedeems</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1701,12 +1701,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L335" title="internal/core/eap/rfc9190_handshake_rules_test.go" target="_blank" rel="noopener"><code>TestEAPTLS12EachEndAnswersWithRecordsOfTheNegotiatedVersion</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L295" title="internal/core/eap/rfc9190_handshake_rules_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13EachEndAnswersWithRecordsOfTheNegotiatedVersion</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1721,12 +1721,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L341" title="internal/core/eap/rfc9190_handshake_rules_test.go" target="_blank" rel="noopener"><code>TestEAPTLS12EachEndAnswersWithRecordsOfTheNegotiatedVersion</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L301" title="internal/core/eap/rfc9190_handshake_rules_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13EachEndAnswersWithRecordsOfTheNegotiatedVersion</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1741,12 +1741,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L456" title="internal/core/eap/rfc9190_handshake_rules_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13CompletedExchangeCarriesNoAlert</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L377" title="internal/core/eap/rfc9190_handshake_rules_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13FatalErrorSendsATLSAlert</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1761,12 +1761,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cached_authorization_test.go#L24" title="internal/core/eap/rfc9190_cached_authorization_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13AuthenticatorRefusesAnAnonymousPeerWithARevokedCertificate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_nai_test.go#L259" title="internal/core/eap/rfc9190_nai_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13AuthenticatorAcceptsAnAnonymousNAI</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1781,17 +1781,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_nai_test.go#L237" title="internal/core/eap/rfc9190_nai_test.go" target="_blank" rel="noopener"><code>TestEAPMSCHAPv2PeerSendsItsConfiguredIdentity</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cert_nai_test.go#L375" title="internal/core/eap/rfc9190_cert_nai_test.go" target="_blank" rel="noopener"><code>TestEAPTLSPeerDropsTheUsernameTheCertificateCarries</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_nai_test.go#L70" title="internal/core/eap/rfc9190_nai_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13PeerSendsAnAnonymousNAIAndKeepsTheRealm</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1806,12 +1806,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_nai_test.go#L182" title="internal/core/eap/rfc9190_nai_test.go" target="_blank" rel="noopener"><code>TestNAIGrammarMatchesRFC7542Section22</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_nai_test.go#L131" title="internal/core/eap/rfc9190_nai_test.go" target="_blank" rel="noopener"><code>TestEAPTLSPeerAnonymizesEveryConfiguredIdentity</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1826,12 +1826,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_tls_layer_test.go#L518" title="internal/core/eap/rfc9190_tls_layer_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13PeerHoldingACertificateSendsIt</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_nai_test.go#L362" title="internal/core/eap/rfc9190_nai_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13AuthenticatorTreatsAnEmptyCertificateListAsTerminal</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1846,12 +1846,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_fragmentation_test.go#L73" title="internal/core/eap/rfc9190_fragmentation_test.go" target="_blank" rel="noopener"><code>TestEAPTLSSetsNoLengthBitOnAnUnfragmentedMessage</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_fragmentation_test.go#L147" title="internal/core/eap/rfc9190_fragmentation_test.go" target="_blank" rel="noopener"><code>TestEAPTLSKeepsTheLengthBitOnAFragmentedMessage</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1866,12 +1866,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_fragmentation_test.go#L246" title="internal/core/eap/rfc9190_fragmentation_test.go" target="_blank" rel="noopener"><code>TestEAPTLSRefusesAnUnfragmentedMessageThatContradictsItself</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_fragmentation_test.go#L204" title="internal/core/eap/rfc9190_fragmentation_test.go" target="_blank" rel="noopener"><code>TestEAPTLSAcceptsAnUnfragmentedMessageWithAndWithoutTheLengthBit</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1911,12 +1911,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L531" title="internal/core/eap/rfc9190_handshake_rules_test.go" target="_blank" rel="noopener"><code>TestRFC9190KeysAreNotAShorterExport</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L503" title="internal/core/eap/rfc9190_handshake_rules_test.go" target="_blank" rel="noopener"><code>TestRFC9190KeyMaterialIsOneFullLengthExport</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1931,12 +1931,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L535" title="internal/core/eap/rfc9190_handshake_rules_test.go" target="_blank" rel="noopener"><code>TestRFC9190KeysAreNotAShorterExport</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_handshake_rules_test.go#L508" title="internal/core/eap/rfc9190_handshake_rules_test.go" target="_blank" rel="noopener"><code>TestRFC9190KeyMaterialIsOneFullLengthExport</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1955,12 +1955,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cipher_suites_test.go#L248" title="internal/core/eap/rfc9190_cipher_suites_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13AuthenticatorAbortsAClientHelloWithoutSignatureAlgorithms</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cipher_suites_test.go#L203" title="internal/core/eap/rfc9190_cipher_suites_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13BothRolesMeetTheRFC8446MandatoryToImplementSet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1975,7 +1975,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cipher_suites_test.go#L109" title="internal/core/eap/rfc9190_cipher_suites_test.go" target="_blank" rel="noopener"><code>TestEAPTLSAuthenticatorRefusesSuitesWithoutConfidentiality</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cipher_suites_test.go#L50" title="internal/core/eap/rfc9190_cipher_suites_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13PeerOffersOnlySuitesWithConfidentiality</code></a></td>
@@ -2003,14 +2003,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L588" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkResponderEAPTLS13</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L592" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkResponderEAPTLS13</code></a></td>
 <td>interop/nightly</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L398" title="internal/core/eap/rfc9190_resumption_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13ResumedExchangeStillSendsTheSuccessIndication</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_test.go#L156" title="internal/core/eap/rfc9190_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13SendsProtectedSuccessIndication</code></a></td>
@@ -2018,7 +2018,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L582" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkResponderEAPTLS13</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L586" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkResponderEAPTLS13</code></a></td>
 <td>interop/nightly</td>
 <td>not verified</td>
 </tr>
@@ -2055,50 +2055,50 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L221" title="internal/core/eap/rfc9190_resumption_refusal_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13ResumptionStillNeedsARevocationSource</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L325" title="internal/core/eap/rfc9190_revocation_test.go" target="_blank" rel="noopener"><code>TestEAPTLS12CompletesWithNoRevocationList</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L299" title="internal/core/eap/rfc9190_revocation_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13CompletesWithAnUnrevokedChain</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L266" title="internal/core/eap/rfc9190_revocation_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13ExceptsTheTrustAnchorFromRevocation</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L53" title="internal/core/eap/rfc9190_revocation_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13RefusesARevokedClientCertificate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L163" title="internal/core/eap/rfc9190_revocation_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13RefusesARevokedIntermediate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L129" title="internal/core/eap/rfc9190_revocation_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13RefusesARevokedServerCertificate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L237" title="internal/core/eap/rfc9190_revocation_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13RefusesAStaleRevocationList</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_revocation_test.go#L208" title="internal/core/eap/rfc9190_revocation_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13RefusesAnUncheckableChain</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L625" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkResponderEAPTLS13RevokedClient</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L629" title="internal/le/interoplab/ipsec/checkers.go" target="_blank" rel="noopener"><code>checkResponderEAPTLS13RevokedClient</code></a></td>
 <td>interop/nightly</td>
 <td>not verified</td>
 </tr>
@@ -2115,12 +2115,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L198" title="internal/core/eap/rfc9190_ocsp_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13StaplesNothingWhenTheCertificateCarriesNoResponse</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L163" title="internal/core/eap/rfc9190_ocsp_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13StaplesTheConfiguredOCSPResponse</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2135,67 +2135,67 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L562" title="internal/core/eap/rfc9190_ocsp_test.go" target="_blank" rel="noopener"><code>TestCertificateStatusAcceptsADelegatedResponder</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L252" title="internal/core/eap/rfc9190_ocsp_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13PeerCompletesWithAValidStapledStatus</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L312" title="internal/core/eap/rfc9190_ocsp_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13PeerWithoutTheStatusLeafAcceptsAnAuthenticatorThatStaplesNothing</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L581" title="internal/core/eap/rfc9190_ocsp_test.go" target="_blank" rel="noopener"><code>TestStapledChainStatusExceptsTheTrustAnchor</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L502" title="internal/core/eap/rfc9190_ocsp_test.go" target="_blank" rel="noopener"><code>TestCertificateStatusRefusesAResponseAboutAnotherCertificate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L481" title="internal/core/eap/rfc9190_ocsp_test.go" target="_blank" rel="noopener"><code>TestCertificateStatusRefusesAResponseDatedAhead</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L460" title="internal/core/eap/rfc9190_ocsp_test.go" target="_blank" rel="noopener"><code>TestCertificateStatusRefusesAnExpiredResponse</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L540" title="internal/core/eap/rfc9190_ocsp_test.go" target="_blank" rel="noopener"><code>TestCertificateStatusRefusesAnUndelegatedResponder</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L520" title="internal/core/eap/rfc9190_ocsp_test.go" target="_blank" rel="noopener"><code>TestCertificateStatusRefusesAnUnknownStatus</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L282" title="internal/core/eap/rfc9190_ocsp_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13PeerRefusesARevokedStapledStatus</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L221" title="internal/core/eap/rfc9190_ocsp_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13PeerRefusesAnAuthenticatorThatStaplesNothing</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L334" title="internal/core/eap/rfc9190_ocsp_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13PeerRefusesAnIntermediateItCannotReadTheStatusOf</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L596" title="internal/core/eap/rfc9190_ocsp_test.go" target="_blank" rel="noopener"><code>TestStapledChainStatusRefusesAnEmptyChainSet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2210,17 +2210,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc9190_postauth_test.go#L280" title="internal/component/ike/engine/rfc9190_postauth_test.go" target="_blank" rel="noopener"><code>TestPostAuthenticationCheckLeavesTheSAUpWhenTheResponderReportsGood</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc9190_postauth_test.go#L250" title="internal/component/ike/engine/rfc9190_postauth_test.go" target="_blank" rel="noopener"><code>TestPostAuthenticationCheckClosesTheSAWhenTheResponderReportsRevoked</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_ocsp_test.go#L377" title="internal/core/eap/rfc9190_ocsp_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13PeerKeepsTheChainItAcceptedForTheLaterCheck</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2235,12 +2235,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc9190_postauth_test.go#L350" title="internal/component/ike/engine/rfc9190_postauth_test.go" target="_blank" rel="noopener"><code>TestPostAuthenticationCheckReadsAnHTTPSResponder</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc9190_postauth_test.go#L325" title="internal/component/ike/engine/rfc9190_postauth_test.go" target="_blank" rel="noopener"><code>TestPostAuthenticationCheckRefusesAnInsecureResponderURL</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2271,22 +2271,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L96" title="internal/core/eap/rfc9190_resumption_refusal_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13TicketIsNotRedeemableUnderAnotherPeeringsKey</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L287" title="internal/core/eap/rfc9190_resumption_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13CompletesAResumptionWithAnUnrevokedChain</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L194" title="internal/core/eap/rfc9190_resumption_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13ResumptionRefusesARevokedAuthenticatorChain</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L236" title="internal/core/eap/rfc9190_resumption_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13ResumptionRefusesARevokedClientChain</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2301,22 +2301,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L188" title="internal/core/eap/rfc9190_resumption_refusal_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13RefusesAResumptionAgainstAReplacedTrustAnchor</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L280" title="internal/core/eap/rfc9190_resumption_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13CompletesAResumptionWithAnUnrevokedChain</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L258" title="internal/core/eap/rfc9190_resumption_refusal_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13PeerRefusesAResumptionItCannotRebuildAChainFor</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L184" title="internal/core/eap/rfc9190_resumption_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13ResumptionRefusesARevokedAuthenticatorChain</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2331,12 +2331,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cached_authorization_test.go#L54" title="internal/core/eap/rfc9190_cached_authorization_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13ResumptionAuthorizesOnTheCachedChain</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L241" title="internal/core/eap/rfc9190_resumption_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13ResumptionRefusesARevokedClientChain</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2351,12 +2351,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L293" title="internal/core/eap/rfc9190_resumption_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13CompletesAResumptionWithAnUnrevokedChain</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L101" title="internal/core/eap/rfc9190_resumption_refusal_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13TicketIsNotRedeemableUnderAnotherPeeringsKey</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2371,17 +2371,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L131" title="internal/core/eap/rfc9190_resumption_refusal_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13RefusesATicketPastTheSection57Lifetime</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L319" title="internal/core/eap/rfc9190_resumption_test.go" target="_blank" rel="noopener"><code>TestEAPTLSPeerDropsAStoredTicketAtTheSection57Ceiling</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L314" title="internal/core/eap/rfc9190_resumption_test.go" target="_blank" rel="noopener"><code>TestEAPTLSPeerDropsAStoredTicketAtTheSection57Ceiling</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2396,17 +2396,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L284" title="internal/core/eap/rfc9190_resumption_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13CompletesAResumptionWithAnUnrevokedChain</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_refusal_test.go#L155" title="internal/core/eap/rfc9190_resumption_refusal_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13RefusesAResumptionWhoseCachedCertificateExpired</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_resumption_test.go#L189" title="internal/core/eap/rfc9190_resumption_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13ResumptionRefusesARevokedAuthenticatorChain</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2433,7 +2433,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L954" title="internal/core/eap/rfc9190_attack_mitigation_test.go" target="_blank" rel="noopener"><code>TestRFC9190MitigationDropsBytesPipelinedBehindTheStart</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L832" title="internal/core/eap/rfc9190_attack_mitigation_test.go" target="_blank" rel="noopener"><code>TestRFC9190MitigationOffersNoFiniteFieldDHGroup</code></a></td>
@@ -2448,12 +2448,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L716" title="internal/core/eap/rfc9190_attack_mitigation_test.go" target="_blank" rel="noopener"><code>TestRFC9190MitigationOffersNoRC4Suite</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L659" title="internal/core/eap/rfc9190_attack_mitigation_test.go" target="_blank" rel="noopener"><code>TestRFC9190MitigationOffersNoStaticRSAKeyExchange</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L769" title="internal/core/eap/rfc9190_attack_mitigation_test.go" target="_blank" rel="noopener"><code>TestRFC9190MitigationRefusesACompressingClientHello</code></a></td>
@@ -2463,22 +2463,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L900" title="internal/core/eap/rfc9190_attack_mitigation_test.go" target="_blank" rel="noopener"><code>TestRFC9190MitigationRefusesAMethodDowngrade</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L476" title="internal/core/eap/rfc9190_attack_mitigation_test.go" target="_blank" rel="noopener"><code>TestRFC9190MitigationRefusesTLS11</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L862" title="internal/core/eap/rfc9190_attack_mitigation_test.go" target="_blank" rel="noopener"><code>TestRFC9190MitigationCarriesNoServerName</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L681" title="internal/core/eap/rfc9190_attack_mitigation_test.go" target="_blank" rel="noopener"><code>TestRFC9190MitigationNegotiatesAnAEADSuite</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L617" title="internal/core/eap/rfc9190_attack_mitigation_test.go" target="_blank" rel="noopener"><code>TestRFC9190MitigationNegotiatesEphemeralKeyExchange</code></a></td>
@@ -2488,7 +2488,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L433" title="internal/core/eap/rfc9190_attack_mitigation_test.go" target="_blank" rel="noopener"><code>TestRFC9190MitigationNegotiatesTLS12OrAbove</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_attack_mitigation_test.go#L553" title="internal/core/eap/rfc9190_attack_mitigation_test.go" target="_blank" rel="noopener"><code>TestRFC9190MitigationOffersExtendedMasterSecret</code></a></td>
@@ -2523,27 +2523,27 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cert_nai_test.go#L286" title="internal/core/eap/rfc9190_cert_nai_test.go" target="_blank" rel="noopener"><code>TestEAPTLSPeerKeepsTheAnonymousFallbackWhenNoCertificateNAIIsUsable</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cert_nai_test.go#L352" title="internal/core/eap/rfc9190_cert_nai_test.go" target="_blank" rel="noopener"><code>TestEAPTLSPeerPrefersTheConfiguredRealmOverTheCertificate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc9190_nai_wiring_test.go#L63" title="internal/component/ike/engine/rfc9190_nai_wiring_test.go" target="_blank" rel="noopener"><code>TestEAPTLSPeerConfigCarriesTheCertificateTheNAIIsDerivedFrom</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cert_nai_test.go#L169" title="internal/core/eap/rfc9190_cert_nai_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13PeerDerivesItsRealmFromTheCertificateNAI</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_cert_nai_test.go#L216" title="internal/core/eap/rfc9190_cert_nai_test.go" target="_blank" rel="noopener"><code>TestEAPTLSPeerDerivesTheRealmFromEveryNAIBearingCertificateField</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2558,7 +2558,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc9190_nai_test.go#L100" title="internal/core/eap/rfc9190_nai_test.go" target="_blank" rel="noopener"><code>TestEAPTLS13PeerSendsTheFixedUsernameWhenTheIdentityHasNoRealm</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2894,7 +2894,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

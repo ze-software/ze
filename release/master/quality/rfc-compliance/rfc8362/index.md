@@ -265,7 +265,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC8362ExtendedLSAsSetUBitOnTheWire`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8362_test.go#L66) | unit/verify | revert, verified |
+| positive | [`TestRFC8362ExtendedLSAsSetUBitOnTheWire`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8362_test.go#L66) | unit/verify | mutant, verified |
 
 ### [`RFC8362-3.1.1-1`](#rfc8362-3.1.1-1)
 

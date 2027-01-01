@@ -216,10 +216,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestExporterTemplateFailureRetriesBeforeData`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc3954_exporter_lifecycle_test.go#L62) | unit/verify | revert, verified |
-| positive | [`TestWriteExportPacketWithTemplate`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_encoder_test.go#L69) | unit/verify | revert, verified |
-| positive | [`TestRFC3954RestartedEncodersSendTemplateBeforeData`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L187) | unit/verify | revert, verified |
-| positive | [`TestRFC3954TemplateFlowSetPrecedesItsDataInOnePacket`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L241) | unit/verify | revert, verified |
+| negative | [`TestExporterTemplateFailureRetriesBeforeData`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc3954_exporter_lifecycle_test.go#L62) | unit/verify | mutant, verified |
+| positive | [`TestWriteExportPacketWithTemplate`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_encoder_test.go#L69) | unit/verify | mutant, verified |
+| positive | [`TestRFC3954RestartedEncodersSendTemplateBeforeData`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L187) | unit/verify | mutant, verified |
+| positive | [`TestRFC3954TemplateFlowSetPrecedesItsDataInOnePacket`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L241) | unit/verify | mutant, verified |
 
 ### [`RFC3954-x-2`](#rfc3954-x-2)
 
@@ -237,14 +237,14 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC3954CounterTemplateFlowSetBigEndian`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_byteorder_test.go#L33) | unit/verify | revert, verified |
-| positive | [`TestRFC3954FlowTailBigEndian`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_byteorder_test.go#L77) | unit/verify | revert, verified |
-| positive | [`TestRFC3954IPv6FlowDataFlowSetBigEndian`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_byteorder_test.go#L95) | unit/verify | revert, verified |
-| positive | [`TestRFC3954IPv6TemplateFlowSetBigEndian`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_byteorder_test.go#L43) | unit/verify | revert, verified |
-| positive | [`TestNetflow9DataFlowSet`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_data_test.go#L10) | unit/verify | revert, verified |
-| positive | [`TestNetflow9Header`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_encoder_test.go#L10) | unit/verify | revert, verified |
-| positive | [`TestRFC3954FlowDataFlowSetBigEndian`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L135) | unit/verify | revert, verified |
-| positive | [`TestRFC3954TemplateFlowSetBigEndian`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L118) | unit/verify | revert, verified |
+| positive | [`TestRFC3954CounterTemplateFlowSetBigEndian`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_byteorder_test.go#L33) | unit/verify | mutant, verified |
+| positive | [`TestRFC3954FlowTailBigEndian`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_byteorder_test.go#L77) | unit/verify | mutant, verified |
+| positive | [`TestRFC3954IPv6FlowDataFlowSetBigEndian`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_byteorder_test.go#L95) | unit/verify | mutant, verified |
+| positive | [`TestRFC3954IPv6TemplateFlowSetBigEndian`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_byteorder_test.go#L43) | unit/verify | mutant, verified |
+| positive | [`TestNetflow9DataFlowSet`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_data_test.go#L10) | unit/verify | mutant, verified |
+| positive | [`TestNetflow9Header`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_encoder_test.go#L10) | unit/verify | mutant, verified |
+| positive | [`TestRFC3954FlowDataFlowSetBigEndian`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L135) | unit/verify | mutant, verified |
+| positive | [`TestRFC3954TemplateFlowSetBigEndian`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L118) | unit/verify | mutant, verified |
 
 ### [`RFC3954-x-4`](#rfc3954-x-4)
 
@@ -286,9 +286,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestNetflow9SeqNumNotAdvancedOnSendError`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_adapter_test.go#L58) | unit/verify | revert, verified |
-| positive | [`TestNetflow9FlowSeqNumPerPacket`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_flow_adapter_test.go#L53) | unit/verify | revert, verified |
-| positive | [`TestRFC3954SequenceCountsEveryExportPacket`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L53) | unit/verify | revert, verified |
+| negative | [`TestNetflow9SeqNumNotAdvancedOnSendError`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_adapter_test.go#L58) | unit/verify | mutant, verified |
+| positive | [`TestNetflow9FlowSeqNumPerPacket`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_flow_adapter_test.go#L53) | unit/verify | mutant, verified |
+| positive | [`TestRFC3954SequenceCountsEveryExportPacket`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L53) | unit/verify | mutant, verified |
 
 ### [`RFC3954-x-9`](#rfc3954-x-9)
 
@@ -298,9 +298,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestNetflow9FlowTemplate`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_flow_template_test.go#L8) | unit/verify | revert, verified |
-| positive | [`TestNetflow9Template`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_template_test.go#L8) | unit/verify | revert, verified |
-| positive | [`TestRFC3954TemplateIDsConstantAcrossRefresh`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L80) | unit/verify | revert, verified |
+| positive | [`TestNetflow9FlowTemplate`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_flow_template_test.go#L8) | unit/verify | mutant, verified |
+| positive | [`TestNetflow9Template`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_template_test.go#L8) | unit/verify | mutant, verified |
+| positive | [`TestRFC3954TemplateIDsConstantAcrossRefresh`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L80) | unit/verify | mutant, verified |
 
 ### [`RFC3954-5.1-1`](#rfc3954-5.1-1)
 

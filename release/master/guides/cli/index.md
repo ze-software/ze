@@ -1,12 +1,14 @@
 # CLI Reference
 
-Ze provides an interactive CLI and single-command execution for runtime queries and control. `ze cli` reaches the daemon through its SSH server. `ze start --cli` attaches a console to the daemon it starts, in the same process.
-<!-- source: internal/component/cli/client/main.go -- Run, RunAttached -->
+Ze provides an interactive CLI and single-command execution for runtime queries and control. Interactive `ze cli` connects over the `ze-cli` SSH subsystem and renders `cli.Model` locally on your terminal, `ze ssh` (and plain `ssh user@router`) opens a server-hosted SSH PTY terminal rendered on the daemon, and `ze start --cli` attaches a console to the daemon it starts, in the same process.
+<!-- source: internal/component/cli/client/main.go -- Run, RunAttached, runLocalInteractiveSession, runSSHInteractiveSession -->
+<!-- source: internal/component/cli/localclient/local_session.go -- RunLocalInteractiveSession -->
 
 ## Usage
 
 ```bash
 ze cli                                                          # Interactive CLI with tab completion
+ze ssh --remote router --user admin                             # Server-hosted interactive SSH PTY terminal
 ze cli -c "show bgp peer"                                       # Execute single command and exit
 ze cli -c "show bgp peer | limit name Ze2"                     # Select the configured name
 ze cli -c "show bgp peer Ze2"                                  # Shortcut for the same peer
@@ -18,10 +20,27 @@ ze start --cli                                                  # Start the daem
 
 | Command | Access | Use Case |
 |---------|--------|----------|
-| `ze cli` | Interactive, full | Exploring, monitoring, operating |
+| `ze cli` | Interactive, full | Local-render terminal over `ze-cli` (`cli.Model` runs locally) |
+| `ze ssh` | Interactive, full | Server-hosted interactive SSH PTY terminal |
 | `ze show <cmd>` | Read-only | Scripting, monitoring dashboards |
-| `ze cli -c <cmd>` | Full | Automation, route injection |
+| `ze cli -c <cmd>` | Full | Automation, route injection (one-shot SSH `exec`) |
 | `ze start --cli` | Interactive, full | Running the daemon and operating it from one terminal |
+
+Interactive `ze cli` and live stored `ze config edit` authenticate once over SSH, open the `ze-cli` subsystem (`sshclient.OpenCLISubsystem`), and run Bubble Tea (`cli.Model`) locally on `/dev/tty` (`localclient.RunLocalInteractiveSession` -> `cli.NewRemoteModelSession`). Keystrokes, terminal resizing, viewport scrolling, diff gutters, static Tab completion, and live views/countdowns render locally with zero SSH round trips, while the daemon executes commands, enforces validation, secret masking, RBAC, and audit logging.
+<!-- source: internal/component/cli/remote_session.go -- RemoteModelSession, NewRemoteModelSession -->
+<!-- source: internal/component/cli/remote_editor.go -- RemoteEditorBackend -->
+
+If the target router does not support `ze-cli` (an older Ze release), `ze cli` and live stored `ze config edit` fail closed before opening Bubble Tea with a 3-part `opererr` telling you to run `ze ssh` (such as `ze ssh --remote <host[:port]>`), never silently falling back to a server PTY.
+<!-- source: internal/component/cli/sshclient/subsystem.go -- OpenCLISubsystem, ErrCLISubsystemUnsupported -->
+<!-- source: internal/component/cli/client/main.go -- runLocalInteractiveSession -->
+
+On connect, `ze cli` sends its compiled schema bundle hash in `hello` and caches fetched bundles under `$XDG_CACHE_HOME/ze/schemas/<hash>.json.gz` (default `~/.cache/ze/schemas/<hash>.json.gz`), verifying content hashes atomically on disk and falling back to an in-memory session copy if the cache directory is unwritable.
+<!-- source: internal/component/cli/schema_cache.go -- SchemaCache, LocalSchemaBundle -->
+
+`ze ssh` (and plain `ssh user@router`) opens the server-hosted interactive SSH PTY terminal using the same connection and AI flags as `ze cli` (`--remote`/`--host`, `--user`/`-u`, `--ai-profile`, `--no-ai`, `--ai-endpoint`, `--ai-model`). It refuses `-c` and unexpected positional arguments with a message pointing to `ze cli -c "<command>"` and `ze ssh --remote <host[:port]>`.
+<!-- source: internal/component/cli/client/main.go -- runSSH, sshUsage, runInteractiveCLI -->
+<!-- source: internal/component/cli/client/register.go -- init -->
+<!-- source: internal/component/cli/sshclient/terminal.go -- RunInteractiveWithAI -->
 
 With `ze.cli.transcript` enabled, `ze cli -c` records the command and its rendered
 answer under `$XDG_DATA_HOME/ze/transcripts/`. This includes commands served
@@ -91,7 +110,7 @@ The console authenticates nobody, so it names the change author from the `USER`
 environment variable, and `unknown` when that variable is empty. The name is
 what `show | blame` reports for the changes the console commits.
 <!-- source: internal/component/cli/client/main.go -- RunAttached, newAttachedModel -->
-<!-- source: cmd/ze/hub/session_editor.go -- attachedConsoleEditor, attachedConsoleUser -->
+<!-- source: cmd/ze/hub/session_editor.go -- attachedConsoleEditorWithHooks, attachedConsoleUser -->
 
 ## Reading command output
 
@@ -718,11 +737,10 @@ registry that does not answer leaves the previous table in place and the error
 names the file it could not read. The same lookup runs on the host with no
 daemon, as `ze resolve rir <asn>`.
 
-An appliance behind a mirror names where each file is read from, under
-`system/rir`, one `delegation-source` block per registry. A registry with no
-block is read from the file it publishes, so mirroring one blocked registry
-takes one block. A mirror is HTTPS, or plain HTTP when it runs on the router
-itself.
+Ze contacts no registry that the configuration does not name. `update resolve rir`
+needs one `delegation-source` block for each of the five registries under
+`system/rir`, with a `url` and a `source-address`. The URL can name a mirror, which
+is HTTPS, or plain HTTP when it runs on the router itself.
 <!-- source: internal/component/config/system/yang/ze-system-conf.yang -- system/rir/delegation-source -->
 <!-- source: internal/component/resolve/irr/stored.go -- preferStoredDelegation -->
 <!-- source: internal/component/resolve/cmd/rir.go -- handleRIRASN, handleRIRRefresh -->
@@ -756,9 +774,12 @@ itself.
 In `ze cli` interactive mode:
 
 - **Tab completion** for commands, peer names, address families, and log levels.
-  A command whose argument only the running daemon knows asks the daemon at
-  each Tab: `request plugin restart` offers every configured plugin, each
-  marked as running or not running
+  In local-render `ze cli`, `RemoteCompleter` serves static operational, pipe,
+  and YANG config completions locally from the cached schema bundle and shadow
+  candidate tree with zero round trips, and asks the daemon (`cmd.complete`)
+  only for dynamic runtime values: `request plugin restart` offers every
+  configured plugin, each marked as running or not running
+  <!-- source: internal/component/cli/remote_completer.go -- RemoteCompleter -->
   <!-- source: internal/component/cli/client/inject.go -- wireDaemonArgCompletion -->
 
 - **Pipe operators** with per-command availability, and Tab completion after

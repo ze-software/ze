@@ -20,22 +20,21 @@
   },
   "should": {
     "total": 11,
-    "proven": 1,
+    "proven": 3,
     "os-verified": 0,
     "os-gap": 0,
     "not-owed": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
-    "not-assessed": 9,
-    "not-built": 1,
+    "not-assessed": 8,
+    "not-built": 0,
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "functional": 2,
-    "unit": 21
+    "functional": 3,
+    "unit": 20
   },
   "unmet": [
-    "RFC9494-4.2-11",
     "RFC9494-4.7.2-1",
     "RFC9494-4.7.2-2"
   ]

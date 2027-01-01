@@ -438,8 +438,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4632-5.1-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/aggregate_discard_test.go#L50" title="internal/component/bgp/plugins/rib/aggregate_discard_test.go" target="_blank" rel="noopener"><code>TestAggregateIsADiscardRouteOnThisRouter</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/aggregate_discard_test.go#L51" title="internal/component/bgp/plugins/rib/aggregate_discard_test.go" target="_blank" rel="noopener"><code>TestAggregateIsADiscardRouteOnThisRouter</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4632_aggregate_discard_test.go#L50" title="internal/component/bgp/plugins/rib/rfc4632_aggregate_discard_test.go" target="_blank" rel="noopener"><code>TestAggregateIsADiscardRouteOnThisRouter</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4632_aggregate_discard_test.go#L51" title="internal/component/bgp/plugins/rib/rfc4632_aggregate_discard_test.go" target="_blank" rel="noopener"><code>TestAggregateIsADiscardRouteOnThisRouter</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4632-5.1-2">RFC4632-5.1-2</code></td><td colspan="3"><span class="rfc-subject">Note that the degenerate route to prefix 0.0.0.0/0 is used as a default route and MUST be accepted by all implementations. (§5.1)</span></td></tr>
@@ -456,8 +456,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4632-5.3-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_prefix/match_test.go#L18" title="internal/component/bgp/plugins/filter_prefix/match_test.go" target="_blank" rel="noopener"><code>TestMatchesPrefix</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_prefix/match_test.go#L19" title="internal/component/bgp/plugins/filter_prefix/match_test.go" target="_blank" rel="noopener"><code>TestMatchesPrefix</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_prefix/rfc4632_match_test.go#L18" title="internal/component/bgp/plugins/filter_prefix/rfc4632_match_test.go" target="_blank" rel="noopener"><code>TestMatchesPrefix</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_prefix/rfc4632_match_test.go#L19" title="internal/component/bgp/plugins/filter_prefix/rfc4632_match_test.go" target="_blank" rel="noopener"><code>TestMatchesPrefix</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4632-5.1-3">RFC4632-5.1-3</code></td><td colspan="3"><span class="rfc-subject">An implementation following these rules should also be generalized, so that an arbitrary network number and mask are accepted for all routing destinations. (§5.1)</span></td></tr>
@@ -497,12 +497,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4632_cidr_test.go#L18" title="internal/component/bgp/plugins/rib/rfc4632_cidr_test.go" target="_blank" rel="noopener"><code>TestRFC4632EachPrefixLengthIsItsOwnRoute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4632_cidr_test.go#L17" title="internal/component/bgp/plugins/rib/rfc4632_cidr_test.go" target="_blank" rel="noopener"><code>TestRFC4632EachPrefixLengthIsItsOwnRoute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -515,14 +515,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/aggregate_discard_test.go#L51" title="internal/component/bgp/plugins/rib/aggregate_discard_test.go" target="_blank" rel="noopener"><code>TestAggregateIsADiscardRouteOnThisRouter</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4632_aggregate_discard_test.go#L51" title="internal/component/bgp/plugins/rib/rfc4632_aggregate_discard_test.go" target="_blank" rel="noopener"><code>TestAggregateIsADiscardRouteOnThisRouter</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/aggregate_discard_test.go#L50" title="internal/component/bgp/plugins/rib/aggregate_discard_test.go" target="_blank" rel="noopener"><code>TestAggregateIsADiscardRouteOnThisRouter</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4632_aggregate_discard_test.go#L50" title="internal/component/bgp/plugins/rib/rfc4632_aggregate_discard_test.go" target="_blank" rel="noopener"><code>TestAggregateIsADiscardRouteOnThisRouter</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -537,7 +537,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4632_cidr_test.go#L19" title="internal/component/bgp/plugins/rib/rfc4632_cidr_test.go" target="_blank" rel="noopener"><code>TestRFC4632EachPrefixLengthIsItsOwnRoute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -550,14 +550,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_prefix/match_test.go#L19" title="internal/component/bgp/plugins/filter_prefix/match_test.go" target="_blank" rel="noopener"><code>TestMatchesPrefix</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_prefix/rfc4632_match_test.go#L19" title="internal/component/bgp/plugins/filter_prefix/rfc4632_match_test.go" target="_blank" rel="noopener"><code>TestMatchesPrefix</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_prefix/match_test.go#L18" title="internal/component/bgp/plugins/filter_prefix/match_test.go" target="_blank" rel="noopener"><code>TestMatchesPrefix</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/filter_prefix/rfc4632_match_test.go#L18" title="internal/component/bgp/plugins/filter_prefix/rfc4632_match_test.go" target="_blank" rel="noopener"><code>TestMatchesPrefix</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -813,7 +813,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 24 December 2026 22:20 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 24 December 2026 22:20 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

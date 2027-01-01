@@ -359,9 +359,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMUPDefinedRouteTypesSurviveIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_ingress_test.go#L87) | unit/verify | revert, verified |
-| positive | [`TestMUPOtherRouteTypesSilentlyIgnoredAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_ingress_test.go#L64) | unit/verify | revert, verified |
-| positive | [`TestRFCMUPUnknownRouteTypeIsNotRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_safi_test.go#L159) | unit/verify | revert, verified |
+| negative | [`TestMUPDefinedRouteTypesSurviveIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_ingress_test.go#L87) | unit/verify | mutant, verified |
+| positive | [`TestMUPOtherRouteTypesSilentlyIgnoredAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_ingress_test.go#L64) | unit/verify | mutant, verified |
+| positive | [`TestRFCMUPUnknownRouteTypeIsNotRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_safi_test.go#L159) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-BESS-MUP-SAFI-3.3.3-1`](#draft-ietf-bess-mup-safi-3.3.3-1)
 
@@ -371,8 +371,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Audi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMUPISDOriginatorMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L726) | unit/verify | revert, verified |
-| positive | [`TestMUPISDOriginatorMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L664) | unit/verify | revert, verified |
+| negative | [`TestMUPISDOriginatorMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L726) | unit/verify | mutant, verified |
+| positive | [`TestMUPISDOriginatorMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L664) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-BESS-MUP-SAFI-3.3.3-2`](#draft-ietf-bess-mup-safi-3.3.3-2)
 
@@ -390,8 +390,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Audi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMUPDSDNextHopLocatorMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L299) | unit/verify | revert, verified |
-| positive | [`TestMUPDSDNextHopLocatorMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L245) | unit/verify | revert, verified |
+| negative | [`TestMUPDSDNextHopLocatorMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L299) | unit/verify | mutant, verified |
+| positive | [`TestMUPDSDNextHopLocatorMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L245) | unit/verify | mutant, verified |
 | positive | [`mup-dsd-nexthop-locator-mismatch-withdraw.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/mup-dsd-nexthop-locator-mismatch-withdraw.ci#L6) | functional/verify | not verified |
 
 ### [`DRAFT-IETF-BESS-MUP-SAFI-3.3.6-2`](#draft-ietf-bess-mup-safi-3.3.6-2)
@@ -418,8 +418,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMUPWellFormedRouteKeptAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L199) | unit/verify | revert, verified |
-| positive | [`TestMUPMalformedRouteTreatedAsWithdrawnAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L110) | unit/verify | revert, verified |
+| negative | [`TestMUPWellFormedRouteKeptAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L199) | unit/verify | mutant, verified |
+| positive | [`TestMUPMalformedRouteTreatedAsWithdrawnAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L110) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-BESS-MUP-SAFI-3.1.1-2`](#draft-ietf-bess-mup-safi-3.1.1-2)
 
@@ -429,8 +429,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMUPWellFormedRouteKeptAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L200) | unit/verify | revert, verified |
-| positive | [`TestMUPMalformedRouteTreatedAsWithdrawnAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L111) | unit/verify | revert, verified |
+| negative | [`TestMUPWellFormedRouteKeptAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L200) | unit/verify | mutant, verified |
+| positive | [`TestMUPMalformedRouteTreatedAsWithdrawnAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L111) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-BESS-MUP-SAFI-3.1.2-1`](#draft-ietf-bess-mup-safi-3.1.2-1)
 
@@ -440,8 +440,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMUPWellFormedRouteKeptAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L201) | unit/verify | revert, verified |
-| positive | [`TestMUPMalformedRouteTreatedAsWithdrawnAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L112) | unit/verify | revert, verified |
+| negative | [`TestMUPWellFormedRouteKeptAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L201) | unit/verify | mutant, verified |
+| positive | [`TestMUPMalformedRouteTreatedAsWithdrawnAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L112) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-BESS-MUP-SAFI-3.1.3-1`](#draft-ietf-bess-mup-safi-3.1.3-1)
 
@@ -451,8 +451,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMUPWellFormedRouteKeptAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L202) | unit/verify | revert, verified |
-| positive | [`TestMUPMalformedRouteTreatedAsWithdrawnAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L113) | unit/verify | revert, verified |
+| negative | [`TestMUPWellFormedRouteKeptAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L202) | unit/verify | mutant, verified |
+| positive | [`TestMUPMalformedRouteTreatedAsWithdrawnAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L113) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-1`](#draft-ietf-bess-mup-safi-3.1.3.1-1)
 
@@ -462,8 +462,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMUPWellFormedRouteKeptAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L203) | unit/verify | revert, verified |
-| positive | [`TestMUPMalformedRouteTreatedAsWithdrawnAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L114) | unit/verify | revert, verified |
+| negative | [`TestMUPWellFormedRouteKeptAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L203) | unit/verify | mutant, verified |
+| positive | [`TestMUPMalformedRouteTreatedAsWithdrawnAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L114) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-2`](#draft-ietf-bess-mup-safi-3.1.3.1-2)
 
@@ -473,9 +473,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMUPWellFormedRouteKeptAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L204) | unit/verify | revert, verified |
-| positive | [`TestMUPMalformedRouteTreatedAsWithdrawnAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L115) | unit/verify | revert, verified |
-| positive | [`TestMUPT1STEndpointLengthIsTheOnlyFault`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_t1st_address_length_test.go#L63) | unit/verify | revert, verified |
+| negative | [`TestMUPWellFormedRouteKeptAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L204) | unit/verify | mutant, verified |
+| positive | [`TestMUPMalformedRouteTreatedAsWithdrawnAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L115) | unit/verify | mutant, verified |
+| positive | [`TestMUPT1STEndpointLengthIsTheOnlyFault`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_t1st_address_length_test.go#L63) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-3`](#draft-ietf-bess-mup-safi-3.1.3.1-3)
 
@@ -485,9 +485,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMUPWellFormedRouteKeptAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L205) | unit/verify | revert, verified |
-| positive | [`TestMUPMalformedRouteTreatedAsWithdrawnAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L116) | unit/verify | revert, verified |
-| positive | [`TestMUPT1STSourceLengthIsTheOnlyFault`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_t1st_address_length_test.go#L89) | unit/verify | revert, verified |
+| negative | [`TestMUPWellFormedRouteKeptAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L205) | unit/verify | mutant, verified |
+| positive | [`TestMUPMalformedRouteTreatedAsWithdrawnAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L116) | unit/verify | mutant, verified |
+| positive | [`TestMUPT1STSourceLengthIsTheOnlyFault`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_t1st_address_length_test.go#L89) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-6`](#draft-ietf-bess-mup-safi-3.1.3.1-6)
 
@@ -499,11 +499,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 |---|---|---|---|
 | negative | [`TestMUPT1STFixedOctetsWithinLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_t1st_truncation_test.go#L53) | unit/verify | mutant, verified |
 | negative | [`TestMUPT1STSourceAddressWithinLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_t1st_truncation_test.go#L37) | unit/verify | mutant, verified |
-| negative | [`TestMUPT1STMandatoryFieldsWithinLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L46) | unit/verify | revert, verified |
-| negative | [`TestMUPMalformedT1STTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L138) | unit/verify | revert, verified |
-| positive | [`TestMUPT1STMandatoryFieldsWithinLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L38) | unit/verify | revert, verified |
-| positive | [`TestMUPT1ST02TreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_02_relay_test.go#L29) | unit/verify | revert, verified |
-| positive | [`TestMUPMalformedT1STTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L112) | unit/verify | revert, verified |
+| negative | [`TestMUPT1STMandatoryFieldsWithinLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L46) | unit/verify | mutant, verified |
+| negative | [`TestMUPMalformedT1STTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L138) | unit/verify | mutant, verified |
+| positive | [`TestMUPT1STMandatoryFieldsWithinLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L38) | unit/verify | mutant, verified |
+| positive | [`TestMUPT1ST02TreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_02_relay_test.go#L29) | unit/verify | mutant, verified |
+| positive | [`TestMUPMalformedT1STTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L112) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-7`](#draft-ietf-bess-mup-safi-3.1.3.1-7)
 
@@ -513,9 +513,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMUPT1STTLVFraming`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L77) | unit/verify | revert, verified |
-| positive | [`TestMUPT1STTLVFraming`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L69) | unit/verify | revert, verified |
-| positive | [`TestMUPMalformedT1STTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L114) | unit/verify | revert, verified |
+| negative | [`TestMUPT1STTLVFraming`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L77) | unit/verify | mutant, verified |
+| positive | [`TestMUPT1STTLVFraming`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L69) | unit/verify | mutant, verified |
+| positive | [`TestMUPMalformedT1STTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L114) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-9`](#draft-ietf-bess-mup-safi-3.1.3.1-9)
 
@@ -525,10 +525,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMUPUnknownTLVNotStrippedAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_ingress_test.go#L148) | unit/verify | revert, verified |
-| negative | [`TestMUPT1STUnknownTLVIgnoredAndPropagated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L123) | unit/verify | revert, verified |
-| positive | [`TestMUPUnknownTLVPropagatedUnchangedAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_ingress_test.go#L116) | unit/verify | revert, verified |
-| positive | [`TestMUPT1STUnknownTLVIgnoredAndPropagated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L103) | unit/verify | revert, verified |
+| negative | [`TestMUPUnknownTLVNotStrippedAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_ingress_test.go#L148) | unit/verify | mutant, verified |
+| negative | [`TestMUPT1STUnknownTLVIgnoredAndPropagated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L123) | unit/verify | mutant, verified |
+| positive | [`TestMUPUnknownTLVPropagatedUnchangedAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_ingress_test.go#L116) | unit/verify | mutant, verified |
+| positive | [`TestMUPT1STUnknownTLVIgnoredAndPropagated`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L103) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-10`](#draft-ietf-bess-mup-safi-3.1.3.1-10)
 
@@ -538,9 +538,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMUPT1STTLVFraming`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L83) | unit/verify | revert, verified |
-| positive | [`TestMUPT1STTLVFraming`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L71) | unit/verify | revert, verified |
-| positive | [`TestMUPMalformedT1STTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L116) | unit/verify | revert, verified |
+| negative | [`TestMUPT1STTLVFraming`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L83) | unit/verify | mutant, verified |
+| positive | [`TestMUPT1STTLVFraming`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L71) | unit/verify | mutant, verified |
+| positive | [`TestMUPMalformedT1STTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_t1st_withdraw_test.go#L116) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-BESS-MUP-SAFI-3.1.4-1`](#draft-ietf-bess-mup-safi-3.1.4-1)
 
@@ -550,8 +550,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMUPWellFormedRouteKeptAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L206) | unit/verify | revert, verified |
-| positive | [`TestMUPMalformedRouteTreatedAsWithdrawnAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L117) | unit/verify | revert, verified |
+| negative | [`TestMUPWellFormedRouteKeptAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L206) | unit/verify | mutant, verified |
+| positive | [`TestMUPMalformedRouteTreatedAsWithdrawnAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L117) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-BESS-MUP-SAFI-3.1.4.1-1`](#draft-ietf-bess-mup-safi-3.1.4.1-1)
 
@@ -561,8 +561,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMUPWellFormedRouteKeptAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L207) | unit/verify | revert, verified |
-| positive | [`TestMUPMalformedRouteTreatedAsWithdrawnAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L118) | unit/verify | revert, verified |
+| negative | [`TestMUPWellFormedRouteKeptAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L207) | unit/verify | mutant, verified |
+| positive | [`TestMUPMalformedRouteTreatedAsWithdrawnAtIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_malformed_ingress_test.go#L118) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-BESS-MUP-SAFI-3.1.4.1-3`](#draft-ietf-bess-mup-safi-3.1.4.1-3)
 
@@ -572,10 +572,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Enco
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMUPT2STEncoderRefusesEndpointLengthBeyondTEID`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_ingress_test.go#L205) | unit/verify | revert, verified |
-| negative | [`TestMUPT2STEndpointLengthBoundedByTEID`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L145) | unit/verify | revert, verified |
-| positive | [`TestMUPT2STEncoderKeepsEndpointLengthWithinTEID`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_ingress_test.go#L179) | unit/verify | revert, verified |
-| positive | [`TestMUPT2STEndpointLengthBoundedByTEID`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L135) | unit/verify | revert, verified |
+| negative | [`TestMUPT2STEncoderRefusesEndpointLengthBeyondTEID`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_ingress_test.go#L205) | unit/verify | mutant, verified |
+| negative | [`TestMUPT2STEndpointLengthBoundedByTEID`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L145) | unit/verify | mutant, verified |
+| positive | [`TestMUPT2STEncoderKeepsEndpointLengthWithinTEID`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_ingress_test.go#L179) | unit/verify | mutant, verified |
+| positive | [`TestMUPT2STEndpointLengthBoundedByTEID`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_mup_test.go#L135) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-BESS-MUP-SAFI-3.1.5-1`](#draft-ietf-bess-mup-safi-3.1.5-1)
 
@@ -585,8 +585,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMUPST1DoesNotInterpretInapplicableAddressTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_applicability_test.go#L24) | unit/verify | revert, verified |
-| positive | [`TestMUPST1IgnoresST2OnlyTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_applicability_test.go#L10) | unit/verify | revert, verified |
+| negative | [`TestMUPST1DoesNotInterpretInapplicableAddressTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_applicability_test.go#L24) | unit/verify | mutant, verified |
+| positive | [`TestMUPST1IgnoresST2OnlyTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/draft_ietf_bess_mup_safi_tlv_applicability_test.go#L10) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-BESS-MUP-SAFI-3.1.3.1-4`](#draft-ietf-bess-mup-safi-3.1.3.1-4)
 
@@ -612,10 +612,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Audi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMUPISDWithoutPrefixSIDTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L611) | unit/verify | revert, verified |
-| negative | [`TestMUPISDWithoutPrefixSIDOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L418) | unit/verify | revert, verified |
-| positive | [`TestMUPISDWithoutPrefixSIDTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L596) | unit/verify | revert, verified |
-| positive | [`TestMUPISDWithoutPrefixSIDOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L391) | unit/verify | revert, verified |
+| negative | [`TestMUPISDWithoutPrefixSIDTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L611) | unit/verify | mutant, verified |
+| negative | [`TestMUPISDWithoutPrefixSIDOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L418) | unit/verify | mutant, verified |
+| positive | [`TestMUPISDWithoutPrefixSIDTreatAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L596) | unit/verify | mutant, verified |
+| positive | [`TestMUPISDWithoutPrefixSIDOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L391) | unit/verify | mutant, verified |
 | positive | [`mup-isd-without-prefix-sid-withdraw.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/mup-isd-without-prefix-sid-withdraw.ci#L4) | functional/verify | not verified |
 
 ### [`DRAFT-IETF-BESS-MUP-SAFI-3.3.3-4`](#draft-ietf-bess-mup-safi-3.3.3-4)
@@ -626,9 +626,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Audi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMUPISDOriginatorMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L785) | unit/verify | revert, verified |
-| positive | [`TestMUPISDOriginatorMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L727) | unit/verify | revert, verified |
-| positive | [`TestRejectedMUPWithdrawDispatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L242) | unit/verify | revert, verified |
+| negative | [`TestMUPISDOriginatorMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L785) | unit/verify | mutant, verified |
+| positive | [`TestMUPISDOriginatorMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L727) | unit/verify | mutant, verified |
+| positive | [`TestRejectedMUPWithdrawDispatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L242) | unit/verify | mutant, verified |
 | positive | [`mup-isd-originator-mismatch-withdraw.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/mup-isd-originator-mismatch-withdraw.ci#L5) | functional/verify | not verified |
 
 ### [`DRAFT-IETF-BESS-MUP-SAFI-3.3.6-4`](#draft-ietf-bess-mup-safi-3.3.6-4)
@@ -639,9 +639,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMUPDSDNextHopLocatorMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L357) | unit/verify | revert, verified |
-| positive | [`TestMUPDSDNextHopLocatorMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L300) | unit/verify | revert, verified |
-| positive | [`TestRejectedMUPWithdrawDispatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L234) | unit/verify | revert, verified |
+| negative | [`TestMUPDSDNextHopLocatorMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L357) | unit/verify | mutant, verified |
+| positive | [`TestMUPDSDNextHopLocatorMismatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/mup/rfc7606_test.go#L300) | unit/verify | mutant, verified |
+| positive | [`TestRejectedMUPWithdrawDispatch`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L234) | unit/verify | mutant, verified |
 | positive | [`mup-dsd-nexthop-locator-mismatch-withdraw.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/mup-dsd-nexthop-locator-mismatch-withdraw.ci#L7) | functional/verify | not verified |
 
 ### [`DRAFT-IETF-BESS-MUP-SAFI-3.3.6-5`](#draft-ietf-bess-mup-safi-3.3.6-5)
@@ -652,8 +652,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMUPDSDWithPrefixSIDKeptOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L156) | unit/verify | revert, verified |
-| positive | [`TestMUPDSDWithoutPrefixSIDWithdrawnOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L119) | unit/verify | revert, verified |
+| negative | [`TestMUPDSDWithPrefixSIDKeptOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L156) | unit/verify | mutant, verified |
+| positive | [`TestMUPDSDWithoutPrefixSIDWithdrawnOnReceive`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/draft_ietf_bess_mup_safi_dsd_prefix_sid_test.go#L119) | unit/verify | mutant, verified |
 
 ### [`DRAFT-IETF-BESS-MUP-SAFI-3.3.1-4`](#draft-ietf-bess-mup-safi-3.3.1-4)
 

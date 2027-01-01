@@ -51,6 +51,7 @@
 <div class="doc-layout">
 <nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
 <li><a href="#address-families">Address Families</a></li>
+<li><a href="#l3vpn-pe-integration-ipv4mpls-vpn-and-ipv6mpls-vpn">L3VPN PE integration (ipv4/mpls-vpn and ipv6/mpls-vpn)</a></li>
 <li><a href="#capabilities">Capabilities</a></li>
 <li><a href="#as-number-notation">AS number notation</a></li>
 <li><a href="#peer-as-check-and-as-migration-rfc-7705">Peer AS check and AS migration (RFC 7705)</a></li>
@@ -329,6 +330,21 @@ octets (AFI 2) makes its UPDATE treat-as-withdraw, and NLRI framing that
 cannot be walked resets the session (RFC 9830 Section 5). An SR-Policy
 announcement with no Tunnel Encapsulation attribute is treat-as-withdraw
 (RFC 9830 Section 4.2.1).</p>
+<h3 id="l3vpn-pe-integration-ipv4mpls-vpn-and-ipv6mpls-vpn">L3VPN PE integration (<code>ipv4/mpls-vpn</code> and <code>ipv6/mpls-vpn</code>)</h3>
+<p>Backbone peers in the <code>default</code> instance negotiate <code>ipv4/mpls-vpn</code> (<code>1/128</code>)
+and <code>ipv6/mpls-vpn</code> (<code>2/128</code>). Named customer VRFs bind to those tables with
+<code>route-distinguisher</code> and <code>route-target</code> (<code>ze_bgp</code> builds). The <code>route-target</code>
+block accepts <code>import</code>, <code>export</code>, ephemeral <code>both</code>, and <code>allow-ce</code> inside
+<code>network { instance &lt;name&gt; }</code>.</p>
+<p>Inside <code>bgp-rib</code>, one VRF-aware process allocates per-<code>(VRF, AF)</code> MPLS <code>OpPop</code>
+labels (<code>mplsfib.SourceL3VPN</code>). It installs them through
+<code>ze-plugin:mpls-fib-apply</code> before it originates VPN routes. Target VRF tables
+import only RT-matched routes (<code>vpnImportStore</code> keyed by <code>(rd, fam, pfx)</code>).
+Routes share <code>attrpool.Handle</code> values zero-copy and enforce RFC 4364 Section
+4.3.1 CE RT stripping or <code>allow-ce</code> filtering. Co-located VRFs exchange routes
+with no MPLS labels under RFC 4364 Section 4.3.6. Non-BGP VRFs use <code>locrib</code>
+in-process or <code>redistevents</code> and <code>routeinstall</code> forked, and <code>bgp-rib</code> and
+<code>sysrib</code> unmap <code>::ffff:a.b.c.d</code> next hops.</p>
 <h3 id="capabilities">Capabilities</h3>
 <table>
 <thead>
@@ -386,7 +402,7 @@ announcement with no Tunnel Encapsulation attribute is treat-as-withdraw
 <td>Graceful Restart</td>
 <td>64</td>
 <td>RFC 4724</td>
-<td>Session preservation across restarts (Restarting Speaker: R-bit from the restart marker kept beside the database, written by a planned restart or reboot)</td>
+<td>Session preservation across restarts (Restarting Speaker: after any restart, planned or not, the R-bit is set for each peer until its session is back; the restart marker kept beside the database remembers that BGP ran)</td>
 </tr>
 <tr>
 <td>Long-Lived GR</td>
@@ -543,28 +559,45 @@ marker a claim that it has. The hold ends on the first of three conditions:
 every configured peer sends its own End-of-RIB marker, <code>establish-wait</code> expires
 with one or more peers established, or <code>max-delay</code> expires. A peer that never
 comes up cannot extend the wait past <code>max-delay</code>.</p>
+<p>After the markers or <code>max-delay</code>, Ze also waits until its routes are selected, so
+its own End-of-RIB follows them. That wait ends 30 seconds after the longest
+<code>max-delay</code> of all network instances at the latest, with a warning.
+<code>establish-wait</code> ends the hold without it.</p>
 <p>Ze waits for the marker rather than for Established, because Established says
 only that the neighbor answered. RFC 4724 Section 4.1 excludes two kinds of peer
 from that wait by name, and Ze excludes the same two: a peer that advertised no
 graceful-restart capability, which has promised no marker, and a peer whose
 capability carries the Restart State bit, which is deferring its own initial
-update. A dynamic-group member is held like every other peer and is never counted
-toward the release.</p>
+update.</p>
+<p>A dynamic-group member is held like every other peer. Ze cannot know how many
+members will come, so <code>show bgp update-delay</code> counts the configured peers only.
+The route selection does wait for a member that is up, when that member has
+graceful restart and did not restart itself, until it has sent its End-of-RIB or
+its session ends. The advertisement follows the selection.</p>
 <p><code>show bgp update-delay</code> reports the hold: whether it is running, which condition
 ended it, and how many expected peers have converged.</p>
 <p>The hold applies at startup alone. A reload validates a changed <code>update-delay</code>
 and Ze keeps the hold it already armed, or none: re-arming would withhold routes
 from a neighbor that already has them.</p>
-<p>An absent <code>max-delay</code>, or <code>max-delay 0</code>, is the default and holds nothing.</p>
-<p>With <code>max-delay</code> set, <code>bgp-rib</code> also defers best-path selection per address
-family when Ze starts, as RFC 4724 Section 4.1 requires of a restarting
-speaker. A family is selected once every configured peer has negotiated and
+<p>When <code>max-delay</code> is not written, Ze holds after a restart of BGP for at most 120
+seconds, when a peer has graceful restart, and does not hold at its first start.
+<code>max-delay 0</code> holds nothing at any start. Each network instance has its own
+<code>update-delay</code>, its own hold and its own peers to wait for. After such a restart
+<code>establish-wait</code> does not end the hold: only the markers or the time limit do.</p>
+<p>Ze does not wait for a neighbor that <code>shutdown</code> keeps down, or for one that a
+reload removes. A network instance that a reload removes and adds again goes on
+with the rest of its hold.</p>
+<p>While the hold can run, <code>bgp-rib</code> also defers best-path selection per address
+family when Ze starts, for the same time at most, as RFC 4724 Section 4.1
+requires of a restarting speaker. A family is selected once every configured peer has negotiated and
 each one that advertised Graceful Restart without the Restart State bit has
-sent its End-of-RIB marker for that family, or once <code>max-delay</code> expires. A peer
+sent its End-of-RIB marker for that family, or once <code>max-delay</code> expires. The
+same marker is awaited from each other peer that is up with Graceful Restart and
+without that bit, such as a dynamic member, until its session ends. A peer
 that advertised no graceful-restart capability, and a peer whose capability
 carries the Restart State bit because it is restarting itself, are not waited
-for. The deferral is armed once per daemon start, and a reload does not arm it
-again.</p>
+for. The deferral is armed once per start of BGP. A reload does not arm it again,
+and an instance that a reload removes and adds again goes on with what is left.</p>
 <h3 id="route-aggregation-bgp-aggregate">Route aggregation (<code>bgp aggregate</code>)</h3>
 <p><code>bgp aggregate &lt;prefix&gt;</code> makes <code>bgp-rib</code> synthesize one IPv4 or IPv6
 aggregate route while selected routes more specific than the prefix exist,
@@ -621,9 +654,12 @@ suppressed for anyone.</p>
 <h3 id="long-lived-graceful-restart-readvertisement">Long-Lived Graceful Restart readvertisement</h3>
 <p>RFC 9494 stale-route handling is applied per destination on both normal
 forwarding and RIB readvertisement. An LLGR-capable peer receives the stale
-route unchanged. A non-LLGR eBGP peer receives a withdrawal. A non-LLGR iBGP
-peer receives the route with <code>NO_EXPORT</code> and <code>LOCAL_PREF=0</code>, allowing partial
-deployments to retain reachability without preferring stale information.
+route with LLGR_STALE. A non-LLGR peer, eBGP or iBGP, receives a withdrawal.
+<code>session { advertise-llgr-stale enable; }</code> on a peer or its group sends the route
+to a non-LLGR iBGP peer instead, with LLGR_STALE, <code>NO_EXPORT</code> and <code>LOCAL_PREF=0</code>,
+so that a partial deployment keeps reachability without preferring stale
+information. Ze refuses the setting on a peer configured as eBGP. A non-LLGR eBGP
+member of a listen range that has it still receives a withdrawal.
 This applies to a route at the LLGR stale level, one Ze marked LLGR stale or one
 received with LLGR_STALE from a neighbor Ze sent LLGR to, on every path that
 advertises it: live forwarding, RIB replay and route refresh, and the
@@ -652,7 +688,7 @@ rail did not.</p>
 <tr>
 <td>LOCAL_PREF off an external session</td>
 <td>4271 Section 5.1.5</td>
-<td>Removed from every UPDATE toward an external peer, relayed UPDATEs included. Recorded after the export filter pass, so a filter that sets LOCAL_PREF does not override the prohibition. A session is internal when <code>LocalAS == PeerAS</code>. Ze names no confederation member-AS, so the RFC 3065 exception is never active.</td>
+<td>Removed from every UPDATE toward an external peer, relayed UPDATEs included. Recorded after the export filter pass, so a filter that sets LOCAL_PREF does not override the prohibition. A session is internal when the peer's AS is the local AS of the session or its RFC 7705 migration AS. Ze names no confederation member-AS, so the RFC 3065 exception is never active.</td>
 </tr>
 <tr>
 <td>LOCAL_PREF on an internal session</td>
@@ -742,7 +778,7 @@ rail did not.</p>
 <tr>
 <td>No AS_SET or AS_CONFED_SET is advertised</td>
 <td>9774 Section 3</td>
-<td>Asked of the built body on every rail except raw injection, after the export chain: an UPDATE whose AS_PATH or AS4_PATH, in any occurrence, holds a set segment is written as the withdrawal of its prefixes instead, logged as a rate-limited warning that names the peer and the route count, and counted on <code>ze_bgp_as_set_withdrawn_total</code>. Proven against FRR by the interop scenario <code>bgp-rfc9774-as-set-frr</code>.</td>
+<td>Asked of the built body after the export chain, on every rail. Two sources are exempt: raw injection, and a route that a verified <code>ze exabgp plugin</code> process originates. For every other route, an UPDATE whose AS_PATH or AS4_PATH, in any occurrence, holds a set segment is written as the withdrawal of its prefixes instead, logged as a rate-limited warning that names the peer and the route count, and counted on <code>ze_bgp_as_set_withdrawn_total</code>. Proven against FRR by the interop scenario <code>bgp-rfc9774-as-set-frr</code>.</td>
 </tr>
 <tr>
 <td>A received AS_SET or AS_CONFED_SET is treat-as-withdraw</td>
@@ -767,7 +803,7 @@ rail did not.</p>
 <tr>
 <td>Origin Validation State extended community (<code>0x43/0x00</code>) eBGP boundary</td>
 <td>8097 Section 2</td>
-<td>Dropped on receipt from an eBGP peer unless <code>session { accept-origin-validation-state true; }</code> is set (default <code>false</code>), and stripped on send to an eBGP peer unless <code>session { send-origin-validation-state true; }</code> is set (default <code>false</code>). iBGP sessions always accept and send the community.</td>
+<td>Dropped on receipt from an eBGP peer unless <code>session { accept-origin-validation-state true; }</code> is set (default <code>false</code>), and stripped on send to an eBGP peer unless <code>session { send-origin-validation-state true; }</code> is set (default <code>false</code>). iBGP sessions accept and send the community without a setting.</td>
 </tr>
 <tr>
 <td>A modification that cannot be applied suppresses the route</td>
@@ -1067,7 +1103,7 @@ whether an enabled peer's capture directory is usable
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 13:47 UTC</span>
                 </div>
             </div>
         </footer>

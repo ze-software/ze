@@ -167,7 +167,10 @@ core, the web and SSH servers and the fleet interface, and no protocol, the
 demo adding the sample estate to the fleet pages
 (<code>docs/architecture/fleet-interface.md</code>, "Building and starting the fleet
 manager: <code>./zem</code> and <code>./zem-demo</code>"). The three scripts share their build
-steps through the sourced root file <code>launcher-lib</code>.</p>
+steps through the sourced root file <code>launcher-lib</code>. On Linux, <code>./ze</code> alone also
+embeds the cached VPP bundle, or says that this ze has none
+(<code>docs/architecture/appliance/build-artifacts.md</code>, "Embedding the bundle in a
+local build").</p>
 <p>The root <code>./le</code> is a dispatcher, and <code>bin/le</code> is an identical copy of it that
 <code>./le</code> installs by rename whenever the two differ. Both run the newest build in
 <code>bin/builds/&lt;UTC commit time&gt;-&lt;short sha&gt;/le</code>. A build is compiled from a
@@ -1035,7 +1038,7 @@ passes validation.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 21:09 UTC</span>
                 </div>
             </div>
         </footer>

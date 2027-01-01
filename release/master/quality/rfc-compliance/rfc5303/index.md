@@ -241,10 +241,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5303SentIIHReportsCurrentThreeWayState`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_sent_iih_test.go#L85) | unit/verify | revert, verified |
-| negative | [`TestISISThreeWayReportsCurrentState`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L149) | unit/verify | revert, verified |
-| positive | [`TestRFC5303SentIIHReportsCurrentThreeWayState`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_sent_iih_test.go#L82) | unit/verify | revert, verified |
-| positive | [`TestISISThreeWayReportsCurrentState`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L146) | unit/verify | revert, verified |
+| negative | [`TestRFC5303SentIIHReportsCurrentThreeWayState`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_sent_iih_test.go#L85) | unit/verify | mutant, verified |
+| negative | [`TestISISThreeWayReportsCurrentState`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L149) | unit/verify | mutant, verified |
+| positive | [`TestRFC5303SentIIHReportsCurrentThreeWayState`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_sent_iih_test.go#L82) | unit/verify | mutant, verified |
+| positive | [`TestISISThreeWayReportsCurrentState`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L146) | unit/verify | mutant, verified |
 
 ### [`RFC5303-3.2-2`](#rfc5303-3.2-2)
 
@@ -254,10 +254,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5303SentIIHReportsDownWithoutAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_sent_iih_test.go#L108) | unit/verify | revert, verified |
-| negative | [`TestISISThreeWayDownWhenNoAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L178) | unit/verify | revert, verified |
-| positive | [`TestRFC5303SentIIHReportsDownWithoutAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_sent_iih_test.go#L105) | unit/verify | revert, verified |
-| positive | [`TestISISThreeWayDownWhenNoAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L175) | unit/verify | revert, verified |
+| negative | [`TestRFC5303SentIIHReportsDownWithoutAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_sent_iih_test.go#L108) | unit/verify | mutant, verified |
+| negative | [`TestISISThreeWayDownWhenNoAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L178) | unit/verify | mutant, verified |
+| positive | [`TestRFC5303SentIIHReportsDownWithoutAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_sent_iih_test.go#L105) | unit/verify | mutant, verified |
+| positive | [`TestISISThreeWayDownWhenNoAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L175) | unit/verify | mutant, verified |
 
 ### [`RFC5303-3.2-3`](#rfc5303-3.2-3)
 
@@ -286,10 +286,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5303SentIIHEchoesKnownNeighbor`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_sent_iih_test.go#L133) | unit/verify | revert, verified |
-| negative | [`TestISISThreeWayReportsNeighborSystemID`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L229) | unit/verify | revert, verified |
-| positive | [`TestRFC5303SentIIHEchoesKnownNeighbor`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_sent_iih_test.go#L130) | unit/verify | revert, verified |
-| positive | [`TestISISThreeWayReportsNeighborSystemID`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L226) | unit/verify | revert, verified |
+| negative | [`TestRFC5303SentIIHEchoesKnownNeighbor`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_sent_iih_test.go#L133) | unit/verify | mutant, verified |
+| negative | [`TestISISThreeWayReportsNeighborSystemID`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L229) | unit/verify | mutant, verified |
+| positive | [`TestRFC5303SentIIHEchoesKnownNeighbor`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_sent_iih_test.go#L130) | unit/verify | mutant, verified |
+| positive | [`TestISISThreeWayReportsNeighborSystemID`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L226) | unit/verify | mutant, verified |
 
 ### [`RFC5303-3.2-6`](#rfc5303-3.2-6)
 
@@ -299,8 +299,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5303SentIIHNoEchoWithoutNeighborExtendedCircuitID`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_neighbor_circuit_echo_test.go#L105) | unit/verify | revert, verified |
-| positive | [`TestRFC5303SentIIHEchoesNeighborExtendedCircuitID`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_neighbor_circuit_echo_test.go#L70) | unit/verify | revert, verified |
+| negative | [`TestRFC5303SentIIHNoEchoWithoutNeighborExtendedCircuitID`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_neighbor_circuit_echo_test.go#L105) | unit/verify | mutant, verified |
+| positive | [`TestRFC5303SentIIHEchoesNeighborExtendedCircuitID`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_neighbor_circuit_echo_test.go#L70) | unit/verify | mutant, verified |
 
 ### [`RFC5303-3.2-7`](#rfc5303-3.2-7)
 
@@ -310,10 +310,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5303InvalidStateLeavesAdjacencyUntouched`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/adjacency/rfc5303_invalid_state_test.go#L14) | unit/verify | revert, verified |
-| negative | [`TestRFC5303InvalidStateBeforeValidDuplicate`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_invalid_state_test.go#L73) | unit/verify | revert, verified |
-| negative | [`TestRFC5303InvalidStateWireDiscard`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_invalid_state_test.go#L17) | unit/verify | revert, verified |
-| positive | [`TestRFC5303InvalidStateWireDiscard`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_invalid_state_test.go#L16) | unit/verify | revert, verified |
+| negative | [`TestRFC5303InvalidStateLeavesAdjacencyUntouched`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/adjacency/rfc5303_invalid_state_test.go#L14) | unit/verify | mutant, verified |
+| negative | [`TestRFC5303InvalidStateBeforeValidDuplicate`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_invalid_state_test.go#L73) | unit/verify | mutant, verified |
+| negative | [`TestRFC5303InvalidStateWireDiscard`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_invalid_state_test.go#L17) | unit/verify | mutant, verified |
+| positive | [`TestRFC5303InvalidStateWireDiscard`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_invalid_state_test.go#L16) | unit/verify | mutant, verified |
 
 ### [`RFC5303-3.2-8`](#rfc5303-3.2-8)
 
@@ -339,10 +339,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5303NewAdjacencyReceivingUpDoesNotComeUp`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/adjacency/rfc5303_new_adjacency_red_test.go#L40) | unit/verify | revert, verified |
-| negative | [`TestISISThreeWayNewAdjacencyStateDown`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L251) | unit/verify | revert, verified |
-| positive | [`TestRFC5303NewAdjacencyReceivingUpDoesNotComeUp`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/adjacency/rfc5303_new_adjacency_red_test.go#L37) | unit/verify | revert, verified |
-| positive | [`TestISISThreeWayNewAdjacencyStateDown`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L247) | unit/verify | revert, verified |
+| negative | [`TestRFC5303NewAdjacencyReceivingUpDoesNotComeUp`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/adjacency/rfc5303_new_adjacency_red_test.go#L40) | unit/verify | mutant, verified |
+| negative | [`TestISISThreeWayNewAdjacencyStateDown`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L251) | unit/verify | mutant, verified |
+| positive | [`TestRFC5303NewAdjacencyReceivingUpDoesNotComeUp`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/adjacency/rfc5303_new_adjacency_red_test.go#L37) | unit/verify | mutant, verified |
+| positive | [`TestISISThreeWayNewAdjacencyStateDown`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/circuit/rfc5303_threeway_test.go#L247) | unit/verify | mutant, verified |
 
 ### [`RFC5303-3.2-11`](#rfc5303-3.2-11)
 
@@ -352,9 +352,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5303ThreeWayStateTable`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/adjacency/rfc5303_new_adjacency_red_test.go#L98) | unit/verify | revert, verified |
-| positive | [`TestISISThreeWayProceduresEngagedByOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/adjacency/rfc5303_fsm_test.go#L400) | unit/verify | revert, verified |
-| positive | [`TestRFC5303ThreeWayStateTable`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/adjacency/rfc5303_new_adjacency_red_test.go#L94) | unit/verify | revert, verified |
+| negative | [`TestRFC5303ThreeWayStateTable`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/adjacency/rfc5303_new_adjacency_red_test.go#L98) | unit/verify | mutant, verified |
+| positive | [`TestISISThreeWayProceduresEngagedByOption`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/adjacency/rfc5303_fsm_test.go#L400) | unit/verify | mutant, verified |
+| positive | [`TestRFC5303ThreeWayStateTable`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/adjacency/rfc5303_new_adjacency_red_test.go#L94) | unit/verify | mutant, verified |
 
 ### [`RFC5303-3.2-12`](#rfc5303-3.2-12)
 
@@ -372,10 +372,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestISISThreeWayInitializeAction`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/adjacency/rfc5303_fsm_test.go#L433) | unit/verify | revert, verified |
-| negative | [`TestRFC5303InitializeActionOnEveryRow`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/adjacency/rfc5303_new_adjacency_red_test.go#L134) | unit/verify | revert, verified |
-| positive | [`TestISISThreeWayInitializeAction`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/adjacency/rfc5303_fsm_test.go#L430) | unit/verify | revert, verified |
-| positive | [`TestRFC5303InitializeActionOnEveryRow`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/adjacency/rfc5303_new_adjacency_red_test.go#L129) | unit/verify | revert, verified |
+| negative | [`TestISISThreeWayInitializeAction`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/adjacency/rfc5303_fsm_test.go#L433) | unit/verify | mutant, verified |
+| negative | [`TestRFC5303InitializeActionOnEveryRow`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/adjacency/rfc5303_new_adjacency_red_test.go#L134) | unit/verify | mutant, verified |
+| positive | [`TestISISThreeWayInitializeAction`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/adjacency/rfc5303_fsm_test.go#L430) | unit/verify | mutant, verified |
+| positive | [`TestRFC5303InitializeActionOnEveryRow`](https://github.com/ze-software/ze/blob/main/internal/plugins/isis/adjacency/rfc5303_new_adjacency_red_test.go#L129) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

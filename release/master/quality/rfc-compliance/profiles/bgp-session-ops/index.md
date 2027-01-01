@@ -10,8 +10,8 @@ Figures as of the last build, read from [data/rfc/profiles/bgp-session-ops.json]
 
 ## Figures
 
-- **MUST bar**: Ze verified 75, Not built 2
-- **Overview bar**: Ze MUST verified 75, SHOULD verified 11, Not owed 2, Tests awaiting verification 1, Not assessed 112, Not built 5
+- **MUST bar**: Ze verified 74, Not built 3
+- **Overview bar**: Ze MUST verified 74, SHOULD verified 14, Not owed 2, Tests awaiting verification 1, Not assessed 110, Not built 5
 
 | Figure | Rows |
 |---|---|
@@ -20,19 +20,19 @@ Figures as of the last build, read from [data/rfc/profiles/bgp-session-ops.json]
 | Mandatory requirements complete | not complete |
 | MUST rows | 77 |
 | MUST rows kept (the MUST bar) | 77 |
-| Ze verified | 75 |
+| Ze verified | 74 |
 | OS verified | 0 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
-| Not built | 2 |
+| Not built | 3 |
 | MUST rows not owed | 0 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
 | MUST not owed: not-applicable | 0 |
 | SHOULD / MAY rows | 129 |
-| SHOULD verified | 11 |
+| SHOULD verified | 14 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
 | SHOULD not owed | 2 |
@@ -41,8 +41,8 @@ Figures as of the last build, read from [data/rfc/profiles/bgp-session-ops.json]
 | SHOULD not owed: not-applicable | 2 |
 | SHOULD tests awaiting verification | 1 |
 | SHOULD exclusion unchecked | 0 |
-| SHOULD not assessed | 112 |
-| SHOULD not built | 3 |
+| SHOULD not assessed | 110 |
+| SHOULD not built | 2 |
 
 The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze's own code. Until there is such a test, the requirement is an OS testing gap. Tests awaiting verification counts requirements on Ze's own code that a tagged test covers, that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.
 
@@ -68,7 +68,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 4724](../../rfc4724/) | Graceful Restart Mechanism for BGP | Ze verified 26 | Ze MUST verified 26, SHOULD verified 1, Not assessed 4 |
+| [RFC 4724](../../rfc4724/) | Graceful Restart Mechanism for BGP | Ze verified 25, Not built 1 | Ze MUST verified 25, SHOULD verified 2, Not assessed 3, Not built 1 |
 | [RFC 7947](../../rfc7947/) | Internet Exchange BGP Route Server | Ze verified 3 | Ze MUST verified 3, SHOULD verified 5, Tests awaiting verification 1 |
 
 ### Level 7
@@ -91,4 +91,4 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 9494](../../rfc9494/) | Long-Lived Graceful Restart for BGP | Ze verified 23, Not built 2 | Ze MUST verified 23, SHOULD verified 1, Not assessed 9, Not built 3 |
+| [RFC 9494](../../rfc9494/) | Long-Lived Graceful Restart for BGP | Ze verified 23, Not built 2 | Ze MUST verified 23, SHOULD verified 3, Not assessed 8, Not built 2 |

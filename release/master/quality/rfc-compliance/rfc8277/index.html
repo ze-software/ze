@@ -138,7 +138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>24</strong><b>of 35 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>12</strong><b>of 35 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 1 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>12</strong><b>of 35 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -979,7 +979,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8277_label_layout_test.go#L28" title="internal/component/bgp/message/rfc8277_label_layout_test.go" target="_blank" rel="noopener"><code>TestRFC8277BuilderLabelLayout</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/labeled/rfc8277_test.go#L33" title="internal/component/bgp/plugins/nlri/labeled/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledSingleLabelSection22Encoding</code></a></td>
@@ -1059,12 +1059,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/labeled/rfc8277_sbit_relay_test.go#L30" title="internal/component/bgp/plugins/nlri/labeled/rfc8277_sbit_relay_test.go" target="_blank" rel="noopener"><code>TestRFC8277RelayedStackSBitRewritten</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8277_label_layout_test.go#L29" title="internal/component/bgp/message/rfc8277_label_layout_test.go" target="_blank" rel="noopener"><code>TestRFC8277BuilderLabelLayout</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/labeled/rfc8277_test.go#L34" title="internal/component/bgp/plugins/nlri/labeled/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledSingleLabelSection22Encoding</code></a></td>
@@ -1088,17 +1088,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8277_label_rsrv_test.go#L67" title="internal/component/bgp/reactor/rfc8277_label_rsrv_test.go" target="_blank" rel="noopener"><code>TestRFC8277RsrvClearedOnRelay</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8277_label_rsrv_test.go#L112" title="internal/component/bgp/reactor/rfc8277_label_rsrv_test.go" target="_blank" rel="noopener"><code>TestRFC8277RsrvClearedOnTheReceivePath</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/nlrisplit/rfc8277_rsrv_stack_test.go#L28" title="internal/core/bgp/nlri/nlrisplit/rfc8277_rsrv_stack_test.go" target="_blank" rel="noopener"><code>TestRFC8277RsrvIgnoredOnReceiveLabelStack</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/nlrisplit/rfc8277_test.go#L24" title="internal/core/bgp/nlri/nlrisplit/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledRsrvIgnoredOnReceive</code></a></td>
@@ -1108,17 +1108,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8277_label_layout_test.go#L32" title="internal/component/bgp/message/rfc8277_label_layout_test.go" target="_blank" rel="noopener"><code>TestRFC8277BuilderLabelLayout</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8277_label_rsrv_test.go#L130" title="internal/component/bgp/reactor/rfc8277_label_rsrv_test.go" target="_blank" rel="noopener"><code>TestRFC8277ZeroRsrvRelayedZeroCopy</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/nlrisplit/rfc8277_rsrv_stack_test.go#L27" title="internal/core/bgp/nlri/nlrisplit/rfc8277_rsrv_stack_test.go" target="_blank" rel="noopener"><code>TestRFC8277RsrvIgnoredOnReceiveLabelStack</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/nlri/nlrisplit/rfc8277_test.go#L23" title="internal/core/bgp/nlri/nlrisplit/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledRsrvIgnoredOnReceive</code></a></td>
@@ -1138,12 +1138,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/labeled/rfc8277_sbit_relay_test.go#L31" title="internal/component/bgp/plugins/nlri/labeled/rfc8277_sbit_relay_test.go" target="_blank" rel="noopener"><code>TestRFC8277RelayedStackSBitRewritten</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8277_label_layout_test.go#L30" title="internal/component/bgp/message/rfc8277_label_layout_test.go" target="_blank" rel="noopener"><code>TestRFC8277BuilderLabelLayout</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/labeled/rfc8277_test.go#L77" title="internal/component/bgp/plugins/nlri/labeled/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledLabelStackSBitPlacement</code></a></td>
@@ -1163,12 +1163,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/labeled/rfc8277_sbit_relay_test.go#L32" title="internal/component/bgp/plugins/nlri/labeled/rfc8277_sbit_relay_test.go" target="_blank" rel="noopener"><code>TestRFC8277RelayedStackSBitRewritten</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc8277_label_layout_test.go#L31" title="internal/component/bgp/message/rfc8277_label_layout_test.go" target="_blank" rel="noopener"><code>TestRFC8277BuilderLabelLayout</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/labeled/rfc8277_test.go#L78" title="internal/component/bgp/plugins/nlri/labeled/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledLabelStackSBitPlacement</code></a></td>
@@ -1188,32 +1188,32 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/format/rfc8277_vpn_consumer_test.go#L34" title="internal/component/bgp/format/rfc8277_vpn_consumer_test.go" target="_blank" rel="noopener"><code>TestVPNWithdrawalJSONConsumersIgnoreCompatibility</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/format/rfc8277_withdraw_event_test.go#L96" title="internal/component/bgp/format/rfc8277_withdraw_event_test.go" target="_blank" rel="noopener"><code>TestLabeledWithdrawalEventIgnoresOtherCompatibilityValues</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go#L103" title="internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go" target="_blank" rel="noopener"><code>TestRFC8277LabeledWithdrawAddPathIgnoresCompatibility</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go#L55" title="internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go" target="_blank" rel="noopener"><code>TestRFC8277LabeledWithdrawIgnoresCompatibility</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go#L121" title="internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go" target="_blank" rel="noopener"><code>TestVPNWithdrawIgnoresCompatibilityValue</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_vpn_withdraw_best_test.go#L26" title="internal/component/bgp/plugins/rib/rfc8277_vpn_withdraw_best_test.go" target="_blank" rel="noopener"><code>TestVPNWithdrawPromotesTheOtherPE</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rr/rfc8277_vpn_withdrawal_test.go#L39" title="internal/component/bgp/plugins/rr/rfc8277_vpn_withdrawal_test.go" target="_blank" rel="noopener"><code>TestVPNWithdrawalLeavesExactReflectorInventory</code></a></td>
@@ -1228,67 +1228,67 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go#L31" title="internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go" target="_blank" rel="noopener"><code>TestVPNWithdrawalLeavesExactRouteServerInventory</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/rfc8277_withdrawal_test.go#L77" title="internal/component/bgp/plugins/rs/rfc8277_withdrawal_test.go" target="_blank" rel="noopener"><code>TestLabeledWithdrawalLeavesTheRouteServerSet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc8277_labeled_consumer_test.go#L28" title="internal/component/bgp/server/rfc8277_labeled_consumer_test.go" target="_blank" rel="noopener"><code>TestLabeledWithdrawalCodecConsumersIgnoreCompatibility</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc8277_vpn_consumer_test.go#L27" title="internal/component/bgp/server/rfc8277_vpn_consumer_test.go" target="_blank" rel="noopener"><code>TestVPNWithdrawalCodecConsumersIgnoreCompatibility</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/ipc/rfc8277_rpc_decode_nlri_context_test.go#L27" title="internal/component/plugin/ipc/rfc8277_rpc_decode_nlri_context_test.go" target="_blank" rel="noopener"><code>TestRPCDecodeNLRIRealSDKConsumers</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/format/rfc8277_vpn_consumer_test.go#L33" title="internal/component/bgp/format/rfc8277_vpn_consumer_test.go" target="_blank" rel="noopener"><code>TestVPNWithdrawalJSONConsumersIgnoreCompatibility</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/format/rfc8277_withdraw_event_test.go#L71" title="internal/component/bgp/format/rfc8277_withdraw_event_test.go" target="_blank" rel="noopener"><code>TestLabeledWithdrawalEventNamesThePrefix</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/format/rfc8277_withdraw_event_test.go#L151" title="internal/component/bgp/format/rfc8277_withdraw_event_test.go" target="_blank" rel="noopener"><code>TestLabeledWithdrawalEventNeverReachesTheLabelDecoder</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go#L102" title="internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go" target="_blank" rel="noopener"><code>TestRFC8277LabeledWithdrawAddPathIgnoresCompatibility</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go#L54" title="internal/component/bgp/plugins/rib/rfc8277_labeled_withdraw_test.go" target="_blank" rel="noopener"><code>TestRFC8277LabeledWithdrawIgnoresCompatibility</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go#L120" title="internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go" target="_blank" rel="noopener"><code>TestVPNWithdrawIgnoresCompatibilityValue</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_vpn_withdraw_best_test.go#L25" title="internal/component/bgp/plugins/rib/rfc8277_vpn_withdraw_best_test.go" target="_blank" rel="noopener"><code>TestVPNWithdrawPromotesTheOtherPE</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rr/rfc8277_vpn_withdrawal_test.go#L154" title="internal/component/bgp/plugins/rr/rfc8277_vpn_withdrawal_test.go" target="_blank" rel="noopener"><code>TestVPNReflectorPeerDownEmitsOnlyRetainedNativeRoutes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rr/rfc8277_vpn_withdrawal_test.go#L38" title="internal/component/bgp/plugins/rr/rfc8277_vpn_withdrawal_test.go" target="_blank" rel="noopener"><code>TestVPNWithdrawalLeavesExactReflectorInventory</code></a></td>
@@ -1303,32 +1303,32 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go#L157" title="internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go" target="_blank" rel="noopener"><code>TestVPNRouteServerPeerDownEmitsOnlyRetainedNativeRoutes</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go#L30" title="internal/component/bgp/plugins/rs/rfc8277_vpn_withdrawal_test.go" target="_blank" rel="noopener"><code>TestVPNWithdrawalLeavesExactRouteServerInventory</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rs/rfc8277_withdrawal_test.go#L76" title="internal/component/bgp/plugins/rs/rfc8277_withdrawal_test.go" target="_blank" rel="noopener"><code>TestLabeledWithdrawalLeavesTheRouteServerSet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc8277_labeled_consumer_test.go#L27" title="internal/component/bgp/server/rfc8277_labeled_consumer_test.go" target="_blank" rel="noopener"><code>TestLabeledWithdrawalCodecConsumersIgnoreCompatibility</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc8277_vpn_consumer_test.go#L26" title="internal/component/bgp/server/rfc8277_vpn_consumer_test.go" target="_blank" rel="noopener"><code>TestVPNWithdrawalCodecConsumersIgnoreCompatibility</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/plugin/ipc/rfc8277_rpc_decode_nlri_context_test.go#L26" title="internal/component/plugin/ipc/rfc8277_rpc_decode_nlri_context_test.go" target="_blank" rel="noopener"><code>TestRPCDecodeNLRIRealSDKConsumers</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1357,7 +1357,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go#L72" title="internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_test.go" target="_blank" rel="noopener"><code>TestRFC8277VPNRelabelReplacesTheRoute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1372,7 +1372,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go#L35" title="internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC8277AddPathSameNextHopKeepsIndependentLabels</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L147" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledImplicitWithdrawalAddPath</code></a></td>
@@ -1382,7 +1382,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go#L34" title="internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC8277AddPathSameNextHopKeepsIndependentLabels</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L146" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestLabeledImplicitWithdrawalAddPath</code></a></td>
@@ -1392,7 +1392,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L203" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestRFC8277AddPathLabelsBoundPerPath</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1407,24 +1407,24 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L249" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestRFC8277AddPathSameIdentifierRebinds</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go#L33" title="internal/component/bgp/plugins/rib/rfc8277_same_next_hop_test.go" target="_blank" rel="noopener"><code>TestRFC8277AddPathSameNextHopKeepsIndependentLabels</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_test.go#L202" title="internal/component/bgp/plugins/rib/rfc8277_test.go" target="_blank" rel="noopener"><code>TestRFC8277AddPathLabelsBoundPerPath</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc8277-3.1-1"><code>RFC8277-3.1-1</code></a></h3>
 <p>These two routes MUST be considered to be comparable, even if they specify different labels. (§3.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange, internal/component/bgp/plugins/rib/rib_commands.go::gatherKeyCandidatesForLocked, internal/component/bgp/plugins/rib/rib_commands.go::gatherPrefixCandidatesForLocked moved. Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 8277 Section 3.1: &#34;These two routes MUST be considered to be comparable, even if they specify different labels.&#34; Stale only because e78b5dc8b7 changed rib_bestchange.go::checkRouteBestChange: it now calls selectMultipathInto (bestpath.go), whose primary is still selectBestCandidates&#39;s winner over all gathered candidates, and records multipath siblings and unrecorded elections. Candidate gathering (gather*CandidatesLocked), routeIdentity, RouteKey and keyVPN are unchanged, so routes that differ only in label still share one election key and compete in one decision process. Tagged test bodies are unchanged. Verdict remains enforced; producer guard keys retained.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against RFC 8277 Section 3.1. Read standards/rfc/full/rfc8277.txt Section 3.1 before checking summary, tests, and HEAD producers. All 5 tagged entries across 4 test files are unchanged and enforce comparability regardless of label across different sessions and across different ADD-PATH path identifiers on one session for both SAFI-4 and SAFI-128, plus label-swap invariance with one best-path record. Producer changes since prior audit: rib_bestchange.go::checkRouteBestChange now delegates to electRoute and checkRouteBestChangeLocked (both added to code map so the live election body stays guarded), which still compute one label-free key via parsePrevKey or routeIdentity and elect via selectMultipathInto / selectBestCandidates; gatherPrefixCandidatesForLocked and gatherKeyCandidatesForLocked only added VRF leak / VPN import gathering and next-hop loop logging without altering BGP peer path collection by prefix or label-stripped route key.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1452,7 +1452,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_addpath_test.go#L20" title="internal/component/bgp/plugins/rib/rfc8277_vpn_route_key_addpath_test.go" target="_blank" rel="noopener"><code>TestRFC8277VPNAddPathLabelsAreOneElection</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1516,12 +1516,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8277_withdrawal_compatibility_test.go#L139" title="internal/component/bgp/reactor/rfc8277_withdrawal_compatibility_test.go" target="_blank" rel="noopener"><code>TestWithdrawalCompatibilityEveryWriter</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8277_withdrawal_compatibility_test.go#L43" title="internal/component/bgp/reactor/rfc8277_withdrawal_compatibility_test.go" target="_blank" rel="noopener"><code>TestWithdrawalCompatibilityOnSend</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1756,7 +1756,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

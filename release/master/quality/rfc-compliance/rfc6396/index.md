@@ -80,7 +80,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 
 ## Automatic checks
 
-Included in automatic checks: MRT Routing Information Export Format (RFC 6396): both-way encoder/decoder; 7 single-polarity positive + 2 gaps (BGP4MP_MESSAGE_AS4 mislabels 2-byte-peer AS_PATH; RIB entries carry no abbreviated MP_REACH_NLRI next hop) + 1 not-applicable (Type Code allocation starting at 65 binds IANA under Section 5) + 3 gaps in proof (no TABLE_DUMP, no 2-byte BGP4MP_MESSAGE, no informational types)
+Included in automatic checks: MRT Routing Information Export Format (RFC 6396): both-way encoder/decoder and RIB-to-MRT snapshot bridge; 5 full-pair tested MUST requirements (UTF-8 View Name, 4-byte AS_PATH and abbreviated MP_REACH_NLRI in TABLE_DUMP_V2 RIB entries, 2-byte BGP4MP_MESSAGE and 4-byte BGP4MP_MESSAGE_AS4), 7 single-polarity positive requirements (TABLE_DUMP_V2-only export, empty View Name length, PEER_INDEX_TABLE ordering, single BGP message per BGP4MP record, network byte order, no deprecated informational types 0 to 4), and 1 not-applicable requirement (IANA Type Code allocation starting at 65 under Section 5.1); 0 gaps.
 
 ## Published support status
 
@@ -198,7 +198,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC6396NoTableDumpV1Emitted`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_invariants_test.go#L28) | unit/verify | revert, verified |
+| positive | [`TestRFC6396NoTableDumpV1Emitted`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_invariants_test.go#L28) | unit/verify | mutant, verified |
 
 ### [`RFC6396-4.2-2`](#rfc6396-4.2-2)
 
@@ -209,7 +209,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | positive | [`TestRibSubtype`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_dump_test.go#L17) | unit/verify | not verified |
-| positive | [`TestDumpV2PeerWidthAndPrefixFamily`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_dump_width_test.go#L20) | unit/verify | revert, verified |
+| positive | [`TestDumpV2PeerWidthAndPrefixFamily`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_dump_width_test.go#L20) | unit/verify | mutant, verified |
 
 ### [`RFC6396-4.3.1-1`](#rfc6396-4.3.1-1)
 
@@ -219,7 +219,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestPeerIndexTableEmptyViewName`](https://github.com/ze-software/ze/blob/main/internal/mrt/mrt_test.go#L165) | unit/verify | revert, verified |
+| positive | [`TestPeerIndexTableEmptyViewName`](https://github.com/ze-software/ze/blob/main/internal/mrt/mrt_test.go#L165) | unit/verify | mutant, verified |
 
 ### [`RFC6396-4.3.1-2`](#rfc6396-4.3.1-2)
 
@@ -229,10 +229,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC6396ViewNameUTF8`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc6396_wire_fields_test.go#L99) | unit/verify | revert, verified |
-| positive | [`TestPeerIndexTableEmptyViewName`](https://github.com/ze-software/ze/blob/main/internal/mrt/mrt_test.go#L170) | unit/verify | revert, verified |
-| positive | [`TestRFC6396ViewNameUTF8`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc6396_wire_fields_test.go#L98) | unit/verify | revert, verified |
-| positive | [`TestRFC6396DumpProducerEmitsNoViewName`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_view_name_test.go#L18) | unit/verify | revert, verified |
+| negative | [`TestRFC6396ViewNameUTF8`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc6396_wire_fields_test.go#L99) | unit/verify | mutant, verified |
+| positive | [`TestPeerIndexTableEmptyViewName`](https://github.com/ze-software/ze/blob/main/internal/mrt/mrt_test.go#L170) | unit/verify | mutant, verified |
+| positive | [`TestRFC6396ViewNameUTF8`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc6396_wire_fields_test.go#L98) | unit/verify | mutant, verified |
+| positive | [`TestRFC6396DumpProducerEmitsNoViewName`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_view_name_test.go#L18) | unit/verify | mutant, verified |
 
 ### [`RFC6396-4.3.1-3`](#rfc6396-4.3.1-3)
 
@@ -242,21 +242,21 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestDumpV2PeerIndexBeforeFirstRIBEntry`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_dump_test.go#L213) | unit/verify | revert, verified |
+| positive | [`TestDumpV2PeerIndexBeforeFirstRIBEntry`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_dump_test.go#L213) | unit/verify | mutant, verified |
 
 ### [`RFC6396-4.3.4-1`](#rfc6396-4.3.4-1)
 
 All AS numbers in the AS_PATH attribute MUST be encoded as 4-byte AS numbers. (§4.3.4)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6396RIBEntryASPathFourByteSessionUnchanged, internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6396RIBEntryASPathStoredFourByte moved. Judge 2026-09-30. rib TestRFC6396TwoByteSessionRouteDumpsFourByteASPath drives a 2-byte-session UPDATE (AS_SEQ 65001 65002, 2-octet) through wireu.CollapseAS4Family, the RIB received-UPDATE entry (context stays ASN4=false), dumpRIBForMRT, the internal/mrt RIB writers and DecodeRIBRecord: the entry AS_PATH is 4-octet. Negative TestRFC6396FourByteSessionRouteDumpsASPathUnchanged: a 4-byte session path with AS 200000 is written octet-equal (no second widening, no narrowing). mrt TestDumpV2RIBEntryASPathIs4Byte (claim reworded to what it asserts) proves writeTableDumpV2 keeps a 4-byte path. Records observed red on revert of CollapseAS4Family, reconstructWireAttrs and writeTableDumpV2. Limit: the rib test composes the record with the same internal/mrt writers the MRT plugin calls rather than the plugin itself; the plugin half is the mrt unit.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Judge 2026-09-30. rib TestRFC6396TwoByteSessionRouteDumpsFourByteASPath drives a 2-byte-session UPDATE (AS_SEQ 65001 65002, 2-octet) through wireu.CollapseAS4Family, the RIB received-UPDATE entry (context stays ASN4=false), dumpRIBForMRT, the internal/mrt RIB writers and DecodeRIBRecord: the entry AS_PATH is 4-octet. Negative TestRFC6396FourByteSessionRouteDumpsASPathUnchanged: a 4-byte session path with AS 200000 is written octet-equal (no second widening, no narrowing). mrt TestDumpV2RIBEntryASPathIs4Byte (claim reworded to what it asserts) proves writeTableDumpV2 keeps a 4-byte path. Records observed red on revert of CollapseAS4Family, reconstructWireAttrs and writeTableDumpV2. Limit: the rib test composes the record with the same internal/mrt writers the MRT plugin calls rather than the plugin itself; the plugin half is the mrt unit.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC6396FourByteSessionRouteDumpsASPathUnchanged`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc6396_mrt_aspath_test.go#L115) | unit/verify | revert, verified |
+| negative | [`TestRFC6396FourByteSessionRouteDumpsASPathUnchanged`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc6396_mrt_aspath_test.go#L115) | unit/verify | mutant, verified |
 | negative | [`TestRFC6396RIBEntryASPathFourByteSessionUnchanged`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L625) | unit/verify | not verified |
-| positive | [`TestRFC6396TwoByteSessionRouteDumpsFourByteASPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc6396_mrt_aspath_test.go#L99) | unit/verify | revert, verified |
+| positive | [`TestRFC6396TwoByteSessionRouteDumpsFourByteASPath`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc6396_mrt_aspath_test.go#L99) | unit/verify | mutant, verified |
 | positive | [`TestRFC6396RIBEntryASPathStoredFourByte`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L597) | unit/verify | not verified |
-| positive | [`TestDumpV2RIBEntryASPathIs4Byte`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_dump_test.go#L244) | unit/verify | revert, verified |
+| positive | [`TestDumpV2RIBEntryASPathIs4Byte`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_dump_test.go#L244) | unit/verify | mutant, verified |
 
 ### [`RFC6396-4.3.4-2`](#rfc6396-4.3.4-2)
 
@@ -266,8 +266,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC6396MRTAbbreviatesMPReachNLRI`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc6396_mrt_mpreach_test.go#L34) | unit/verify | revert, verified |
-| positive | [`TestRFC6396MRTAbbreviatesMPReachNLRI`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc6396_mrt_mpreach_test.go#L31) | unit/verify | revert, verified |
+| negative | [`TestRFC6396MRTAbbreviatesMPReachNLRI`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc6396_mrt_mpreach_test.go#L34) | unit/verify | mutant, verified |
+| positive | [`TestRFC6396MRTAbbreviatesMPReachNLRI`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc6396_mrt_mpreach_test.go#L31) | unit/verify | mutant, verified |
 
 ### [`RFC6396-4.4.2-1`](#rfc6396-4.4.2-1)
 
@@ -277,8 +277,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC6396BGP4MPSubtypeMatchesSessionASWidth`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_invariants_test.go#L143) | unit/verify | revert, verified |
-| positive | [`TestRFC6396BGP4MPSubtypeMatchesSessionASWidth`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_invariants_test.go#L142) | unit/verify | revert, verified |
+| negative | [`TestRFC6396BGP4MPSubtypeMatchesSessionASWidth`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_invariants_test.go#L143) | unit/verify | mutant, verified |
+| positive | [`TestRFC6396BGP4MPSubtypeMatchesSessionASWidth`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_invariants_test.go#L142) | unit/verify | mutant, verified |
 
 ### [`RFC6396-4.4.2-2`](#rfc6396-4.4.2-2)
 
@@ -288,9 +288,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC6396WireCaptureIgnoresSemanticSynthesis`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc6396_wire_capture_test.go#L48) | unit/verify | revert, verified |
-| positive | [`TestRFC6396WireMessagesNeverCoalesce`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc6396_wire_capture_test.go#L91) | unit/verify | revert, verified |
-| positive | [`TestOneBGPMessagePerBGP4MPRecord`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_component_test.go#L85) | unit/verify | revert, verified |
+| positive | [`TestRFC6396WireCaptureIgnoresSemanticSynthesis`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc6396_wire_capture_test.go#L48) | unit/verify | mutant, verified |
+| positive | [`TestRFC6396WireMessagesNeverCoalesce`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc6396_wire_capture_test.go#L91) | unit/verify | mutant, verified |
+| positive | [`TestOneBGPMessagePerBGP4MPRecord`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_component_test.go#L85) | unit/verify | mutant, verified |
 
 ### [`RFC6396-4.4.3-1`](#rfc6396-4.4.3-1)
 
@@ -300,8 +300,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC6396BGP4MPSubtypeMatchesSessionASWidth`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_invariants_test.go#L145) | unit/verify | revert, verified |
-| positive | [`TestRFC6396BGP4MPSubtypeMatchesSessionASWidth`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_invariants_test.go#L144) | unit/verify | revert, verified |
+| negative | [`TestRFC6396BGP4MPSubtypeMatchesSessionASWidth`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_invariants_test.go#L145) | unit/verify | mutant, verified |
+| positive | [`TestRFC6396BGP4MPSubtypeMatchesSessionASWidth`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_invariants_test.go#L144) | unit/verify | mutant, verified |
 
 ### [`RFC6396-1-1`](#rfc6396-1-1)
 
@@ -312,8 +312,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | positive | [`TestCommonHeaderRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/mrt/mrt_test.go#L24) | unit/verify | not verified |
-| positive | [`TestRFC6396RemainingNumericFields`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc6396_remaining_fields_test.go#L13) | unit/verify | revert, verified |
-| positive | [`TestRFC6396NumericFieldsUseExternalNetworkOrder`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc6396_wire_fields_test.go#L14) | unit/verify | revert, verified |
+| positive | [`TestRFC6396RemainingNumericFields`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc6396_remaining_fields_test.go#L13) | unit/verify | mutant, verified |
+| positive | [`TestRFC6396NumericFieldsUseExternalNetworkOrder`](https://github.com/ze-software/ze/blob/main/internal/mrt/rfc6396_wire_fields_test.go#L14) | unit/verify | mutant, verified |
 
 ### [`RFC6396-5.1-1`](#rfc6396-5.1-1)
 
@@ -331,7 +331,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC6396NoDeprecatedInformationalTypesEmitted`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_invariants_test.go#L60) | unit/verify | revert, verified |
+| positive | [`TestRFC6396NoDeprecatedInformationalTypesEmitted`](https://github.com/ze-software/ze/blob/main/internal/plugins/mrt/rfc6396_invariants_test.go#L60) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

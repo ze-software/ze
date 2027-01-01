@@ -33,7 +33,7 @@ and repeat both traces.
 | Backend | Platform | Default | Mechanism |
 |---------|----------|---------|-----------|
 | `kernel` | Linux | yes | google/nftables netlink library |
-| `vpp` | Linux with VPP: works, not supported in the first release | no | GoVPP ACL classify pipeline and single-interface NAT44-ED ([compatibility and limits](#vpp-backend-compatibility-and-limits)) <!-- source: internal/plugins/firewall/nft/register.go -- RegisterBackend("kernel") --> <!-- source: internal/plugins/firewall/vpp/register.go -- RegisterBackend("vpp") --> |
+| `vpp` | Linux with VPP | no | GoVPP ACL classify pipeline and per-instance NAT44-ED ([compatibility and limits](#vpp-backend-compatibility-and-limits)) <!-- source: internal/plugins/firewall/nft/register.go -- RegisterBackend("kernel") --> <!-- source: internal/plugins/firewall/vpp/register.go -- RegisterBackend("vpp") --> |
 
 ```ze
 firewall {
@@ -293,6 +293,19 @@ runs before your own chains at priority 0. A chain of yours at a priority below
 -5 sees the connection before the helper is attached. The per-helper ports are
 in [the configuration guide](../configuration-model/index.md), `system conntrack`.
 
+Whenever any named [network instance](../network-instances/index.md) is configured on
+the `kernel` backend—even with no `firewall { }` or `system conntrack { }`
+block—Ze automatically loads and installs `table inet ze_vrf_conntrack`
+(`show firewall ruleset | limit name vrf_conntrack`). Its `prerouting` and
+`output` base chains (`priority -300`, `policy accept`) isolate original-direction
+conntrack tuples in each instance's numeric routing-table zone
+(`ct original zone set <table-id>`) while leaving `default` and all reply tuples
+in zone `0` alongside an empty `inet` `postrouting` NAT chain (`priority 105`),
+so overlapping addresses across instances stay isolated and cross-instance
+`next-table` or `policy route` return traffic matches cleanly.
+<!-- source: internal/component/firewall/conntrack_zones.go -- BuildVRFConntrackTables -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerSetCtZone -->
+
 One example: a BGP peer configured
 with `connection { ttl { max N; } }` (RFC 5082 GTSM) gets `ze_gtsm`, an input
 chain with two kinds of term for that peer.
@@ -419,6 +432,8 @@ Ze supports two kinds of chains, mirroring Linux `nftables`:
 - **Base chains** declare `type`, `hook`, `policy` (`accept` or `drop`), and an optional `priority` (defaults to `0`). The kernel registers a base chain directly at the named Netfilter hook, so packets enter it automatically as they traverse the network stack. If a packet reaches the end of a base chain without matching a terminal verdict, the chain's `policy` decides its fate.
 - **Regular chains** omit `type`, `hook`, `priority`, and `policy`. The kernel never delivers packets to a regular chain on its own. Another chain in the same table must invoke it with `jump` (if no term decides the packet, evaluation returns to the next term in the caller) or `goto` (evaluation does not return to the caller).
 
+The terms of a chain run from the first to the last. To put a term in another place, use `insert` in the configuration editor: `insert firewall table wan chain input term allow-ssh before drop-all`. It works in file mode and in a session, where the new order takes effect at `commit`. [Moving a list entry](../config-editor/index.md#moving-a-list-entry) describes the command.
+
 #### Netfilter hooks
 
 Netfilter hooks are fixed interception points built into the Linux networking stack. Every packet passing through the kernel triggers the hooks along its path in order, and at each hook the kernel runs every attached base chain for the packet's protocol family.
@@ -498,6 +513,8 @@ Ze's `kernel` backend programs native Linux `nf_tables` chains directly over net
 | `protocol` | L4 protocol name (see below) | `protocol tcp;` |
 | `input-interface` | Interface name, prefix wildcard, or `@interface-group` | `input-interface eth0;` or `input-interface @lan-ifs;` |
 | `output-interface` | Interface name, prefix wildcard, or `@interface-group` | `output-interface "ppp*";` or `output-interface @wan-ifs;` |
+| `input-network-instance` | Arriving network instance (`default` or named instance; `ingress`, `prerouting`, `input`, `forward`) | `input-network-instance red;` |
+| `output-network-instance` | Leaving network instance (`default` or named instance; `forward`, `output`, `postrouting`, `egress` on `kernel`; `output`, `postrouting`, `egress` on `vpp`) | `output-network-instance blue;` |
 | `icmp-type` | ICMP type (name or number) | `icmp-type echo-request;` |
 | `icmpv6-type` | ICMPv6 type (name or number) | `icmpv6-type nd-neighbor-solicit;` |
 | `hop-limit` | Exact IPv6 hop limit (0-255, `ip6`/`inet`, kernel only) | `hop-limit 255;` |
@@ -831,12 +848,50 @@ client.
 <!-- source: internal/component/l2tp/ppp/kernel/devppp_linux.go -- DevPPPSetup -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerIfaceMatch -->
 
-A firewall rule cannot match an interface of a named [network instance](../network-instances/index.md).
-Ze refuses `input-interface`, `output-interface`, a flowtable `device` and a `firewall irr`
-interface that name one, also with a pattern such as `eth*`, and a `tproxy` `to-address`
-that only such an interface has.
+### Network Instances and Enslaved Interfaces
+
+You filter traffic across `default` and named [network instances](../network-instances/index.md)
+from the single top-level `firewall { }` block rather than per-instance firewall
+sub-blocks:
+
+- **Match by instance:** Use `input-network-instance <name>` (valid on `ingress`,
+  `prerouting`, `input`, and `forward` hooks, and regular chains reachable only
+  from those hooks) and `output-network-instance <name>` (valid on `forward`,
+  `output`, `postrouting`, and `egress` hooks on `kernel`, or `output`,
+  `postrouting`, and `egress` on `vpp`), naming `"default"` or any configured
+  instance. Unknown instance names and wrong-direction hooks are refused at
+  validate, commit, reload, and start.
+- **Match enslaved member interfaces directly:** `input-interface` and
+  `output-interface`—whether exact (`eth1`), trailing `*` wildcard (`"eth*"`), or
+  `@interface-group`—work on both `default` interfaces and interfaces enslaved to
+  a named instance. On Linux, Linux's VRF receive handler rewrites `iifname` to
+  the VRF master before `input` and `forward` while preserving the enslaved
+  member in `sdifname`. Ze lowers enslaved exact `input-interface` rules to
+  positive `meta iifkind == "vrf"` + `meta sdifname` on post-L3MDEV hooks, and
+  lowers wildcard and `@interface-group` rules to two mutually exclusive
+  positive-guard rules (`meta iifname != { <VRF masters> }` + `iifname` and
+  `meta iifkind == "vrf"` + `sdifname`, never `iifkind !=`) so kindless physical
+  interfaces and `lo` continue to match with single-increment counters.
+- **Automatic VRF conntrack isolation (`ze_vrf_conntrack`):** On Linux `kernel`,
+  configuring any named `network instance` auto-loads `firewall` and installs
+  `table inet ze_vrf_conntrack`, assigning `ct original zone set <table-id>` in
+  `prerouting` and `output` raw (`-300`) while keeping reply tuples in zone `0`
+  with an empty `inet` `postrouting` NAT chain (`105`). Requires
+  `CONFIG_NF_CONNTRACK_ZONES` (checked by `firewall-conntrack-zones` /
+  `doctor-firewall-conntrack-zones-*`).
+- **Remaining default-only firewall placements:** `firewall table <t> flowtable
+  <f> device`, `tproxy to-address`, and `firewall irr interface` bindings still
+  refuse named-instance interfaces or addresses.
+
+`show firewall trace` reports `input-network-instance` and
+`output-network-instance` as `unevaluated` (`incomplete`), because offline packet
+tracing evaluates rules without live interface membership.
+<!-- source: internal/component/firewall/validate.go -- validateNetworkInstanceMatch -->
+<!-- source: internal/component/firewall/conntrack_zones.go -- BuildVRFConntrackTables -->
 <!-- source: internal/component/firewall/register_interface_use.go -- init -->
 <!-- source: internal/component/firewall/plugins/irr/register_interface_use.go -- init -->
+<!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerInputNetworkInstance, lowerOutputNetworkInstance, lowerInputInterfaceBranches, lowerSetCtZone -->
+<!-- source: internal/plugins/firewall/nft/kernelcap_linux.go -- firewallConntrackZonesInUse -->
 
 ## Action Types (then block)
 
@@ -2378,24 +2433,21 @@ To match flows where source and destination must satisfy specific pairs, write s
 
 ## VPP Backend: Compatibility and Limits
 
-VPP works, but it is not supported in the first release, which supports only
-the `kernel` backend. This section describes the VPP backend for those who try
-it.
-
 With `firewall backend vpp` (paired with `interface backend vpp`), Ze translates
 filter chains to VPP ACL rules. It also lowers `limit-rate` terms to VPP
-policers and single-outside-interface IPv4 NAT chains to VPP NAT44-ED. Any
-rule, NAT form, or producer table that VPP cannot apply faithfully is refused
-at commit, validate, reload, and start. The error names the table, chain, and
-term.
+policers and per-`network-instance` IPv4 NAT chains (one outside interface per
+instance across `default` VRF `0` and named instances `1000..1999`) to VPP
+NAT44-ED. Any rule, NAT form, or producer table that VPP cannot apply faithfully
+is refused at commit, validate, reload, and start. The error names the table,
+chain, and term.
 
-For NAT on VPP, Ze accepts one `masquerade` or `snat` action in `postrouting`
-naming one outside interface in `output-interface`. It also accepts any number
-of `dnat` terms in `prerouting` naming that same interface in `input-interface`.
-Every other NAT form is refused at commit. The fix sets
-`set firewall backend kernel` and `set interface backend kernel` together, or
-deletes the unsupported match or term. See [NAT on VPP](#nat-on-vpp) for the
-worked example, warnings, and limits.
+For NAT on VPP, Ze accepts at most one `masquerade` or `snat` action in
+`postrouting` naming one outside interface in `output-interface` per
+`network-instance`. It also accepts any number of `dnat` terms in `prerouting`
+naming that same instance's outside interface in `input-interface`. Every other
+NAT form is refused at commit. The fix sets `set firewall backend kernel` and
+`set interface backend kernel` together, or deletes the unsupported match or
+term. See [NAT on VPP](#nat-on-vpp) for the worked example, warnings, and limits.
 <!-- source: internal/plugins/firewall/vpp/nat_plan.go -- planNAT -->
 <!-- source: internal/plugins/firewall/vpp/tree_check.go -- verifyVPPNATTree -->
 <!-- source: internal/plugins/firewall/vpp/nat_linux.go -- writeNAT, removeDepartedNAT -->
@@ -2410,10 +2462,11 @@ worked example, warnings, and limits.
 | `connection-state` | Yes | Refused | A VPP ACL rule cannot test the state of a connection. |
 | `mark-set` | Yes | Refused | VPP has no packet mark. |
 | `limit-rate` | Yes | In bytes, IPv4, arriving packets, `policy drop` | Refused unless VPP does what the term says. See [rate limits on VPP](#rate-limits-on-vpp). |
-| `snat`, `masquerade` | Yes | Yes (one outside interface) | Accepted once across all tables, in `family ip`, `hook postrouting`, and `policy accept`, matching one exact `output-interface` alone (`masquerade` allows at most one configured IPv4 address). Refused with any other match, port mapping, flags, IPv6 address, wildcard, `@interface-group`, or a second source NAT action. Fix: delete the unsupported match or option, or set `set firewall backend kernel` and `set interface backend kernel` in one commit. See [NAT on VPP](#nat-on-vpp). |
-| `dnat` | Yes | Yes (same outside interface) | Accepted in `family ip`, `hook prerouting`, and `policy accept`. Requires exact `input-interface` matching the source NAT interface, one `/32` `destination-address`, `protocol tcp` or `udp`, one `destination-port`, and one IPv4 target. Refused without source NAT on that interface, on duplicate external `(address, protocol, port)`, or with `source-address` or other matches. Fix: delete the unsupported match or term, or set `set firewall backend kernel` and `set interface backend kernel` in one commit. See [NAT on VPP](#nat-on-vpp). |
-| `input-interface`, `output-interface` | Yes | NAT terms only | Accepted as an exact single interface name in NAT terms (`output-interface` for `snat` or `masquerade`, `input-interface` for `dnat`). Refused in filter chains, with wildcards, or with `@interface-group`. Fix: name one interface in NAT, delete the match, or set `set firewall backend kernel` and `set interface backend kernel` in one commit. |
-| `connection-mark`, `notrack`, `connection-mark-set`, `tcp-mss-clamp-to-pmtu`, `flowtable` (`flow-offload`), `tproxy`, `socket-transparent`, `destination-local`, `fib`, `external` groups | Yes | Refused | Refused by `ze:backend "kernel"` at commit, validate, reload, and start (`flow-offload` requires a declared `flowtable`, so refusal names the `flowtable` node). |
+| `snat`, `masquerade` | Yes | Yes (one outside interface per `network-instance`) | Accepted at most once per `network-instance` (`default` VRF `0` or named instances `1000..1999`), in `family ip`, `hook postrouting`, and `policy accept`, matching one exact `output-interface` (and optionally the matching `output-network-instance`; `masquerade` allows at most one configured IPv4 address). Refused with any other match, port mapping, flags, IPv6 address, wildcard, `@interface-group`, or a second source NAT action in the same instance. Fix: delete the unsupported match or option, or set `set firewall backend kernel` and `set interface backend kernel` in one commit. See [NAT on VPP](#nat-on-vpp). |
+| `dnat` | Yes | Yes (same outside interface and `network-instance`) | Accepted in `family ip`, `hook prerouting`, and `policy accept`. Requires exact `input-interface` matching that instance's source NAT interface (and optional matching `input-network-instance`), one `/32` `destination-address`, `protocol tcp` or `udp`, one `destination-port`, and one IPv4 target. Refused without source NAT on that interface/instance, on duplicate `(VrfID, address, protocol, port)`, or with `source-address` or other matches. Fix: delete the unsupported match or term, or set `set firewall backend kernel` and `set interface backend kernel` in one commit. See [NAT on VPP](#nat-on-vpp). |
+| `input-interface`, `output-interface` | Yes | NAT terms only | Accepted as an exact single interface name in NAT terms (`output-interface` for `snat` or `masquerade`, `input-interface` for `dnat`) in `default` or any named instance. Refused in filter chains, with wildcards, or with `@interface-group`. Fix: name one interface in NAT, use `input-network-instance`/`output-network-instance` in filter chains, delete the match, or set `set firewall backend kernel` and `set interface backend kernel` in one commit. |
+| `input-network-instance`, `output-network-instance` | Yes | Filter chains and matching NAT terms | In filter chains, expands into stateless `ACL_ACTION_API_PERMIT`/`DENY` per-instance ACLs (`ze/<table>/<chain>/<instance>`, bound solely to that instance's member interfaces): `input-network-instance` on arriving hooks (`ingress`, `prerouting`, `input`, `forward`), `output-network-instance` on leaving hooks (`output`, `postrouting`, `egress`). In NAT terms, an optional `output-network-instance` (for `snat`/`masquerade`) or `input-network-instance` (for `dnat`) must match the resolved instance of the named NAT interface. Refuses `output-network-instance` on `forward`, wrong-direction hooks, `limit-rate` beside a network-instance match, and cross-instance mismatches in NAT terms. |
+| `system conntrack`, `connection-mark`, `notrack`, `connection-mark-set`, `tcp-mss-clamp-to-pmtu`, `flowtable` (`flow-offload`), `tproxy`, `socket-transparent`, `destination-local`, `fib`, `external` groups | Yes | Refused | Refused by `ze:backend "kernel"` at commit, validate, reload, and start (`flow-offload` requires a declared `flowtable`, so refusal names the `flowtable` node; all `system conntrack` settings—`module`, `table-size`, and timeouts—refuse on `vpp`). |
 | `reject`, `redirect`, `exclude`, `counter`, `log`, `jump`, `goto`, `return`, non-base chains, named sets, `dynamic` address groups, `add-to-group`, `dscp`, `dscp-set`, `tcp-mss` | Yes | Refused | Refused by the VPP verifier. |
 | `control-plane-protection`, `firewall irr interface` bindings | Yes | Refused | Verified ahead of plugin start by the `firewall-producer-tables` tree validator at commit, validate, reload, and start. |
 
@@ -2433,9 +2486,9 @@ ACL list until the firewall apply releases them.
 
 Two cases are outside this guarantee:
 
-- **External VPP links already up (`vpp external true`):** A link that is
-  already admin up when Ze connects to an external VPP stays up and is filtered
-  from the first firewall apply onward.
+- **VPP links already up on connect:** A link that is already admin up when Ze
+  connects to a running VPP (for example, one still running across a Ze
+  restart) stays up and is filtered from the first firewall apply onward.
 - **Firewall plugin restart (`ze request plugin restart firewall`):** Stopping
   and restarting the firewall plugin flushes Ze's rules and puts them back.
   Links that are already up stay up without rules between the flush and the
@@ -2451,8 +2504,12 @@ VPP filters a packet once where it arrives and once where it leaves. Hooks `inpu
 `forward`, `prerouting` and `ingress` are the first place, `output` and
 `postrouting` the second. The policy of a chain decides every packet its terms left
 over, so a second chain at the same place would do nothing. `backend vpp` accepts
-one filter chain for each place, counted over all tables. A chain on `input` beside
-one on `forward` is refused.
+one filter chain for each direction per network instance (`default` and each named
+[network instance](../network-instances/index.md)), counted over all tables. Two differing
+chains covering the same instance (such as an `input` chain beside a `forward`
+chain on `default`, or an unscoped chain colliding with an instance-scoped chain)
+are refused, whereas disjoint per-instance chains (one for `red` and one for
+`blue`) are accepted and bound strictly to each instance's member interfaces.
 
 The tables that Ze's plugins write count too. The refusal then names the plugin and
 the command that shows its rules. A clash with such a table is found when the
@@ -2462,8 +2519,10 @@ A table of family `ip` filters IPv4 packets and lets every IPv6 packet through, 
 with the `kernel` backend. A table of family `ip6` does the reverse. A table of
 family `inet` filters both, and a term with no address applies to both.
 <!-- source: internal/plugins/firewall/vpp/verify.go -- refuseHiddenChains -->
+<!-- source: internal/plugins/firewall/vpp/instance_acl.go -- expandChainACLTargets, aclInstanceTag -->
 <!-- source: internal/plugins/firewall/vpp/translate.go -- tableACLRules -->
 <!-- test: internal/plugins/firewall/vpp/exact_rules_test.go TestVerifyRefusesAHiddenChain, TestTableACLRulesByFamily -->
+<!-- test: internal/plugins/firewall/vpp/network_instance_test.go TestVPPNetworkInstanceACLAndRefusals -->
 
 An interface holds at most 255 ACLs on VPP, those of other programs included. An
 apply that needs more fails and names the interface.
@@ -2575,10 +2634,21 @@ interface's own address alone.
 
 #### Accepted and refused NAT forms
 
-VPP has one global NAT44 address pool. Ze therefore accepts one source NAT
-action (`masquerade` or `snat`) across all tables and refuses every form VPP
-cannot match exactly:
+VPP isolates NAT44-ED pools and mappings per VRF table (`Nat44EdAddDelVrfTable`
+and `Nat44EdAddDelVrfRoute` for named instances `1000..1999`, VrfID `0` for
+`default`). Ze therefore accepts at most one source NAT action (`masquerade` or
+`snat`) per `network-instance` across all tables, and refuses every form VPP
+cannot match faithfully:
 
+- **One source NAT per instance, no cross-instance mismatch:** `masquerade`,
+  `snat`, and `dnat` work in `default` and named `network-instance` blocks. Each
+  instance permits at most one outside interface with source NAT (`snat` or
+  `masquerade`). An optional `output-network-instance` (on `snat`/`masquerade`)
+  or `input-network-instance` (on `dnat`) is accepted only when it names the
+  outside interface's own network instance; cross-instance mismatches are refused.
+  Notice that non-default or multi-instance `masquerade` lowers to reactive
+  single-IP `Nat44AddDelAddressRange{VrfID: T}` maintained on outside-interface
+  address events (because `Nat44AddDelInterfaceAddr` carries no `VrfID`).
 - **Source NAT (`masquerade` or `snat`):** Must sit in a `family ip` table on
   `hook postrouting` with `policy accept` and match exactly one interface in
   `output-interface` (no wildcard, no `@interface-group`, and no other match
@@ -2679,10 +2749,14 @@ If VPP refuses a queued configuration commit when it connects:
 
 #### Differences from Linux and known limitations
 
-- **One outside interface per VPP:** VPP shares one NAT44 pool across all
-  interfaces. Translating two internet interfaces requires both
-  `firewall backend kernel` and `interface backend kernel`.
-- **No DHCP client on VPP:** `dhcp` and `dhcpv6` are kernel-only, so the
+- **One source NAT per `network-instance` on VPP:** VPP isolates NAT44-ED pools
+  and VRF tables per `network instance` (default VRF `0` plus named instances
+  `1000..1999`), allowing two instances to translate overlapping private IPv4
+  subnets independently. Each instance allows at most one `output-interface`
+  source NAT term (`snat` or `masquerade`); translating multiple WAN
+  interfaces inside the same network instance requires `firewall backend kernel`
+  and `interface backend kernel`.
+- **No IPv4 DHCP client on VPP:** `dhcp` under `ipv4` is kernel-only, so the
   outside interface needs a configured IPv4 address and each `dnat` term needs
   a numeric `/32` public address.
 - **Proxy ARP for NAT addresses:** VPP answers ARP requests on the outside
@@ -2816,9 +2890,10 @@ fail only when the configuration is applied:
   that Ze creates are exact.
 - An interface is in a VPP bridge or cross-connect, where the terms see its packets and
   the limits do not. Take it out, or delete the limits.
-- VPP does NAT44 on an interface although no table has a chain of type `nat`. An
-  external VPP keeps the NAT of an earlier configuration. `vppctl nat44 plugin disable`
-  removes it, and ends every NAT44 translation of that VPP.
+- VPP does NAT44 on an interface although no table has a chain of type `nat`. A
+  VPP that kept running from an earlier configuration retains its NAT state.
+  `vppctl nat44 plugin disable` removes it, and ends every NAT44 translation of
+  that VPP.
 - A traffic control class with a match uses the same interface, because VPP has
   one place for both. The error names the interface.
 - An interface has no room for the ACLs, as described above.
@@ -2907,7 +2982,7 @@ tries to withdraw its drop rule whatever the option says. A crash bypasses this 
 - [Firewall](https://ze-software.net/release/master/reference/feature-status/#feature-firewall)
 - [FlowSpec-to-Firewall Bridge](https://ze-software.net/release/master/reference/feature-status/#feature-flowspec-to-firewall-bridge)
 - [Connection Tracking Management](https://ze-software.net/release/master/reference/feature-status/#feature-connection-tracking-management)
-- [Policy Address Groups](https://ze-software.net/release/master/reference/feature-status/#feature-policy-address-group)
+- [Policy Address Groups](https://ze-software.net/release/master/reference/feature-status/#feature-policy-address-group) — This status and test coverage apply to the whole feature.
 - [Control-Plane Policing (CoPP)](https://ze-software.net/release/master/reference/feature-status/#feature-control-plane-policing)
 
 

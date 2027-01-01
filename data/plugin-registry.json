@@ -553,7 +553,9 @@
       "bgp",
       "network/instance/*/bgp"
     ],
-    "dependencies": [],
+    "dependencies": [
+      "policy"
+    ],
     "optional_dependencies": [
       "connected"
     ],
@@ -924,7 +926,8 @@
     ],
     "optional_dependencies": [],
     "start_after": [
-      "bgp-rib"
+      "bgp-rib",
+      "network-instance"
     ],
     "source_dir": "internal/plugins/fib/kernel",
     "yang_files": [
@@ -960,7 +963,10 @@
       "vpp"
     ],
     "optional_dependencies": [],
-    "start_after": [],
+    "start_after": [
+      "bgp-rib",
+      "network-instance"
+    ],
     "source_dir": "internal/plugins/fib/vpp",
     "yang_files": [
       "internal/plugins/fib/vpp/yang/ze-fib-vpp-cmd.yang",
@@ -1243,12 +1249,15 @@
     "name": "l2tp-shaper",
     "description": "Traffic shaping for L2TP subscriber sessions",
     "config_roots": [
-      "l2tp"
+      "policy/shaper",
+      "l2tp",
+      "pppoe"
     ],
     "dependencies": [],
     "optional_dependencies": [],
     "start_after": [
-      "l2tp-auth-radius"
+      "l2tp-auth-radius",
+      "traffic"
     ],
     "source_dir": "internal/component/l2tp/plugins/shaper",
     "yang_files": [
@@ -1322,6 +1331,7 @@
       "interface"
     ],
     "optional_dependencies": [
+      "firewall",
       "bgp",
       "bgp-adj-rib-in",
       "bgp-filter-community",
@@ -1355,7 +1365,9 @@
     ],
     "dependencies": [],
     "optional_dependencies": [],
-    "start_after": [],
+    "start_after": [
+      "iface-dhcp"
+    ],
     "source_dir": "internal/plugins/ntp",
     "yang_files": [
       "internal/plugins/ntp/yang/ze-ntp-cmd.yang",
@@ -1420,7 +1432,9 @@
     "description": "Redistribute orchestrator: dispatches protocol route events to registered consumers",
     "config_roots": [
       "redistribute",
-      "network/instance/*/redistribute"
+      "network/instance/*/redistribute",
+      "network/import",
+      "network/instance/*/import"
     ],
     "dependencies": [
       "policy"
@@ -1583,7 +1597,9 @@
     "config_roots": [
       "vpp"
     ],
-    "dependencies": [],
+    "dependencies": [
+      "sysctl"
+    ],
     "optional_dependencies": [],
     "start_after": [],
     "source_dir": "internal/component/vpp",
@@ -1603,7 +1619,8 @@
     ],
     "optional_dependencies": [],
     "start_after": [
-      "firewall"
+      "firewall",
+      "vpp"
     ],
     "source_dir": "internal/plugins/vrrp",
     "yang_files": [

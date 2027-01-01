@@ -82,11 +82,14 @@ implementations. Ze acts as a client against
 <li><a href="#pppoe-ipv6cp-ze-client">pppoe-ipv6cp-ze-client</a></li>
 <li><a href="#pppoe-ipv6cp-rejected-ze-client">pppoe-ipv6cp-rejected-ze-client</a></li>
 <li><a href="#ipv6cp-zero-identifier-and-ipv6cp-missing-option">ipv6cp-zero-identifier and ipv6cp-missing-option</a></li>
+<li><a href="#pppoe-many-lines-bngblaster">pppoe-many-lines-bngblaster</a></li>
 </ol></li>
 <li><a href="#relationship-to-other-evidence">Relationship to other evidence</a></li>
 <li><a href="#configured-ze-with-the-native-vpp-provider">Configured Ze with the native VPP provider</a>
 <ol>
 <li><a href="#a-radius-framed-route-through-a-vpp-session">A RADIUS Framed-Route through a VPP session</a></li>
+<li><a href="#vpp-policers-and-coa-product-rate">VPP policers and CoA (product-rate)</a></li>
+<li><a href="#vpp-restart-and-session-drain-product-restart">VPP restart and session drain (product-restart)</a></li>
 <li><a href="#actual-ze-ipv6-service-over-vpp">Actual Ze IPv6 service over VPP</a></li>
 </ol></li>
 </ol></details></nav><div class="doc-body">
@@ -187,10 +190,10 @@ against a rebuilt producer with the old broad authentication default and
 passed again after restoration.</p>
 <h2 id="running">Running</h2>
 <h3 id="vpp-mechanism-image">VPP mechanism image</h3>
-<p><code>./le --name session build vpp run</code> builds the pinned, patched VPP image for
+<p><code>./le --name session build vpp run</code> builds the pinned, patched VPP v26.06 image for
 the PPPoE data-plane mechanism lab. Its recipe and patch provenance live in
-<a href="https://github.com/ze-software/ze/blob/main/third_party/vpp-patches/README.md" target="_blank" rel="noopener"><code>third_party/vpp-patches</code></a>. The
-image includes the <code>af_packet</code>, Linux CP and PPPoE plugins, with one compile
+<a href="https://github.com/ze-software/ze/blob/main/third_party/vpp-patches-v26.06/README.md" target="_blank" rel="noopener"><code>third_party/vpp-patches-v26.06</code></a>. The
+image includes the <code>af_packet</code>, Linux CP, <code>policer</code> and PPPoE plugins, with one compile
 worker for the small Docker VM. The answer names its immutable image ID.
 The optional <code>variant missing-frame-metadata</code> keyword builds a separate proof
 image that omits parsed metadata; the answer records its variant and immutable
@@ -273,7 +276,7 @@ Ze's Docker-host appliance and forwards its Docker socket to this native lab:</p
 The separate <code>command</code>/<code>harness</code> branch starts no Docker daemon and is not this
 carrier. Source image compilation on Colima establishes artifact buildability;
 it does not establish these kernel-dependent packet results. This proof is
-manually invoked while the post-release feature is developed. On 2026-11-16,
+manually invoked. On 2026-11-16,
 plain, named-namespace and VLAN access all passed on baseline image
 <code>sha256:a0aac6ad351b37311384caa5fab112630d3a733875777faffc5689a61a6085bc</code>.
 This uses the scratch control helper, not Ze's subscriber authentication and
@@ -687,6 +690,57 @@ lab's client image carries pppd and rp-pppoe, and accel-ppp-as-client is not a
 role its images support. Both checkers return a citing error at the first
 missing wire evidence rather than passing vacuously.
 <code>plan/post-release/features/spec-l2tp-ipv6-subscriber.md</code> is what switches them on.</p>
+<h3 id="pppoe-many-lines-bngblaster">pppoe-many-lines-bngblaster</h3>
+<p>RtBrick's <a href="https://github.com/rtbrick/bngblaster" target="_blank" rel="noopener">BNG Blaster</a> simulates many
+homes on one Ethernet segment, and Ze is the access concentrator. The scenario
+checks the control plane only: no subscriber traffic passes.</p>
+<pre><code>ZE_LAB_LINES=1000 ZE_LAB_CYCLES=3 \
+  ZE_PPPOE_INTEROP_SCENARIO=pppoe-many-lines-bngblaster ./le test deployment docker-pppoe-accel
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Meaning</th>
+<th>Default</th>
+<th>Range</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ZE_LAB_LINES</code></td>
+<td>Number of homes</td>
+<td>100</td>
+<td>1 to 65000; the check needs 2</td>
+</tr>
+<tr>
+<td><code>ZE_LAB_CYCLES</code></td>
+<td>Times all homes connect and disconnect</td>
+<td>3</td>
+<td>1 to 1000</td>
+</tr>
+<tr>
+<td><code>ZE_LAB_LINE_RATE</code></td>
+<td>Homes started or stopped in one second</td>
+<td>400</td>
+<td>1 to 65535</td>
+</tr>
+</tbody>
+</table>
+<p>Each run does these steps, and prints the time of each one:</p>
+<ol>
+<li>All homes connect. BNG Blaster, Ze's own session count and the PPP
+interfaces in the kernel must agree, and each home must have its own address.</li>
+<li>One home disconnects. All others must stay connected.</li>
+<li>All homes disconnect. Ze must hold no session and no PPP interface.</li>
+<li>Steps 1 and 3 repeat for each cycle.</li>
+<li>BNG Blaster is killed while all homes are connected, as in a power cut. Ze
+must notice and remove every session by itself. Then all homes return.</li>
+<li>At the end, Ze must not hold more open files than after the first cycle.</li>
+</ol>
+<p>All homes and Ze share one machine, so the times show a trend on that machine
+and are not a performance figure. The BNG Blaster image is for amd64 only. On
+another host, a run with no selector prints <code>LEFT OUT</code> for this scenario.</p>
 <h2 id="relationship-to-other-evidence">Relationship to other evidence</h2>
 <table>
 <thead>
@@ -774,7 +828,9 @@ carries no address and no <code>mtu</code>, so Ze only sets the port up, and it 
 existing VLAN sub-interface rather than recreating it.
 <code>TestProductConfigsValidate</code> runs every product configuration through
 <code>ze config validate</code>'s checks.</p>
-<p>The lab prepares only AF_PACKET and LCP infrastructure. Ze must create its
+<p>The lab prepares only AF_PACKET, <code>ip rule add iif eth0 priority 100 blackhole</code>
+(dropping Linux's duplicate <code>AF_PACKET</code> copy before ICMP Destination Net
+Unreachable can race VPP), and LCP infrastructure. Ze must create its
 own PPPoE map, native session, peer host route and session forwarding state.
 The server has no <code>/dev/ppp</code> device, and the checker reads both relevant
 namespaces for Linux PPP interfaces.</p>
@@ -825,13 +881,15 @@ path. It does not establish timestamp ordering between independent clocks.
 The peer trace vocabulary comes from pppd 2.5.5 <code>chap.c</code>
 (<code>chap_handle_status</code>, <code>chap_print_pkt</code>). The checker reads negotiated IP
 state from the peer kernel rather than log text.</p>
-<p>This action is the IPv4 product base. Separate required acceptance packages
-cover RADIUS/accounting, framed routes and VRFs, policers and CoA. They also
-cover IPv6 control and delegated prefixes, physical restart/reconnect
-recovery, and all access-index/SID reuse and foreign-object cases. A pass
-here cannot close those acceptance criteria. The <code>product-framed</code> action
-below covers one RADIUS Framed-Route with a non-peer gateway, not the rest of
-RADIUS, accounting or VRFs.</p>
+<p>This action is the IPv4 product base. Separate actions cover <code>Framed-Route</code>
+(<code>product-framed</code> below), per-session VPP policers and CoA (<code>product-rate</code>
+below), and VPP loss/restart recovery (<code>product-restart</code> below); all four are
+proved against managed VPP v26.06 (<code>ze-vpp-pppoe-lab</code>). Firewall link-hold for
+1 and 100 concurrent VPP PPPoE subscribers runs in <code>./le test deployment vpp</code>
+under <code>firewall-links-wait-pppoe</code>. <code>product-ipv6</code> waits on
+<code>plan/post-release/features/spec-l2tp-ipv6-subscriber.md</code> for subscriber IPv6
+control and delegated prefixes. A pass here closes only the base IPv4
+criteria.</p>
 <p>Source alone does not record a product-lab pass. Retain the actual named
 scenario results and negative counterfactuals before you claim a pass.
 Suite owns all containers, networks, staged binaries and captures. The QEMU
@@ -857,16 +915,45 @@ macvlan with its own MAC and address on the same segment, which VPP's L3
 input drops.</p>
 <p>After IPCP, <code>show ip fib 203.0.113.128/25</code> must hold one <code>ze-pppoe</code> source
 whose one path is <code>attached</code> to the session interface at <code>pref=1</code>, and the
-entry must not name <code>203.0.113.77</code> anywhere. VPP v25.10 <code>fib_path_create</code>
+entry must not name <code>203.0.113.77</code> anywhere. VPP v26.06 <code>fib_path_create</code>
 makes a path with a next hop <code>attached-nexthop</code>, so a route kept via the
 gateway fails both checks. The subscriber holds <code>203.0.113.129/32</code> on its
 loopback and returns traffic through its PPP link; the traffic host routes
 the /25 through VPP and pings that address, and both native session counters
 must rise. After pppd's graceful close, the session, its host route and the
 /25 must all leave VPP.</p>
-<p>This action is authored; a passing run and the counterfactual with the
-non-peer gateway kept must be recorded before the behavior is claimed as
-proved.</p>
+<p>On <code>2026-12-31</code> under QEMU KVM on <code>Rex Claude</code>, <code>pppoe-vpp-ze-ac-radius-framed-route</code>
+passed (<code>1m24s</code>) against managed VPP v26.06 (<code>ze-vpp-pppoe-lab</code>) and FreeRADIUS
+3.2.10. In the standalone forced-RED counterfactual cut on the same lab,
+commenting out the non-subscriber gateway normalization in
+<code>newFramedRouteReceipt</code> (<code>internal/component/l2tp/ppp/framed_route.go</code>) caused
+VPP to install <code>attached-nexthop 203.0.113.77</code> and failed (<code>2m13s</code>) with
+<code>native entry 203.0.113.128/25 names the RADIUS gateway 203.0.113.77, where a device route through the session belongs</code>.</p>
+<h3 id="vpp-policers-and-coa-product-rate">VPP policers and CoA (<code>product-rate</code>)</h3>
+<p>The <code>product-rate</code> action validates initial subscriber shaping from <code>policy shaper</code>
+(<code>mode policer</code>) and FreeRADIUS Access-Accept followed by live CoA rate changes
+via <code>radclient</code> without restarting VPP:</p>
+<pre><code class="language-sh">./le --name session test qemu docker-lab lab "test deployment vpp-pppoe product-rate" timeout 3600s
+</code></pre>
+<p><code>pppoe-vpp-ze-ac-radius-policer-coa</code> passed (<code>1m0s</code>) on <code>2026-12-31</code> against
+managed VPP v26.06 (<code>ze-vpp-pppoe-lab</code>), confirming per-session RX/TX VPP
+policer installation, CoA update dispatch through <code>request pppoe rate</code>, and
+policer teardown on disconnect. In the standalone forced-RED counterfactual
+cut on the same lab, short-circuiting <code>updatePolicer</code> in
+<code>internal/component/l2tp/pppoe/dataplane/vpp/policer_api.go</code> tripped
+<code>verifyPolicer</code> (<code>pppoe-vpp: policer configuration differs from the requested rate</code>),
+returned <code>CoA-NAK</code> with <code>Error-Cause = Resources-Unavailable</code>, and failed (<code>1m1s</code>)
+with <code>Expected CoA-ACK got CoA-NAK</code>.</p>
+<h3 id="vpp-restart-and-session-drain-product-restart">VPP restart and session drain (<code>product-restart</code>)</h3>
+<p>The <code>product-restart</code> action kills managed VPP with <code>SIGKILL</code> during an active
+PPPoE subscriber session and requires <code>doctor-pppoe-backend-lost</code>, clean
+session drain to zero, automatic VPP restart under a new PID, cleared lifecycle
+warnings, and fresh subscriber dial and traffic recovery:</p>
+<pre><code class="language-sh">./le --name session test qemu docker-lab lab "test deployment vpp-pppoe product-restart" timeout 3600s
+</code></pre>
+<p><code>pppoe-vpp-restart</code> passed (<code>1m13s</code>) on <code>2026-12-31</code> on <code>Rex Claude</code> QEMU KVM,
+and failed red (<code>1m18s</code>: <code>doctor-pppoe-backend-lost not observed after VPP SIGKILL</code>)
+when <code>EventDisconnected</code> handling was stubbed out in <code>plugins/pppoe-vpp/lifecycle.go</code>.</p>
 <h3 id="actual-ze-ipv6-service-over-vpp">Actual Ze IPv6 service over VPP</h3>
 <p>The separate <code>product-ipv6</code> acceptance action reuses the product lab's staging,
 immutable VPP image selection, pinned pppd 2.5.5 image and Suite cleanup. It
@@ -953,7 +1040,7 @@ corresponding behavioral failures under its production semantic cuts.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 21:09 UTC</span>
                 </div>
             </div>
         </footer>

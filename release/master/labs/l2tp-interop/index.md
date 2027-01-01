@@ -8,7 +8,7 @@ Ze as an LNS against a real `xl2tpd`/`pppd` LAC, with FRR checking that a subscr
 
 A peer-isolated Docker lab runs Ze as an LNS, a real `xl2tpd`/`pppd` LAC, and FRR as a BGP peer in separate privileged containers on an isolated bridge network. It tests the complete path from L2TP control tunnel through PPP LCP/IPCP, kernel `pppN` interface creation, dataplane connectivity, and BGP route redistribution from a live PPP session.
 
-20 scenarios. One tests the PPP/IPv4 dataplane end to end and verifies the cleanup. Another tests BGP redistribution of a subscriber /32: advertised to FRR when the session comes up, withdrawn on teardown. The others include Ze as the LAC that dials an `xl2tpd` LNS, RADIUS accounting, LCP renegotiation, MRU limits, and many sessions from `kl2tpd` LACs.
+21 scenarios. One tests the PPP/IPv4 dataplane end to end and verifies the cleanup. Another tests BGP redistribution of a subscriber /32: advertised to FRR when the session comes up, withdrawn on teardown. The others include Ze as the LAC that dials an `xl2tpd` LNS, RADIUS accounting, LCP renegotiation, MRU limits, and many sessions from `kl2tpd` LACs.
 
 - **What this lab tests:** Full L2TP control tunnel, PPP LCP/IPCP negotiation, kernel pppN creation, BGP redistribution
 - **Peer:** Real xl2tpd/pppd, or kl2tpd for many sessions, optionally FRR as BGP peer

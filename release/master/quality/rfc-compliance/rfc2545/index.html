@@ -138,7 +138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Partial test coverage</span><strong>2</strong><b>of 5 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>5</strong><b>of 5 mandatory requirements reviewed</b><p>2 weak, wrong or unimplemented, 5 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>5</strong><b>of 5 mandatory requirements reviewed</b><p>2 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -436,8 +436,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>3 - Constructing the Next Hop field</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2545-3-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_api_origination_test.go#L30" title="internal/component/bgp/reactor/rfc2545_api_origination_test.go" target="_blank" rel="noopener"><code>TestAPIBatchRefusesUnusableIPv6NextHop</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L652" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateAppendsLinkLocalWhenSection3Holds</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L716" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateRefusesUnusableIPv6NextHop</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L651" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateAppendsLinkLocalWhenSection3Holds</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L715" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateRefusesUnusableIPv6NextHop</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/next_hop_family_admission_test.go#L183" title="internal/component/bgp/reactor/next_hop_family_admission_test.go" target="_blank" rel="noopener"><code>TestFamilyConfiguredBuilderAdmission</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/next_hop_family_admission_test.go#L218" title="internal/component/bgp/reactor/next_hop_family_admission_test.go" target="_blank" rel="noopener"><code>TestFamilyNextHopForwardAdmission</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/next_hop_family_admission_test.go#L28" title="internal/component/bgp/reactor/next_hop_family_admission_test.go" target="_blank" rel="noopener"><code>TestFamilyNextHopOriginationAdmission</code></a></span></div>
@@ -457,7 +457,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_static_origination_test.go#L164" title="internal/component/bgp/reactor/rfc2545_static_origination_test.go" target="_blank" rel="noopener"><code>TestStaticOriginateContinuesAfterUnusablePolicyNextHop</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_static_origination_test.go#L23" title="internal/component/bgp/reactor/rfc2545_static_origination_test.go" target="_blank" rel="noopener"><code>TestStaticOriginateIPv6NextHopAdmission</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_api_origination_test.go#L28" title="internal/component/bgp/reactor/rfc2545_api_origination_test.go" target="_blank" rel="noopener"><code>TestAPIBatchRefusesUnusableIPv6NextHop</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L714" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateRefusesUnusableIPv6NextHop</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L713" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateRefusesUnusableIPv6NextHop</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/next_hop_family_admission_test.go#L185" title="internal/component/bgp/reactor/next_hop_family_admission_test.go" target="_blank" rel="noopener"><code>TestFamilyConfiguredBuilderAdmission</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/next_hop_family_admission_test.go#L221" title="internal/component/bgp/reactor/next_hop_family_admission_test.go" target="_blank" rel="noopener"><code>TestFamilyNextHopForwardAdmission</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/next_hop_family_admission_test.go#L31" title="internal/component/bgp/reactor/next_hop_family_admission_test.go" target="_blank" rel="noopener"><code>TestFamilyNextHopOriginationAdmission</code></a></span></div>
@@ -487,7 +487,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>3 - Constructing the Next Hop field</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2545-3-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_api_origination_test.go#L33" title="internal/component/bgp/reactor/rfc2545_api_origination_test.go" target="_blank" rel="noopener"><code>TestAPIBatchRefusesUnusableIPv6NextHop</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L656" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateAppendsLinkLocalWhenSection3Holds</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L655" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateAppendsLinkLocalWhenSection3Holds</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/next_hop_family_admission_test.go#L223" title="internal/component/bgp/reactor/next_hop_family_admission_test.go" target="_blank" rel="noopener"><code>TestFamilyNextHopForwardAdmission</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/next_hop_family_admission_test.go#L33" title="internal/component/bgp/reactor/next_hop_family_admission_test.go" target="_blank" rel="noopener"><code>TestFamilyNextHopOriginationAdmission</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_api_origination_test.go#L63" title="internal/component/bgp/reactor/rfc2545_api_origination_test.go" target="_blank" rel="noopener"><code>TestNamedCommitRefusesUnusableIPv6NextHop</code></a></span></div>
@@ -519,7 +519,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>SHALL</td>
 <td>3 - Constructing the Next Hop field</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2545-3-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L659" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateAppendsLinkLocalWhenSection3Holds</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L658" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateAppendsLinkLocalWhenSection3Holds</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_ordinary_joint_subnet_test.go#L46" title="internal/component/bgp/reactor/rfc2545_ordinary_joint_subnet_test.go" target="_blank" rel="noopener"><code>TestOrdinaryIPv6OwnGlobalJointSubnet</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_forward_owned_policy_test.go#L22" title="internal/component/bgp/reactor/rfc2545_forward_owned_policy_test.go" target="_blank" rel="noopener"><code>TestRFC2545ForwardPolicyOwnGlobalJointSubnet</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_joint_subnet_test.go#L19" title="internal/component/bgp/reactor/rfc2545_joint_subnet_test.go" target="_blank" rel="noopener"><code>TestRFC2545JointSubnetWriter</code></a></span></div>
@@ -530,7 +530,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go#L49" title="internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go" target="_blank" rel="noopener"><code>TestRFC2545ThirdPartyLinkLocalAnnounce</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go#L105" title="internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go" target="_blank" rel="noopener"><code>TestRFC2545ThirdPartyLinkLocalForward</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_peer_send_test.go#L144" title="internal/component/bgp/reactor/rfc2545_peer_send_test.go" target="_blank" rel="noopener"><code>TestSendAnnounceAppendsLinkLocalWhenSection3Holds</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L686" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateOmitsLinkLocalWhenPeerOffLink</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L685" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateOmitsLinkLocalWhenPeerOffLink</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_ordinary_joint_subnet_test.go#L60" title="internal/component/bgp/reactor/rfc2545_ordinary_joint_subnet_test.go" target="_blank" rel="noopener"><code>TestOrdinaryIPv6PolicyPairJointSubnet</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_joint_subnet_test.go#L20" title="internal/component/bgp/reactor/rfc2545_joint_subnet_test.go" target="_blank" rel="noopener"><code>TestRFC2545JointSubnetWriter</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_forward_subnet_test.go#L33" title="internal/component/bgp/reactor/rfc2545_forward_subnet_test.go" target="_blank" rel="noopener"><code>TestRFC2545ReceivedPairSubnetConditions</code></a></span></div>
@@ -545,7 +545,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L563" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkRFC2545NextHops</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc2545_third_party.go#L29" title="internal/le/interoplab/bgp/check_rfc2545_third_party.go" target="_blank" rel="noopener"><code>checkRFC2545ThirdPartyLinkLocal</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L569" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkRFC2545NextHops</code></a></span></div>
-</div><p class="rfc-mark"><strong>{partial}:</strong> tested &#34;only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.&#34;; gap &#34;The link-local address shall be included in the Next Hop field if&#34;; internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal is the missing-address boundary: Tested covers exclusion outside one common subnet, with conforming inclusion controls where the next-hop entity&#39;s link-local is known at advertisement: a supplied pair, the configured speaker-owned address after a speaker global, or a third-party router&#39;s own link-local that the kernel neighbor table pairs with its global by device and link-layer address, on the announce, origination and both forwarding rails, plus in-place re-advertisement of retained routes without resetting the session when a later kernel interface-prefix or neighbor-table change flips the common-subnet or third-party link-local condition. Gap is the include half in four cases. In the first two, a next hop supplied without a link-local goes out with the global alone while the condition holds. First, the global is the speaker&#39;s own and no usable session link-local is configured, which is the default. Second, the global is a third party&#39;s on the common subnet and the neighbor table holds no entry for it, holds it unresolved, names no link-local or two candidates for it, or cannot be read. In the last two, no link-local is added and a received pair loses its own. Third, the peer is on the shared subnet but its session address is not in the prefix that holds the global: a session over IPv4, over link-local addresses, or over a loopback or other global address. internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet compares the session address, not the peer&#39;s link. Fourth, the interface address table cannot be read, so no common subnet is known. The speaker&#39;s own link-local is never substituted, and no Neighbor Discovery probe or liveness feature is implied</p><p class="rfc-mark"><strong>Partial test coverage:</strong> Tests and fault test records cover only the part marked Tested; they do not verify the whole requirement. partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), stale-requirement. Re-judged 2026-12-21 against RFC 2545 Section 3 (&#34;The link-local address shall be included in the Next Hop field if and only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.&#34;). Tested: &#34;only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.&#34; Gap: &#34;The link-local address shall be included in the Next Hop field if&#34;. Producer: internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal, with internal/component/bgp/reactor/link_scope.go::linkLocalNextHop. The one changed tagged unit is test/plugin/rfc2545-joint-subnet.ci, and it is better than the text judged before: its same-link seq=2 (announcer N sends its global 2001:db8:a::9 alone while S, N and P share 2001:db8:a::/64) required 800E1C, the global alone, which is the Gap behaviour and contradicts the include half, and whose outcome depended on when Neighbor Discovery filled S&#39;s table. It now requires 800E2C with fe80::9 after the global. The fixture seeds permanent entries for both of N&#39;s addresses on br0 before Ze starts and stops n0 generating a link-local, so S reads one unambiguous pairing from the kernel (neighborBinding binds permanent; LinkLocalOf pairs on device and MAC). Returning the zero address from thirdPartyLinkLocal turns that line red. seq=1 still requires the received pair, and the split-link, entity-off-link and recipient-off-link cases still require 800E1C for both prefixes and reject FE80..09 and any withdrawal, so sharesNextHopSubnet answering always true or testing each address against a separate prefix goes red in split-link, and always false goes red in same-link. The tag claims do not mention seq=2, so none claims more than the body checks. Read again unchanged: the announce, default-originate, batch, queued, named-commit, labeled-unicast, cached and rs forward units assert exact 16- or 32-octet fields. Why still partial: thirdPartyLinkLocal returns the zero address when the table has no entry, an unresolved entry, no candidate, two candidates or cannot be read, so a third party&#39;s global on the common subnet then leaves alone while the condition holds. Seeding the table does not exercise that case and closes none of it. Zero whole-requirement credit. Judged from source; no run was made for this judgment.</p></td>
+</div><p class="rfc-mark"><strong>{partial}:</strong> tested &#34;only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.&#34;; gap &#34;The link-local address shall be included in the Next Hop field if&#34;; internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal is the missing-address boundary: Tested covers exclusion outside one common subnet, with conforming inclusion controls where the next-hop entity&#39;s link-local is known at advertisement: a supplied pair, the configured speaker-owned address after a speaker global, or a third-party router&#39;s own link-local that the kernel neighbor table pairs with its global by device and link-layer address, on the announce, origination and both forwarding rails, plus in-place re-advertisement of retained routes without resetting the session when a later kernel interface-prefix or neighbor-table change flips the common-subnet or third-party link-local condition. Gap is the include half in four cases. In the first two, a next hop supplied without a link-local goes out with the global alone while the condition holds. First, the global is the speaker&#39;s own and no usable session link-local is configured, which is the default. Second, the global is a third party&#39;s on the common subnet and the neighbor table holds no entry for it, holds it unresolved, names no link-local or two candidates for it, or cannot be read. In the last two, no link-local is added and a received pair loses its own. Third, the peer is on the shared subnet but its session address is not in the prefix that holds the global: a session over IPv4, over link-local addresses, or over a loopback or other global address. internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet compares the session address, not the peer&#39;s link. Fourth, the interface address table cannot be read, so no common subnet is known. The speaker&#39;s own link-local is never substituted, and no Neighbor Discovery probe or liveness feature is implied</p><p class="rfc-mark"><strong>Partial test coverage:</strong> Tests and fault test records cover only the part marked Tested; they do not verify the whole requirement. partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Re-judged against committed HEAD and RFC 2545 Section 3 (&#34;The link-local address shall be included in the Next Hop field if and only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.&#34;). Tested: &#34;only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.&#34; Gap: &#34;The link-local address shall be included in the Next Hop field if&#34;. Producer: internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal, with internal/component/bgp/reactor/link_scope.go::linkLocalNextHop and internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet. All tagged unit, .ci, and FRR interop tests at HEAD enforce exclusion outside one common subnet and inclusion when the link-local is known at advertisement (supplied pair, configured speaker link-local, or unique resolved kernel neighbor-table pairing), plus in-place re-advertisement on interface-prefix or neighbor-table condition flips, backed by verified mutant discrimination records. Why still partial: the declared Gap stands in all four at-advertisement cases (default unconfigured session link-local for speaker global, missing/unresolved/ambiguous/unreadable neighbor-table entry for a third-party global, peer session address outside the global prefix in sharesNextHopSubnet such as IPv4/link-local/loopback sessions, and unreadable interface address table). Zero whole-requirement credit.</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2545-3-6">RFC2545-3-6</code></td><td colspan="3"><span class="rfc-subject">The link-local address shall be included in the Next Hop field if and only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to. (§3)</span></td></tr>
 <tr><td></td>
@@ -558,14 +558,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go#L52" title="internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go" target="_blank" rel="noopener"><code>TestRFC2545ThirdPartyLinkLocalAnnounce</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go#L108" title="internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go" target="_blank" rel="noopener"><code>TestRFC2545ThirdPartyLinkLocalForward</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>interop/nightly</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc2545_third_party.go#L30" title="internal/le/interoplab/bgp/check_rfc2545_third_party.go" target="_blank" rel="noopener"><code>checkRFC2545ThirdPartyLinkLocal</code></a></span></div>
-</div><p class="rfc-mark"><strong>{partial}:</strong> tested &#34;only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.&#34;; gap &#34;The link-local address shall be included in the Next Hop field if&#34;; internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal is the missing-address boundary for the include half for another router on the common subnet: Tested covers that router&#39;s own link-local, read from the kernel neighbor table and written after its global with length 32 on the announce and both forwarding rails, the global alone toward a recipient off that subnet, and in-place re-advertisement of a retained route on both forwarding rails, without resetting the session, when the neighbor table later names that router&#39;s link-local. Gap is the include half for a third-party global on the common subnet in three cases. First, the global is supplied without a link-local and the neighbor table does not name one at advertisement, through no entry, an unresolved entry, no link-local for that router, two candidates or an unreadable table: the field carries the global alone while the condition holds. In the other two, the neighbor table is never asked, no link-local is added and a received pair loses its own. Second, the peer is on the shared subnet but its session address is not in the prefix that holds the global: a session over IPv4, over link-local addresses, or over a loopback or other global address. internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet compares the session address, not the peer&#39;s link. Third, the interface address table cannot be read, so no common subnet is known. The speaker&#39;s own link-local is never substituted, and no Neighbor Discovery probe or liveness feature is implied</p><p class="rfc-mark"><strong>Partial test coverage:</strong> Tests and fault test records cover only the part marked Tested; they do not verify the whole requirement. partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), stale-requirement. Independent re-judgment after spec-rfc2545-readvertise-on-condition-flip.md against RFC 2545 Section 3 (&#34;The link-local address shall be included in the Next Hop field if and only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.&#34;). Tested: &#34;only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.&#34; Gap: &#34;The link-local address shall be included in the Next Hop field if&#34;. Producer: internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal, with internal/component/bgp/reactor/link_scope.go::linkLocalNextHop. Re-read standards/rfc/full/rfc2545.txt Section 3, standards/rfc/short/rfc2545.md, standards/rfc/corrections/rfc2545.md, standards/rfc/discrimination/rfc2545/RFC2545-3-6.json, link_scope.go, reactor_readvertise.go, and rfc2545_neighbor_late_discovery_test.go::TestRFC2545LateNeighborDiscoveryReadvertisesRetainedRoute. In link_scope.go, linkLocalNextHop records third-party globals in ls.thirdParty before returning netip.Addr{} on !ls.peerOnLink while preserving the exact common-subnet predicate and delegation to thirdPartyLinkLocal; thirdPartyLinkLocal is unchanged and still returns netip.Addr{} when the neighbor table lacks a unique resolved entry or cannot be read at advertisement time, so the declared at-advertisement Gap stands verbatim with no speaker link-local substitution and no ND probing. Newly tagged positive unit TestRFC2545LateNeighborDiscoveryReadvertisesRetainedRoute enforces the added Tested clause on both general and native-rs forwarding rails across unknown, unresolved, ambiguous, and unreadable initial neighbor-table states, asserting initial 16-octet global-only wire output followed by watch-triggered in-place 32-octet global+link-local re-advertisement with zero new source UPDATEs and zero session resets, backed by a verified discrimination record in standards/rfc/discrimination/rfc2545/RFC2545-3-6.json (breaking Peer.runExplicitReadvertisePass). All 5 previously audited positive and negative tags (announce, forward, and FRR interop) are unchanged. Verdict remains partial with zero whole-requirement credit.</p></td>
+</div><p class="rfc-mark"><strong>{partial}:</strong> tested &#34;only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.&#34;; gap &#34;The link-local address shall be included in the Next Hop field if&#34;; internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal is the missing-address boundary for the include half for another router on the common subnet: Tested covers that router&#39;s own link-local, read from the kernel neighbor table and written after its global with length 32 on the announce and both forwarding rails, the global alone toward a recipient off that subnet, and in-place re-advertisement of a retained route on both forwarding rails, without resetting the session, when the neighbor table later names that router&#39;s link-local. Gap is the include half for a third-party global on the common subnet in three cases. First, the global is supplied without a link-local and the neighbor table does not name one at advertisement, through no entry, an unresolved entry, no link-local for that router, two candidates or an unreadable table: the field carries the global alone while the condition holds. In the other two, the neighbor table is never asked, no link-local is added and a received pair loses its own. Second, the peer is on the shared subnet but its session address is not in the prefix that holds the global: a session over IPv4, over link-local addresses, or over a loopback or other global address. internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet compares the session address, not the peer&#39;s link. Third, the interface address table cannot be read, so no common subnet is known. The speaker&#39;s own link-local is never substituted, and no Neighbor Discovery probe or liveness feature is implied</p><p class="rfc-mark"><strong>Partial test coverage:</strong> Tests and fault test records cover only the part marked Tested; they do not verify the whole requirement. partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Re-judged against committed HEAD and RFC 2545 Section 3 (&#34;The link-local address shall be included in the Next Hop field if and only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.&#34;). Tested: &#34;only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.&#34; Gap: &#34;The link-local address shall be included in the Next Hop field if&#34;. Producer: internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal, with internal/component/bgp/reactor/link_scope.go::linkLocalNextHop and internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet. The 2026-12-22 summary update matches HEAD: TestRFC2545LateNeighborDiscoveryReadvertisesRetainedRoute tests neighbor-table flips from unknown, unresolved, ambiguous, and unreadable initial states to a unique resolved link-local on general and native-rs rails without claiming interface-prefix flips, alongside the announce, forward, and FRR interop proofs backed by verified mutant discrimination records. Why still partial: the declared Gap stands at advertisement time when the neighbor table lacks a unique resolved link-local or is unreadable, when sharesNextHopSubnet compares a session address outside the global prefix (IPv4, link-local, or loopback sessions), and when the interface address table is unreadable. Zero whole-requirement credit.</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2545-3-4">RFC2545-3-4</code></td><td colspan="3"><span class="rfc-subject">In all other cases a BGP speaker shall advertise to its peer in the Network Address field only the global IPv6 address of the next hop (the value of the Length of Network Address of Next Hop field shall be set to 16). (§3)</span></td></tr>
 <tr><td></td>
 <td>SHALL</td>
 <td>3 - Constructing the Next Hop field</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2545-3-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L690" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateOmitsLinkLocalWhenPeerOffLink</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L689" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateOmitsLinkLocalWhenPeerOffLink</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_ordinary_joint_subnet_test.go#L62" title="internal/component/bgp/reactor/rfc2545_ordinary_joint_subnet_test.go" target="_blank" rel="noopener"><code>TestOrdinaryIPv6PolicyPairJointSubnet</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_joint_subnet_test.go#L21" title="internal/component/bgp/reactor/rfc2545_joint_subnet_test.go" target="_blank" rel="noopener"><code>TestRFC2545JointSubnetWriter</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_peer_send_test.go#L182" title="internal/component/bgp/reactor/rfc2545_peer_send_test.go" target="_blank" rel="noopener"><code>TestSendAnnounceOmitsLinkLocalWhenPeerOffLink</code></a></span></div>
@@ -621,7 +621,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior. A requirement the Linux kernel or a library Ze uses performs needs no such record.</p>
 <h3><a href="#rfc2545-3-1"><code>RFC2545-3-1</code></a></h3>
 <p>A BGP speaker shall advertise to its peer in the Network Address of Next Hop field the global IPv6 address of the next hop, potentially followed by the link-local IPv6 address of the next hop. (§3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/peer_initial_sync_test.go::TestDefaultOriginateAppendsLinkLocalWhenSection3Holds, internal/component/bgp/reactor/peer_initial_sync_test.go::TestDefaultOriginateRefusesUnusableIPv6NextHop, internal/component/bgp/reactor/peer_initial_sync_test.go::TestDefaultOriginateRefusesUnusableIPv6NextHop#2, internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestAPIBatchRefusesUnusableIPv6NextHop, internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestAPIBatchRefusesUnusableIPv6NextHop#2, internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestNamedCommitRefusesUnusableIPv6NextHop, internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestNamedCommitRefusesUnusableIPv6NextHop#2, internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestOriginatedIPv6NextHopAdmissionAfterExportPolicy, internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestOriginatedIPv6NextHopAdmissionAfterExportPolicy#2, internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestQueuedOriginateRefusesUnusableIPv6NextHop, internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestQueuedOriginateRefusesUnusableIPv6NextHop#2 moved. Re-judged 2026-12-21 against RFC 2545 Section 3 (&#39;A BGP speaker shall advertise to its peer in the Network Address of Next Hop field the global IPv6 address of the next hop, potentially followed by the link-local IPv6 address of the next hop.&#39;). Changed tagged unit since the previous verdict: test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci, comments only (which rail owns each of the two copies, the rs-client AS_PATH and attribute order of the expected bytes, the registered bus defaults); no directive, expectation, config statement or tag line changed, and no other tagged file changed since bc8f14da16. Re-read the producer: relayRoutesToPeers calls buildRelayUpdateWithScratch, which hex-decodes the whole stored next-hop field and writes it through writeRelayPayload and writeMPReach; applyEgressNextHopScope then keeps a global plus link-local pair only when the destination and the global share one connected prefix. The seq=2 replay expectation is exact wire hex (800E2C 0002 01 20, 2001:db8::1, fe80::1, 00, NLRI) beside a seq=1 live-forward control with identical bytes, so a replay that truncated or reordered the field goes red (Q1-Q3). Its discrimination record names buildRelayUpdateWithScratch and was re-taken in bc8f14da16; the recorded break disables the whole builder, so it proves the test notices a missing replay, while the exact hex is what catches a truncated field. The test exercises the include arm only. Unit tests re-read for the pair: TestSendAnnounceAppendsLinkLocalWhenSection3Holds asserts the 32-octet global-then-link-local MP_REACH on the socket; the announce, API, queued, commit, static, default-originate, SR Policy and forward-rail negatives refuse or withdraw unspecified, loopback and multicast globals (each rail its own subset) and non-link-local second addresses, and TestOwnLinkLocalNotPairedWithAnotherRoutersGlobalOnTheSharedLink refuses the speaker&#39;s own link-local after another router&#39;s global. Finding kept: test/encode/new-v6.ci is tagged RFC2545-3-1 negative but feeds a conforming global-only next hop (2a02:b80:0:2::1) and asserts it is sent, so it is a positive control wearing a negative label; its recorded mutant shows it detects a wrong address, and the row&#39;s negative polarity stands on the other negatives. Source-level judgment only; no test was run for it.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-21 against RFC 2545 Section 3 (&#39;A BGP speaker shall advertise to its peer in the Network Address of Next Hop field the global IPv6 address of the next hop, potentially followed by the link-local IPv6 address of the next hop.&#39;). Changed tagged unit since the previous verdict: test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci, comments only (which rail owns each of the two copies, the rs-client AS_PATH and attribute order of the expected bytes, the registered bus defaults); no directive, expectation, config statement or tag line changed, and no other tagged file changed since bc8f14da16. Re-read the producer: relayRoutesToPeers calls buildRelayUpdateWithScratch, which hex-decodes the whole stored next-hop field and writes it through writeRelayPayload and writeMPReach; applyEgressNextHopScope then keeps a global plus link-local pair only when the destination and the global share one connected prefix. The seq=2 replay expectation is exact wire hex (800E2C 0002 01 20, 2001:db8::1, fe80::1, 00, NLRI) beside a seq=1 live-forward control with identical bytes, so a replay that truncated or reordered the field goes red (Q1-Q3). Its discrimination record names buildRelayUpdateWithScratch and was re-taken in bc8f14da16; the recorded break disables the whole builder, so it proves the test notices a missing replay, while the exact hex is what catches a truncated field. The test exercises the include arm only. Unit tests re-read for the pair: TestSendAnnounceAppendsLinkLocalWhenSection3Holds asserts the 32-octet global-then-link-local MP_REACH on the socket; the announce, API, queued, commit, static, default-originate, SR Policy and forward-rail negatives refuse or withdraw unspecified, loopback and multicast globals (each rail its own subset) and non-link-local second addresses, and TestOwnLinkLocalNotPairedWithAnotherRoutersGlobalOnTheSharedLink refuses the speaker&#39;s own link-local after another router&#39;s global. Finding kept: test/encode/new-v6.ci is tagged RFC2545-3-1 negative but feeds a conforming global-only next hop (2a02:b80:0:2::1) and asserts it is sent, so it is a positive control wearing a negative label; its recorded mutant shows it detects a wrong address, and the row&#39;s negative polarity stands on the other negatives. Source-level judgment only; no test was run for it.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -629,102 +629,102 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc2545_next_hop_wire_test.go#L91" title="internal/component/bgp/plugins/nlri/srpolicy/rfc2545_next_hop_wire_test.go" target="_blank" rel="noopener"><code>TestSRPolicyEncodeRejectsInvalidIPv6NextHop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/next_hop_family_admission_test.go#L185" title="internal/component/bgp/reactor/next_hop_family_admission_test.go" target="_blank" rel="noopener"><code>TestFamilyConfiguredBuilderAdmission</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/next_hop_family_admission_test.go#L221" title="internal/component/bgp/reactor/next_hop_family_admission_test.go" target="_blank" rel="noopener"><code>TestFamilyNextHopForwardAdmission</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/next_hop_family_admission_test.go#L31" title="internal/component/bgp/reactor/next_hop_family_admission_test.go" target="_blank" rel="noopener"><code>TestFamilyNextHopOriginationAdmission</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L714" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateRefusesUnusableIPv6NextHop</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L713" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateRefusesUnusableIPv6NextHop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_announce_nexthop_guard_test.go#L67" title="internal/component/bgp/reactor/rfc2545_announce_nexthop_guard_test.go" target="_blank" rel="noopener"><code>TestSendAnnounceRefusesUnusableIPv6NextHop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_announce_nexthop_guard_test.go#L125" title="internal/component/bgp/reactor/rfc2545_announce_nexthop_guard_test.go" target="_blank" rel="noopener"><code>TestSessionSendAnnounceRefusesNonLinkLocalSecondAddress</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_api_origination_test.go#L28" title="internal/component/bgp/reactor/rfc2545_api_origination_test.go" target="_blank" rel="noopener"><code>TestAPIBatchRefusesUnusableIPv6NextHop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_api_origination_test.go#L58" title="internal/component/bgp/reactor/rfc2545_api_origination_test.go" target="_blank" rel="noopener"><code>TestNamedCommitRefusesUnusableIPv6NextHop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_api_origination_test.go#L74" title="internal/component/bgp/reactor/rfc2545_api_origination_test.go" target="_blank" rel="noopener"><code>TestOriginatedIPv6NextHopAdmissionAfterExportPolicy</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_api_origination_test.go#L43" title="internal/component/bgp/reactor/rfc2545_api_origination_test.go" target="_blank" rel="noopener"><code>TestQueuedOriginateRefusesUnusableIPv6NextHop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_forward_subnet_test.go#L727" title="internal/component/bgp/reactor/rfc2545_forward_subnet_test.go" target="_blank" rel="noopener"><code>TestRFC2545EffectivePairPolicyAndMixedSibling</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_forward_subnet_test.go#L655" title="internal/component/bgp/reactor/rfc2545_forward_subnet_test.go" target="_blank" rel="noopener"><code>TestRFC2545ReceivedPairFirstAddressValidated</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_forward_subnet_test.go#L230" title="internal/component/bgp/reactor/rfc2545_forward_subnet_test.go" target="_blank" rel="noopener"><code>TestRFC2545ReceivedPairSecondAddressValidated</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_forward_subnet_test.go#L962" title="internal/component/bgp/reactor/rfc2545_forward_subnet_test.go" target="_blank" rel="noopener"><code>TestRFC2545ReceivedSingleGlobalAddressValidated</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_forward_subnet_test.go#L130" title="internal/component/bgp/reactor/rfc2545_forward_subnet_test.go" target="_blank" rel="noopener"><code>TestRFC2545ReceivedUnusableGlobalRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_own_link_local_red_test.go#L33" title="internal/component/bgp/reactor/rfc2545_own_link_local_red_test.go" target="_blank" rel="noopener"><code>TestOwnLinkLocalNotPairedWithAnotherRoutersGlobalOnTheSharedLink</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_static_origination_test.go#L162" title="internal/component/bgp/reactor/rfc2545_static_origination_test.go" target="_blank" rel="noopener"><code>TestStaticOriginateContinuesAfterUnusablePolicyNextHop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_static_origination_test.go#L21" title="internal/component/bgp/reactor/rfc2545_static_origination_test.go" target="_blank" rel="noopener"><code>TestStaticOriginateIPv6NextHopAdmission</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_link_local_peering_test.go#L41" title="internal/component/bgp/reactor/rfc4659_link_local_peering_test.go" target="_blank" rel="noopener"><code>TestRFC4659LinkLocalPeeringPreservesUnspecifiedGlobalPair</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/encode/new-v6.ci#L1" title="test/encode/new-v6.ci" target="_blank" rel="noopener"><code>new-v6.ci</code></a></td>
@@ -734,124 +734,124 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc2545_next_hop_wire_test.go#L20" title="internal/component/bgp/plugins/nlri/srpolicy/rfc2545_next_hop_wire_test.go" target="_blank" rel="noopener"><code>TestSRPolicyConfigNextHopWire</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc2545_next_hop_wire_test.go#L62" title="internal/component/bgp/plugins/nlri/srpolicy/rfc2545_next_hop_wire_test.go" target="_blank" rel="noopener"><code>TestSRPolicyEncodeNextHopWire</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/next_hop_family_admission_test.go#L183" title="internal/component/bgp/reactor/next_hop_family_admission_test.go" target="_blank" rel="noopener"><code>TestFamilyConfiguredBuilderAdmission</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/next_hop_family_admission_test.go#L218" title="internal/component/bgp/reactor/next_hop_family_admission_test.go" target="_blank" rel="noopener"><code>TestFamilyNextHopForwardAdmission</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/next_hop_family_admission_test.go#L28" title="internal/component/bgp/reactor/next_hop_family_admission_test.go" target="_blank" rel="noopener"><code>TestFamilyNextHopOriginationAdmission</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L652" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateAppendsLinkLocalWhenSection3Holds</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L651" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateAppendsLinkLocalWhenSection3Holds</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L716" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateRefusesUnusableIPv6NextHop</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L715" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateRefusesUnusableIPv6NextHop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_static_group_next_hop_test.go#L25" title="internal/component/bgp/reactor/peer_static_group_next_hop_test.go" target="_blank" rel="noopener"><code>TestStaticGroupedResolvedNextHopWire</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_announce_nexthop_guard_test.go#L153" title="internal/component/bgp/reactor/rfc2545_announce_nexthop_guard_test.go" target="_blank" rel="noopener"><code>TestSessionSendAnnounceAcceptsLinkLocalSecondAddress</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_api_origination_test.go#L30" title="internal/component/bgp/reactor/rfc2545_api_origination_test.go" target="_blank" rel="noopener"><code>TestAPIBatchRefusesUnusableIPv6NextHop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_api_origination_test.go#L60" title="internal/component/bgp/reactor/rfc2545_api_origination_test.go" target="_blank" rel="noopener"><code>TestNamedCommitRefusesUnusableIPv6NextHop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_api_origination_test.go#L76" title="internal/component/bgp/reactor/rfc2545_api_origination_test.go" target="_blank" rel="noopener"><code>TestOriginatedIPv6NextHopAdmissionAfterExportPolicy</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_api_origination_test.go#L45" title="internal/component/bgp/reactor/rfc2545_api_origination_test.go" target="_blank" rel="noopener"><code>TestQueuedOriginateRefusesUnusableIPv6NextHop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_forward_subnet_test.go#L728" title="internal/component/bgp/reactor/rfc2545_forward_subnet_test.go" target="_blank" rel="noopener"><code>TestRFC2545EffectivePairPolicyAndMixedSibling</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_forward_subnet_test.go#L656" title="internal/component/bgp/reactor/rfc2545_forward_subnet_test.go" target="_blank" rel="noopener"><code>TestRFC2545ReceivedPairFirstAddressValidated</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_forward_subnet_test.go#L231" title="internal/component/bgp/reactor/rfc2545_forward_subnet_test.go" target="_blank" rel="noopener"><code>TestRFC2545ReceivedPairSecondAddressValidated</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_forward_subnet_test.go#L963" title="internal/component/bgp/reactor/rfc2545_forward_subnet_test.go" target="_blank" rel="noopener"><code>TestRFC2545ReceivedSingleGlobalAddressValidated</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_forward_subnet_test.go#L131" title="internal/component/bgp/reactor/rfc2545_forward_subnet_test.go" target="_blank" rel="noopener"><code>TestRFC2545ReceivedUnusableGlobalRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_peer_send_test.go#L137" title="internal/component/bgp/reactor/rfc2545_peer_send_test.go" target="_blank" rel="noopener"><code>TestSendAnnounceAppendsLinkLocalWhenSection3Holds</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_static_origination_test.go#L164" title="internal/component/bgp/reactor/rfc2545_static_origination_test.go" target="_blank" rel="noopener"><code>TestStaticOriginateContinuesAfterUnusablePolicyNextHop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_static_origination_test.go#L23" title="internal/component/bgp/reactor/rfc2545_static_origination_test.go" target="_blank" rel="noopener"><code>TestStaticOriginateIPv6NextHopAdmission</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/exabgp-compat/encoding/conf-llnh-update.ci#L8" title="test/exabgp-compat/encoding/conf-llnh-update.ci" target="_blank" rel="noopener"><code>conf-llnh-update.ci</code></a></td>
 <td>functional/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci#L25" title="test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci" target="_blank" rel="noopener"><code>adj-rib-in-replay-rfc2545-next-hop.ci</code></a></td>
 <td>functional/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc2545-3-2"><code>RFC2545-3-2</code></a></h3>
 <p>The value of the Length of Next Hop Network Address field on a MP_REACH_NLRI attribute shall be set to 16, when only a global address is present, or 32 if a link-local address is also included in the Next Hop field. (§3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/peer_initial_sync_test.go::TestDefaultOriginateAppendsLinkLocalWhenSection3Holds, internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestAPIBatchRefusesUnusableIPv6NextHop, internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestAPIBatchRefusesUnusableIPv6NextHop#2, internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestNamedCommitRefusesUnusableIPv6NextHop, internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestNamedCommitRefusesUnusableIPv6NextHop#2, internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestOriginatedIPv6NextHopAdmissionAfterExportPolicy, internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestOriginatedIPv6NextHopAdmissionAfterExportPolicy#2, internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestQueuedOriginateRefusesUnusableIPv6NextHop, internal/component/bgp/reactor/rfc2545_api_origination_test.go::TestQueuedOriginateRefusesUnusableIPv6NextHop#2 moved. Re-judged 2026-12-21 against RFC 2545 Section 3 (&#39;The value of the Length of Next Hop Network Address field on a MP_REACH_NLRI attribute shall be set to 16, when only a global address is present, or 32 if a link-local address is also included in the Next Hop field.&#39;). Changed tagged unit since the previous verdict: test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci, comments only; no directive, expectation, config statement or tag line changed, and no other tagged file changed since bc8f14da16. writeMPReach writes byte(len(nextHop)) from the stored field, and the seq=2 replay expectation pins 0x20 before the 32-octet pair as exact hex beside an identical live-forward control, so a replay that stored or wrote 16 goes red. Its discrimination record names buildRelayUpdateWithScratch and was re-taken in bc8f14da16; the recorded break disables the whole builder, so it proves the test notices a missing replay, while the exact hex is what catches a wrong length octet. Unit tests re-read: TestRFC2545WriteToNextHopLengthOctet pins the 0x10 and 0x20 octets, the next-hop bytes, the Reserved octet and the NLRI boundary at offsets 0 and 7 with a parse round trip; TestRFC2545RejectsInvalidIPv6NextHopLengths refuses unset next hops (no zero length octet), ten sampled widths other than 16 and 32 in the profile, and lengths 4, 8, 12, 24 and 48 on parse with ErrInvalidNextHopLen; the API batch, queued and commit tests pin the 16-octet form as whole UPDATEs and refuse a four-octet field; TestRFC2545EffectivePairPolicyAndMixedSibling and TestFamilyNextHopForwardAdmission withdraw 4, 24 and 48-octet fields on the forward rails where plain IPv6 fields are required; TestSendAnnounceAppendsLinkLocalWhenSection3Holds pins 0x20 on the announce rail. Q1-Q4 hold: both widths and the refusals are enforced. Source-level judgment only; no test was run for it.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-21 against RFC 2545 Section 3 (&#39;The value of the Length of Next Hop Network Address field on a MP_REACH_NLRI attribute shall be set to 16, when only a global address is present, or 32 if a link-local address is also included in the Next Hop field.&#39;). Changed tagged unit since the previous verdict: test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci, comments only; no directive, expectation, config statement or tag line changed, and no other tagged file changed since bc8f14da16. writeMPReach writes byte(len(nextHop)) from the stored field, and the seq=2 replay expectation pins 0x20 before the 32-octet pair as exact hex beside an identical live-forward control, so a replay that stored or wrote 16 goes red. Its discrimination record names buildRelayUpdateWithScratch and was re-taken in bc8f14da16; the recorded break disables the whole builder, so it proves the test notices a missing replay, while the exact hex is what catches a wrong length octet. Unit tests re-read: TestRFC2545WriteToNextHopLengthOctet pins the 0x10 and 0x20 octets, the next-hop bytes, the Reserved octet and the NLRI boundary at offsets 0 and 7 with a parse round trip; TestRFC2545RejectsInvalidIPv6NextHopLengths refuses unset next hops (no zero length octet), ten sampled widths other than 16 and 32 in the profile, and lengths 4, 8, 12, 24 and 48 on parse with ErrInvalidNextHopLen; the API batch, queued and commit tests pin the 16-octet form as whole UPDATEs and refuse a four-octet field; TestRFC2545EffectivePairPolicyAndMixedSibling and TestFamilyNextHopForwardAdmission withdraw 4, 24 and 48-octet fields on the forward rails where plain IPv6 fields are required; TestSendAnnounceAppendsLinkLocalWhenSection3Holds pins 0x20 on the announce rail. Q1-Q4 hold: both widths and the refusals are enforced. Source-level judgment only; no test was run for it.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -859,117 +859,117 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/next_hop_family_admission_test.go#L225" title="internal/component/bgp/reactor/next_hop_family_admission_test.go" target="_blank" rel="noopener"><code>TestFamilyNextHopForwardAdmission</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/next_hop_family_admission_test.go#L35" title="internal/component/bgp/reactor/next_hop_family_admission_test.go" target="_blank" rel="noopener"><code>TestFamilyNextHopOriginationAdmission</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_announce_nexthop_guard_test.go#L128" title="internal/component/bgp/reactor/rfc2545_announce_nexthop_guard_test.go" target="_blank" rel="noopener"><code>TestSessionSendAnnounceRefusesNonLinkLocalSecondAddress</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_api_origination_test.go#L31" title="internal/component/bgp/reactor/rfc2545_api_origination_test.go" target="_blank" rel="noopener"><code>TestAPIBatchRefusesUnusableIPv6NextHop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_api_origination_test.go#L61" title="internal/component/bgp/reactor/rfc2545_api_origination_test.go" target="_blank" rel="noopener"><code>TestNamedCommitRefusesUnusableIPv6NextHop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_api_origination_test.go#L78" title="internal/component/bgp/reactor/rfc2545_api_origination_test.go" target="_blank" rel="noopener"><code>TestOriginatedIPv6NextHopAdmissionAfterExportPolicy</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_api_origination_test.go#L46" title="internal/component/bgp/reactor/rfc2545_api_origination_test.go" target="_blank" rel="noopener"><code>TestQueuedOriginateRefusesUnusableIPv6NextHop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_forward_subnet_test.go#L729" title="internal/component/bgp/reactor/rfc2545_forward_subnet_test.go" target="_blank" rel="noopener"><code>TestRFC2545EffectivePairPolicyAndMixedSibling</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc2545_mpnlri_test.go#L144" title="internal/core/bgp/attribute/rfc2545_mpnlri_test.go" target="_blank" rel="noopener"><code>TestRFC2545RejectsInvalidIPv6NextHopLengths</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc2545_next_hop_wire_test.go#L22" title="internal/component/bgp/plugins/nlri/srpolicy/rfc2545_next_hop_wire_test.go" target="_blank" rel="noopener"><code>TestSRPolicyConfigNextHopWire</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/srpolicy/rfc2545_next_hop_wire_test.go#L64" title="internal/component/bgp/plugins/nlri/srpolicy/rfc2545_next_hop_wire_test.go" target="_blank" rel="noopener"><code>TestSRPolicyEncodeNextHopWire</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/next_hop_family_admission_test.go#L223" title="internal/component/bgp/reactor/next_hop_family_admission_test.go" target="_blank" rel="noopener"><code>TestFamilyNextHopForwardAdmission</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/next_hop_family_admission_test.go#L33" title="internal/component/bgp/reactor/next_hop_family_admission_test.go" target="_blank" rel="noopener"><code>TestFamilyNextHopOriginationAdmission</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L656" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateAppendsLinkLocalWhenSection3Holds</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L655" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateAppendsLinkLocalWhenSection3Holds</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_static_group_next_hop_test.go#L28" title="internal/component/bgp/reactor/peer_static_group_next_hop_test.go" target="_blank" rel="noopener"><code>TestStaticGroupedResolvedNextHopWire</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_announce_nexthop_guard_test.go#L156" title="internal/component/bgp/reactor/rfc2545_announce_nexthop_guard_test.go" target="_blank" rel="noopener"><code>TestSessionSendAnnounceAcceptsLinkLocalSecondAddress</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_api_origination_test.go#L33" title="internal/component/bgp/reactor/rfc2545_api_origination_test.go" target="_blank" rel="noopener"><code>TestAPIBatchRefusesUnusableIPv6NextHop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_api_origination_test.go#L63" title="internal/component/bgp/reactor/rfc2545_api_origination_test.go" target="_blank" rel="noopener"><code>TestNamedCommitRefusesUnusableIPv6NextHop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_api_origination_test.go#L80" title="internal/component/bgp/reactor/rfc2545_api_origination_test.go" target="_blank" rel="noopener"><code>TestOriginatedIPv6NextHopAdmissionAfterExportPolicy</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_api_origination_test.go#L48" title="internal/component/bgp/reactor/rfc2545_api_origination_test.go" target="_blank" rel="noopener"><code>TestQueuedOriginateRefusesUnusableIPv6NextHop</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_forward_subnet_test.go#L730" title="internal/component/bgp/reactor/rfc2545_forward_subnet_test.go" target="_blank" rel="noopener"><code>TestRFC2545EffectivePairPolicyAndMixedSibling</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_peer_send_test.go#L141" title="internal/component/bgp/reactor/rfc2545_peer_send_test.go" target="_blank" rel="noopener"><code>TestSendAnnounceAppendsLinkLocalWhenSection3Holds</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc2545_mpnlri_test.go#L34" title="internal/core/bgp/attribute/rfc2545_mpnlri_test.go" target="_blank" rel="noopener"><code>TestRFC2545WriteToNextHopLengthOctet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L558" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkRFC2545NextHops</code></a></td>
@@ -979,12 +979,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/exabgp-compat/encoding/conf-llnh-update.ci#L14" title="test/exabgp-compat/encoding/conf-llnh-update.ci" target="_blank" rel="noopener"><code>conf-llnh-update.ci</code></a></td>
 <td>functional/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci#L29" title="test/plugin/adj-rib-in-replay-rfc2545-next-hop.ci" target="_blank" rel="noopener"><code>adj-rib-in-replay-rfc2545-next-hop.ci</code></a></td>
 <td>functional/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -992,35 +992,35 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <h3><a href="#rfc2545-3-3"><code>RFC2545-3-3</code></a></h3>
 <p>The link-local address shall be included in the Next Hop field if and only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to. (§3)</p>
 <p>Records cover only part of this requirement: tested &#34;only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.&#34;; gap &#34;The link-local address shall be included in the Next Hop field if&#34;; internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal is the missing-address boundary: Tested covers exclusion outside one common subnet, with conforming inclusion controls where the next-hop entity&#39;s link-local is known at advertisement: a supplied pair, the configured speaker-owned address after a speaker global, or a third-party router&#39;s own link-local that the kernel neighbor table pairs with its global by device and link-layer address, on the announce, origination and both forwarding rails, plus in-place re-advertisement of retained routes without resetting the session when a later kernel interface-prefix or neighbor-table change flips the common-subnet or third-party link-local condition. Gap is the include half in four cases. In the first two, a next hop supplied without a link-local goes out with the global alone while the condition holds. First, the global is the speaker&#39;s own and no usable session link-local is configured, which is the default. Second, the global is a third party&#39;s on the common subnet and the neighbor table holds no entry for it, holds it unresolved, names no link-local or two candidates for it, or cannot be read. In the last two, no link-local is added and a received pair loses its own. Third, the peer is on the shared subnet but its session address is not in the prefix that holds the global: a session over IPv4, over link-local addresses, or over a loopback or other global address. internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet compares the session address, not the peer&#39;s link. Fourth, the interface address table cannot be read, so no common subnet is known. The speaker&#39;s own link-local is never substituted, and no Neighbor Discovery probe or liveness feature is implied; they do not verify the whole requirement.</p>
-<p><strong>Audit verdict:</strong> partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), stale-requirement. Re-judged 2026-12-21 against RFC 2545 Section 3 (&#34;The link-local address shall be included in the Next Hop field if and only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.&#34;). Tested: &#34;only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.&#34; Gap: &#34;The link-local address shall be included in the Next Hop field if&#34;. Producer: internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal, with internal/component/bgp/reactor/link_scope.go::linkLocalNextHop. The one changed tagged unit is test/plugin/rfc2545-joint-subnet.ci, and it is better than the text judged before: its same-link seq=2 (announcer N sends its global 2001:db8:a::9 alone while S, N and P share 2001:db8:a::/64) required 800E1C, the global alone, which is the Gap behaviour and contradicts the include half, and whose outcome depended on when Neighbor Discovery filled S&#39;s table. It now requires 800E2C with fe80::9 after the global. The fixture seeds permanent entries for both of N&#39;s addresses on br0 before Ze starts and stops n0 generating a link-local, so S reads one unambiguous pairing from the kernel (neighborBinding binds permanent; LinkLocalOf pairs on device and MAC). Returning the zero address from thirdPartyLinkLocal turns that line red. seq=1 still requires the received pair, and the split-link, entity-off-link and recipient-off-link cases still require 800E1C for both prefixes and reject FE80..09 and any withdrawal, so sharesNextHopSubnet answering always true or testing each address against a separate prefix goes red in split-link, and always false goes red in same-link. The tag claims do not mention seq=2, so none claims more than the body checks. Read again unchanged: the announce, default-originate, batch, queued, named-commit, labeled-unicast, cached and rs forward units assert exact 16- or 32-octet fields. Why still partial: thirdPartyLinkLocal returns the zero address when the table has no entry, an unresolved entry, no candidate, two candidates or cannot be read, so a third party&#39;s global on the common subnet then leaves alone while the condition holds. Seeding the table does not exercise that case and closes none of it. Zero whole-requirement credit. Judged from source; no run was made for this judgment.</p>
+<p><strong>Audit verdict:</strong> partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Re-judged against committed HEAD and RFC 2545 Section 3 (&#34;The link-local address shall be included in the Next Hop field if and only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.&#34;). Tested: &#34;only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.&#34; Gap: &#34;The link-local address shall be included in the Next Hop field if&#34;. Producer: internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal, with internal/component/bgp/reactor/link_scope.go::linkLocalNextHop and internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet. All tagged unit, .ci, and FRR interop tests at HEAD enforce exclusion outside one common subnet and inclusion when the link-local is known at advertisement (supplied pair, configured speaker link-local, or unique resolved kernel neighbor-table pairing), plus in-place re-advertisement on interface-prefix or neighbor-table condition flips, backed by verified mutant discrimination records. Why still partial: the declared Gap stands in all four at-advertisement cases (default unconfigured session link-local for speaker global, missing/unresolved/ambiguous/unreadable neighbor-table entry for a third-party global, peer session address outside the global prefix in sharesNextHopSubnet such as IPv4/link-local/loopback sessions, and unreadable interface address table). Zero whole-requirement credit.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L686" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateOmitsLinkLocalWhenPeerOffLink</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L685" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateOmitsLinkLocalWhenPeerOffLink</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_forward_subnet_test.go#L33" title="internal/component/bgp/reactor/rfc2545_forward_subnet_test.go" target="_blank" rel="noopener"><code>TestRFC2545ReceivedPairSubnetConditions</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_joint_subnet_test.go#L20" title="internal/component/bgp/reactor/rfc2545_joint_subnet_test.go" target="_blank" rel="noopener"><code>TestRFC2545JointSubnetWriter</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_ordinary_joint_subnet_test.go#L60" title="internal/component/bgp/reactor/rfc2545_ordinary_joint_subnet_test.go" target="_blank" rel="noopener"><code>TestOrdinaryIPv6PolicyPairJointSubnet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_peer_send_test.go#L178" title="internal/component/bgp/reactor/rfc2545_peer_send_test.go" target="_blank" rel="noopener"><code>TestSendAnnounceOmitsLinkLocalWhenPeerOffLink</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go#L51" title="internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go" target="_blank" rel="noopener"><code>TestRFC2545ThirdPartyLinkLocalAnnounce</code></a></td>
@@ -1030,12 +1030,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go#L107" title="internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go" target="_blank" rel="noopener"><code>TestRFC2545ThirdPartyLinkLocalForward</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpn_next_hop_rewrite_test.go#L154" title="internal/component/bgp/reactor/rfc4659_vpn_next_hop_rewrite_test.go" target="_blank" rel="noopener"><code>TestRFC2545StaticLabeledIPv6LinkLocalCommonSubnet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L569" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkRFC2545NextHops</code></a></td>
@@ -1045,52 +1045,52 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/exabgp-compat/encoding/conf-llnh-lla-only.ci#L7" title="test/exabgp-compat/encoding/conf-llnh-lla-only.ci" target="_blank" rel="noopener"><code>conf-llnh-lla-only.ci</code></a></td>
 <td>functional/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/rfc2545-joint-subnet.ci#L3" title="test/plugin/rfc2545-joint-subnet.ci" target="_blank" rel="noopener"><code>rfc2545-joint-subnet.ci</code></a></td>
 <td>functional/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L659" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateAppendsLinkLocalWhenSection3Holds</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L658" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateAppendsLinkLocalWhenSection3Holds</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/reactor_readvertise_selected_test.go#L705" title="internal/component/bgp/reactor/reactor_readvertise_selected_test.go" target="_blank" rel="noopener"><code>TestRFC2545SelectedRefreshOnFlip</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_forward_owned_policy_test.go#L22" title="internal/component/bgp/reactor/rfc2545_forward_owned_policy_test.go" target="_blank" rel="noopener"><code>TestRFC2545ForwardPolicyOwnGlobalJointSubnet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_forward_subnet_test.go#L32" title="internal/component/bgp/reactor/rfc2545_forward_subnet_test.go" target="_blank" rel="noopener"><code>TestRFC2545ReceivedPairSubnetConditions</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_joint_subnet_test.go#L19" title="internal/component/bgp/reactor/rfc2545_joint_subnet_test.go" target="_blank" rel="noopener"><code>TestRFC2545JointSubnetWriter</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_neighbor_late_discovery_test.go#L293" title="internal/component/bgp/reactor/rfc2545_neighbor_late_discovery_test.go" target="_blank" rel="noopener"><code>TestRFC2545LateNeighborDiscoveryReadvertisesRetainedRoute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_ordinary_joint_subnet_test.go#L46" title="internal/component/bgp/reactor/rfc2545_ordinary_joint_subnet_test.go" target="_blank" rel="noopener"><code>TestOrdinaryIPv6OwnGlobalJointSubnet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_peer_send_test.go#L144" title="internal/component/bgp/reactor/rfc2545_peer_send_test.go" target="_blank" rel="noopener"><code>TestSendAnnounceAppendsLinkLocalWhenSection3Holds</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go#L49" title="internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go" target="_blank" rel="noopener"><code>TestRFC2545ThirdPartyLinkLocalAnnounce</code></a></td>
@@ -1100,12 +1100,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go#L105" title="internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go" target="_blank" rel="noopener"><code>TestRFC2545ThirdPartyLinkLocalForward</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpn_next_hop_rewrite_test.go#L153" title="internal/component/bgp/reactor/rfc4659_vpn_next_hop_rewrite_test.go" target="_blank" rel="noopener"><code>TestRFC2545StaticLabeledIPv6LinkLocalCommonSubnet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L563" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkRFC2545NextHops</code></a></td>
@@ -1115,17 +1115,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc2545_third_party.go#L29" title="internal/le/interoplab/bgp/check_rfc2545_third_party.go" target="_blank" rel="noopener"><code>checkRFC2545ThirdPartyLinkLocal</code></a></td>
 <td>interop/nightly</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/exabgp-compat/encoding/conf-llnh-update.ci#L17" title="test/exabgp-compat/encoding/conf-llnh-update.ci" target="_blank" rel="noopener"><code>conf-llnh-update.ci</code></a></td>
 <td>functional/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/rfc2545-joint-subnet.ci#L2" title="test/plugin/rfc2545-joint-subnet.ci" target="_blank" rel="noopener"><code>rfc2545-joint-subnet.ci</code></a></td>
 <td>functional/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1133,7 +1133,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <h3><a href="#rfc2545-3-6"><code>RFC2545-3-6</code></a></h3>
 <p>The link-local address shall be included in the Next Hop field if and only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to. (§3)</p>
 <p>Records cover only part of this requirement: tested &#34;only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.&#34;; gap &#34;The link-local address shall be included in the Next Hop field if&#34;; internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal is the missing-address boundary for the include half for another router on the common subnet: Tested covers that router&#39;s own link-local, read from the kernel neighbor table and written after its global with length 32 on the announce and both forwarding rails, the global alone toward a recipient off that subnet, and in-place re-advertisement of a retained route on both forwarding rails, without resetting the session, when the neighbor table later names that router&#39;s link-local. Gap is the include half for a third-party global on the common subnet in three cases. First, the global is supplied without a link-local and the neighbor table does not name one at advertisement, through no entry, an unresolved entry, no link-local for that router, two candidates or an unreadable table: the field carries the global alone while the condition holds. In the other two, the neighbor table is never asked, no link-local is added and a received pair loses its own. Second, the peer is on the shared subnet but its session address is not in the prefix that holds the global: a session over IPv4, over link-local addresses, or over a loopback or other global address. internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet compares the session address, not the peer&#39;s link. Third, the interface address table cannot be read, so no common subnet is known. The speaker&#39;s own link-local is never substituted, and no Neighbor Discovery probe or liveness feature is implied; they do not verify the whole requirement.</p>
-<p><strong>Audit verdict:</strong> partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), stale-requirement. Independent re-judgment after spec-rfc2545-readvertise-on-condition-flip.md against RFC 2545 Section 3 (&#34;The link-local address shall be included in the Next Hop field if and only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.&#34;). Tested: &#34;only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.&#34; Gap: &#34;The link-local address shall be included in the Next Hop field if&#34;. Producer: internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal, with internal/component/bgp/reactor/link_scope.go::linkLocalNextHop. Re-read standards/rfc/full/rfc2545.txt Section 3, standards/rfc/short/rfc2545.md, standards/rfc/corrections/rfc2545.md, standards/rfc/discrimination/rfc2545/RFC2545-3-6.json, link_scope.go, reactor_readvertise.go, and rfc2545_neighbor_late_discovery_test.go::TestRFC2545LateNeighborDiscoveryReadvertisesRetainedRoute. In link_scope.go, linkLocalNextHop records third-party globals in ls.thirdParty before returning netip.Addr{} on !ls.peerOnLink while preserving the exact common-subnet predicate and delegation to thirdPartyLinkLocal; thirdPartyLinkLocal is unchanged and still returns netip.Addr{} when the neighbor table lacks a unique resolved entry or cannot be read at advertisement time, so the declared at-advertisement Gap stands verbatim with no speaker link-local substitution and no ND probing. Newly tagged positive unit TestRFC2545LateNeighborDiscoveryReadvertisesRetainedRoute enforces the added Tested clause on both general and native-rs forwarding rails across unknown, unresolved, ambiguous, and unreadable initial neighbor-table states, asserting initial 16-octet global-only wire output followed by watch-triggered in-place 32-octet global+link-local re-advertisement with zero new source UPDATEs and zero session resets, backed by a verified discrimination record in standards/rfc/discrimination/rfc2545/RFC2545-3-6.json (breaking Peer.runExplicitReadvertisePass). All 5 previously audited positive and negative tags (announce, forward, and FRR interop) are unchanged. Verdict remains partial with zero whole-requirement credit.</p>
+<p><strong>Audit verdict:</strong> partial (the tests enforce only the declared tested scope; the whole requirement remains unmet), fresh. Re-judged against committed HEAD and RFC 2545 Section 3 (&#34;The link-local address shall be included in the Next Hop field if and only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.&#34;). Tested: &#34;only if the BGP speaker shares a common subnet with the entity identified by the global IPv6 address carried in the Network Address of Next Hop field and the peer the route is being advertised to.&#34; Gap: &#34;The link-local address shall be included in the Next Hop field if&#34;. Producer: internal/component/bgp/reactor/link_scope.go::thirdPartyLinkLocal, with internal/component/bgp/reactor/link_scope.go::linkLocalNextHop and internal/component/bgp/reactor/link_scope.go::sharesNextHopSubnet. The 2026-12-22 summary update matches HEAD: TestRFC2545LateNeighborDiscoveryReadvertisesRetainedRoute tests neighbor-table flips from unknown, unresolved, ambiguous, and unreadable initial states to a unique resolved link-local on general and native-rs rails without claiming interface-prefix flips, alongside the announce, forward, and FRR interop proofs backed by verified mutant discrimination records. Why still partial: the declared Gap stands at advertisement time when the neighbor table lacks a unique resolved link-local or is unreadable, when sharesNextHopSubnet compares a session address outside the global prefix (IPv4, link-local, or loopback sessions), and when the interface address table is unreadable. Zero whole-requirement credit.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1146,12 +1146,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go#L108" title="internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go" target="_blank" rel="noopener"><code>TestRFC2545ThirdPartyLinkLocalForward</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_neighbor_late_discovery_test.go#L292" title="internal/component/bgp/reactor/rfc2545_neighbor_late_discovery_test.go" target="_blank" rel="noopener"><code>TestRFC2545LateNeighborDiscoveryReadvertisesRetainedRoute</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go#L50" title="internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go" target="_blank" rel="noopener"><code>TestRFC2545ThirdPartyLinkLocalAnnounce</code></a></td>
@@ -1161,19 +1161,19 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go#L106" title="internal/component/bgp/reactor/rfc2545_third_party_link_local_test.go" target="_blank" rel="noopener"><code>TestRFC2545ThirdPartyLinkLocalForward</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc2545_third_party.go#L30" title="internal/le/interoplab/bgp/check_rfc2545_third_party.go" target="_blank" rel="noopener"><code>checkRFC2545ThirdPartyLinkLocal</code></a></td>
 <td>interop/nightly</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc2545-3-4"><code>RFC2545-3-4</code></a></h3>
 <p>In all other cases a BGP speaker shall advertise to its peer in the Network Address field only the global IPv6 address of the next hop (the value of the Length of Network Address of Next Hop field shall be set to 16). (§3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/peer_initial_sync_test.go::TestDefaultOriginateOmitsLinkLocalWhenPeerOffLink, internal/component/bgp/reactor/rfc2545_ordinary_joint_subnet_test.go::TestOrdinaryIPv6OwnGlobalJointSubnet, internal/component/bgp/reactor/rfc2545_ordinary_joint_subnet_test.go::TestOrdinaryIPv6PolicyPairJointSubnet moved. Re-judged 2026-12-21 against RFC 2545 Section 3 (&#34;In all other cases a BGP speaker shall advertise to its peer in the Network Address field only the global IPv6 address of the next hop (the value of the Length of Network Address of Next Hop field shall be set to 16).&#34;). The one changed tagged unit is test/plugin/rfc2545-joint-subnet.ci. Positive, unchanged: with S, N and P on split links, N behind P, or P behind N, N sends a global plus fe80::9 and P must receive exactly 800E1C 0002 01 10, the global, the reserved octet and the NLRI, for both prefixes, with FE80..09 rejected anywhere and any withdrawal rejected. Negative: on the one common link the received pair must reach P as 800E2C, unchanged, so a speaker that always trims fails. The change strengthens the negative side: same-link seq=2 required the 16-octet form while the common-subnet condition held, which is not one of this sentence&#39;s other cases, and now requires the 32-octet form with N&#39;s own fe80::9, read from a kernel neighbor table the fixture seeds before Ze starts. Producer read: applyEgressNextHopScope trims a pair to its first 16 octets unless the recipient is on link and holdsCommonSubnet finds ONE connected prefix holding the recipient and the global (sharesNextHopSubnet), on the cached, rs, ordinary-inject and stale re-advertise callers; linkLocalNextHop asks the same predicate on the announce, static and default-originate callers. sharesNextHopSubnet always true sends the pair in split-link and entity-off-link (red); always false sends the global alone in same-link (red). recipient-off-link is also guarded by peerOnLink. The other tagged units are unchanged and were read again: they assert the exact 16-octet field off link and the exact 32-octet pair on link; test/encode/new-v6.ci pins 800E26 with length 10 toward a peer at 127.0.0.1, which shares no prefix with the global. The global sent alone for a third party whose link-local the table does not name is the include gap of RFC2545-3-3 and is no evidence here. This verdict rests on the source and the assertions, not on the producer-break record of this .ci&#39;s negative, which was being re-taken when it was written. Judged from source; no run was made for this judgment.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-21 against RFC 2545 Section 3 (&#34;In all other cases a BGP speaker shall advertise to its peer in the Network Address field only the global IPv6 address of the next hop (the value of the Length of Network Address of Next Hop field shall be set to 16).&#34;). The one changed tagged unit is test/plugin/rfc2545-joint-subnet.ci. Positive, unchanged: with S, N and P on split links, N behind P, or P behind N, N sends a global plus fe80::9 and P must receive exactly 800E1C 0002 01 10, the global, the reserved octet and the NLRI, for both prefixes, with FE80..09 rejected anywhere and any withdrawal rejected. Negative: on the one common link the received pair must reach P as 800E2C, unchanged, so a speaker that always trims fails. The change strengthens the negative side: same-link seq=2 required the 16-octet form while the common-subnet condition held, which is not one of this sentence&#39;s other cases, and now requires the 32-octet form with N&#39;s own fe80::9, read from a kernel neighbor table the fixture seeds before Ze starts. Producer read: applyEgressNextHopScope trims a pair to its first 16 octets unless the recipient is on link and holdsCommonSubnet finds ONE connected prefix holding the recipient and the global (sharesNextHopSubnet), on the cached, rs, ordinary-inject and stale re-advertise callers; linkLocalNextHop asks the same predicate on the announce, static and default-originate callers. sharesNextHopSubnet always true sends the pair in split-link and entity-off-link (red); always false sends the global alone in same-link (red). recipient-off-link is also guarded by peerOnLink. The other tagged units are unchanged and were read again: they assert the exact 16-octet field off link and the exact 32-octet pair on link; test/encode/new-v6.ci pins 800E26 with length 10 toward a peer at 127.0.0.1, which shares no prefix with the global. The global sent alone for a third party whose link-local the table does not name is the include gap of RFC2545-3-3 and is no evidence here. This verdict rests on the source and the assertions, not on the producer-break record of this .ci&#39;s negative, which was being re-taken when it was written. Judged from source; no run was made for this judgment.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1181,47 +1181,47 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_forward_owned_policy_test.go#L23" title="internal/component/bgp/reactor/rfc2545_forward_owned_policy_test.go" target="_blank" rel="noopener"><code>TestRFC2545ForwardPolicyOwnGlobalJointSubnet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_joint_subnet_test.go#L22" title="internal/component/bgp/reactor/rfc2545_joint_subnet_test.go" target="_blank" rel="noopener"><code>TestRFC2545JointSubnetWriter</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_ordinary_joint_subnet_test.go#L49" title="internal/component/bgp/reactor/rfc2545_ordinary_joint_subnet_test.go" target="_blank" rel="noopener"><code>TestOrdinaryIPv6OwnGlobalJointSubnet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/exabgp-compat/encoding/conf-llnh-update.ci#L22" title="test/exabgp-compat/encoding/conf-llnh-update.ci" target="_blank" rel="noopener"><code>conf-llnh-update.ci</code></a></td>
 <td>functional/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/rfc2545-joint-subnet.ci#L5" title="test/plugin/rfc2545-joint-subnet.ci" target="_blank" rel="noopener"><code>rfc2545-joint-subnet.ci</code></a></td>
 <td>functional/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L690" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateOmitsLinkLocalWhenPeerOffLink</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_initial_sync_test.go#L689" title="internal/component/bgp/reactor/peer_initial_sync_test.go" target="_blank" rel="noopener"><code>TestDefaultOriginateOmitsLinkLocalWhenPeerOffLink</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_joint_subnet_test.go#L21" title="internal/component/bgp/reactor/rfc2545_joint_subnet_test.go" target="_blank" rel="noopener"><code>TestRFC2545JointSubnetWriter</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_ordinary_joint_subnet_test.go#L62" title="internal/component/bgp/reactor/rfc2545_ordinary_joint_subnet_test.go" target="_blank" rel="noopener"><code>TestOrdinaryIPv6PolicyPairJointSubnet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc2545_peer_send_test.go#L182" title="internal/component/bgp/reactor/rfc2545_peer_send_test.go" target="_blank" rel="noopener"><code>TestSendAnnounceOmitsLinkLocalWhenPeerOffLink</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/encode/new-v6.ci#L6" title="test/encode/new-v6.ci" target="_blank" rel="noopener"><code>new-v6.ci</code></a></td>
@@ -1231,7 +1231,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/test/plugin/rfc2545-joint-subnet.ci#L4" title="test/plugin/rfc2545-joint-subnet.ci" target="_blank" rel="noopener"><code>rfc2545-joint-subnet.ci</code></a></td>
 <td>functional/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -1416,7 +1416,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

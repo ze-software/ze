@@ -193,7 +193,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC3162AccessRequestFromAnIPv6SourceNamesTheNAS`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc3162_nas_attributes_test.go#L30) | unit/verify | revert, verified |
+| positive | [`TestRFC3162AccessRequestFromAnIPv6SourceNamesTheNAS`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc3162_nas_attributes_test.go#L30) | unit/verify | mutant, verified |
 
 ### [`RFC3162-3.2-1`](#rfc3162-3.2-1)
 
@@ -219,7 +219,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3162FramedIPv6RouteTextDoesNotStopTheAccept`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc3162_nas_attributes_test.go#L59) | unit/verify | revert, verified |
+| negative | [`TestRFC3162FramedIPv6RouteTextDoesNotStopTheAccept`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc3162_nas_attributes_test.go#L59) | unit/verify | mutant, verified |
 
 ### [`RFC3162-2.6-1`](#rfc3162-2.6-1)
 
@@ -229,7 +229,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC3162FramedIPv6PoolIsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc3162_nas_attributes_test.go#L84) | unit/verify | revert, verified |
+| positive | [`TestRFC3162FramedIPv6PoolIsIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc3162_nas_attributes_test.go#L84) | unit/verify | mutant, verified |
 
 ### [`RFC3162-5-1`](#rfc3162-5-1)
 

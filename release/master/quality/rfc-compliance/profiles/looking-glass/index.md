@@ -10,29 +10,29 @@ Figures as of the last build, read from [data/rfc/profiles/looking-glass.json](.
 
 ## Figures
 
-- **MUST bar**: Ze verified 303, Tests awaiting verification 21, Not built 6
-- **Overview bar**: Ze MUST verified 303, SHOULD verified 17, Not owed 3, Tests awaiting verification 26, Not assessed 95, Not built 8
+- **MUST bar**: Ze verified 314, Tests awaiting verification 21, Not built 6
+- **Overview bar**: Ze MUST verified 314, SHOULD verified 18, Not owed 4, Tests awaiting verification 26, Not assessed 96, Not built 10
 
 | Figure | Rows |
 |---|---|
-| RFCs | 16 |
+| RFCs | 17 |
 | Requirements not reviewed | 0 |
 | Mandatory requirements complete | not complete |
-| MUST rows | 332 |
-| MUST rows kept (the MUST bar) | 330 |
-| Ze verified | 303 |
+| MUST rows | 344 |
+| MUST rows kept (the MUST bar) | 341 |
+| Ze verified | 314 |
 | OS verified | 0 |
 | Tests awaiting verification | 21 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
 | Not built | 6 |
-| MUST rows not owed | 2 |
+| MUST rows not owed | 3 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
-| MUST not owed: not-applicable | 2 |
-| SHOULD / MAY rows | 120 |
-| SHOULD verified | 17 |
+| MUST not owed: not-applicable | 3 |
+| SHOULD / MAY rows | 124 |
+| SHOULD verified | 18 |
 | SHOULD OS verified | 0 |
 | SHOULD OS testing gap | 0 |
 | SHOULD not owed | 1 |
@@ -41,8 +41,8 @@ Figures as of the last build, read from [data/rfc/profiles/looking-glass.json](.
 | SHOULD not owed: not-applicable | 1 |
 | SHOULD tests awaiting verification | 5 |
 | SHOULD exclusion unchecked | 0 |
-| SHOULD not assessed | 95 |
-| SHOULD not built | 2 |
+| SHOULD not assessed | 96 |
+| SHOULD not built | 4 |
 
 The MUST bar shows mandatory requirements (MUST, MUST NOT, REQUIRED, SHALL and SHALL NOT) that Ze and its operating system must meet. It includes only RFCs whose requirement lists have been checked against the original text. Ze verified means a test has been shown to fail when the required behavior is deliberately broken. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze's own code. Until there is such a test, the requirement is an OS testing gap. Tests awaiting verification counts requirements on Ze's own code that a tagged test covers, that no deliberate fault has yet been shown to break and that nothing records as unmet. Exclusion unchecked counts requirements claimed not to apply to Ze whose evidence is still to be checked. Not assessed counts requirements no tagged test covers and that nothing records as unmet, so nothing yet says whether Ze meets them. Not built counts requirements the RFC summary or a test review says Ze does not meet, in full or in part. The overview bar adds optional requirements (MAY, NOT RECOMMENDED, OPTIONAL, RECOMMENDED, SHOULD and SHOULD NOT) and requirements that do not apply to Ze. An RFC marked requirements not reviewed is excluded from these figures because its requirement list has not been checked against the original text. Counts are loaded from the RFC data files.
 
@@ -94,6 +94,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 |---|---|---|---|---|
 | [RFC 7607](../../rfc7607/) | Codification of AS 0 Processing | Ze verified 5 | Ze MUST verified 5 | looking-glass: required by standards/rfc/short/rfc7607.md |
 | [RFC 8092](../../rfc8092/) | BGP Large Communities Attribute | Ze verified 7 | Ze MUST verified 7, Not assessed 4 | looking-glass: required by standards/rfc/short/rfc8092.md |
+| [RFC 8654](../../rfc8654/) | Extended Message Support for BGP | Ze verified 11 | Ze MUST verified 11, SHOULD verified 1, Not owed 1, Not assessed 1, Not built 2 | looking-glass: required by standards/rfc/short/rfc8654.md |
 | [RFC 9774](../../rfc9774/) | Deprecation of AS_SET and AS_CONFED_SET in BGP | Ze verified 3 | Ze MUST verified 3, SHOULD verified 2, Tests awaiting verification 1 | looking-glass: required by standards/rfc/short/rfc9774.md |
 
 ## Optional (not counted)

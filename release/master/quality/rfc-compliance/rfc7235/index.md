@@ -191,8 +191,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7235ChallengeParameterCaseAndUniqueness`](https://github.com/ze-software/ze/blob/main/internal/plugins/container/registry/rfc7235_challenge_test.go#L15) | unit/verify | revert, verified |
-| positive | [`TestRFC7235ChallengeParameterCaseAndUniqueness`](https://github.com/ze-software/ze/blob/main/internal/plugins/container/registry/rfc7235_challenge_test.go#L14) | unit/verify | revert, verified |
+| negative | [`TestRFC7235ChallengeParameterCaseAndUniqueness`](https://github.com/ze-software/ze/blob/main/internal/plugins/container/registry/rfc7235_challenge_test.go#L15) | unit/verify | mutant, verified |
+| positive | [`TestRFC7235ChallengeParameterCaseAndUniqueness`](https://github.com/ze-software/ze/blob/main/internal/plugins/container/registry/rfc7235_challenge_test.go#L14) | unit/verify | mutant, verified |
 
 ### [`RFC7235-2.2-1`](#rfc7235-2.2-1)
 
@@ -202,8 +202,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7235MCPChallengeUsesQuotedStringRealm`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc7235_realm_test.go#L14) | unit/verify | revert, verified |
-| positive | [`TestRFC7235BasicChallengeUsesQuotedStringRealm`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7235_realm_test.go#L22) | unit/verify | revert, verified |
+| positive | [`TestRFC7235MCPChallengeUsesQuotedStringRealm`](https://github.com/ze-software/ze/blob/main/internal/component/mcp/rfc7235_realm_test.go#L14) | unit/verify | mutant, verified |
+| positive | [`TestRFC7235BasicChallengeUsesQuotedStringRealm`](https://github.com/ze-software/ze/blob/main/internal/component/telemetry/exporter/rfc7235_realm_test.go#L22) | unit/verify | mutant, verified |
 
 ### [`RFC7235-3.1-1`](#rfc7235-3.1-1)
 
@@ -213,10 +213,10 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRESTUnauthorizedCarriesBearerChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/api/rest/rfc7235_auth_test.go#L15) | unit/verify | revert, verified |
-| positive | [`TestLGUserBasicAuthAPIAndRFC8522`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc7235_auth_test.go#L289) | unit/verify | revert, verified |
-| positive | [`TestLGUserLoginFormCookieAndLogout`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc7235_auth_test.go#L36) | unit/verify | revert, verified |
-| positive | [`TestWebRefusalsCarryAChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/web/rfc7235_auth_test.go#L19) | unit/verify | revert, verified |
+| positive | [`TestRESTUnauthorizedCarriesBearerChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/api/rest/rfc7235_auth_test.go#L15) | unit/verify | mutant, verified |
+| positive | [`TestLGUserBasicAuthAPIAndRFC8522`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc7235_auth_test.go#L289) | unit/verify | mutant, verified |
+| positive | [`TestLGUserLoginFormCookieAndLogout`](https://github.com/ze-software/ze/blob/main/internal/component/lg/rfc7235_auth_test.go#L36) | unit/verify | mutant, verified |
+| positive | [`TestWebRefusalsCarryAChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/web/rfc7235_auth_test.go#L19) | unit/verify | mutant, verified |
 
 ### [`RFC7235-3.2-1`](#rfc7235-3.2-1)
 

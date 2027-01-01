@@ -221,8 +221,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC5
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5561UnknownCapabilityWithUBitSetDrawsNoNotification`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5561_capability_test.go#L112) | unit/verify | revert, verified |
-| positive | [`TestRFC5561UnknownCapabilityWithUBitSetIsIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5561_capability_test.go#L74) | unit/verify | revert, verified |
+| negative | [`TestRFC5561UnknownCapabilityWithUBitSetDrawsNoNotification`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5561_capability_test.go#L112) | unit/verify | mutant, verified |
+| positive | [`TestRFC5561UnknownCapabilityWithUBitSetIsIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5561_capability_test.go#L74) | unit/verify | mutant, verified |
 
 ### [`RFC5561-4-2`](#rfc5561-4-2)
 

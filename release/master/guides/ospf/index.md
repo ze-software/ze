@@ -682,7 +682,7 @@ MPLS forwarding is programmed through the shared `mpls-fib` bus with two SR sour
 
 ## Fast reroute: LFA and TI-LFA (RFC 5286)
 
-Ze computes a loop-free backup next-hop for each primary next-hop and shows it, but does not use it for forwarding. The backup is not programmed into the FIB, so after a link or node failure traffic recovers only when OSPF converges again. Use this feature to see which prefixes a backup could protect, not to shorten an outage. It changes no OSPF packet on the wire (the only wire signal is the Adj-SID Backup flag advertised by Segment Routing), and it is off by default.
+Ze computes a loop-free backup next-hop for each primary next-hop and shows it. On the VPP data plane, Ze also installs the backup, and VPP moves the traffic to it when the primary path fails. On the Linux kernel, Ze does not install the backup, so traffic recovers only when OSPF converges again. There, use this feature to see which prefixes a backup could protect, not to shorten an outage. It changes no OSPF packet on the wire (the only wire signal is the Adj-SID Backup flag advertised by Segment Routing), and it is off by default.
 
 Two tiers run. Base **LFA** (RFC 5286) runs one extra shortest-path tree rooted at each directly-connected neighbour to get `D_opt(N,*)`, then selects, per primary next-hop, the neighbour that best satisfies the loop-free inequality `D_opt(N,D) < D_opt(N,S) + D_opt(S,D)` (strict), preferring node-protecting over link-protecting alternates (§3.6), honouring the §3.5 cost/reverse-cost gate and the §3.3 broadcast pseudo-node rule, and classifying downstream alternates against `D_opt(S,D)` (Errata 2323). **TI-LFA** (`mode ti-lfa`) adds a fallback where no directly-connected LFA exists: it computes the post-convergence SPF (the protected resource removed from a graph clone), derives the P-space/Q-space, and builds a Segment Routing repair label stack (a P-node Prefix-SID resolved through the P-node's SRGB, plus an Adj-SID across the protected resource where needed) for the post-convergence path. TI-LFA repair labels require Segment Routing (RFC 8665) with an `srgb` range and are IPv4-only; OSPFv3 gets base-LFA next-hop selection through the same address-family seam. In OSPF multi-area topologies where the local-area SPF cannot see the real path (an inter-area prefix reachable via more than one ABR, an external prefix via more than one ASBR, or the backbone with virtual links), the LFA is suppressed (the prefix is left unprotected) rather than installed wrong (RFC 5286 §6.3).
 
@@ -704,9 +704,10 @@ ospf {
 
 `show rib ospf | fast-reroute` gives each primary next-hop of every OSPF route its own row, with, under `attributes`, `protected`, and for a protected primary its `backup` next-hop, `backup-class` (node/link/downstream) and TI-LFA `repair-labels`; an unprotected primary carries `protected` false. It reports the backups SPF computed, never whether one is installed. Fast-reroute activity is exposed by the `ze_ospf_fast_reroute_*` metric series: `ze_ospf_fast_reroute_protected_prefixes{area,class}`, `ze_ospf_fast_reroute_unprotected_prefixes{area,reason}`, `ze_ospf_fast_reroute_backups_installed{kind}`, `ze_ospf_fast_reroute_compute_seconds{area}`, and `ze_ospf_fast_reroute_ti_lfa_repair_labels{area}`.
 
-**Gap: the backup is computed and shown, but not used for forwarding.** The Linux kernel route holds the primary path only. The kernel has no standby next-hop in a multipath route, and it refuses the link-down flag from userspace, so Ze does not program the backup. When the primary link fails, traffic is not moved to the backup: it recovers only when OSPF converges again. While any installed route holds a backup that is not programmed, `show warnings` carries one `doctor-fib-backup-not-programmed` warning with the number of such routes.
+**Gap on Linux (`fib-kernel`): the backup is computed and shown, but not used for forwarding.** On Linux, the kernel route holds the primary path only: the kernel has no standby next-hop in a multipath route and refuses the link-down flag from userspace, so `fib-kernel` does not program the backup. When the primary link fails on Linux, traffic recovers only when OSPF converges again, and `show warnings` carries one `doctor-fib-backup-not-programmed` warning with the number of such routes. On the VPP backend (`fib-vpp`), Ze programs precomputed LFA and TI-LFA backups natively alongside primary paths using `FibPath.Preference` (`0` primary, `1` backup) so VPP fails over in the data plane with no control-plane rewrite.
 <!-- source: internal/plugins/fib/kernel/nexthop_linux.go -- buildRichRoute -->
 <!-- source: internal/plugins/fib/kernel/backup_report.go -- reportBackupsLocked -->
+<!-- source: internal/plugins/fib/vpp/backend.go -- addRichRoute -->
 <!-- source: internal/plugins/ospf/spf/lfa.go -- RFC 5286 base LFA selection -->
 <!-- source: internal/plugins/ospf/spf/tilfa.go -- TI-LFA post-convergence repair-list builder -->
 <!-- source: internal/plugins/ospf/spf/lfa_multiarea.go -- RFC 5286 §6.3 multi-area suppression -->
@@ -798,7 +799,7 @@ A commit refuses a key that Ze could never use, in a chain that an interface use
 A reload, `ze config validate` and a start of Ze refuse the same faults as a commit, with the same message. So Ze does not start with a saved configuration that has one: correct the file with the command in the message, then start Ze again. `ze doctor config <file>` reports an interface with no usable key as `doctor-ospf-auth-no-usable-key`. It warns with `doctor-ospf-auth-key-chain` about a chain that no interface uses and that is not finished, and about an interface in mode `inherit` whose own chain is not read. Ze accepts both.
 
 A chain with a time between two `send-lifetime` windows at which no key signs is refused too, also when that time is over or no interface uses the chain. A chain whose keys all start later is valid: OSPF waits on the interfaces that use it.
-<!-- source: internal/plugins/ospf/config_auth.go -- validateAuth, chainFault, refuseRolloverGap, authSources.resolve -->
+<!-- source: internal/plugins/ospf/config_auth.go -- validateAuth, chainFaultWithPath, refuseRolloverGap, authSources.resolve -->
 <!-- source: internal/plugins/ospf/config.go -- validateConfig -->
 <!-- source: internal/plugins/ospf/doctor.go -- authDiagnosticsWithPath, keyChainDiagnostics -->
 
@@ -815,7 +816,7 @@ A chain can hold a `simple` key and a cryptographic one, so an interface can mov
 
 This is a departure from RFC 2328 section 8.2, which says: "The AuType specified in the packet must match the AuType specified for the associated area." It has a cost. The password goes over the link in clear, so a person on the link can capture it. Until the `accept-lifetime` ends, that person can send OSPF packets that Ze accepts, form an adjacency and inject routes. Keep the time short, and delete the `simple` key when every neighbour signs with the digest. Meanwhile `ze doctor` reports `doctor-ospf-auth-password-accepted` with the time at which it ends.
 <!-- source: internal/plugins/ospf/auth_keystore.go -- resolvedKey.answers, authStore.verify -->
-<!-- source: internal/plugins/ospf/doctor.go -- passwordBesideDigestWarning -->
+<!-- source: internal/plugins/ospf/doctor.go -- passwordBesideDigestWarningWithPath -->
 
 ## OSPFv3 IPsec (RFC 4552)
 
@@ -830,9 +831,9 @@ One `ipsec` block puts these in the kernel. All SAs have the block's `spi` and `
 | Entry | Number |
 |-------|--------|
 | Transport-mode SA | One each for `ff02::5`, `ff02::6` and the interface's own link-local address, and one for each neighbor |
-| XFRM policy for protocol 89 | Three, for out, in and forward, on that interface only |
+| XFRM policy for protocol 89 | Three `PROTECT` policies (out, in, and forward) and three lower-priority `DISCARD` catch-all policies (`ospf-catch-all`, installed first beneath them and removed last) on that interface only |
 | Requirement on the OSPFv3 socket | One for each OSPFv3 address family on the interface. The kernel gives the socket only the packets that these SAs protect |
-<!-- source: internal/plugins/ospf/ipsec_install.go -- buildIPsecInterfaceSAs, onNeighborSeen, buildIPsecPolicies, installLocked -->
+<!-- source: internal/plugins/ospf/ipsec_install.go -- buildIPsecInterfaceSAs, onNeighborSeen, buildIPsecPolicies, buildIPsecCatchAll, installLocked, uninstallLocked -->
 
 ```ze-ospf-ipsec
 ospf {

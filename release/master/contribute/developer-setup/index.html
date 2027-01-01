@@ -54,6 +54,8 @@
 <li><a href="#quick-start">Quick Start</a></li>
 <li><a href="#check-mode">Check Mode</a>
 <ol>
+<li><a href="#vpp-on-a-linux-development-host">VPP on a Linux development host</a></li>
+<li><a href="#zig">zig</a></li>
 <li><a href="#editor-plugin">Editor plugin</a></li>
 <li><a href="#tool-caches-le-exec">Tool caches: le exec</a></li>
 <li><a href="#tool-shims-path-and-the-go-cache-setting">Tool shims, PATH and the Go cache setting</a></li>
@@ -157,6 +159,55 @@ present, nonzero if any are missing. Use it as a CI preflight check. Run
 <p>One row is behaviour rather than a binary: <code>gopls-answers</code> runs the language
 server and checks that it replies. A server on PATH that does not answer fails
 this check, because every LSP call against it fails the same way.</p>
+<p>The <code>vpp-bundle</code> row says whether the cache of a Linux host holds the VPP that
+<code>./ze</code> embeds. VPP is optional for a developer, so this row never fails the
+check.</p>
+<h3 id="vpp-on-a-linux-development-host">VPP on a Linux development host</h3>
+<p><code>./le setup install</code> also makes VPP available to <code>./ze</code>. When the checkout names
+a ready-built VPP bundle that matches its VPP sources, setup downloads it, checks
+its SHA-256 and puts it in the cache. When it names none, or one built from other
+sources, setup says so and compiles nothing. To compile VPP yourself, which needs
+Docker and can take over an hour, run:</p>
+<pre><code class="language-bash">./le build vpp bundle
+</code></pre>
+<p>Without VPP in the cache, <code>./ze</code> builds a <code>ze</code> that forwards with the Linux
+kernel only, and says so when it builds. <code>./ze</code> keeps the <code>bin/ze</code> it already
+built. To build it again with VPP and see its <code>vpp</code> line, run:</p>
+<pre><code class="language-bash">rm -f bin/ze &amp;&amp; ./ze version --extended
+</code></pre>
+<p>On macOS, setup skips this step, because VPP runs on Linux only.</p>
+<h3 id="zig">zig</h3>
+<p>zig is the one C compiler of this repository. It compiles one small C library,
+<code>internal/core/programbundle/memlib</code>, for amd64 and arm64 on any host and with no
+container. The library is committed ready built, so building <code>ze</code> needs no C
+compiler, with or without VPP. Only a person who changes that library needs zig.</p>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does about zig</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>./le setup install</code></td>
+<td>Downloads the official zig 0.17.1 for this host from ziglang.org, about 55 MB. It checks the SHA-256 that <code>internal/le/zig</code> records and keeps zig in <code>~/.cache/ze/zig</code></td>
+</tr>
+<tr>
+<td><code>./le setup check</code>, <code>./le setup tools</code></td>
+<td>Report whether zig is there, and download nothing</td>
+</tr>
+</tbody>
+</table>
+<p>zig is optional, so an absent zig or a failed download never fails setup. A zig
+on PATH of the same version is used when the cache holds none. Another version is
+refused, because it compiles the library to other bytes.</p>
+<p>After a change to the library, compile it, then check it:</p>
+<pre><code class="language-bash">./le build memory-library update
+./le build memory-library check
+</code></pre>
+<p><code>check</code> compiles again and compares the bytes with the committed files. On Linux
+it also runs the C tests of the library.</p>
 <h3 id="editor-plugin">Editor plugin</h3>
 <p>A language server on PATH is not the whole capability. Claude Code reaches it
 through a plugin, and without that plugin the LSP tool refuses every Go file.</p>
@@ -443,6 +494,10 @@ the next install. Every le lint run makes the same check before it lints
 <tr>
 <td><code>sshpass</code></td>
 <td>Optional SSH probe fallback</td>
+</tr>
+<tr>
+<td><code>zig</code></td>
+<td>Compiles the memory library ("zig", above)</td>
 </tr>
 <tr>
 <td><code>docker</code> / <code>colima</code></td>
@@ -772,7 +827,7 @@ preventing the lists from drifting apart.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 21:09 UTC</span>
                 </div>
             </div>
         </footer>

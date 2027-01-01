@@ -224,7 +224,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | negative | [`TestBMPCommonHeaderDecode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/header_test.go#L37) | unit/verify | not verified |
 | negative | [`TestBMPMalformedHeaderDrops`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_session_test.go#L77) | unit/verify | not verified |
 | positive | [`TestBMPCommonHeaderDecode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/header_test.go#L18) | unit/verify | not verified |
-| positive | [`TestRFC7854EveryTransmittedMessageCarriesVersion3AndItsTotalLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_wire_header_test.go#L68) | unit/verify | revert, verified |
+| positive | [`TestRFC7854EveryTransmittedMessageCarriesVersion3AndItsTotalLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_wire_header_test.go#L68) | unit/verify | mutant, verified |
 
 ### [`RFC7854-x-2`](#rfc7854-x-2)
 
@@ -236,7 +236,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 |---|---|---|---|
 | negative | [`TestBMPCommonHeaderDecode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/header_test.go#L30) | unit/verify | not verified |
 | positive | [`TestBMPCommonHeaderEncode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/header_test.go#L83) | unit/verify | not verified |
-| positive | [`TestRFC7854EveryTransmittedMessageCarriesVersion3AndItsTotalLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_wire_header_test.go#L70) | unit/verify | revert, verified |
+| positive | [`TestRFC7854EveryTransmittedMessageCarriesVersion3AndItsTotalLength`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_wire_header_test.go#L70) | unit/verify | mutant, verified |
 
 ### [`RFC7854-x-3`](#rfc7854-x-3)
 
@@ -247,9 +247,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestHasPeerHeader`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/header_test.go#L287) | unit/verify | not verified |
-| negative | [`TestRFC7854PerPeerHeaderFollowsTheCommonHeader`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_wire_header_test.go#L110) | unit/verify | revert, verified |
+| negative | [`TestRFC7854PerPeerHeaderFollowsTheCommonHeader`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_wire_header_test.go#L110) | unit/verify | mutant, verified |
 | positive | [`TestHasPeerHeader`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/header_test.go#L285) | unit/verify | not verified |
-| positive | [`TestRFC7854PerPeerHeaderFollowsTheCommonHeader`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_wire_header_test.go#L106) | unit/verify | revert, verified |
+| positive | [`TestRFC7854PerPeerHeaderFollowsTheCommonHeader`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_wire_header_test.go#L106) | unit/verify | mutant, verified |
 
 ### [`RFC7854-x-4`](#rfc7854-x-4)
 
@@ -261,7 +261,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 |---|---|---|---|
 | positive | [`TestBMPPeerHeaderDecode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/header_test.go#L116) | unit/verify | not verified |
 | positive | [`TestBMPPeerHeaderEncode`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/header_test.go#L173) | unit/verify | not verified |
-| positive | [`TestRFC7854PeerASIsFourOctetsWithTheShortASZeroPadded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_wire_header_test.go#L148) | unit/verify | revert, verified |
+| positive | [`TestRFC7854PeerASIsFourOctetsWithTheShortASZeroPadded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_wire_header_test.go#L148) | unit/verify | mutant, verified |
 
 ### [`RFC7854-x-5`](#rfc7854-x-5)
 
@@ -282,7 +282,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestBMPSenderConnects`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_sender_test.go#L19) | unit/verify | revert, verified |
+| positive | [`TestBMPSenderConnects`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_sender_test.go#L19) | unit/verify | mutant, verified |
 
 ### [`RFC7854-x-7`](#rfc7854-x-7)
 
@@ -292,7 +292,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestBMPSenderInitiation`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_sender_test.go#L85) | unit/verify | revert, verified |
+| positive | [`TestBMPSenderInitiation`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_sender_test.go#L85) | unit/verify | mutant, verified |
 
 ### [`RFC7854-x-8`](#rfc7854-x-8)
 
@@ -325,10 +325,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | positive | [`TestHandleSenderStatePeerDown`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/event_test.go#L272) | unit/verify | not verified |
-| positive | [`TestRFC7854PeerDownTransportLossIsReason4`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_peerdown_cause_test.go#L24) | unit/verify | revert, verified |
+| positive | [`TestRFC7854PeerDownTransportLossIsReason4`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_peerdown_cause_test.go#L24) | unit/verify | mutant, verified |
 | positive | [`TestBMPSenderPeerDown`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_sender_test.go#L250) | unit/verify | not verified |
-| positive | [`TestPeerCloseNamesTheCongestionTeardownLocal`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_close_test.go#L104) | unit/verify | revert, verified |
-| positive | [`TestPeerCloseNamesTheTransportLoss`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_close_test.go#L77) | unit/verify | revert, verified |
+| positive | [`TestPeerCloseNamesTheCongestionTeardownLocal`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_close_test.go#L104) | unit/verify | mutant, verified |
+| positive | [`TestPeerCloseNamesTheTransportLoss`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/peer_close_test.go#L77) | unit/verify | mutant, verified |
 
 ### [`RFC7854-x-11`](#rfc7854-x-11)
 
@@ -339,7 +339,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | positive | [`TestSenderStopSendsTerminationToCollector`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_sender_queue_test.go#L563) | unit/verify | not verified |
-| positive | [`TestBMPSenderTermination`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_sender_test.go#L365) | unit/verify | revert, verified |
+| positive | [`TestBMPSenderTermination`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_sender_test.go#L365) | unit/verify | mutant, verified |
 
 ### [`RFC7854-x-12`](#rfc7854-x-12)
 
@@ -359,9 +359,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7854PeerDownOmitsDataWhereTheReasonHasNone`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_peerdown_data_test.go#L163) | unit/verify | revert, verified |
-| positive | [`TestRFC7854PeerDownLocalCloseCarriesTheFSMEvent`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_peerdown_cause_test.go#L46) | unit/verify | revert, verified |
-| positive | [`TestRFC7854PeerDownCarriesTheDataItsReasonRequires`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_peerdown_data_test.go#L98) | unit/verify | revert, verified |
+| negative | [`TestRFC7854PeerDownOmitsDataWhereTheReasonHasNone`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_peerdown_data_test.go#L163) | unit/verify | mutant, verified |
+| positive | [`TestRFC7854PeerDownLocalCloseCarriesTheFSMEvent`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_peerdown_cause_test.go#L46) | unit/verify | mutant, verified |
+| positive | [`TestRFC7854PeerDownCarriesTheDataItsReasonRequires`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_peerdown_data_test.go#L98) | unit/verify | mutant, verified |
 
 ### [`RFC7854-4.5-2`](#rfc7854-4.5-2)
 
@@ -382,8 +382,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7854StatisticsTimeoutZeroSendsNoReport`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/statistics_test.go#L475) | unit/verify | revert, verified |
-| positive | [`TestRFC7854StatisticsTimeoutSendsPeriodicReports`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/statistics_test.go#L422) | unit/verify | revert, verified |
+| negative | [`TestRFC7854StatisticsTimeoutZeroSendsNoReport`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/statistics_test.go#L475) | unit/verify | mutant, verified |
+| positive | [`TestRFC7854StatisticsTimeoutSendsPeriodicReports`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/statistics_test.go#L422) | unit/verify | mutant, verified |
 
 ### [`RFC7854-x-16`](#rfc7854-x-16)
 
@@ -393,8 +393,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7854SessionPeerUpOnlyForEstablishedPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_session_opening_test.go#L98) | unit/verify | revert, verified |
-| positive | [`TestRFC7854SessionPeerUpOnlyForEstablishedPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_session_opening_test.go#L96) | unit/verify | revert, verified |
+| negative | [`TestRFC7854SessionPeerUpOnlyForEstablishedPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_session_opening_test.go#L98) | unit/verify | mutant, verified |
+| positive | [`TestRFC7854SessionPeerUpOnlyForEstablishedPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_session_opening_test.go#L96) | unit/verify | mutant, verified |
 
 ### [`RFC7854-x-17`](#rfc7854-x-17)
 
@@ -404,8 +404,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7854SessionDumpsAdjRIBInAfterThePeerUp`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_session_opening_test.go#L132) | unit/verify | revert, verified |
-| positive | [`TestRFC7854SessionDumpsAdjRIBInAfterThePeerUp`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_session_opening_test.go#L129) | unit/verify | revert, verified |
+| negative | [`TestRFC7854SessionDumpsAdjRIBInAfterThePeerUp`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_session_opening_test.go#L132) | unit/verify | mutant, verified |
+| positive | [`TestRFC7854SessionDumpsAdjRIBInAfterThePeerUp`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_session_opening_test.go#L129) | unit/verify | mutant, verified |
 
 ### [`RFC7854-x-18`](#rfc7854-x-18)
 
@@ -415,11 +415,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestBMPInitiationMissingSysNameEndsSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_codec_test.go#L28) | unit/verify | revert, verified |
+| negative | [`TestBMPInitiationMissingSysNameEndsSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_codec_test.go#L28) | unit/verify | mutant, verified |
 | negative | [`TestRFC7854InitiationMissingSysDescrEndsSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_codec_test.go#L15) | unit/verify | not verified |
 | positive | [`TestRFC7854InitiationEmptyIdentityValuesAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_codec_test.go#L40) | unit/verify | not verified |
-| positive | [`TestRFC7854InitiationCarriesSysName`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_session_opening_test.go#L19) | unit/verify | revert, verified |
-| positive | [`TestRFC7854InitiationCarriesSysDescr`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L29) | unit/verify | revert, verified |
+| positive | [`TestRFC7854InitiationCarriesSysName`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_session_opening_test.go#L19) | unit/verify | mutant, verified |
+| positive | [`TestRFC7854InitiationCarriesSysDescr`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L29) | unit/verify | mutant, verified |
 
 ### [`RFC7854-3.2-1`](#rfc7854-3.2-1)
 
@@ -429,8 +429,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7854RetryNotBeforeBackoff`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L114) | unit/verify | revert, verified |
-| positive | [`TestRFC7854RetryBackoffDoubles`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L64) | unit/verify | revert, verified |
+| negative | [`TestRFC7854RetryNotBeforeBackoff`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L114) | unit/verify | mutant, verified |
+| positive | [`TestRFC7854RetryBackoffDoubles`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L64) | unit/verify | mutant, verified |
 
 ### [`RFC7854-3.2-2`](#rfc7854-3.2-2)
 
@@ -440,8 +440,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7854SessionEstablishmentRateLimited`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L174) | unit/verify | revert, verified |
-| positive | [`TestRFC7854SessionEstablishmentRateLimited`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L173) | unit/verify | revert, verified |
+| negative | [`TestRFC7854SessionEstablishmentRateLimited`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L174) | unit/verify | mutant, verified |
+| positive | [`TestRFC7854SessionEstablishmentRateLimited`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L173) | unit/verify | mutant, verified |
 
 ### [`RFC7854-3.3-1`](#rfc7854-3.3-1)
 
@@ -453,7 +453,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 |---|---|---|---|
 | negative | [`TestRFC7854AdjReplayCompletionIsSessionScoped`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L97) | unit/verify | not verified |
 | negative | [`TestRFC7854IncompleteAdjReplayCannotClaimCompletion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L200) | unit/verify | mutant, verified |
-| positive | [`TestDumpMarkersFollowRoutesWithQueuedRIB`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go#L69) | unit/verify | revert, verified |
+| positive | [`TestDumpMarkersFollowRoutesWithQueuedRIB`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_bmp_locrib_dump_test.go#L69) | unit/verify | mutant, verified |
 | positive | [`TestRFC7854AdjReplayEndsEachFamily`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L69) | unit/verify | mutant, verified |
 | positive | [`bmp-locrib-dump-order.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/bmp-locrib-dump-order.ci#L12) | functional/verify | not verified |
 | positive | [`bmp-locrib-forked-rib.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/bmp-locrib-forked-rib.ci#L14) | functional/verify | not verified |
@@ -466,8 +466,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. type
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7854MalformedKnownTypeStillEndsSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L261) | unit/verify | revert, verified |
-| positive | [`TestRFC7854UnrecognizedMessageTypeIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L252) | unit/verify | revert, verified |
+| negative | [`TestRFC7854MalformedKnownTypeStillEndsSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L261) | unit/verify | mutant, verified |
+| positive | [`TestRFC7854UnrecognizedMessageTypeIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L252) | unit/verify | mutant, verified |
 
 ### [`RFC7854-4.2-1`](#rfc7854-4.2-1)
 
@@ -477,8 +477,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. tran
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7854ReservedFlagsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L357) | unit/verify | revert, verified |
-| positive | [`TestRFC7854ReservedFlagsTransmittedAsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L337) | unit/verify | revert, verified |
+| negative | [`TestRFC7854ReservedFlagsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L357) | unit/verify | mutant, verified |
+| positive | [`TestRFC7854ReservedFlagsTransmittedAsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L337) | unit/verify | mutant, verified |
 
 ### [`RFC7854-4.3-2`](#rfc7854-4.3-2)
 
@@ -488,8 +488,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Firs
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7854InitiationWithFewerThanTwoTLVsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L99) | unit/verify | revert, verified |
-| positive | [`TestRFC7854InitiationIsTheCommonHeaderThenTwoOrMoreTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L70) | unit/verify | revert, verified |
+| negative | [`TestRFC7854InitiationWithFewerThanTwoTLVsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L99) | unit/verify | mutant, verified |
+| positive | [`TestRFC7854InitiationIsTheCommonHeaderThenTwoOrMoreTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L70) | unit/verify | mutant, verified |
 
 ### [`RFC7854-4.4-1`](#rfc7854-4.4-1)
 
@@ -534,8 +534,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. afte
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7854TerminationThenCloseAndSilence`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L385) | unit/verify | revert, verified |
-| positive | [`TestRFC7854TerminationThenCloseAndSilence`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L384) | unit/verify | revert, verified |
+| negative | [`TestRFC7854TerminationThenCloseAndSilence`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L385) | unit/verify | mutant, verified |
+| positive | [`TestRFC7854TerminationThenCloseAndSilence`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L384) | unit/verify | mutant, verified |
 
 ### [`RFC7854-4.5-3`](#rfc7854-4.5-3)
 
@@ -556,8 +556,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Firs
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7854TerminationWithNoTLVIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L149) | unit/verify | revert, verified |
-| positive | [`TestRFC7854TerminationIsTheCommonHeaderThenTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L113) | unit/verify | revert, verified |
+| negative | [`TestRFC7854TerminationWithNoTLVIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L149) | unit/verify | mutant, verified |
+| positive | [`TestRFC7854TerminationIsTheCommonHeaderThenTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L113) | unit/verify | mutant, verified |
 
 ### [`RFC7854-4.5-5`](#rfc7854-4.5-5)
 
@@ -567,8 +567,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestSenderStopSendsTerminationToCollector`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_sender_queue_test.go#L570) | unit/verify | revert, verified |
-| positive | [`TestBMPReceiverEndsTheSessionWhenTheRouterLeavesWithoutTermination`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_termination_absent_test.go#L74) | unit/verify | revert, verified |
+| positive | [`TestSenderStopSendsTerminationToCollector`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_sender_queue_test.go#L570) | unit/verify | mutant, verified |
+| positive | [`TestBMPReceiverEndsTheSessionWhenTheRouterLeavesWithoutTermination`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_termination_absent_test.go#L74) | unit/verify | mutant, verified |
 
 ### [`RFC7854-4.7-1`](#rfc7854-4.7-1)
 
@@ -580,7 +580,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. tran
 |---|---|---|---|
 | negative | [`TestRFC7854MirrorBGPMessageNotLastEndsSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_codec_test.go#L134) | unit/verify | not verified |
 | positive | [`TestRFC7854ErroredMirrorWithPDUAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_codec_test.go#L120) | unit/verify | not verified |
-| positive | [`TestRFC7854RouteMirroringBGPMessageTLVLast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L421) | unit/verify | revert, verified |
+| positive | [`TestRFC7854RouteMirroringBGPMessageTLVLast`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L421) | unit/verify | mutant, verified |
 
 ### [`RFC7854-4.7-2`](#rfc7854-4.7-2)
 
@@ -601,8 +601,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Firs
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7854RouteMirroringWhoseBodyIsNotTLVsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L209) | unit/verify | revert, verified |
-| positive | [`TestRFC7854RouteMirroringIsThePerPeerHeaderThenTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L176) | unit/verify | revert, verified |
+| negative | [`TestRFC7854RouteMirroringWhoseBodyIsNotTLVsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L209) | unit/verify | mutant, verified |
+| positive | [`TestRFC7854RouteMirroringIsThePerPeerHeaderThenTLVs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L176) | unit/verify | mutant, verified |
 
 ### [`RFC7854-4.8-1`](#rfc7854-4.8-1)
 
@@ -612,8 +612,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. unkn
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7854TruncatedStatEndsSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L290) | unit/verify | revert, verified |
-| positive | [`TestRFC7854UnrecognizedStatTypeIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L278) | unit/verify | revert, verified |
+| negative | [`TestRFC7854TruncatedStatEndsSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L290) | unit/verify | mutant, verified |
+| positive | [`TestRFC7854UnrecognizedStatTypeIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L278) | unit/verify | mutant, verified |
 
 ### [`RFC7854-4.8-2`](#rfc7854-4.8-2)
 
@@ -624,7 +624,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. a tr
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC7854SenderRefusesEmptyStatistics`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_codec_test.go#L175) | unit/verify | not verified |
-| positive | [`TestRFC7854StatsReportCarriesAStatistic`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L451) | unit/verify | revert, verified |
+| positive | [`TestRFC7854StatsReportCarriesAStatistic`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L451) | unit/verify | mutant, verified |
 
 ### [`RFC7854-4.8-3`](#rfc7854-4.8-3)
 
@@ -634,8 +634,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Firs
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7854StatsReportCountDisagreeingWithItsCountersIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L270) | unit/verify | revert, verified |
-| positive | [`TestRFC7854StatsReportCountNamesTheCountersThatFollow`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L238) | unit/verify | revert, verified |
+| negative | [`TestRFC7854StatsReportCountDisagreeingWithItsCountersIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L270) | unit/verify | mutant, verified |
+| positive | [`TestRFC7854StatsReportCountNamesTheCountersThatFollow`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L238) | unit/verify | mutant, verified |
 
 ### [`RFC7854-4.10-1`](#rfc7854-4.10-1)
 
@@ -645,8 +645,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Firs
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7854PeerUpShorterThanItsFixedFieldsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L339) | unit/verify | revert, verified |
-| positive | [`TestRFC7854PeerUpIsThePerPeerHeaderThenTheFixedFieldsAndBothOPENs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L294) | unit/verify | revert, verified |
+| negative | [`TestRFC7854PeerUpShorterThanItsFixedFieldsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L339) | unit/verify | mutant, verified |
+| positive | [`TestRFC7854PeerUpIsThePerPeerHeaderThenTheFixedFieldsAndBothOPENs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_message_layout_test.go#L294) | unit/verify | mutant, verified |
 
 ### [`RFC7854-5-1`](#rfc7854-5-1)
 
@@ -656,8 +656,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7854LFlagNotDecidedByBody`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L503) | unit/verify | revert, verified |
-| positive | [`TestRFC7854LFlagFollowsPolicy`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L478) | unit/verify | revert, verified |
+| negative | [`TestRFC7854LFlagNotDecidedByBody`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L503) | unit/verify | mutant, verified |
+| positive | [`TestRFC7854LFlagFollowsPolicy`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L478) | unit/verify | mutant, verified |
 
 ### [`RFC7854-5-2`](#rfc7854-5-2)
 
@@ -678,8 +678,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Firs
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7854LFlagNotDecidedByBody`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L504) | unit/verify | revert, verified |
-| positive | [`TestRFC7854LFlagFollowsPolicy`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L479) | unit/verify | revert, verified |
+| negative | [`TestRFC7854LFlagNotDecidedByBody`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L504) | unit/verify | mutant, verified |
+| positive | [`TestRFC7854LFlagFollowsPolicy`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L479) | unit/verify | mutant, verified |
 
 ### [`RFC7854-5-6`](#rfc7854-5-6)
 
@@ -689,7 +689,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. rfc7
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7854ChangedAttributesCanReturnToEarlierValue`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L249) | unit/verify | revert, verified |
+| positive | [`TestRFC7854ChangedAttributesCanReturnToEarlierValue`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_replay_test.go#L249) | unit/verify | mutant, verified |
 
 ### [`RFC7854-8.2-1`](#rfc7854-8.2-1)
 
@@ -699,8 +699,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Loc-
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7854BGPPeerUpCarriesTransportPorts`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L542) | unit/verify | revert, verified |
-| positive | [`TestRFC7854LocRIBPeerUpPortsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L528) | unit/verify | revert, verified |
+| negative | [`TestRFC7854BGPPeerUpCarriesTransportPorts`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L542) | unit/verify | mutant, verified |
+| positive | [`TestRFC7854LocRIBPeerUpPortsZero`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc7854_test.go#L528) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

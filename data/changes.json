@@ -1,5 +1,241 @@
 [
   {
+    "slug": "2026-12-07",
+    "coverage_start": "2026-12-07",
+    "coverage_end": "2026-12-31",
+    "duration_days": 25,
+    "duration": "25 days",
+    "intro": "This update covers more than three weeks, up to the last day of 2026, and it is the largest so far. One Ze router can now keep several networks apart, Ze manages its own VPP data plane, and it runs containers without Docker. The CLI is drawn on your own machine, and an AI assistant can help on a router which has no Internet access. All of these are experimental, and people running `main` should read \"Changes to check\" before upgrading, starting with the one about SSH.",
+    "is_draft": false,
+    "topics": [
+      {
+        "label": "BGP",
+        "category": "routing",
+        "key": "BGP"
+      },
+      {
+        "label": "OSPF",
+        "category": "routing",
+        "key": "OSPF"
+      },
+      {
+        "label": "IS-IS",
+        "category": "routing",
+        "key": "IS-IS"
+      },
+      {
+        "label": "MPLS",
+        "category": "routing",
+        "key": "MPLS"
+      },
+      {
+        "label": "LDP",
+        "category": "routing",
+        "key": "LDP"
+      },
+      {
+        "label": "RSVP-TE",
+        "category": "routing",
+        "key": "RSVP-TE"
+      },
+      {
+        "label": "BFD",
+        "category": "routing",
+        "key": "BFD"
+      },
+      {
+        "label": "BMP",
+        "category": "routing",
+        "key": "BMP"
+      },
+      {
+        "label": "VRRP",
+        "category": "routing",
+        "key": "VRRP"
+      },
+      {
+        "label": "Graceful Restart",
+        "category": "routing",
+        "key": "Graceful Restart"
+      },
+      {
+        "label": "Route Server",
+        "category": "routing",
+        "key": "Route Server"
+      },
+      {
+        "label": "Redistribution",
+        "category": "routing",
+        "key": "Redistribution"
+      },
+      {
+        "label": "L2TP",
+        "category": "services",
+        "key": "L2TP"
+      },
+      {
+        "label": "PPPoE",
+        "category": "services",
+        "key": "PPPoE"
+      },
+      {
+        "label": "DHCP",
+        "category": "services",
+        "key": "DHCP"
+      },
+      {
+        "label": "NTP",
+        "category": "services",
+        "key": "NTP"
+      },
+      {
+        "label": "DNS",
+        "category": "services",
+        "key": "DNS"
+      },
+      {
+        "label": "RADIUS",
+        "category": "services",
+        "key": "RADIUS"
+      },
+      {
+        "label": "TACACS+",
+        "category": "secure",
+        "key": "TACACS+"
+      },
+      {
+        "label": "VPP",
+        "category": "services",
+        "key": "VPP"
+      },
+      {
+        "label": "Interfaces",
+        "category": "services",
+        "key": "Interfaces"
+      },
+      {
+        "label": "Firewall",
+        "category": "secure",
+        "key": "Firewall"
+      },
+      {
+        "label": "IPsec",
+        "category": "secure",
+        "key": "IPsec"
+      },
+      {
+        "label": "AAA",
+        "category": "secure",
+        "key": "AAA"
+      },
+      {
+        "label": "RBAC",
+        "category": "secure",
+        "key": "RBAC"
+      },
+      {
+        "label": "Security",
+        "category": "secure",
+        "key": "Security"
+      },
+      {
+        "label": "API",
+        "category": "automate",
+        "key": "API"
+      },
+      {
+        "label": "MCP",
+        "category": "automate",
+        "key": "MCP"
+      },
+      {
+        "label": "gNMI",
+        "category": "automate",
+        "key": "gNMI"
+      },
+      {
+        "label": "Plugins",
+        "category": "automate",
+        "key": "Plugins"
+      },
+      {
+        "label": "ExaBGP Migration",
+        "category": "automate",
+        "key": "ExaBGP Migration"
+      },
+      {
+        "label": "Flow Export",
+        "category": "observe",
+        "key": "Flow Export"
+      },
+      {
+        "label": "Telemetry",
+        "category": "observe",
+        "key": "Telemetry"
+      },
+      {
+        "label": "Looking Glass",
+        "category": "operate",
+        "key": "Looking Glass"
+      },
+      {
+        "label": "Diagnostics",
+        "category": "observe",
+        "key": "Diagnostics"
+      },
+      {
+        "label": "CLI",
+        "category": "operate",
+        "key": "CLI"
+      },
+      {
+        "label": "Config",
+        "category": "operate",
+        "key": "Config"
+      },
+      {
+        "label": "Config Editor",
+        "category": "operate",
+        "key": "Config Editor"
+      },
+      {
+        "label": "Web UI",
+        "category": "operate",
+        "key": "Web UI"
+      },
+      {
+        "label": "Appliance",
+        "category": "platform",
+        "key": "Appliance"
+      },
+      {
+        "label": "Installer",
+        "category": "platform",
+        "key": "Installer"
+      },
+      {
+        "label": "Kernel",
+        "category": "platform",
+        "key": "Kernel"
+      },
+      {
+        "label": "Interop",
+        "category": "meta",
+        "key": "Interop"
+      },
+      {
+        "label": "RFC Compliance",
+        "category": "meta",
+        "key": "RFC Compliance"
+      },
+      {
+        "label": "Milestone",
+        "category": "meta",
+        "key": "Milestone"
+      }
+    ]
+  },
+  {
     "slug": "2026-11-30",
     "coverage_start": "2026-11-30",
     "coverage_end": "2026-12-07",

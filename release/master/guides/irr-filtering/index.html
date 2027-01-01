@@ -137,6 +137,14 @@ bgp {
     }
 }
 </code></pre>
+<p>Set <code>network-instance &lt;name&gt;</code> under <code>system { irr { ... } }</code> (default <code>"default"</code>)
+when the IRR whois server is reached through a named VRF. Ze checks
+<code>system irr source-address</code> against that instance (<code>SupportsNetworkInstance</code>)
+and binds outbound whois TCP connections to that instance's VRF device via
+<code>SO_BINDTODEVICE</code> without falling back to <code>default</code> if the device is absent.
+The stored prefix datasets are shared across every consumer, including BGP
+peers in named network instances (<code>bgp-filter-irr</code>); <code>system peeringdb</code> stays
+in the default instance.</p>
 <p>The two bus endpoint blocks load the filter and Adj-RIB-In. The Adj-RIB-In plugin is not required to make the filter decision, but it provides <code>show rib bgp | adj-rib-in</code> so you can verify which routes passed. By default, Adj-RIB-In sees peer state changes and incoming UPDATEs, including the separate <code>bgp:update-filtered</code> events for filtered routes from route server clients. No per-peer bus settings are required.</p>
 <p><code>filters [ bgp-filter-irr ]</code> gives each session the prefix list of its own AS-SET. Write it once, in a peer, a group or the <code>bgp</code> block, and every session below that point runs it. A prefix that the session's list does not hold is rejected.</p>
 <p>No per-peer <code>bus</code> block is needed for <code>bgp-filter-irr</code>. A filter reference invokes the plugin directly through the BGP import filter chain, and <code>bgp-filter-irr</code> registers <code>bgp:refresh</code> on the bus automatically.</p>
@@ -790,7 +798,7 @@ bgp-filter-irr:AS-TEST directly from its import filter.</code></pre>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC · Updated 27 December 2026 11:45 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

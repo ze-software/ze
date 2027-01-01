@@ -236,7 +236,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 A BGP speaker that advertises such a capability to a particular peer, and receives from that peer the advertisement of such a capability, MUST encode AS numbers as four-octet entities in both the AS_PATH attribute and the AGGREGATOR attribute in the updates it sends to the peer (§4.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793EncodeFourOctetToNewSpeaker, internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793EncodeTwoOctetToOldSpeaker moved. TestRFC6793EncodeFourOctetToNewSpeaker drives ASPath/Aggregator WriteToWithContext with an ASN4 context and asserts 4-byte AS_PATH stride and 8-octet AGGREGATOR; the negative shows the 2-octet form without the capability.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. TestRFC6793EncodeFourOctetToNewSpeaker drives ASPath/Aggregator WriteToWithContext with an ASN4 context and asserts 4-byte AS_PATH stride and 8-octet AGGREGATOR; the negative shows the 2-octet form without the capability.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -247,7 +247,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 A BGP speaker that advertises such a capability to a particular peer, and receives from that peer the advertisement of such a capability, MUST encode AS numbers as four-octet entities in both the AS_PATH attribute and the AGGREGATOR attribute in the updates it sends to the peer and MUST assume that these attributes in the updates received from the peer encode AS numbers as four-octet entities. (§4.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793DecodeFourOctetWhenNegotiated, internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793DecodeTwoOctetWhenNotNegotiated moved. TestRFC6793DecodeFourOctetWhenNegotiated calls ParseASPath and ParseAggregator with fourByte=true and recovers AS 4200000001 from four ASN octets and an 8-octet AGGREGATOR. TestRFC6793DecodeTwoOctetWhenNotNegotiated calls ParseASPath with fourByte=false over the same four ASN octets but a segment count of two, asserting AS 0xFA56 and AS 0xEA01; it refuses the 8-octet AGGREGATOR with ErrInvalidLength and accepts the valid 6-octet AS_TRANS form. These are codec-width assertions; they do not themselves exercise capability negotiation through a session.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. TestRFC6793DecodeFourOctetWhenNegotiated calls ParseASPath and ParseAggregator with fourByte=true and recovers AS 4200000001 from four ASN octets and an 8-octet AGGREGATOR. TestRFC6793DecodeTwoOctetWhenNotNegotiated calls ParseASPath with fourByte=false over the same four ASN octets but a segment count of two, asserting AS 0xFA56 and AS 0xEA01; it refuses the 8-octet AGGREGATOR with ErrInvalidLength and accepts the valid 6-octet AS_TRANS form. These are codec-width assertions; they do not themselves exercise capability negotiation through a session.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -263,8 +263,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`rfc6793-narrow-to-old-speaker.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rfc6793-narrow-to-old-speaker.ci#L25) | functional/verify | revert, verified |
-| positive | [`TestOriginatedUpdateOmitsAS4PathTowardNewSpeaker`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc6793_originate_as4_test.go#L290) | unit/verify | revert, verified |
-| positive | [`TestOriginatedAggregatorOmitsAS4AggregatorTowardNewSpeaker`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc6793_originate_as4agg_new_test.go#L12) | unit/verify | revert, verified |
+| positive | [`TestOriginatedUpdateOmitsAS4PathTowardNewSpeaker`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc6793_originate_as4_test.go#L290) | unit/verify | mutant, verified |
+| positive | [`TestOriginatedAggregatorOmitsAS4AggregatorTowardNewSpeaker`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc6793_originate_as4agg_new_test.go#L12) | unit/verify | mutant, verified |
 | positive | [`rfc6793-no-as4aggregator-from-new-speaker.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rfc6793-no-as4aggregator-from-new-speaker.ci#L12) | functional/verify | revert, verified |
 | positive | [`rfc6793-no-as4path-from-new-speaker.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rfc6793-no-as4path-from-new-speaker.ci#L29) | functional/verify | revert, verified |
 
@@ -272,12 +272,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 A NEW BGP speaker that receives the AS4_PATH attribute or the AS4_AGGREGATOR attribute in an UPDATE message from another NEW BGP speaker MUST discard the path attribute and continue processing the UPDATE message. (Section 4.1, Section 6)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793NewSpeakerAS4AttributesAreDiscarded, internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793ReceivedAS4PathAcceptedAlongsideASPath moved. Independent re-judgment 2026-12-20 against RFC 6793 Section 4.1 ("A NEW BGP speaker that receives the AS4_PATH attribute or the AS4_AGGREGATOR attribute in an UPDATE message from another NEW BGP speaker MUST discard the path attribute and continue processing the UPDATE message."). Since 9838ab616d test/plugin/rfc6793-no-as4path-from-new-speaker.ci only gained option=linger:value=true. The sent UPDATE carrying an AS4_PATH with the differing tail 4200000000 and the exact expected receiver UPDATE (original AS_PATH ending 4200000123, no AS4_PATH) are unchanged, as are both Go units.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-judgment 2026-12-20 against RFC 6793 Section 4.1 ("A NEW BGP speaker that receives the AS4_PATH attribute or the AS4_AGGREGATOR attribute in an UPDATE message from another NEW BGP speaker MUST discard the path attribute and continue processing the UPDATE message."). Since 9838ab616d test/plugin/rfc6793-no-as4path-from-new-speaker.ci only gained option=linger:value=true. The sent UPDATE carrying an AS4_PATH with the differing tail 4200000000 and the exact expected receiver UPDATE (original AS_PATH ending 4200000123, no AS4_PATH) are unchanged, as are both Go units.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC6793ReceivedAS4PathAcceptedAlongsideASPath`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L207) | unit/verify | revert, verified |
-| positive | [`TestRFC6793NewSpeakerAS4AttributesAreDiscarded`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L533) | unit/verify | revert, verified |
+| negative | [`TestRFC6793ReceivedAS4PathAcceptedAlongsideASPath`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L207) | unit/verify | mutant, verified |
+| positive | [`TestRFC6793NewSpeakerAS4AttributesAreDiscarded`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L533) | unit/verify | mutant, verified |
 | positive | [`rfc6793-no-as4path-from-new-speaker.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/rfc6793-no-as4path-from-new-speaker.ci#L34) | functional/verify | revert, verified |
 
 ### [`RFC6793-4.2.1-1`](#rfc6793-4.2.1-1)
@@ -295,7 +295,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 When communicating with an OLD BGP speaker, a NEW BGP speaker MUST send the AS path information in the AS_PATH attribute encoded with two-octet AS numbers. (Section 4.2.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793EncodeTwoOctetToOldSpeaker, internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793TwoOctetASPathKeepsMappableASNs moved. Re-judged 2026-11-03 by an independent auditor who authored none of 6b105ebc58 or c782411791. RFC 6793 Section 4.2.2 read: "When communicating with an OLD BGP speaker, a NEW BGP speaker MUST send the AS path information in the AS_PATH attribute encoded with two-octet AS numbers." TestRFC6996OldSpeakerReceivesStrippedASPathAndAS4Path changed one line: the literal one-step chain list became buildOrderedEgressSteps(), which production also installs (reactor.go) and which returns that single export-chain step; input, export member and the exact AS_PATH octets 0204 fde8 fbf0 5ba0 fbf1 are untouched. Scoped run green. Its mutant record is unit-changed and owes a re-record. Verdict unchanged. Earlier judgement, still standing for the unmoved units: Independent re-judge after 4ceb0f7416. Section 4.2.2 read in rfc/full/rfc6793.txt: "When communicating with an OLD BGP speaker, a NEW BGP speaker MUST send the AS path information in the AS_PATH attribute encoded with two-octet AS numbers." and "non-mappable four-octet AS numbers are represented by the well-known two-octet AS number, AS_TRANS." New positive TestRFC6996OldSpeakerReceivesStrippedASPathAndAS4Path asserts the exact AS_PATH octets 0204 fde8 fbf0 5ba0 fbf1 toward a two-octet EBGP peer on the real forward path: two-octet widths (a four-octet encoding changes every byte) and AS_TRANS 23456 for 65536. Break attribute/aspath.go:184 writeSegmentWithSplit as16=23456 -> uint16(asns[i]) (65536 truncates to 0) is the producing statement and was observed red. Claim states only what the bytes show. Existing units unchanged: TestRFC6793EncodeTwoOctetToOldSpeaker asserts a 2-octet AS_PATH with AS_TRANS toward a non-ASN4 context; the negative TestRFC6793TwoOctetASPathKeepsMappableASNs keeps mappable ASNs unsubstituted, so over-substitution is caught.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-03 by an independent auditor who authored none of 6b105ebc58 or c782411791. RFC 6793 Section 4.2.2 read: "When communicating with an OLD BGP speaker, a NEW BGP speaker MUST send the AS path information in the AS_PATH attribute encoded with two-octet AS numbers." TestRFC6996OldSpeakerReceivesStrippedASPathAndAS4Path changed one line: the literal one-step chain list became buildOrderedEgressSteps(), which production also installs (reactor.go) and which returns that single export-chain step; input, export member and the exact AS_PATH octets 0204 fde8 fbf0 5ba0 fbf1 are untouched. Scoped run green. Its mutant record is unit-changed and owes a re-record. Verdict unchanged. Earlier judgement, still standing for the unmoved units: Independent re-judge after 4ceb0f7416. Section 4.2.2 read in rfc/full/rfc6793.txt: "When communicating with an OLD BGP speaker, a NEW BGP speaker MUST send the AS path information in the AS_PATH attribute encoded with two-octet AS numbers." and "non-mappable four-octet AS numbers are represented by the well-known two-octet AS number, AS_TRANS." New positive TestRFC6996OldSpeakerReceivesStrippedASPathAndAS4Path asserts the exact AS_PATH octets 0204 fde8 fbf0 5ba0 fbf1 toward a two-octet EBGP peer on the real forward path: two-octet widths (a four-octet encoding changes every byte) and AS_TRANS 23456 for 65536. Break attribute/aspath.go:184 writeSegmentWithSplit as16=23456 -> uint16(asns[i]) (65536 truncates to 0) is the producing statement and was observed red. Claim states only what the bytes show. Existing units unchanged: TestRFC6793EncodeTwoOctetToOldSpeaker asserts a 2-octet AS_PATH with AS_TRANS toward a non-ASN4 context; the negative TestRFC6793TwoOctetASPathKeepsMappableASNs keeps mappable ASNs unsubstituted, so over-substitution is caught.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -307,14 +307,14 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 The NEW BGP speaker MUST also send the AS path information in the AS4_PATH attribute (encoded with four-octet AS numbers), except for the case where all of the AS path information is composed of mappable four-octet AS numbers only. (Section 4.2.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793TranscodeEmitsAS4PathForNonMappable, internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793TranscodeOmitsAS4PathWhenAllMappable moved. Re-judged 2026-11-03 by an independent auditor who authored none of 6b105ebc58 or c782411791. RFC 6793 Section 4.2.2 read: "The NEW BGP speaker MUST also send the AS path information in the AS4_PATH attribute (encoded with four-octet AS numbers), except for the case where all of the AS path information is composed of mappable four-octet AS numbers only." TestRFC6996OldSpeakerReceivesStrippedASPathAndAS4Path changed one line: the literal one-step chain list became buildOrderedEgressSteps(), the production builder; the exact AS4_PATH octets 0204 0000fde8 0000fbf0 00010000 0000fbf1 are untouched. Scoped run green. Its mutant record is unit-changed and owes a re-record. Verdict unchanged. Earlier judgement, still standing for the unmoved units: Independent re-judge after 4ceb0f7416. Section 4.2.2 read in rfc/full/rfc6793.txt: "The NEW BGP speaker MUST also send the AS path information in the AS4_PATH attribute (encoded with four-octet AS numbers), except for the case where all of the AS path information is composed of mappable four-octet AS numbers only." New positive TestRFC6996OldSpeakerReceivesStrippedASPathAndAS4Path asserts the exact AS4_PATH value 0204 0000fde8 0000fbf0 00010000 0000fbf1 ([65000 64496 65536 64497]) toward a two-octet EBGP peer on the real forward path: present, four-octet encoded, and carrying the same path information as the AS_PATH with the real AS in place of AS_TRANS. Break attribute/as4.go:434 AS4PathFor returning nil removes the attribute and was observed red. The except clause stays covered by the unchanged negatives TestOriginatedUpdateOmitsAS4PathWhenEveryASIsMappable and TestRFC6793TranscodeOmitsAS4PathWhenAllMappable (no AS4_PATH when every AS is mappable); unchanged positives in message and wireu assert AS4_PATH with the real four-octet AS toward an OLD speaker. Whole sentence covered, both polarities genuine.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-03 by an independent auditor who authored none of 6b105ebc58 or c782411791. RFC 6793 Section 4.2.2 read: "The NEW BGP speaker MUST also send the AS path information in the AS4_PATH attribute (encoded with four-octet AS numbers), except for the case where all of the AS path information is composed of mappable four-octet AS numbers only." TestRFC6996OldSpeakerReceivesStrippedASPathAndAS4Path changed one line: the literal one-step chain list became buildOrderedEgressSteps(), the production builder; the exact AS4_PATH octets 0204 0000fde8 0000fbf0 00010000 0000fbf1 are untouched. Scoped run green. Its mutant record is unit-changed and owes a re-record. Verdict unchanged. Earlier judgement, still standing for the unmoved units: Independent re-judge after 4ceb0f7416. Section 4.2.2 read in rfc/full/rfc6793.txt: "The NEW BGP speaker MUST also send the AS path information in the AS4_PATH attribute (encoded with four-octet AS numbers), except for the case where all of the AS path information is composed of mappable four-octet AS numbers only." New positive TestRFC6996OldSpeakerReceivesStrippedASPathAndAS4Path asserts the exact AS4_PATH value 0204 0000fde8 0000fbf0 00010000 0000fbf1 ([65000 64496 65536 64497]) toward a two-octet EBGP peer on the real forward path: present, four-octet encoded, and carrying the same path information as the AS_PATH with the real AS in place of AS_TRANS. Break attribute/as4.go:434 AS4PathFor returning nil removes the attribute and was observed red. The except clause stays covered by the unchanged negatives TestOriginatedUpdateOmitsAS4PathWhenEveryASIsMappable and TestRFC6793TranscodeOmitsAS4PathWhenAllMappable (no AS4_PATH when every AS is mappable); unchanged positives in message and wireu assert AS4_PATH with the real four-octet AS toward an OLD speaker. Whole sentence covered, both polarities genuine.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOriginatedUpdateOmitsAS4PathWhenEveryASIsMappable`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc6793_originate_as4_test.go#L272) | unit/verify | revert, verified |
+| negative | [`TestOriginatedUpdateOmitsAS4PathWhenEveryASIsMappable`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc6793_originate_as4_test.go#L272) | unit/verify | mutant, verified |
 | negative | [`TestRFC6793TranscodeOmitsAS4PathWhenAllMappable`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc6793_as4_test.go#L87) | unit/verify | not verified |
-| positive | [`TestOriginatedUpdateCarriesAS4PathForANonMappableLocalAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc6793_originate_as4_test.go#L243) | unit/verify | revert, verified |
-| positive | [`TestOriginatedUpdateCarriesAS4PathTowardOldSpeaker`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc6793_originate_as4_test.go#L205) | unit/verify | revert, verified |
+| positive | [`TestOriginatedUpdateCarriesAS4PathForANonMappableLocalAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc6793_originate_as4_test.go#L243) | unit/verify | mutant, verified |
+| positive | [`TestOriginatedUpdateCarriesAS4PathTowardOldSpeaker`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc6793_originate_as4_test.go#L205) | unit/verify | mutant, verified |
 | positive | [`TestRFC6996OldSpeakerReceivesStrippedASPathAndAS4Path`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc6996_old_speaker_export_test.go#L40) | unit/verify | mutant, verified |
 | positive | [`TestRFC6793TranscodeEmitsAS4PathForNonMappable`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc6793_as4_test.go#L52) | unit/verify | not verified |
 
@@ -322,33 +322,33 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 In this case, the NEW BGP speaker MUST NOT send the AS4_PATH attribute. (Section 4.2.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793TranscodeEmitsAS4PathForNonMappable, internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793TranscodeOmitsAS4PathWhenAllMappable moved. Originate builders and TranscodeASPath omit AS4_PATH when all ASNs are mappable; negatives show it present for a non-mappable AS.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Originate builders and TranscodeASPath omit AS4_PATH when all ASNs are mappable; negatives show it present for a non-mappable AS.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOriginatedUpdateCarriesAS4PathTowardOldSpeaker`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc6793_originate_as4_test.go#L208) | unit/verify | revert, verified |
+| negative | [`TestOriginatedUpdateCarriesAS4PathTowardOldSpeaker`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc6793_originate_as4_test.go#L208) | unit/verify | mutant, verified |
 | negative | [`TestRFC6793TranscodeEmitsAS4PathForNonMappable`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc6793_as4_test.go#L55) | unit/verify | not verified |
-| positive | [`TestOriginatedUpdateOmitsAS4PathWhenEveryASIsMappable`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc6793_originate_as4_test.go#L270) | unit/verify | revert, verified |
+| positive | [`TestOriginatedUpdateOmitsAS4PathWhenEveryASIsMappable`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc6793_originate_as4_test.go#L270) | unit/verify | mutant, verified |
 | positive | [`TestRFC6793TranscodeOmitsAS4PathWhenAllMappable`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc6793_as4_test.go#L85) | unit/verify | not verified |
 
 ### [`RFC6793-4.2.2-4`](#rfc6793-4.2.2-4)
 
 Whenever the AS path information contains the AS_CONFED_SEQUENCE or AS_CONFED_SET path segment, the NEW BGP speaker MUST exclude such path segments from the AS4_PATH attribute being constructed. (Section 4.2.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793ConstructedAS4PathExcludesConfed, internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793ConstructedAS4PathExcludesConfed#2 moved. Both confederation types now proven excluded from the constructed AS4_PATH. TestRFC6793ConstructedAS4PathExcludesConfedSet: AS_CONFED_SET {64514,64515}, AS_CONFED_SEQUENCE [64512], AS_SEQUENCE [non-mappable, 65001] through TranscodeASPath 4->2 yields an AS4_PATH of exactly the one AS_SEQUENCE, AS_PATH keeping all three. The AS_CONFED_SEQUENCE half is also held by the HEAD TestRFC6793ConstructedAS4PathExcludesConfed (exact single-segment assertion, no record) and by the AS_CONFED_SEQUENCE inside the new recorded unit. Negative TestRFC6793ConstructedAS4PathKeepsAnOrdinarySet: an ordinary AS_SET in the same place is carried, so the exclusion is scoped to type 3/4. Judge break (overlay, attribute/as4.go AS4Path.Len and WriteTo excluding only AS_CONFED_SEQUENCE) turned the new positive red, the HEAD sequence-only unit and the new negative green. Revert records on TranscodeASPath both polarities.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Both confederation types now proven excluded from the constructed AS4_PATH. TestRFC6793ConstructedAS4PathExcludesConfedSet: AS_CONFED_SET {64514,64515}, AS_CONFED_SEQUENCE [64512], AS_SEQUENCE [non-mappable, 65001] through TranscodeASPath 4->2 yields an AS4_PATH of exactly the one AS_SEQUENCE, AS_PATH keeping all three. The AS_CONFED_SEQUENCE half is also held by the HEAD TestRFC6793ConstructedAS4PathExcludesConfed (exact single-segment assertion, no record) and by the AS_CONFED_SEQUENCE inside the new recorded unit. Negative TestRFC6793ConstructedAS4PathKeepsAnOrdinarySet: an ordinary AS_SET in the same place is carried, so the exclusion is scoped to type 3/4. Judge break (overlay, attribute/as4.go AS4Path.Len and WriteTo excluding only AS_CONFED_SEQUENCE) turned the new positive red, the HEAD sequence-only unit and the new negative green. Revert records on TranscodeASPath both polarities.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC6793ConstructedAS4PathExcludesConfed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc6793_as4_test.go#L306) | unit/verify | not verified |
-| negative | [`TestRFC6793ConstructedAS4PathKeepsAnOrdinarySet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc6793_confed_set_test.go#L57) | unit/verify | revert, verified |
+| negative | [`TestRFC6793ConstructedAS4PathKeepsAnOrdinarySet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc6793_confed_set_test.go#L57) | unit/verify | mutant, verified |
 | positive | [`TestRFC6793ConstructedAS4PathExcludesConfed`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc6793_as4_test.go#L304) | unit/verify | not verified |
-| positive | [`TestRFC6793ConstructedAS4PathExcludesConfedSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc6793_confed_set_test.go#L38) | unit/verify | revert, verified |
+| positive | [`TestRFC6793ConstructedAS4PathExcludesConfedSet`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc6793_confed_set_test.go#L38) | unit/verify | mutant, verified |
 
 ### [`RFC6793-3-1`](#rfc6793-3-1)
 
 To prevent the possible propagation of Confederation-related path segments outside of a Confederation, the path segment types AS_CONFED_SEQUENCE and AS_CONFED_SET [RFC5065] are declared invalid for the AS4_PATH attribute and MUST NOT be included in the AS4_PATH attribute of an UPDATE message. (Section 3, Section 6)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4PathWireExcludesConfed, internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4PathWireExcludesConfed#2 moved. TestRFC6793AS4PathWireExcludesConfed: AS4Path.WriteTo/Len skip both confed types and keep AS_SEQUENCE/AS_SET, with Len matching bytes written.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. TestRFC6793AS4PathWireExcludesConfed: AS4Path.WriteTo/Len skip both confed types and keep AS_SEQUENCE/AS_SET, with Len matching bytes written.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -359,14 +359,14 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 Similarly, if the NEW BGP speaker has to send the AGGREGATOR attribute, and if the aggregating Autonomous System's AS number is a non-mappable four-octet AS number, then the speaker MUST use the AS4_AGGREGATOR attribute and set the AS number field in the existing AGGREGATOR attribute to the reserved AS number, AS_TRANS. (Section 4.2.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793AS4AggregatorForNonMappableAggregator, internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793NoAS4AggregatorForMappableAggregator moved. Three producers (message originate, wireu TranscodeASPath, rib commit pack) each send AS_TRANS in a 6-octet AGGREGATOR plus AS4_AGGREGATOR with the real AS for a non-mappable aggregator; negatives keep a mappable AS with no companion.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Three producers (message originate, wireu TranscodeASPath, rib commit pack) each send AS_TRANS in a 6-octet AGGREGATOR plus AS4_AGGREGATOR with the real AS for a non-mappable aggregator; negatives keep a mappable AS with no companion.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOriginatedMappableAggregatorGetsNoCompanion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc6793_originate_as4_test.go#L445) | unit/verify | revert, verified |
+| negative | [`TestOriginatedMappableAggregatorGetsNoCompanion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc6793_originate_as4_test.go#L445) | unit/verify | mutant, verified |
 | negative | [`TestAMappableAggregatorGetsNoCompanion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/rib/rfc6793_aggregator_test.go#L107) | unit/verify | not verified |
 | negative | [`TestRFC6793NoAS4AggregatorForMappableAggregator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc6793_as4_test.go#L273) | unit/verify | not verified |
-| positive | [`TestOriginatedAggregatorCarriesItsCompanionTowardOldSpeaker`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc6793_originate_as4_test.go#L415) | unit/verify | revert, verified |
+| positive | [`TestOriginatedAggregatorCarriesItsCompanionTowardOldSpeaker`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc6793_originate_as4_test.go#L415) | unit/verify | mutant, verified |
 | positive | [`TestForwardedAggregatorIsDowngradedWithItsCompanion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/rib/rfc6793_aggregator_test.go#L70) | unit/verify | not verified |
 | positive | [`TestRFC6793AS4AggregatorForNonMappableAggregator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc6793_as4_test.go#L236) | unit/verify | not verified |
 
@@ -374,14 +374,14 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 Note that if the AS number is mappable, then the AS4_AGGREGATOR attribute MUST NOT be sent. (Section 4.2.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793AS4AggregatorForNonMappableAggregator, internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793NoAS4AggregatorForMappableAggregator moved. Same three producers send no AS4_AGGREGATOR for a mappable aggregating AS; negatives show it present for a non-mappable one.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Same three producers send no AS4_AGGREGATOR for a mappable aggregating AS; negatives show it present for a non-mappable one.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOriginatedAggregatorCarriesItsCompanionTowardOldSpeaker`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc6793_originate_as4_test.go#L418) | unit/verify | revert, verified |
+| negative | [`TestOriginatedAggregatorCarriesItsCompanionTowardOldSpeaker`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc6793_originate_as4_test.go#L418) | unit/verify | mutant, verified |
 | negative | [`TestForwardedAggregatorIsDowngradedWithItsCompanion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/rib/rfc6793_aggregator_test.go#L73) | unit/verify | not verified |
 | negative | [`TestRFC6793AS4AggregatorForNonMappableAggregator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc6793_as4_test.go#L239) | unit/verify | not verified |
-| positive | [`TestOriginatedMappableAggregatorGetsNoCompanion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc6793_originate_as4_test.go#L443) | unit/verify | revert, verified |
+| positive | [`TestOriginatedMappableAggregatorGetsNoCompanion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc6793_originate_as4_test.go#L443) | unit/verify | mutant, verified |
 | positive | [`TestAMappableAggregatorGetsNoCompanion`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/rib/rfc6793_aggregator_test.go#L105) | unit/verify | not verified |
 | positive | [`TestRFC6793NoAS4AggregatorForMappableAggregator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc6793_as4_test.go#L271) | unit/verify | not verified |
 
@@ -389,156 +389,156 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 When a NEW BGP speaker receives an update from an OLD BGP speaker, it MUST be prepared to receive the AS4_PATH attribute along with the existing AS_PATH attribute. (Section 4.2.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793ASPathAloneNotInventedIntoFourOctet, internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793ReceivedAS4PathAcceptedAlongsideASPath moved. TestRFC6793ReceivedAS4PathAcceptedAlongsideASPath: ReconcileASPathFamily accepts AS_PATH+AS4_PATH from an OLD speaker and uses the AS4_PATH ASNs; the negative shows no 4-octet AS invented without AS4_PATH.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. TestRFC6793ReceivedAS4PathAcceptedAlongsideASPath: ReconcileASPathFamily accepts AS_PATH+AS4_PATH from an OLD speaker and uses the AS4_PATH ASNs; the negative shows no 4-octet AS invented without AS4_PATH.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC6793ASPathAloneNotInventedIntoFourOctet`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L224) | unit/verify | revert, verified |
-| positive | [`TestRFC6793ReceivedAS4PathAcceptedAlongsideASPath`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L204) | unit/verify | revert, verified |
+| negative | [`TestRFC6793ASPathAloneNotInventedIntoFourOctet`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L224) | unit/verify | mutant, verified |
+| positive | [`TestRFC6793ReceivedAS4PathAcceptedAlongsideASPath`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L204) | unit/verify | mutant, verified |
 
 ### [`RFC6793-4.2.3-2`](#rfc6793-4.2.3-2)
 
 A NEW BGP speaker MUST also be prepared to receive the AS4_AGGREGATOR attribute along with the AGGREGATOR attribute from an OLD BGP speaker. (Section 4.2.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793ReceivedAS4AggregatorAccepted moved. TestRFC6793ReceivedAS4AggregatorAccepted: the AGGREGATOR+AS4_AGGREGATOR pair from an OLD speaker is accepted and the 4-octet aggregating AS survives ingest (single-polarity marker).
+Audit verdict: enforced (the tests do what the requirement demands), fresh. TestRFC6793ReceivedAS4AggregatorAccepted: the AGGREGATOR+AS4_AGGREGATOR pair from an OLD speaker is accepted and the 4-octet aggregating AS survives ingest (single-polarity marker).
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC6793ReceivedAS4AggregatorAccepted`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L239) | unit/verify | revert, verified |
+| positive | [`TestRFC6793ReceivedAS4AggregatorAccepted`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L239) | unit/verify | mutant, verified |
 
 ### [`RFC6793-4.2.3-3`](#rfc6793-4.2.3-3)
 
 - the AS4_AGGREGATOR attribute and the AS4_PATH attribute SHALL be ignored, (Section 4.2.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793AggregatorOfTheWrongWidthIsNotRead, internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793AggregatorWithASTransPromotesAS4Aggregator, internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793AggregatorWithRealASIgnoresAS4Attributes moved. TestRFC6793AggregatorWithRealASIgnoresAS4Attributes: with AGGREGATOR.AS 64500 the AS4_PATH does not reach the path and the AS4_AGGREGATOR is discarded; negatives with AS_TRANS use both.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. TestRFC6793AggregatorWithRealASIgnoresAS4Attributes: with AGGREGATOR.AS 64500 the AS4_PATH does not reach the path and the AS4_AGGREGATOR is discarded; negatives with AS_TRANS use both.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC6793AggregatorOfTheWrongWidthIsNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L485) | unit/verify | revert, verified |
-| negative | [`TestRFC6793AggregatorWithASTransPromotesAS4Aggregator`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L385) | unit/verify | revert, verified |
-| positive | [`TestRFC6793AggregatorWithRealASIgnoresAS4Attributes`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L339) | unit/verify | revert, verified |
+| negative | [`TestRFC6793AggregatorOfTheWrongWidthIsNotRead`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L485) | unit/verify | mutant, verified |
+| negative | [`TestRFC6793AggregatorWithASTransPromotesAS4Aggregator`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L385) | unit/verify | mutant, verified |
+| positive | [`TestRFC6793AggregatorWithRealASIgnoresAS4Attributes`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L339) | unit/verify | mutant, verified |
 
 ### [`RFC6793-4.2.3-4`](#rfc6793-4.2.3-4)
 
 When both of the attributes are received, if the AS number in the AGGREGATOR attribute is not AS_TRANS, then: - the AS4_AGGREGATOR attribute and the AS4_PATH attribute SHALL be ignored, - the AGGREGATOR attribute SHALL be taken as the information about the aggregating node (§4.2.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793AggregatorWithASTransPromotesAS4Aggregator, internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793AggregatorWithRealASIgnoresAS4Attributes moved. Same unit: the AGGREGATOR (64500, 10.0.0.1) is the aggregating node; the AS_TRANS counterpart does not take it.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Same unit: the AGGREGATOR (64500, 10.0.0.1) is the aggregating node; the AS_TRANS counterpart does not take it.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC6793AggregatorWithASTransPromotesAS4Aggregator`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L389) | unit/verify | revert, verified |
-| positive | [`TestRFC6793AggregatorWithRealASIgnoresAS4Attributes`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L343) | unit/verify | revert, verified |
+| negative | [`TestRFC6793AggregatorWithASTransPromotesAS4Aggregator`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L389) | unit/verify | mutant, verified |
+| positive | [`TestRFC6793AggregatorWithRealASIgnoresAS4Attributes`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L343) | unit/verify | mutant, verified |
 
 ### [`RFC6793-4.2.3-5`](#rfc6793-4.2.3-5)
 
 When both of the attributes are received, if the AS number in the AGGREGATOR attribute is not AS_TRANS, then: - the AS4_AGGREGATOR attribute and the AS4_PATH attribute SHALL be ignored, - the AGGREGATOR attribute SHALL be taken as the information about the aggregating node, and - the AS_PATH attribute SHALL be taken as the AS path information. (§4.2.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793AggregatorWithASTransPromotesAS4Aggregator, internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793AggregatorWithRealASIgnoresAS4Attributes moved. Same unit: the route path is the AS_PATH widened with AS_TRANS intact; the AS_TRANS counterpart reconstructs instead.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Same unit: the route path is the AS_PATH widened with AS_TRANS intact; the AS_TRANS counterpart reconstructs instead.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC6793AggregatorWithASTransPromotesAS4Aggregator`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L392) | unit/verify | revert, verified |
-| positive | [`TestRFC6793AggregatorWithRealASIgnoresAS4Attributes`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L347) | unit/verify | revert, verified |
+| negative | [`TestRFC6793AggregatorWithASTransPromotesAS4Aggregator`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L392) | unit/verify | mutant, verified |
+| positive | [`TestRFC6793AggregatorWithRealASIgnoresAS4Attributes`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L347) | unit/verify | mutant, verified |
 
 ### [`RFC6793-4.2.3-6`](#rfc6793-4.2.3-6)
 
 - the AGGREGATOR attribute SHALL be ignored, (Section 4.2.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793AggregatorWithASTransPromotesAS4Aggregator, internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793AggregatorWithRealASIgnoresAS4Attributes moved. TestRFC6793AggregatorWithASTransPromotesAS4Aggregator: with AGGREGATOR.AS AS_TRANS the stored aggregator is the AS4_AGGREGATOR value, not AS_TRANS; negative keeps a real-AS AGGREGATOR.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. TestRFC6793AggregatorWithASTransPromotesAS4Aggregator: with AGGREGATOR.AS AS_TRANS the stored aggregator is the AS4_AGGREGATOR value, not AS_TRANS; negative keeps a real-AS AGGREGATOR.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC6793AggregatorWithRealASIgnoresAS4Attributes`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L351) | unit/verify | revert, verified |
-| positive | [`TestRFC6793AggregatorWithASTransPromotesAS4Aggregator`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L378) | unit/verify | revert, verified |
+| negative | [`TestRFC6793AggregatorWithRealASIgnoresAS4Attributes`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L351) | unit/verify | mutant, verified |
+| positive | [`TestRFC6793AggregatorWithASTransPromotesAS4Aggregator`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L378) | unit/verify | mutant, verified |
 
 ### [`RFC6793-4.2.3-7`](#rfc6793-4.2.3-7)
 
 - the AS4_AGGREGATOR attribute SHALL be taken as the information about the aggregating node, and (Section 4.2.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793AggregatorWithASTransPromotesAS4Aggregator, internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793AggregatorWithRealASIgnoresAS4Attributes, internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793LoneAS4AggregatorIsDropped moved. Same unit: the aggregating node is 4200000001/10.0.0.1 from AS4_AGGREGATOR; negatives: not promoted when AGGREGATOR is real, nor when AS4_AGGREGATOR arrives alone.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Same unit: the aggregating node is 4200000001/10.0.0.1 from AS4_AGGREGATOR; negatives: not promoted when AGGREGATOR is real, nor when AS4_AGGREGATOR arrives alone.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC6793AggregatorWithRealASIgnoresAS4Attributes`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L354) | unit/verify | revert, verified |
-| negative | [`TestRFC6793LoneAS4AggregatorIsDropped`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L513) | unit/verify | revert, verified |
-| positive | [`TestRFC6793AggregatorWithASTransPromotesAS4Aggregator`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L381) | unit/verify | revert, verified |
+| negative | [`TestRFC6793AggregatorWithRealASIgnoresAS4Attributes`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L354) | unit/verify | mutant, verified |
+| negative | [`TestRFC6793LoneAS4AggregatorIsDropped`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L513) | unit/verify | mutant, verified |
+| positive | [`TestRFC6793AggregatorWithASTransPromotesAS4Aggregator`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L381) | unit/verify | mutant, verified |
 
 ### [`RFC6793-4.2.3-8`](#rfc6793-4.2.3-8)
 
 If the number of AS numbers in the AS_PATH attribute is less than the number of AS numbers in the AS4_PATH attribute, then the AS4_PATH attribute SHALL be ignored, and the AS_PATH attribute SHALL be taken as the AS path information. (Section 4.2.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793LongerAS4PathIsIgnored, internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793LongerASPathPrependsLeadingHops moved. TestRFC6793LongerAS4PathIsIgnored: AS_PATH 2 ASNs vs AS4_PATH 3 yields the widened AS_PATH only; negative shows AS4_PATH used when AS_PATH is longer.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. TestRFC6793LongerAS4PathIsIgnored: AS_PATH 2 ASNs vs AS4_PATH 3 yields the widened AS_PATH only; negative shows AS4_PATH used when AS_PATH is longer.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC6793LongerASPathPrependsLeadingHops`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L262) | unit/verify | revert, verified |
-| positive | [`TestRFC6793LongerAS4PathIsIgnored`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L279) | unit/verify | revert, verified |
+| negative | [`TestRFC6793LongerASPathPrependsLeadingHops`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L262) | unit/verify | mutant, verified |
+| positive | [`TestRFC6793LongerAS4PathIsIgnored`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L279) | unit/verify | mutant, verified |
 
 ### [`RFC6793-4.2.3-9`](#rfc6793-4.2.3-9)
 
 If the number of AS numbers in the AS_PATH attribute is larger than or equal to the number of AS numbers in the AS4_PATH attribute, then the AS path information SHALL be constructed by taking as many AS numbers and path segments as necessary from the leading part of the AS_PATH attribute, and then prepending them to the AS4_PATH attribute so that the AS path information has a number of AS numbers identical to that of the AS_PATH attribute. (Section 4.2.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793EqualCountsPrependNothing, internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793LeadingASSetIsTakenWhole, internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793LongerAS4PathIsIgnored, internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793LongerASPathPrependsLeadingHops moved. TestRFC6793LongerASPathPrependsLeadingHops, EqualCountsPrependNothing, LeadingASSetIsTakenWhole assert exact reconstructed bytes; negative: no prepend when AS4_PATH is longer.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. TestRFC6793LongerASPathPrependsLeadingHops, EqualCountsPrependNothing, LeadingASSetIsTakenWhole assert exact reconstructed bytes; negative: no prepend when AS4_PATH is longer.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC6793LongerAS4PathIsIgnored`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L284) | unit/verify | revert, verified |
-| positive | [`TestRFC6793EqualCountsPrependNothing`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L420) | unit/verify | revert, verified |
-| positive | [`TestRFC6793LeadingASSetIsTakenWhole`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L440) | unit/verify | revert, verified |
-| positive | [`TestRFC6793LongerASPathPrependsLeadingHops`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L257) | unit/verify | revert, verified |
+| negative | [`TestRFC6793LongerAS4PathIsIgnored`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L284) | unit/verify | mutant, verified |
+| positive | [`TestRFC6793EqualCountsPrependNothing`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L420) | unit/verify | mutant, verified |
+| positive | [`TestRFC6793LeadingASSetIsTakenWhole`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L440) | unit/verify | mutant, verified |
+| positive | [`TestRFC6793LongerASPathPrependsLeadingHops`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L257) | unit/verify | mutant, verified |
 
 ### [`RFC6793-4.2.3-10`](#rfc6793-4.2.3-10)
 
 Note that a valid AS_CONFED_SEQUENCE or AS_CONFED_SET path segment SHALL be prepended if it is either the leading path segment or is adjacent to a path segment that is prepended. (Section 4.2.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793LeadingConfedSegmentIsPrepended, internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793UnadjacentConfedSegmentIsNotPrepended moved. Judge 2026-09-30. TestRFC6793ConfedSegmentAdjacentToPrependedIsPrepended drives ReconcileASPathFamily: + AS_SEQ 64500, AS_CONFED_SEQ 65001, AS_SEQ TRANS TRANS beside a two-hop AS4_PATH keeps the confed segment after the prepended 64500; - the same confed segment behind a non-prepended AS_SEQ is dropped. Leading-segment clause is TestRFC6793LeadingConfedSegmentIsPrepended. Judge breaks in appendLeadingSegments: continuing past a non-prepended segment turned the negative red; stopping before a confed segment once the budget is spent turned the positive red.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Judge 2026-09-30. TestRFC6793ConfedSegmentAdjacentToPrependedIsPrepended drives ReconcileASPathFamily: + AS_SEQ 64500, AS_CONFED_SEQ 65001, AS_SEQ TRANS TRANS beside a two-hop AS4_PATH keeps the confed segment after the prepended 64500; - the same confed segment behind a non-prepended AS_SEQ is dropped. Leading-segment clause is TestRFC6793LeadingConfedSegmentIsPrepended. Judge breaks in appendLeadingSegments: continuing past a non-prepended segment turned the negative red; stopping before a confed segment once the budget is spent turned the positive red.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC6793ConfedSegmentAdjacentToPrependedIsPrepended`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_confed_adjacent_test.go#L26) | unit/verify | revert, verified |
-| negative | [`TestRFC6793UnadjacentConfedSegmentIsNotPrepended`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L321) | unit/verify | revert, verified |
-| positive | [`TestRFC6793ConfedSegmentAdjacentToPrependedIsPrepended`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_confed_adjacent_test.go#L25) | unit/verify | revert, verified |
-| positive | [`TestRFC6793LeadingConfedSegmentIsPrepended`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L301) | unit/verify | revert, verified |
+| negative | [`TestRFC6793ConfedSegmentAdjacentToPrependedIsPrepended`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_confed_adjacent_test.go#L26) | unit/verify | mutant, verified |
+| negative | [`TestRFC6793UnadjacentConfedSegmentIsNotPrepended`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L321) | unit/verify | mutant, verified |
+| positive | [`TestRFC6793ConfedSegmentAdjacentToPrependedIsPrepended`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_confed_adjacent_test.go#L25) | unit/verify | mutant, verified |
+| positive | [`TestRFC6793LeadingConfedSegmentIsPrepended`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L301) | unit/verify | mutant, verified |
 
 ### [`RFC6793-6-1`](#rfc6793-6-1)
 
 The AS4_PATH attribute in an UPDATE message SHALL be considered malformed under the following conditions: - the attribute length is not a multiple of two or is too small (i.e., less than 6) for the attribute to carry at least one AS number, or - the path segment length in the attribute is either zero or is inconsistent with the attribute length, or - the path segment type in the attribute is not one of the types defined: AS_SEQUENCE, AS_SET, AS_CONFED_SEQUENCE, and AS_CONFED_SET. (§6)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4PathMalformedRejected, internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4PathWellFormedAccepted, internal/core/bgp/attribute/rfc6793_reconcile_test.go::TestRFC6793MalformedAS4PathIsDiscarded moved. TestRFC6793AS4PathMalformedRejected drives every Section 6 condition (odd length, <6 octets, zero and overrunning segment length, undefined type) through ParseAS4Path; positive accepts a well-formed path. The tag at rfc6793_reconcile_test.go TestRFC6793MalformedAS4PathIsDiscarded describes the RFC6793-6-4 discard obligation rather than this row.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against HEAD after commit 19522b471a aligned polarities and added zero-length input. TestRFC6793AS4PathMalformedRejected (positive) drives every Section 6 malformed condition (0-byte, odd-length, <6-byte, zero segment count, segment overrun, undefined segment type 5) through ParseAS4Path with exact error checks; TestRFC6793MalformedAS4PathIsDiscarded (positive) confirms ReconcileASPathFamily classifies an overrunning AS4_PATH as malformed via ParseAS4Path and discards it; TestRFC6793AS4PathWellFormedAccepted (negative) accepts a well-formed multi-segment AS4_PATH (AS_SEQUENCE + AS_SET) into exact 4-byte ASNs. All three tags have verified mutant discrimination records. Minor notes: odd-length case is 5 octets (also <6, though ErrInvalidLength isolates len%2!=0 from ErrShortData) and negative length is 16 rather than the 6-octet minimum.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC6793AS4PathWellFormedAccepted`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_as4_test.go#L166) | unit/verify | revert, verified |
-| positive | [`TestRFC6793AS4PathMalformedRejected`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_as4_test.go#L190) | unit/verify | revert, verified |
-| positive | [`TestRFC6793MalformedAS4PathIsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L461) | unit/verify | revert, verified |
+| negative | [`TestRFC6793AS4PathWellFormedAccepted`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_as4_test.go#L166) | unit/verify | mutant, verified |
+| positive | [`TestRFC6793AS4PathMalformedRejected`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_as4_test.go#L190) | unit/verify | mutant, verified |
+| positive | [`TestRFC6793MalformedAS4PathIsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_reconcile_test.go#L461) | unit/verify | mutant, verified |
 
 ### [`RFC6793-6-2`](#rfc6793-6-2)
 
 The AS4_AGGREGATOR attribute in an UPDATE message SHALL be considered malformed if the attribute length is not 8. (Section 6)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4AggregatorLengthEight, internal/core/bgp/attribute/rfc6793_as4_test.go::TestRFC6793AS4AggregatorLengthEight#2 moved. TestRFC6793AS4AggregatorLengthEight: ParseAS4Aggregator accepts 8 octets and refuses 0,6,7,9,12 with ErrInvalidLength.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against HEAD after commit 19522b471a aligned tag polarities (body unchanged). TestRFC6793AS4AggregatorLengthEight drives ParseAS4Aggregator directly: positive rejects non-8 lengths (0, 6, 7, 9, 12) with ErrInvalidLength (including both adjacent boundaries 7 and 9 and the 6-octet RFC 4271 AGGREGATOR width), and negative accepts exactly 8 octets and verifies the decoded 4-byte ASN and IPv4 address. Both polarities are distinct assertion blocks with verified mutant discrimination records.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC6793AS4AggregatorLengthEight`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_as4_test.go#L220) | unit/verify | revert, verified |
-| positive | [`TestRFC6793AS4AggregatorLengthEight`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_as4_test.go#L222) | unit/verify | revert, verified |
+| negative | [`TestRFC6793AS4AggregatorLengthEight`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_as4_test.go#L220) | unit/verify | mutant, verified |
+| positive | [`TestRFC6793AS4AggregatorLengthEight`](https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc6793_as4_test.go#L222) | unit/verify | mutant, verified |
 
 ### [`RFC6793-6-3`](#rfc6793-6-3)
 
 A NEW BGP speaker that receives these path segment types in the AS4_PATH attribute of an UPDATE message from an OLD BGP speaker MUST discard these path segments, adjust the relevant attribute fields accordingly, and continue processing the UPDATE message. (Section 6)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793ReceivedConfedInAS4PathDiscarded, internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793ReceivedConfedInAS4PathDiscarded#2 moved. Re-judged 2026-10-02 (BGP c34 judge). internal/component/bgp/wireu/rfc6793_received_confed_test.go reads the output of CollapseAS4Family, the single ingest rewrite every downstream consumer sees, so the receive-side discard is measured apart from the AS4_PATH encoder's own confed filter (RFC6793-3-1). Positive: an OLD speaker's AS4_PATH holding an AS_CONFED_SEQUENCE and an AS_CONFED_SET ahead of an AS_SEQUENCE collapses to the exact payload (AS_PATH 40 02 10: [65001] then [4200000001,4200000002], attribute section 0x1E, NLRI kept, no error): both segment types discarded, lengths adjusted, processing continues (judge checked the RFC 6793 Section 4.2.3 arithmetic and both length octets). Negative: an AS_SET in the AS4_PATH and a leading AS_CONFED_SEQUENCE in the AS_PATH both survive (payload literal, 0x1C / 0x2A), so the discard is not blanket. Records: attribute/as4.go::appendAS4Segments revert, both polarities observed red; author overlay probes (kept confed segments -> only the positive red, discard widened to AS_SET -> only the negative red) re-read by the judge in scratch c34p. The HEAD egress units in rfc6793_as4_test.go stay as unrecorded supplementary tags. The Section 6 SHOULD-log clause is not this row.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against HEAD after commit 19522b471a removed the noisy egress tags from rfc6793_as4_test.go, leaving the receive-side ingest collapse pair in rfc6793_received_confed_test.go. TestRFC6793ReceivedAS4PathConfedSegmentsDiscarded (positive) drives an OLD-speaker UPDATE with both AS_CONFED_SEQUENCE and AS_CONFED_SET ahead of AS_SEQUENCE in AS4_PATH through CollapseAS4Family and asserts the exact collapsed payload bytes (both confed segments discarded, remaining AS_SEQUENCE reconciled, AS_PATH length 0x10 and section length 0x1E adjusted, NLRI kept, no error). TestRFC6793ReceivedAS4PathDiscardTakesOnlyConfedSegments (negative) confirms AS_SET in AS4_PATH and leading AS_CONFED_SEQUENCE in AS_PATH both survive (exact payload 0x1C / 0x2A). Both tags have verified mutant discrimination records on attribute/as4.go::appendAS4Segments.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC6793ReceivedAS4PathDiscardTakesOnlyConfedSegments`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc6793_received_confed_test.go#L90) | unit/verify | revert, verified |
-| positive | [`TestRFC6793ReceivedAS4PathConfedSegmentsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc6793_received_confed_test.go#L44) | unit/verify | revert, verified |
+| negative | [`TestRFC6793ReceivedAS4PathDiscardTakesOnlyConfedSegments`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc6793_received_confed_test.go#L90) | unit/verify | mutant, verified |
+| positive | [`TestRFC6793ReceivedAS4PathConfedSegmentsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc6793_received_confed_test.go#L44) | unit/verify | mutant, verified |
 
 ### [`RFC6793-6-4`](#rfc6793-6-4)
 
 A NEW BGP speaker that receives a malformed AS4_PATH attribute in an UPDATE message from an OLD BGP speaker MUST discard the attribute and continue processing the UPDATE message. (Section 6)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793MalformedAS4PathDiscarded, internal/component/bgp/wireu/rfc6793_as4_test.go::TestRFC6793WellFormedAS4PathNotDiscarded, internal/component/bgp/wireu/rfc6793_aspath_collapse_test.go::TestCollapseAS4DiscardsMalformedAS4Path, internal/component/bgp/wireu/rfc6793_aspath_collapse_test.go::TestCollapseAS4MergesAS4PathIntoASPath moved. TestRFC6793MalformedAS4PathDiscarded: an odd-length AS4_PATH from an OLD speaker contributes nothing and the rewrite proceeds; negative keeps a well-formed one.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged against HEAD after commit 19522b471a moved tags from egress prepend (rfc6793_as4_test.go) to ingest collapse (rfc6793_aspath_collapse_test.go). TestCollapseAS4DiscardsMalformedAS4Path (positive) sends an OLD-speaker UPDATE with a malformed 6-octet AS4_PATH (segment claims 2 ASNs, carries 1) through CollapseAS4Family and verifies no error, valid collapsed framing, 1 AttrAS4Path discard with error reason, AS_PATH falling back to widened 4-byte [65100, AS_TRANS], and AttrAS4Path absent from output. TestCollapseAS4MergesAS4PathIntoASPath (negative) sends a well-formed AS4_PATH from an OLD speaker and verifies empty discards, reconciled 4-byte AS_PATH carrying 4200000123, AttrAS4Path collapsed, and NEXT_HOP plus NLRI intact. Note: positive does not separately assert collapseTrailer == collapseNLRI (covered by shared WriteTo trailer copy and negative test), and standards/rfc/discrimination/rfc6793/RFC6793-6-4.json is currently empty [] after the tag move.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -549,12 +549,12 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 
 A NEW BGP speaker that receives a malformed AS4_AGGREGATOR attribute in an UPDATE message from an OLD BGP speaker MUST discard the attribute and continue processing the UPDATE message. (Section 6)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/wireu/rfc6793_aspath_collapse_test.go::TestCollapseAS4DiscardsMalformedAS4Aggregator, internal/component/bgp/wireu/rfc6793_aspath_collapse_test.go::TestCollapseAS4SelectsAggregatorPerSection423 moved. TestCollapseAS4DiscardsMalformedAS4Aggregator: a 7-octet AS4_AGGREGATOR is removed from the collapsed payload, not promoted, NLRI kept, drop reported; negative reads an 8-octet one.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. TestCollapseAS4DiscardsMalformedAS4Aggregator: a 7-octet AS4_AGGREGATOR is removed from the collapsed payload, not promoted, NLRI kept, drop reported; negative reads an 8-octet one.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestCollapseAS4SelectsAggregatorPerSection423`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc6793_aspath_collapse_test.go#L354) | unit/verify | revert, verified |
-| positive | [`TestCollapseAS4DiscardsMalformedAS4Aggregator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc6793_aspath_collapse_test.go#L486) | unit/verify | revert, verified |
+| negative | [`TestCollapseAS4SelectsAggregatorPerSection423`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc6793_aspath_collapse_test.go#L354) | unit/verify | mutant, verified |
+| positive | [`TestCollapseAS4DiscardsMalformedAS4Aggregator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/wireu/rfc6793_aspath_collapse_test.go#L486) | unit/verify | mutant, verified |
 
 ### [`RFC6793-6-7`](#rfc6793-6-7)
 

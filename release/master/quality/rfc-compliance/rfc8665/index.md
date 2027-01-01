@@ -371,8 +371,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC8665RangeOrderStableThroughConfigRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_range_order_test.go#L34) | unit/verify | revert, verified |
-| positive | [`TestRFC8665RangeOrderStableAcrossRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L242) | unit/verify | revert, verified |
+| positive | [`TestRFC8665RangeOrderStableThroughConfigRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_range_order_test.go#L34) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665RangeOrderStableAcrossRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L242) | unit/verify | mutant, verified |
 
 ### [`RFC8665-3.2-6`](#rfc8665-3.2-6)
 
@@ -382,9 +382,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Rece
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665SRGBIndexOutOfRangeAndOrderSensitivity`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L142) | unit/verify | revert, verified |
-| positive | [`TestRFC8665ReceivedRangesMappedInAdvertisedOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_srgb_advertised_order_test.go#L16) | unit/verify | revert, verified |
-| positive | [`TestRFC8665SRGBIndexUsesAdvertisedOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L124) | unit/verify | revert, verified |
+| negative | [`TestRFC8665SRGBIndexOutOfRangeAndOrderSensitivity`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L142) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665ReceivedRangesMappedInAdvertisedOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_srgb_advertised_order_test.go#L16) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665SRGBIndexUsesAdvertisedOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L124) | unit/verify | mutant, verified |
 
 ### [`RFC8665-3.2-7`](#rfc8665-3.2-7)
 
@@ -413,8 +413,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. the 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665NonReservedOctetIsRead`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_reserved_test.go#L75) | unit/verify | revert, verified |
-| positive | [`TestRFC8665ReservedFieldIgnoredOnReception`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_reserved_test.go#L51) | unit/verify | revert, verified |
+| negative | [`TestRFC8665NonReservedOctetIsRead`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_reserved_test.go#L75) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665ReservedFieldIgnoredOnReception`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_reserved_test.go#L51) | unit/verify | mutant, verified |
 
 ### [`RFC8665-3.3-1`](#rfc8665-3.3-1)
 
@@ -544,10 +544,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665NoExplicitNullWithoutEFlag`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_explicit_null_label_test.go#L31) | unit/verify | revert, verified |
-| negative | [`TestRFC8665NoPHPKeepsPrefixSIDLabel`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L311) | unit/verify | revert, verified |
-| positive | [`TestRFC8665ExplicitNullPushedAsLabelZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_explicit_null_label_test.go#L16) | unit/verify | revert, verified |
-| positive | [`TestRFC8665ExplicitNullReplacesPrefixSID`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L344) | unit/verify | revert, verified |
+| negative | [`TestRFC8665NoExplicitNullWithoutEFlag`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_explicit_null_label_test.go#L31) | unit/verify | mutant, verified |
+| negative | [`TestRFC8665NoPHPKeepsPrefixSIDLabel`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L311) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665ExplicitNullPushedAsLabelZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_explicit_null_label_test.go#L16) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665ExplicitNullReplacesPrefixSID`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L344) | unit/verify | mutant, verified |
 
 ### [`RFC8665-5-4`](#rfc8665-5-4)
 
@@ -557,7 +557,7 @@ Audit verdict: weak (the tests pass over code that does not enforce the requirem
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665PrefixSIDIgnoredWhenAlgorithmNotAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L351) | unit/verify | revert, verified |
+| negative | [`TestRFC8665PrefixSIDIgnoredWhenAlgorithmNotAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L351) | unit/verify | mutant, verified |
 | positive | [`TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L311) | unit/verify | not verified |
 
 ### [`RFC8665-5-5`](#rfc8665-5-5)
@@ -579,14 +579,14 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665PrefixSIDsOfDifferentAlgorithmsNotDuplicate`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L229) | unit/verify | revert, verified |
-| negative | [`TestRFC8665DuplicatePrefixSIDsAllIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L422) | unit/verify | revert, verified |
-| negative | [`TestRFC8665TILFAIgnoresDuplicatePrefixSIDs`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_tilfa_duplicate_test.go#L19) | unit/verify | revert, verified |
-| negative | [`TestRFC8665OneRouterMultiplePrefixSIDsAllIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_prefix_sid_per_router_test.go#L50) | unit/verify | revert, verified |
-| positive | [`TestRFC8665PrefixSIDsOfDifferentAlgorithmsNotDuplicate`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L218) | unit/verify | revert, verified |
-| positive | [`TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L314) | unit/verify | revert, verified |
-| positive | [`TestRFC8665TILFAIgnoresDuplicatePrefixSIDs`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_tilfa_duplicate_test.go#L17) | unit/verify | revert, verified |
-| positive | [`TestRFC8665OneRouterMultiplePrefixSIDsAllIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_prefix_sid_per_router_test.go#L67) | unit/verify | revert, verified |
+| negative | [`TestRFC8665PrefixSIDsOfDifferentAlgorithmsNotDuplicate`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L229) | unit/verify | mutant, verified |
+| negative | [`TestRFC8665DuplicatePrefixSIDsAllIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L422) | unit/verify | mutant, verified |
+| negative | [`TestRFC8665TILFAIgnoresDuplicatePrefixSIDs`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_tilfa_duplicate_test.go#L19) | unit/verify | mutant, verified |
+| negative | [`TestRFC8665OneRouterMultiplePrefixSIDsAllIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_prefix_sid_per_router_test.go#L50) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665PrefixSIDsOfDifferentAlgorithmsNotDuplicate`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L218) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665PrefixSIDInstalledWhenAlgorithmAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L314) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665TILFAIgnoresDuplicatePrefixSIDs`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_tilfa_duplicate_test.go#L17) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665OneRouterMultiplePrefixSIDsAllIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_prefix_sid_per_router_test.go#L67) | unit/verify | mutant, verified |
 
 ### [`RFC8665-5-7`](#rfc8665-5-7)
 
@@ -596,9 +596,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665OriginatorFlagsNotAppliedAtTransitHop`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L522) | unit/verify | revert, verified |
-| positive | [`TestRFC8665NextHopEAndMFlagsApplied`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_flags_test.go#L81) | unit/verify | revert, verified |
-| positive | [`TestRFC8665NextHopFlagsAppliedWhereSIDAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L473) | unit/verify | revert, verified |
+| negative | [`TestRFC8665OriginatorFlagsNotAppliedAtTransitHop`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L522) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665NextHopEAndMFlagsApplied`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_flags_test.go#L81) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665NextHopFlagsAppliedWhereSIDAdvertised`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L473) | unit/verify | mutant, verified |
 
 ### [`RFC8665-5-16`](#rfc8665-5-16)
 
@@ -608,8 +608,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665OffPathAdvertiserFlagsNotAppliedToNextHop`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go#L124) | unit/verify | revert, verified |
-| positive | [`TestRFC8665NextHopFlagsAppliedOffBestPath`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go#L73) | unit/verify | revert, verified |
+| negative | [`TestRFC8665OffPathAdvertiserFlagsNotAppliedToNextHop`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go#L124) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665NextHopFlagsAppliedOffBestPath`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_nexthop_off_best_path_test.go#L73) | unit/verify | mutant, verified |
 
 ### [`RFC8665-5-8`](#rfc8665-5-8)
 
@@ -657,11 +657,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665NoExplicitNullWithoutEFlag`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_explicit_null_label_test.go#L33) | unit/verify | revert, verified |
-| negative | [`TestRFC8665MappingServerFlagClearHonorsNPAndE`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L380) | unit/verify | revert, verified |
-| negative | [`TestRFC8665NoPHPKeepsPrefixSIDLabel`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L313) | unit/verify | revert, verified |
-| positive | [`TestRFC8665ExplicitNullPushedAsLabelZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_explicit_null_label_test.go#L19) | unit/verify | revert, verified |
-| positive | [`TestRFC8665ExplicitNullReplacesPrefixSID`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L347) | unit/verify | revert, verified |
+| negative | [`TestRFC8665NoExplicitNullWithoutEFlag`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_explicit_null_label_test.go#L33) | unit/verify | mutant, verified |
+| negative | [`TestRFC8665MappingServerFlagClearHonorsNPAndE`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L380) | unit/verify | mutant, verified |
+| negative | [`TestRFC8665NoPHPKeepsPrefixSIDLabel`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L313) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665ExplicitNullPushedAsLabelZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_explicit_null_label_test.go#L19) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665ExplicitNullReplacesPrefixSID`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L347) | unit/verify | mutant, verified |
 
 ### [`RFC8665-5-13`](#rfc8665-5-13)
 
@@ -745,9 +745,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665AdjSIDWithdrawKeyedByAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L601) | unit/verify | revert, verified |
-| positive | [`TestRFC8665AdjSIDWithdrawnThroughNeighborSink`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_adjsid_withdraw_test.go#L20) | unit/verify | revert, verified |
-| positive | [`TestRFC8665AdjSIDWithdrawnWhenAdjacencyDrops`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L566) | unit/verify | revert, verified |
+| negative | [`TestRFC8665AdjSIDWithdrawKeyedByAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L601) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665AdjSIDWithdrawnThroughNeighborSink`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_adjsid_withdraw_test.go#L20) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665AdjSIDWithdrawnWhenAdjacencyDrops`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L566) | unit/verify | mutant, verified |
 
 ### [`RFC8665-10-1`](#rfc8665-10-1)
 
@@ -757,9 +757,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665ZeroLengthSRAlgorithmIgnoresLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_sr_algorithm_length_test.go#L16) | unit/verify | revert, verified |
-| negative | [`TestRFC8665TruncatedTLVsRejectedWithoutPanic`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L484) | unit/verify | revert, verified |
-| positive | [`TestRFC8665WellFormedTLVsDecode`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L469) | unit/verify | revert, verified |
+| negative | [`TestRFC8665ZeroLengthSRAlgorithmIgnoresLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_sr_algorithm_length_test.go#L16) | unit/verify | mutant, verified |
+| negative | [`TestRFC8665TruncatedTLVsRejectedWithoutPanic`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L484) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665WellFormedTLVsDecode`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L469) | unit/verify | mutant, verified |
 
 ### [`RFC8665-9-1`](#rfc8665-9-1)
 
@@ -769,19 +769,19 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665LengthInvalidAdjSIDIgnoresExtendedLinkLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L129) | unit/verify | revert, verified |
-| negative | [`TestRFC8665LengthInvalidSubTLVIgnoredByBGPLSExport`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L148) | unit/verify | revert, verified |
-| negative | [`TestRFC8665LengthInvalidSubTLVIgnoresExtendedPrefixLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L84) | unit/verify | revert, verified |
-| negative | [`TestRFC8665LengthInvalidSRGBIgnoresLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_malformed_lsa_test.go#L20) | unit/verify | revert, verified |
-| negative | [`TestRFC8665LengthInvalidTLVIgnoresLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_malformed_lsa_test.go#L56) | unit/verify | revert, verified |
-| negative | [`TestRFC8665TruncatedTLVsRejectedWithoutPanic`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L479) | unit/verify | revert, verified |
-| negative | [`TestRFC8665LengthBeforeFlagsIgnoresLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_length_before_flags_test.go#L68) | unit/verify | revert, verified |
-| positive | [`TestRFC8665LengthInvalidAdjSIDIgnoresExtendedLinkLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L121) | unit/verify | revert, verified |
-| positive | [`TestRFC8665LengthInvalidSubTLVIgnoredByBGPLSExport`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L146) | unit/verify | revert, verified |
-| positive | [`TestRFC8665LengthInvalidSubTLVIgnoresExtendedPrefixLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L72) | unit/verify | revert, verified |
-| positive | [`TestRFC8665LengthInvalidTLVIgnoresLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_malformed_lsa_test.go#L47) | unit/verify | revert, verified |
-| positive | [`TestRFC8665WellFormedTLVsDecode`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L467) | unit/verify | revert, verified |
-| positive | [`TestRFC8665LengthBeforeFlagsIgnoresLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_length_before_flags_test.go#L56) | unit/verify | revert, verified |
+| negative | [`TestRFC8665LengthInvalidAdjSIDIgnoresExtendedLinkLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L129) | unit/verify | mutant, verified |
+| negative | [`TestRFC8665LengthInvalidSubTLVIgnoredByBGPLSExport`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L148) | unit/verify | mutant, verified |
+| negative | [`TestRFC8665LengthInvalidSubTLVIgnoresExtendedPrefixLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L84) | unit/verify | mutant, verified |
+| negative | [`TestRFC8665LengthInvalidSRGBIgnoresLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_malformed_lsa_test.go#L20) | unit/verify | mutant, verified |
+| negative | [`TestRFC8665LengthInvalidTLVIgnoresLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_malformed_lsa_test.go#L56) | unit/verify | mutant, verified |
+| negative | [`TestRFC8665TruncatedTLVsRejectedWithoutPanic`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L479) | unit/verify | mutant, verified |
+| negative | [`TestRFC8665LengthBeforeFlagsIgnoresLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_length_before_flags_test.go#L68) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665LengthInvalidAdjSIDIgnoresExtendedLinkLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L121) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665LengthInvalidSubTLVIgnoredByBGPLSExport`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L146) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665LengthInvalidSubTLVIgnoresExtendedPrefixLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_ext_malformed_test.go#L72) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665LengthInvalidTLVIgnoresLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_malformed_lsa_test.go#L47) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665WellFormedTLVsDecode`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr/rfc8665_test.go#L467) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665LengthBeforeFlagsIgnoresLSA`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/sr_length_before_flags_test.go#L56) | unit/verify | mutant, verified |
 
 ### [`RFC8665-5-14`](#rfc8665-5-14)
 
@@ -791,13 +791,13 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665MappedSIDIntraAreaKeepsLabelTowardTransitRouter`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_intra_spf_test.go#L147) | unit/verify | revert, verified |
-| negative | [`TestRFC8665MappedSIDKeepsLabelOutsideListedCases`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_php_test.go#L123) | unit/verify | revert, verified |
-| negative | [`TestRFC8665MappedSIDKeepsLabelThroughSPFRoutesOutsideListedCases`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_spf_test.go#L201) | unit/verify | revert, verified |
-| positive | [`TestRFC8665MappedSIDIntraAreaPHPThroughSPFRoutes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_intra_spf_test.go#L128) | unit/verify | revert, verified |
-| positive | [`TestRFC8665AttachedAdvertisersFromAFlag`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_php_test.go#L183) | unit/verify | revert, verified |
-| positive | [`TestRFC8665MappedSIDPHPInListedCases`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_php_test.go#L92) | unit/verify | revert, verified |
-| positive | [`TestRFC8665MappedSIDPHPThroughSPFRoutes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_spf_test.go#L175) | unit/verify | revert, verified |
+| negative | [`TestRFC8665MappedSIDIntraAreaKeepsLabelTowardTransitRouter`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_intra_spf_test.go#L147) | unit/verify | mutant, verified |
+| negative | [`TestRFC8665MappedSIDKeepsLabelOutsideListedCases`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_php_test.go#L123) | unit/verify | mutant, verified |
+| negative | [`TestRFC8665MappedSIDKeepsLabelThroughSPFRoutesOutsideListedCases`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_spf_test.go#L201) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665MappedSIDIntraAreaPHPThroughSPFRoutes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_intra_spf_test.go#L128) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665AttachedAdvertisersFromAFlag`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_php_test.go#L183) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665MappedSIDPHPInListedCases`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_php_test.go#L92) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665MappedSIDPHPThroughSPFRoutes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_mapped_sid_spf_test.go#L175) | unit/verify | mutant, verified |
 
 ### [`RFC8665-3.1-7`](#rfc8665-3.1-7)
 
@@ -818,8 +818,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L115) | unit/verify | revert, verified |
-| positive | [`TestRFC8665SRCapabilityTLVsAreAreaScoped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L92) | unit/verify | revert, verified |
+| negative | [`TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L115) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665SRCapabilityTLVsAreAreaScoped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L92) | unit/verify | mutant, verified |
 
 ### [`RFC8665-3.3-10`](#rfc8665-3.3-10)
 
@@ -829,8 +829,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L117) | unit/verify | revert, verified |
-| positive | [`TestRFC8665SRCapabilityTLVsAreAreaScoped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L94) | unit/verify | revert, verified |
+| negative | [`TestRFC8665SRCapabilityTLVsAbsentFromOtherScopes`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L117) | unit/verify | mutant, verified |
+| positive | [`TestRFC8665SRCapabilityTLVsAreAreaScoped`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc8665_test.go#L94) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

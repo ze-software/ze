@@ -6,14 +6,14 @@ Traffic shaping for L2TP subscriber sessions
 
 | Field | Value |
 |-------|-------|
-| Registry area | L2TP |
+| Registry area | Policy |
 | Kind | Runtime plugin |
 | Source path | `internal/component/l2tp/plugins/shaper` |
 | YANG modules | 2 |
 
 ## Configuration
 
-`l2tp`
+`policy/shaper`, `l2tp`, `pppoe`
 
 ## Dependencies
 
@@ -29,7 +29,7 @@ Traffic shaping for L2TP subscriber sessions
 
 Order only when both plugins are selected; never auto-loads a plugin.
 
-- Start after: [`l2tp-auth-radius`](../l2tp-auth-radius/index.md)
+- Start after: [`l2tp-auth-radius`](../l2tp-auth-radius/index.md), [`traffic`](../traffic/index.md)
 - Starts before: None
 
 ## Repository artifacts

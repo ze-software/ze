@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>RFC 4364 requirements and tests - Ze</title>
-        <meta name="description" content="RFC 4364: BGP/MPLS IP Virtual Private Networks (VPNs). 8 mandatory requirements included in automatic checks, 8 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta name="description" content="RFC 4364: BGP/MPLS IP Virtual Private Networks (VPNs). 8 mandatory requirements included in automatic checks, 4 declared gaps (0 demonstrated by a test), 0 with no test." />
         <meta property="og:title" content="RFC 4364 requirements and tests - Ze" />
-        <meta property="og:description" content="RFC 4364: BGP/MPLS IP Virtual Private Networks (VPNs). 8 mandatory requirements included in automatic checks, 8 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta property="og:description" content="RFC 4364: BGP/MPLS IP Virtual Private Networks (VPNs). 8 mandatory requirements included in automatic checks, 4 declared gaps (0 demonstrated by a test), 0 with no test." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="RFC 4364 requirements and tests - Ze" />
-        <meta name="twitter:description" content="RFC 4364: BGP/MPLS IP Virtual Private Networks (VPNs). 8 mandatory requirements included in automatic checks, 8 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta name="twitter:description" content="RFC 4364: BGP/MPLS IP Virtual Private Networks (VPNs). 8 mandatory requirements included in automatic checks, 4 declared gaps (0 demonstrated by a test), 0 with no test." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
@@ -128,16 +128,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <h3>Positive</h3>
 <p>what Ze has</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>0</strong><b>of 8 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
+<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>4</strong><b>of 8 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>0</strong><b>of 8 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 8 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 8 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>0</strong><b>0 of 0 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>10</strong><b>10 of 10 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>8</strong><b>of 8 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
+<article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>4</strong><b>of 8 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -238,7 +238,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Declared gaps</td>
-<td>8</td>
+<td>4</td>
 </tr>
 <tr><td>Declared gaps a test demonstrates</td>
 <td>0</td>
@@ -250,16 +250,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>0</td>
+<td>10</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>0</td>
+<td>10</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
-<td>0</td>
+<td>4</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>0</td>
+<td>10</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc4364.md</code></td>
@@ -275,13 +275,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: BGP/MPLS IP Virtual Private Networks (L3VPN): eight MUST-level requirements, all eight gaps: six the code does not meet and two gaps in proof, met but untested. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 (SAFI 128) routes from configuration (internal/component/bgp/message/update_build_vpn.go::BuildVPN), decodes them with Route-Distinguisher, label and Route-Target (internal/component/bgp/plugins/nlri/vpn/vpn.go) and reflects them (internal/component/bgp/plugins/rr), but it has no VRF, no PE/CE protocol and no MPLS-VPN forwarding data path. The gated MUSTs (CE Route-Target authorization and filtering, customer-route to VPN-IPv4 conversion, Downstream on Demand label distribution on LC-ATM and LC-FR interfaces, backbone labeled-packet acceptance, and MPLS-in-IP/GRE tunneling with IPsec or egress-PE source validation) are PE data-plane, forwarding and VRF-policy duties of a role ze fills, and no owner decision declines them, so each is owed. LDP support (RFC4364-4.3.2-1) and Downstream Unsolicited mode on interfaces that are neither LC-ATM nor LC-FR (RFC4364-4.3.2-2) are met by ze&#39;s LDP, which runs Downstream Unsolicited on every session (internal/plugins/ldp/session.go, RFC 5036 Section 3.5.3); no test carries either RFC 4364 id, so both are gaps in proof.</p>
+<p>Included in automatic checks: BGP/MPLS IP Virtual Private Networks (L3VPN): eight MUST-level requirements. Ze implements the L3VPN PE control plane and MPLS VRF data plane: `route-distinguisher` and `route-target` (`import`, `export`, `both`, `allow-ce`) on named network instances (`internal/component/bgp/plugins/rib/yang/ze-rib.yang`), per-`(VRF, AF)` VRF `OpPop` labels via `ze-plugin:mpls-fib-apply` (`internal/component/bgp/plugins/rib/rib_l3vpn_label.go`), CE BGP and non-BGP VRF import/export with zero-copy `attrpool.Handle` reuse, §4.3.1 CE RT stripping and `allow-ce` filtering (`internal/component/bgp/plugins/rib/rib_l3vpn_export.go::sanitizeCEExtCommunities`), §4.3.6 same-PE VRF-to-VRF exchange, `sysrib` `[transport, vpn]` label stacking (`internal/component/sysrib/nhresolver.go`), Linux `l3mdev` and VPP DEAG `OpPop`, and LDP Downstream Unsolicited sessions (`internal/plugins/ldp/session.go`). Four MUSTs (`RFC4364-4.3.1-1`, `RFC4364-4.3.1-2`, `RFC4364-4.3.2-1`, `RFC4364-4.3.2-2`) now carry RFC-tagged unit tests with discrimination/audit records, while the remaining four (`RFC4364-4.3.2-3` LC-ATM/LC-FR DoD, `RFC4364-6-1` backbone top-label sender validation, and `RFC4364-13.1-1`/`13.1-2` MPLS-in-IP/GRE tunneling with IPsec or source validation) remain `{gap}`.</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> BGP/MPLS IP VPNs</p>
-<p><strong>Test verification:</strong> 0 of 8 MUST proven</p>
-<p><strong>Evidence:</strong> -</p>
-<p><strong>Unmet:</strong> RFC4364-13.1-1, RFC4364-13.1-2, RFC4364-4.3.1-1, RFC4364-4.3.1-2, RFC4364-4.3.2-1, RFC4364-4.3.2-2, RFC4364-4.3.2-3, RFC4364-6-1</p>
+<p><strong>Test verification:</strong> 4 of 8 MUST proven</p>
+<p><strong>Evidence:</strong> unit 4</p>
+<p><strong>Unmet:</strong> RFC4364-13.1-1, RFC4364-13.1-2, RFC4364-4.3.2-3, RFC4364-6-1</p>
 
 </section>
 <section><h2>Coverage</h2>
@@ -290,11 +290,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Bucket</th><th>Count</th><th>What it counts</th></tr></thead>
 <tbody>
 <tr><td>Positive and negative tests</td>
-<td><strong>0</strong></td>
+<td><strong>4</strong></td>
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Annotated (including scoped evidence)</td>
-<td><strong>8</strong></td>
+<td><strong>4</strong></td>
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Only a positive or negative test</td>
@@ -321,13 +321,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tbody>
 </table>
 </div>
-<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (8):</strong> <a href="#rfc4364-4.3.1-1"><code>RFC4364-4.3.1-1</code></a>, <a href="#rfc4364-4.3.1-2"><code>RFC4364-4.3.1-2</code></a>, <a href="#rfc4364-4.3.2-1"><code>RFC4364-4.3.2-1</code></a>, <a href="#rfc4364-4.3.2-2"><code>RFC4364-4.3.2-2</code></a>, <a href="#rfc4364-4.3.2-3"><code>RFC4364-4.3.2-3</code></a>, <a href="#rfc4364-6-1"><code>RFC4364-6-1</code></a>, <a href="#rfc4364-13.1-1"><code>RFC4364-13.1-1</code></a>, <a href="#rfc4364-13.1-2"><code>RFC4364-13.1-2</code></a></p>
+<p class="rfc-id-list"><strong>Positive and negative tests (4):</strong> <a href="#rfc4364-4.3.1-1"><code>RFC4364-4.3.1-1</code></a>, <a href="#rfc4364-4.3.1-2"><code>RFC4364-4.3.1-2</code></a>, <a href="#rfc4364-4.3.2-1"><code>RFC4364-4.3.2-1</code></a>, <a href="#rfc4364-4.3.2-2"><code>RFC4364-4.3.2-2</code></a></p>
+<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (4):</strong> <a href="#rfc4364-4.3.2-3"><code>RFC4364-4.3.2-3</code></a>, <a href="#rfc4364-6-1"><code>RFC4364-6-1</code></a>, <a href="#rfc4364-13.1-1"><code>RFC4364-13.1-1</code></a>, <a href="#rfc4364-13.1-2"><code>RFC4364-13.1-2</code></a></p>
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc4364:must">Not built 8</div>
+<div data-ze-rfc-bar="rfc4364:must">Ze verified 4, Not built 4</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc4364:overview">Not assessed 5, Not built 8</div>
+<div data-ze-rfc-bar="rfc4364:overview">Ze MUST verified 4, Not assessed 5, Not built 4</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -348,7 +349,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc4364:must.kept">8</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc4364:must.ze-proven">0</span></td>
+<td><span data-ze-rfc="rfc4364:must.ze-proven">4</span></td>
 </tr>
 <tr><td>OS verified</td>
 <td><span data-ze-rfc="rfc4364:must.os-verified">0</span></td>
@@ -366,7 +367,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc4364:must.not-assessed">0</span></td>
 </tr>
 <tr><td>Not built</td>
-<td><span data-ze-rfc="rfc4364:must.not-built">8</span></td>
+<td><span data-ze-rfc="rfc4364:must.not-built">4</span></td>
 </tr>
 <tr><td>MUST rows not owed</td>
 <td><span data-ze-rfc="rfc4364:must.not-owed">0</span></td>
@@ -432,36 +433,38 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>4.3.1 - The Route Target Attribute</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4364-4.3.1-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze runs no PE/CE attachment and applies no authorization to the Route Targets a CE attaches. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</p></td>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go#L119" title="internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go" target="_blank" rel="noopener"><code>TestRFC4364AllowCEFiltersUnauthorizedRouteTargets</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go#L218" title="internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go" target="_blank" rel="noopener"><code>TestRFC4364AllowCEAcceptsAuthorizedRouteTargets</code></a></span></div>
+</div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4364-4.3.1-2">RFC4364-4.3.1-2</code></td><td colspan="3"><span class="rfc-subject">If the CE is not allowed to attach RTs to its routes, but does so anyway, the PE MUST remove the RT before converting the customer&#39;s route to a VPN- IPv4 route. (§4.3.1)</span></td></tr>
 <tr><td></td>
 <td>MUST</td>
 <td>4.3.1 - The Route Target Attribute</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4364-4.3.1-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze converts no customer route to a VPN-IPv4 route, so no disallowed Route Target is removed before a conversion. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</p></td>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go#L255" title="internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go" target="_blank" rel="noopener"><code>TestRFC4364DefaultStripsCERouteTargets</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go#L282" title="internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go" target="_blank" rel="noopener"><code>TestRFC4364DefaultPreservesNonRouteTargetExtCommunities</code></a></span></div>
+</div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4364-4.3.2-1">RFC4364-4.3.2-1</code></td><td colspan="3"><span class="rfc-subject">To ensure interoperability among systems that implement this VPN architecture using MPLS label switched paths as the tunneling technology, all such systems MUST support Label Distribution Protocol (LDP) [MPLS-LDP]. (§4.3.2)</span></td></tr>
 <tr><td></td>
 <td>MUST</td>
 <td>4.3.2 - Route Distribution Among PEs by BGP</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4364-4.3.2-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> gap in proof: ze meets it, because ze ships LDP (internal/plugins/ldp, RFC 5036 sessions in internal/plugins/ldp/session.go); no test asserts it</p></td>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4364_ldp_transport_test.go#L25" title="internal/component/sysrib/rfc4364_ldp_transport_test.go" target="_blank" rel="noopener"><code>TestRFC4364CrossTableL3VPNStacksLDPTransportLabel</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc4364_ldp_binding_test.go#L111" title="internal/plugins/ldp/rfc4364_ldp_binding_test.go" target="_blank" rel="noopener"><code>TestRFC4364LDPProtocolPublishesFECBinding</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4364_ldp_transport_test.go#L73" title="internal/component/sysrib/rfc4364_ldp_transport_test.go" target="_blank" rel="noopener"><code>TestRFC4364CrossTableL3VPNWithoutLDPBindingKeepsVPNLabelOnly</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc4364_ldp_binding_test.go#L143" title="internal/plugins/ldp/rfc4364_ldp_binding_test.go" target="_blank" rel="noopener"><code>TestRFC4364LDPProtocolWithdrawsFECBinding</code></a></span></div>
+</div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4364-4.3.2-2">RFC4364-4.3.2-2</code></td><td colspan="3"><span class="rfc-subject">In particular, Downstream Unsolicited mode MUST be supported on interfaces that are neither Label Controlled ATM (LC-ATM) [MPLS-ATM] nor Label Controlled Frame Relay (LC-FR) [MPLS-FR] interfaces (§4.3.2)</span></td></tr>
 <tr><td></td>
 <td>MUST</td>
 <td>4.3.2 - Route Distribution Among PEs by BGP</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4364-4.3.2-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> gap in proof: ze meets it, because every LDP session runs Downstream Unsolicited whatever the peer proposes and sends unsolicited Label Mappings (internal/plugins/ldp/session.go::Session.handleInit and Session.SendLabelMapping, RFC 5036 Section 3.5.3); no test asserts it</p></td>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc4364_du_mode_test.go#L33" title="internal/plugins/ldp/rfc4364_du_mode_test.go" target="_blank" rel="noopener"><code>TestRFC4364NonATMInitProposesDownstreamUnsolicited</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc4364_du_mode_test.go#L82" title="internal/plugins/ldp/rfc4364_du_mode_test.go" target="_blank" rel="noopener"><code>TestRFC4364NonATMRejectsOnDemandShiftKeepsDownstreamUnsolicited</code></a></span></div>
+</div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4364-4.3.2-3">RFC4364-4.3.2-3</code></td><td colspan="3"><span class="rfc-subject">Downstream on Demand mode MUST be supported on LC-ATM interfaces and LC-FR interfaces. (§4.3.2)</span></td></tr>
 <tr><td></td>
@@ -470,7 +473,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4364-4.3.2-3">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze has no LC-ATM or LC-FR interface, so no Downstream on Demand mode is run on one for VPN LSPs. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze has no LC-ATM or LC-FR interface and internal/plugins/ldp implements Downstream Unsolicited sessions only, so no Downstream on Demand mode is run for VPN LSPs</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4364-6-1">RFC4364-6-1</code></td><td colspan="3"><span class="rfc-subject">If MPLS is being used as the tunneling technology, this means that a router in the backbone MUST NOT accept a labeled packet from any adjacent non-backbone device unless the following two conditions hold: 1. the label at the top of the label stack was actually distributed by that backbone router to that non-backbone device, and 2. the backbone router can determine that use of that label will cause the packet to leave the backbone before any labels lower in the stack will be inspected, and before the IP header will be inspected. (§6)</span></td></tr>
 <tr><td></td>
@@ -479,7 +482,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4364-6-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze enables MPLS label input per interface (internal/component/iface/config_sysctl.go writes net.mpls.conf.&lt;iface&gt;.input from the interface&#39;s MPLS setting), and then any label in the platform table is accepted on that interface: neither that path nor the VPP FIB backend checks that the top label was distributed to the sending non-backbone device. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze enables MPLS label input per interface (internal/component/iface/config_sysctl.go writes net.mpls.conf.&lt;iface&gt;.input from the interface&#39;s MPLS setting), and then any label in the platform table is accepted on that interface: neither that path nor the VPP FIB backend checks that the top label was distributed to the sending non-backbone device</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4364-13.1-1">RFC4364-13.1-1</code></td><td colspan="3"><span class="rfc-subject">Any implementation of BGP/MPLS IP VPNs that allows VPN packets to be tunneled as described in that document MUST contain an implementation of IPsec that can be used as therein described. (§13.1)</span></td></tr>
 <tr><td></td>
@@ -488,7 +491,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4364-13.1-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze tunnels no VPN packet over MPLS-in-IP or MPLS-in-GRE; it has an IKE and IPsec engine (internal/component/ike), but no VPN tunnel path to apply it to. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze tunnels VPN packets over MPLS LSPs and not over MPLS-in-IP or MPLS-in-GRE; it has an IKE and IPsec engine (internal/component/ike), but no MPLS-in-IP/GRE VPN tunnel path to apply it to</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4364-13.1-2">RFC4364-13.1-2</code></td><td colspan="3"><span class="rfc-subject">Any implementation that allows MPLS-in-IP and/or MPLS-in-GRE tunneling to be used without IPsec MUST allow the egress PE to validate in this manner the IP source address of any tunneled packet that it receives. (§13.1)</span></td></tr>
 <tr><td></td>
@@ -497,7 +500,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4364-13.1-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze receives no VPN packet over MPLS-in-IP or MPLS-in-GRE, so it validates no tunneled packet&#39;s source address at an egress PE. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze tunnels VPN packets over MPLS LSPs and receives no VPN packet over MPLS-in-IP or MPLS-in-GRE, so it validates no tunneled packet&#39;s source address at an egress PE</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4364-4.3.2-4">RFC4364-4.3.2-4</code></td><td colspan="3"><span class="rfc-subject">A PE router, UNLESS it is a route reflector (see Section 4.3.3) or an Autonomous System Border Router (ASBR) for an inter-provider VPN (see Section 10), should not install a VPN-IPv4 route unless it has at least one VRF with an Import Target identical to one of the route&#39;s Route Target attributes. (§4.3.2)</span></td></tr>
 <tr><td></td>
@@ -553,37 +556,21 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <table class="rfc-table">
 <thead><tr><th>Requirement</th><th>State</th><th>Reason</th></tr></thead>
 <tbody>
-<tr><td><a href="#rfc4364-4.3.1-1"><code>RFC4364-4.3.1-1</code></a> If the CE is allowed to attach RTs to its routes, the PE MUST filter out all routes that contain RTs that the customer is not allowed to use. (§4.3.1)</td>
-<td>{gap}, no test</td>
-<td>ze runs no PE/CE attachment and applies no authorization to the Route Targets a CE attaches. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</td>
-</tr>
-<tr><td><a href="#rfc4364-4.3.1-2"><code>RFC4364-4.3.1-2</code></a> If the CE is not allowed to attach RTs to its routes, but does so anyway, the PE MUST remove the RT before converting the customer&#39;s route to a VPN- IPv4 route. (§4.3.1)</td>
-<td>{gap}, no test</td>
-<td>ze converts no customer route to a VPN-IPv4 route, so no disallowed Route Target is removed before a conversion. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</td>
-</tr>
-<tr><td><a href="#rfc4364-4.3.2-1"><code>RFC4364-4.3.2-1</code></a> To ensure interoperability among systems that implement this VPN architecture using MPLS label switched paths as the tunneling technology, all such systems MUST support Label Distribution Protocol (LDP) [MPLS-LDP]. (§4.3.2)</td>
-<td>{gap}, no test</td>
-<td>gap in proof: ze meets it, because ze ships LDP (internal/plugins/ldp, RFC 5036 sessions in internal/plugins/ldp/session.go); no test asserts it</td>
-</tr>
-<tr><td><a href="#rfc4364-4.3.2-2"><code>RFC4364-4.3.2-2</code></a> In particular, Downstream Unsolicited mode MUST be supported on interfaces that are neither Label Controlled ATM (LC-ATM) [MPLS-ATM] nor Label Controlled Frame Relay (LC-FR) [MPLS-FR] interfaces (§4.3.2)</td>
-<td>{gap}, no test</td>
-<td>gap in proof: ze meets it, because every LDP session runs Downstream Unsolicited whatever the peer proposes and sends unsolicited Label Mappings (internal/plugins/ldp/session.go::Session.handleInit and Session.SendLabelMapping, RFC 5036 Section 3.5.3); no test asserts it</td>
-</tr>
 <tr><td><a href="#rfc4364-4.3.2-3"><code>RFC4364-4.3.2-3</code></a> Downstream on Demand mode MUST be supported on LC-ATM interfaces and LC-FR interfaces. (§4.3.2)</td>
 <td>{gap}, no test</td>
-<td>ze has no LC-ATM or LC-FR interface, so no Downstream on Demand mode is run on one for VPN LSPs. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</td>
+<td>ze has no LC-ATM or LC-FR interface and internal/plugins/ldp implements Downstream Unsolicited sessions only, so no Downstream on Demand mode is run for VPN LSPs</td>
 </tr>
 <tr><td><a href="#rfc4364-6-1"><code>RFC4364-6-1</code></a> If MPLS is being used as the tunneling technology, this means that a router in the backbone MUST NOT accept a labeled packet from any adjacent non-backbone device unless the following two conditions hold: 1. the label at the top of the label stack was actually distributed by that backbone router to that non-backbone device, and 2. the backbone router can determine that use of that label will cause the packet to leave the backbone before any labels lower in the stack will be inspected, and before the IP header will be inspected. (§6)</td>
 <td>{gap}, no test</td>
-<td>ze enables MPLS label input per interface (internal/component/iface/config_sysctl.go writes net.mpls.conf.&lt;iface&gt;.input from the interface&#39;s MPLS setting), and then any label in the platform table is accepted on that interface: neither that path nor the VPP FIB backend checks that the top label was distributed to the sending non-backbone device. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</td>
+<td>ze enables MPLS label input per interface (internal/component/iface/config_sysctl.go writes net.mpls.conf.&lt;iface&gt;.input from the interface&#39;s MPLS setting), and then any label in the platform table is accepted on that interface: neither that path nor the VPP FIB backend checks that the top label was distributed to the sending non-backbone device</td>
 </tr>
 <tr><td><a href="#rfc4364-13.1-1"><code>RFC4364-13.1-1</code></a> Any implementation of BGP/MPLS IP VPNs that allows VPN packets to be tunneled as described in that document MUST contain an implementation of IPsec that can be used as therein described. (§13.1)</td>
 <td>{gap}, no test</td>
-<td>ze tunnels no VPN packet over MPLS-in-IP or MPLS-in-GRE; it has an IKE and IPsec engine (internal/component/ike), but no VPN tunnel path to apply it to. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</td>
+<td>ze tunnels VPN packets over MPLS LSPs and not over MPLS-in-IP or MPLS-in-GRE; it has an IKE and IPsec engine (internal/component/ike), but no MPLS-in-IP/GRE VPN tunnel path to apply it to</td>
 </tr>
 <tr><td><a href="#rfc4364-13.1-2"><code>RFC4364-13.1-2</code></a> Any implementation that allows MPLS-in-IP and/or MPLS-in-GRE tunneling to be used without IPsec MUST allow the egress PE to validate in this manner the IP source address of any tunneled packet that it receives. (§13.1)</td>
 <td>{gap}, no test</td>
-<td>ze receives no VPN packet over MPLS-in-IP or MPLS-in-GRE, so it validates no tunneled packet&#39;s source address at an egress PE. ze fills the PE role on the control plane only: it originates VPN-IPv4 and VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</td>
+<td>ze tunnels VPN packets over MPLS LSPs and receives no VPN packet over MPLS-in-IP or MPLS-in-GRE, so it validates no tunneled packet&#39;s source address at an egress PE</td>
 </tr>
 </tbody>
 </table>
@@ -593,20 +580,94 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior. A requirement the Linux kernel or a library Ze uses performs needs no such record.</p>
 <h3><a href="#rfc4364-4.3.1-1"><code>RFC4364-4.3.1-1</code></a></h3>
 <p>If the CE is allowed to attach RTs to its routes, the PE MUST filter out all routes that contain RTs that the customer is not allowed to use. (§4.3.1)</p>
-<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
-<p>No test carries RFC4364-4.3.1-1, so there is no linked test.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. positive (TestRFC4364AllowCEFiltersUnauthorizedRouteTargets) isolates allow-ce with connected CE next-hop resolution and proves single unauthorized RTs, mixed authorized+unauthorized RTs, and a lower-MED/lower-IP unauthorized rival are excluded at VRF best-path candidacy (ceRouteTargetsAllowed via candidateAdmissionExclusion) across VRF Loc-RIB, same-PE VRF distribution, and default VPNv4 origination without shadowing a valid competing route; negative (TestRFC4364AllowCEAcceptsAuthorizedRouteTargets) proves the nearest boundary case carrying only authorized RTs installs in VRF Loc-RIB and originates into VPNv4 with both CE and VRF export RTs; both hold verified gomu mutant breaks in RFC4364-4.3.1-1.json</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go#L218" title="internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go" target="_blank" rel="noopener"><code>TestRFC4364AllowCEAcceptsAuthorizedRouteTargets</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go#L119" title="internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go" target="_blank" rel="noopener"><code>TestRFC4364AllowCEFiltersUnauthorizedRouteTargets</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
 <h3><a href="#rfc4364-4.3.1-2"><code>RFC4364-4.3.1-2</code></a></h3>
 <p>If the CE is not allowed to attach RTs to its routes, but does so anyway, the PE MUST remove the RT before converting the customer&#39;s route to a VPN- IPv4 route. (§4.3.1)</p>
-<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
-<p>No test carries RFC4364-4.3.1-2, so there is no linked test.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. positive parses the originated VPNv4 wire attributes and asserts CE-supplied RT 65000:99 is stripped while VRF export RT 65000:20 is attached when allow-ce is absent; negative proves non-RT extended community (Site-of-Origin) survives stripping alongside export RT</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go#L282" title="internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go" target="_blank" rel="noopener"><code>TestRFC4364DefaultPreservesNonRouteTargetExtCommunities</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go#L255" title="internal/component/bgp/plugins/rib/rfc4364_ce_rt_test.go" target="_blank" rel="noopener"><code>TestRFC4364DefaultStripsCERouteTargets</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
 <h3><a href="#rfc4364-4.3.2-1"><code>RFC4364-4.3.2-1</code></a></h3>
 <p>To ensure interoperability among systems that implement this VPN architecture using MPLS label switched paths as the tunneling technology, all such systems MUST support Label Distribution Protocol (LDP) [MPLS-LDP]. (§4.3.2)</p>
-<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
-<p>No test carries RFC4364-4.3.2-1, so there is no linked test.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. positive proves real LDP runSession publishes LabelBindingAdd on wire LabelMapping and sysrib (both placements) stacks [ldp, vpn] for cross-table L3VPN routes; negative proves LDP LabelWithdraw publishes LabelBindingWithdraw and sysrib does not fabricate an LDP label from an unrelated FEC binding</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4364_ldp_transport_test.go#L73" title="internal/component/sysrib/rfc4364_ldp_transport_test.go" target="_blank" rel="noopener"><code>TestRFC4364CrossTableL3VPNWithoutLDPBindingKeepsVPNLabelOnly</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc4364_ldp_binding_test.go#L143" title="internal/plugins/ldp/rfc4364_ldp_binding_test.go" target="_blank" rel="noopener"><code>TestRFC4364LDPProtocolWithdrawsFECBinding</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4364_ldp_transport_test.go#L25" title="internal/component/sysrib/rfc4364_ldp_transport_test.go" target="_blank" rel="noopener"><code>TestRFC4364CrossTableL3VPNStacksLDPTransportLabel</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc4364_ldp_binding_test.go#L111" title="internal/plugins/ldp/rfc4364_ldp_binding_test.go" target="_blank" rel="noopener"><code>TestRFC4364LDPProtocolPublishesFECBinding</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
 <h3><a href="#rfc4364-4.3.2-2"><code>RFC4364-4.3.2-2</code></a></h3>
 <p>In particular, Downstream Unsolicited mode MUST be supported on interfaces that are neither Label Controlled ATM (LC-ATM) [MPLS-ATM] nor Label Controlled Frame Relay (LC-FR) [MPLS-FR] interfaces (§4.3.2)</p>
-<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
-<p>No test carries RFC4364-4.3.2-2, so there is no linked test.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. positive proves real LDP runSession proposes Downstream Unsolicited (A=0), automatically transmits unsolicited LabelMapping on Operational, and accepts unsolicited peer LabelMapping without sending LabelRequest; negative proves peer A=1 (DoD) draws KeepAlive without Notification and keeps Downstream Unsolicited advertisement</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc4364_du_mode_test.go#L82" title="internal/plugins/ldp/rfc4364_du_mode_test.go" target="_blank" rel="noopener"><code>TestRFC4364NonATMRejectsOnDemandShiftKeepsDownstreamUnsolicited</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc4364_du_mode_test.go#L33" title="internal/plugins/ldp/rfc4364_du_mode_test.go" target="_blank" rel="noopener"><code>TestRFC4364NonATMInitProposesDownstreamUnsolicited</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
 <h3><a href="#rfc4364-4.3.2-3"><code>RFC4364-4.3.2-3</code></a></h3>
 <p>Downstream on Demand mode MUST be supported on LC-ATM interfaces and LC-FR interfaces. (§4.3.2)</p>
 <p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
@@ -1220,7 +1281,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 29 December 2026 18:32 UTC</span>
                 </div>
             </div>
         </footer>

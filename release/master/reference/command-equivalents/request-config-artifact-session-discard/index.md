@@ -32,6 +32,13 @@ Discard only this account\'s resumed session intent\, preserving every other acc
 | `artifact` | string | yes | any value of this type | Artifact\. | Artifact for this private operation\; ownership comes only from authentication\. |
 | `name` | string | yes | any value of this type | Name\. | Name for this private operation\; ownership comes only from authentication\. |
 
+## Failures
+
+| Error | Why | Fix |
+| --- | --- | --- |
+| discarding all your changes takes away the entry \<entry\>\, in which \<user\> changed settings\, so nothing was discarded | The change is not saved\, or the change file of that user cannot be read\. This command cannot ask you\. The refusal lists the changes that would be lost\, and one command for each file that holds them\. Run its commands in their order\, and then the same discard again\. Nobody is told what they remove\. | `ze request config artifact key delete artifact <artifact> key file/active/<name>.change.<user>` |
+| discarding all your changes takes away the entry \<entry\>\, in which \<user\> changed settings\, so nothing was discarded | The change is in the saved draft\, which holds the saved settings of every user\. This command cannot ask you\. The refusal lists the changes that would be lost\, and one command for each file that holds them\. Run its commands in their order\, and then the same discard again\. Nobody is told what they remove\. | `ze request config artifact key delete artifact <artifact> key file/active/<name>.draft` |
+
 ## Mapping intents
 
 No vendor equivalent has been curated yet for this Ze command.

@@ -1,12 +1,12 @@
 # How Ze compares
 
-Compare BGP implementations, check OSPF and IS-IS support, or compare Ze, VyOS and freeRtr as network operating systems.
+Compare BGP implementations, check OSPF and IS-IS support, or compare Ze, VyOS, freeRtr, osvbng and Teraplane as network operating systems.
 
 > **AI-generated comparisons.** We apologise for any inaccuracies. We welcome reports of errors or misrepresentations and will correct confirmed mistakes. Please include the affected claim and a source if you have one. [Report a correction on GitHub](https://github.com/ze-software/ze/issues).
 
 **Ze is pre-release.** A **Yes** for Ze means the code does it today. It does not mean that production use has proven it. Treat a Ze feature as Experimental unless the [feature status page](https://ze-software.net/release/master/reference/feature-status/) says Supported.
 
-**Last reviewed 26 December 2026.** Each page identifies the software versions or source snapshots behind its findings.
+**Last reviewed 29 December 2026.** Each page identifies the software versions or source snapshots behind its findings.
 
 Download one CSV record per feature and implementation, or use the JSON that generates the tables. The page review date covers the revision as a whole. A blank date in the CSV means no individual review was recorded.
 
@@ -40,11 +40,22 @@ Ze against FRR, BIRD, freeRtr, OpenBSD and Holo, one feature or standard at a ti
 
 ### [Open Source Network OS comparison](https://ze-software.net/release/master/compare/nos/)
 
-Ze against VyOS and freeRtr across routing, interfaces, firewall, NAT, VPN, AAA, services, management APIs, automation, packaging, observability, tests, and implementation model.
+Ze against VyOS, freeRtr, osvbng and Teraplane across routing, interfaces, firewall, NAT, VPN, AAA, services, management APIs, automation, packaging, observability, tests, and implementation model.
 
 - Best for router/NOS product decisions.
 - Includes source revisions and links to the evidence.
 - One page for each section, with a filter for its tables.
+
+## Source comparisons
+
+These pages explain how each project and Ze are built, and what each choice means for an operator. Claude Opus 5.6, an AI model, wrote them on 28 and 29 December 2026 from the source code. Each page names its review date and the versions it read.
+
+- [BIRD 2 and 3](https://ze-software.net/release/master/compare/source/bird/)
+- [FRR](https://ze-software.net/release/master/compare/source/frr/)
+- [VyOS](https://ze-software.net/release/master/compare/source/vyos/)
+- [freeRtr](https://ze-software.net/release/master/compare/source/freertr/), in 25 reports
+- [osvbng](https://ze-software.net/release/master/compare/source/osvbng/), a broadband gateway
+- [Teraplane](https://ze-software.net/release/master/compare/source/teraplane/), a router with its own packet engine
 
 ## Reading the pages
 

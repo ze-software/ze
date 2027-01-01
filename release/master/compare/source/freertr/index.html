@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
+        <title>freeRtr vs Ze: Comparative Architecture Analysis - Ze</title>
+        <meta name="description" content="Ze documentation: research/freertr/README.md" />
+        <meta property="og:title" content="freeRtr vs Ze: Comparative Architecture Analysis - Ze" />
+        <meta property="og:description" content="Ze documentation: research/freertr/README.md" />
+        <meta property="og:type" content="website" />
+        <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content="freeRtr vs Ze: Comparative Architecture Analysis - Ze" />
+        <meta name="twitter:description" content="Ze documentation: research/freertr/README.md" />
+        <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
+        <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
+        <link rel="canonical" href="https://ze-software.net/release/master/compare/source/freertr/" />
+        <meta property="og:url" content="https://ze-software.net/release/master/compare/source/freertr/" />
+        <link rel="stylesheet" href="../../../../../assets/site.css" />
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","name":"Ze","url":"https://ze-software.net/","description":"Open-source configuration and protocol engine for Linux routing, with YANG-modeled plugins, operator interfaces, telemetry, and MCP.","inLanguage":"en"},{"@type":"SoftwareSourceCode","name":"Ze","description":"Open-source configuration and protocol engine for Linux routing, used to build a plugin-based network operating system.","codeRepository":"https://github.com/ze-software/ze","license":"https://www.gnu.org/licenses/agpl-3.0.en.html","programmingLanguage":"Go","runtimePlatform":"Linux","applicationCategory":"Network operating system","isAccessibleForFree":true}]}</script>
+    </head>
+    <body>
+        <a class="skip-link" href="#top">Skip to main content</a>
+        <div id="site-header-mount" data-header-src="../../../../../assets/header.html" data-site-root="../../../../../" data-doc-version="release/master">
+            <noscript>
+                <nav class="site-header-fallback" aria-label="Site navigation">
+                    <a class="brand" href="../../../../../#top">Ze</a>
+                    <a href="../../../../../#top">Home</a>
+                    <a href="../../../docs/">Docs</a>
+                    <a href="../../../features/">Features</a>
+                    <a href="../../">Compare</a>
+                    <a href="../../../../../project/roadmap/">Roadmap</a>
+                    <a href="../../../../../project/changes/">Changes</a>
+                    <a href="../../../faq/">FAQ</a>
+                    <a href="../../../../../contribute/">Contribute</a>
+                </nav>
+            </noscript>
+        </div>
+
+        <main id="top" tabindex="-1">
+            <section class="md-content reveal cat-platform">
+<div class="journey-hero reveal">
+    <span class="journey-eyebrow">Compare</span>
+    <h1 id="freertr-vs-ze-comparative-architecture-analysis">freeRtr vs Ze: Comparative Architecture Analysis</h1>
+    <p>Reviewed 28 December 2026 by Claude Opus 5.6, an AI model, against freeRtr 1b42821451 (2026-12-28) and Ze 171c10d1f0. It read source and ran neither.</p>
+</div>
+<div class="doc-layout">
+<nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
+<li><a href="#1-introduction">1. Introduction</a></li>
+<li><a href="#2-project-identity">2. Project Identity</a></li>
+<li><a href="#3-architecture">3. Architecture</a></li>
+<li><a href="#4-cli-configuration-and-tests">4. CLI, Configuration and Tests</a></li>
+<li><a href="#5-protocols-services-and-hardware">5. Protocols, Services and Hardware</a></li>
+<li><a href="#6-where-each-design-helps">6. Where Each Design Helps</a>
+<ol>
+<li><a href="#freertr">freeRtr</a></li>
+<li><a href="#ze">Ze</a></li>
+</ol></li>
+</ol></details></nav><div class="doc-body">
+<p>Every report was checked by reading source. No test, lab or benchmark was run for them, so nothing here says which router is faster or that a feature passes today. Ze is pre-release.</p>
+<p>We welcome corrections: <a href="https://github.com/ze-software/ze/issues" target="_blank" rel="noopener">report one on GitHub</a>.</p>
+<h2 id="1-introduction">1. Introduction</h2>
+<p>freeRtr and Ze are both router operating systems. freeRtr is a long-standing Java project that implements a very wide range of protocols and can forward packets itself. Ze is a younger Go project that runs its own routing protocols and programs the Linux kernel or VPP to forward packets.</p>
+<p>These 25 reports compare how the two are built, one area at a time. The question they ask is which design choice serves an operator in which situation, not which project is larger. Each report describes freeRtr's approach, Ze's approach and the trade-offs between them.</p>
+<h2 id="2-project-identity">2. Project Identity</h2>
+<table>
+<thead>
+<tr>
+<th>Dimension</th>
+<th>freeRtr</th>
+<th>Ze</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Language</td>
+<td>Java</td>
+<td>Go</td>
+</tr>
+<tr>
+<td>Scope</td>
+<td>Router OS, control and data plane</td>
+<td>Router OS, control plane over Linux or VPP forwarding</td>
+</tr>
+<tr>
+<td>Main source</td>
+<td>977 Java files, about 452,000 lines</td>
+<td>11,385 Go files outside tests, about 2.9 million lines, development tooling included</td>
+</tr>
+<tr>
+<td>Scenario tests</td>
+<td>4,530 <code>cfg/*.tst</code></td>
+<td>4,350 <code>test/**/*.ci</code>, 261 <code>.et</code>, plus multi-node labs</td>
+</tr>
+<tr>
+<td>Forwarding</td>
+<td>Its own Java forwarder, with DPDK, XDP, P4 and others outside the process</td>
+<td>Linux kernel or VPP</td>
+</tr>
+<tr>
+<td>Maturity</td>
+<td>Long history, 19,000-line changelog</td>
+<td>Pre-release</td>
+</tr>
+</tbody>
+</table>
+<p>Line and file counts measure size, not quality, and the test formats differ too much for the counts to be compared.</p>
+<h2 id="3-architecture">3. Architecture</h2>
+<table>
+<thead>
+<tr>
+<th>Topic</th>
+<th>freeRtr</th>
+<th>Ze</th>
+<th>Report</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Interfaces</td>
+<td>Layers snap together through <code>ifcUp</code> and <code>ifcDn</code></td>
+<td>A backend interface programs Linux or VPP</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/01-interface-layering.md" target="_blank" rel="noopener">01</a></td>
+</tr>
+<tr>
+<td>VRF</td>
+<td>Nearly every service takes its VRF's objects</td>
+<td>Network instances: experimental, partial. Unsupported use is refused at commit</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/02-vrf-structural-isolation.md" target="_blank" rel="noopener">02</a></td>
+</tr>
+<tr>
+<td>Registry</td>
+<td>Global lists in <code>cfgAll</code></td>
+<td>Registration at start, then sealed</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/03-registry-patterns.md" target="_blank" rel="noopener">03</a></td>
+</tr>
+<tr>
+<td>Concurrency</td>
+<td>Two threads per BGP neighbour, one compute thread per process. Virtual threads are optional</td>
+<td>Workers and channels</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/04-thread-models.md" target="_blank" rel="noopener">04</a></td>
+</tr>
+<tr>
+<td>Wire encoding</td>
+<td>One packet object through every layer, reused per BGP session</td>
+<td>Bounded buffers written at an offset</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/05-wire-encoding.md" target="_blank" rel="noopener">05</a></td>
+</tr>
+<tr>
+<td>Sending to peers</td>
+<td>Sends the difference between tables</td>
+<td>Forwards messages</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/04-thread-models.md" target="_blank" rel="noopener">04</a>, <a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/20-zero-copy.md" target="_blank" rel="noopener">20</a></td>
+</tr>
+<tr>
+<td>Attributes</td>
+<td>One rich object per route</td>
+<td>Pooled and shared by content</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/06-data-structures.md" target="_blank" rel="noopener">06</a>, <a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/21-attribute-pools.md" target="_blank" rel="noopener">21</a></td>
+</tr>
+<tr>
+<td>Extension</td>
+<td>In-process classes</td>
+<td>Plugins, optionally out of process and in any language</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/25-plugin-isolation.md" target="_blank" rel="noopener">25</a></td>
+</tr>
+</tbody>
+</table>
+<p>The deepest difference is how updates reach a peer. A freeRtr peer that falls behind naturally skips intermediate states, because it is sent the difference with the current table. Ze queues messages and reuses received bytes. That saves encoding work, but a slow peer needs special handling.</p>
+<h2 id="4-cli-configuration-and-tests">4. CLI, Configuration and Tests</h2>
+<ul>
+<li><strong>CLI.</strong> freeRtr has 34 output filters that work on lines of text. Ze has 29 operators that work on structured answers. <a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/07-cli-philosophy.md" target="_blank" rel="noopener">07</a>, <a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/08-help-completion.md" target="_blank" rel="noopener">08</a>, <a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/09-output-formatting.md" target="_blank" rel="noopener">09</a></li>
+<li><strong>Configuration.</strong> freeRtr checks and applies each line at Enter, with optional buffering, rollback and an optional lock. Ze validates a whole candidate, detects conflicts between editors and commits it as one. <a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/10-config-mode.md" target="_blank" rel="noopener">10</a>, <a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/22-live-validation.md" target="_blank" rel="noopener">22</a>, <a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/23-concurrent-editing.md" target="_blank" rel="noopener">23</a></li>
+<li><strong>Sessions.</strong> Both have command authorisation. freeRtr can list, message and disconnect other users' sessions. Ze keeps pending changes after a lost connection. <a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/11-session-error-handling.md" target="_blank" rel="noopener">11</a></li>
+<li><strong>Tests.</strong> freeRtr describes a topology and its expected reachability in one text file, and tests against IOS XE, IOS XR, Junos and FRR. Ze tests exact wire bytes, and adds fuzzing, chaos and mutation testing. It also has multi-node labs, some with freeRtr as the peer. <a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/12-testing.md" target="_blank" rel="noopener">12</a>, <a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/24-et-testing.md" target="_blank" rel="noopener">24</a></li>
+</ul>
+<h2 id="5-protocols-services-and-hardware">5. Protocols, Services and Hardware</h2>
+<table>
+<thead>
+<tr>
+<th>Topic</th>
+<th>freeRtr</th>
+<th>Ze</th>
+<th>Report</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>POLKA</td>
+<td>Yes</td>
+<td>None</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/13-polka.md" target="_blank" rel="noopener">13</a></td>
+</tr>
+<tr>
+<td>RIFT</td>
+<td>Yes, without disaggregation</td>
+<td>None</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/14-rift.md" target="_blank" rel="noopener">14</a></td>
+</tr>
+<tr>
+<td>Post-quantum</td>
+<td>Own ML-KEM and ML-DSA code, IKE included</td>
+<td>Library ML-KEM hybrid in SSH and TLS. None in IKE</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/15-post-quantum.md" target="_blank" rel="noopener">15</a></td>
+</tr>
+<tr>
+<td>BIER</td>
+<td>OSPF, IS-IS and BGP</td>
+<td>None, and no multicast forwarding</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/16-bier.md" target="_blank" rel="noopener">16</a></td>
+</tr>
+<tr>
+<td>Data planes</td>
+<td>One export protocol for many engines</td>
+<td>Kernel and VPP backends</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/17-multi-dataplane.md" target="_blank" rel="noopener">17</a></td>
+</tr>
+<tr>
+<td>P4</td>
+<td>BMv2 and Tofino programs</td>
+<td>A stub that logs routes and programs no switch</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/18-p4-integration.md" target="_blank" rel="noopener">18</a></td>
+</tr>
+<tr>
+<td>Services</td>
+<td>89</td>
+<td>Fewer, compared one by one</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/docs/research/freertr/19-service-set.md" target="_blank" rel="noopener">19</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="6-where-each-design-helps">6. Where Each Design Helps</h2>
+<h3 id="freertr">freeRtr</h3>
+<ul>
+<li><strong>VRF coverage.</strong> Nearly every service works in any VRF. In Ze, LDP, RSVP-TE, VRRP, DHCP, L2TP, IPsec and most non-unicast BGP families run only in the default instance.</li>
+<li><strong>Multicast forwarding.</strong> freeRtr has PIM, IGMP, MLD and BIER. Ze has none of them.</li>
+<li><strong>Services.</strong> Among those not found in Ze: DHCPv6 server, NTP server, SNMP, TWAMP, PCEP and an RPKI cache server. This rests mostly on keyword searches.</li>
+<li><strong>Interop breadth.</strong> freeRtr is tested against Cisco and Juniper images. Ze's labs have no such peers.</li>
+<li><strong>Encapsulations and switch hardware.</strong> freeRtr has many more of the first, and drives Tofino.</li>
+<li><strong>IKE post-quantum key exchange.</strong> freeRtr has it, Ze does not.</li>
+<li><strong>CLI details.</strong> freeRtr accepts command abbreviations and can message other users. Ze does neither.</li>
+</ul>
+<h3 id="ze">Ze</h3>
+<ul>
+<li>Whole-candidate validation, conflict detection between editors, and authorship for each change.</li>
+<li>Refusing at commit what the data plane or instance cannot do, with the reason and a fix.</li>
+<li>Attribute sharing by content, and bounded buffers with back-pressure.</li>
+<li>Plugins outside the process and in other languages, and features that compile out.</li>
+<li>Exact wire-byte tests, fuzzing, chaos and mutation testing.</li>
+<li>Cryptography from maintained libraries.</li>
+</ul>
+</div>
+</div>
+            </section>
+        </main>
+
+        <script src="../../../../../assets/site.js" defer></script>
+
+        <footer>
+            <div class="footer-inner">
+                <div class="footer-bottom">
+                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
+                    <a href="../../../../../legal/">Legal notice</a>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                </div>
+            </div>
+        </footer>
+    </body>
+</html>

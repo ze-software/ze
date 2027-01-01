@@ -199,10 +199,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. both
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestParsePXEArch`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/handler_test.go#L909) | unit/verify | revert, verified |
-| negative | [`TestRFC4578ClientArchLengthEvenAndPositive`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc4578_arch_test.go#L76) | unit/verify | revert, verified |
-| positive | [`TestParsePXEArch`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/handler_test.go#L906) | unit/verify | revert, verified |
-| positive | [`TestRFC4578ClientArchLengthEvenAndPositive`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc4578_arch_test.go#L61) | unit/verify | revert, verified |
+| negative | [`TestParsePXEArch`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/handler_test.go#L909) | unit/verify | mutant, verified |
+| negative | [`TestRFC4578ClientArchLengthEvenAndPositive`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc4578_arch_test.go#L76) | unit/verify | mutant, verified |
+| positive | [`TestParsePXEArch`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/handler_test.go#L906) | unit/verify | mutant, verified |
+| positive | [`TestRFC4578ClientArchLengthEvenAndPositive`](https://github.com/ze-software/ze/blob/main/internal/plugins/dhcpserver/rfc4578_arch_test.go#L61) | unit/verify | mutant, verified |
 
 ### [`RFC4578-2.2-1`](#rfc4578-2.2-1)
 

@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>Open Source Network OS comparison - Ze</title>
-        <meta name="description" content="How Ze compares to VyOS and freeRtr as full router operating systems." />
+        <meta name="description" content="How Ze compares to VyOS, freeRtr, osvbng and Teraplane as router operating systems." />
         <meta property="og:title" content="Open Source Network OS comparison - Ze" />
-        <meta property="og:description" content="How Ze compares to VyOS and freeRtr as full router operating systems." />
+        <meta property="og:description" content="How Ze compares to VyOS, freeRtr, osvbng and Teraplane as router operating systems." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="Open Source Network OS comparison - Ze" />
-        <meta name="twitter:description" content="How Ze compares to VyOS and freeRtr as full router operating systems." />
+        <meta name="twitter:description" content="How Ze compares to VyOS, freeRtr, osvbng and Teraplane as router operating systems." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../../assets/vendor/fonts/fonts.css" />
@@ -47,7 +47,7 @@
 <div class="journey-hero reveal">
     <span class="journey-eyebrow">Compare</span>
     <h1 id="open-source-network-os-comparison">Open Source Network OS comparison</h1>
-    <p>A source-backed comparison of Ze, VyOS, and freeRtr as router operating systems rather than only BGP implementations.</p>
+    <p>A source-backed comparison of Ze, VyOS, freeRtr, osvbng and Teraplane as router operating systems rather than only BGP implementations. osvbng is a broadband gateway for internet providers, so many general router features are outside its purpose. Teraplane is a packet engine with BGP inside. FRR or BIRD can run beside it for other routing protocols.</p>
 </div>
 <nav class="cmp-tabs sets" aria-label="Comparisons">
 <a href="./" aria-current="page">Network OS</a>
@@ -74,7 +74,7 @@
 <li><a href="#how-the-routers-are-managed">How the routers are managed</a></li>
 <li><a href="#scope-faq">Scope FAQ</a></li>
 </ol></details></nav><div class="doc-body">
-<p><strong>Last reviewed 27 December 2026.</strong> <a href="../../../../data/comparisons/nos.csv">Download CSV</a> · <a href="../../../../data/comparisons/nos.json">Download JSON</a></p>
+<p><strong>Last reviewed 31 December 2026.</strong> <a href="../../../../data/comparisons/nos.csv">Download CSV</a> · <a href="../../../../data/comparisons/nos.json">Download JSON</a></p>
 <p>Hover over a finding or select its info button for the review date, the sources and any explanation. The CSV includes review dates where available. A blank date means no individual review was recorded. Project links give background.</p>
 <p>The snapshots vary in age. A later release
 may add or change a feature. We reviewed sources and documentation without
@@ -93,20 +93,36 @@ running the routers for this comparison.</p>
 <tr>
 <td>Ze</td>
 <td><a href="https://github.com/ze-software/ze/tree/34519134359a71a8b4d85c478826937d778cc93b/" target="_blank" rel="noopener">3451913435</a> · 21 December 2026</td>
-<td>Configuration, protocol implementations and appliance tools</td>
+<td>Configuration, protocol implementations and appliance tools. Some answers with a later date cite a newer commit in their source link</td>
 </tr>
 <tr>
 <td>VyOS</td>
 <td><a href="https://github.com/vyos/vyos-1x/tree/db29bdc899e4b4c27569d3c5705839b924393fe6/" target="_blank" rel="noopener">vyos-1x db29bdc8</a> · 17 October 2026 and <a href="https://github.com/vyos/vyos-build/tree/92fd6f152629c8f0708c56c7de5529dbb8af80dd" target="_blank" rel="noopener">vyos-build 92fd6f15</a></td>
-<td>Commands, templates, services and image builds</td>
+<td>Commands, templates, services and image builds. Answers dated 2026-12-28 cite <a href="https://github.com/vyos/vyos-1x/tree/ef64e150dd0f0e805ecc8e8894f9a47cc77af0c9/" target="_blank" rel="noopener">vyos-1x ef64e150</a> and <a href="https://github.com/vyos/vyos-build/tree/a25e1fed462e9cefa78d578c390c883a8e6b6a30/" target="_blank" rel="noopener">vyos-build a25e1fed</a> of that day</td>
 </tr>
 <tr>
 <td>freeRtr</td>
-<td><a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/" target="_blank" rel="noopener">ceb9f05b</a> · 25 March 2026</td>
+<td><a href="https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/" target="_blank" rel="noopener">1b428214</a> · 28 December 2026, for answers of that date, and <a href="https://codeberg.org/mc36/freeRtr/src/commit/ceb9f05b35775dcb6e147fe2e05380e874031e2a/" target="_blank" rel="noopener">ceb9f05b</a> · 25 March 2026 for the others</td>
 <td>Router classes, configuration, image recipes and test cases</td>
+</tr>
+<tr>
+<td>osvbng</td>
+<td><a href="https://github.com/veesix-networks/osvbng/tree/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/" target="_blank" rel="noopener">v1.2.0, 4d972156</a> · 28 December 2026</td>
+<td>Manual, configuration models, control plane, user plane agent, packages and tests</td>
+</tr>
+<tr>
+<td>Teraplane</td>
+<td><a href="https://github.com/atoonk/teraplane/tree/46ab7f6f7c3a43c37a889d334bb5019b96fd6932/" target="_blank" rel="noopener">46ab7f6f</a> · 28 December 2026, and its <a href="https://teraplane.mintlify.app/" target="_blank" rel="noopener">manual</a> as published on 29 December 2026</td>
+<td>Manual, configuration model, packet engine, management API and tests</td>
 </tr>
 </tbody>
 </table>
+<p><strong>VyOS review.</strong> Claude Opus 5.6, an AI model, reviewed the VyOS answers on 28 December 2026 against the VyOS commits of the same day. It checked every No, Partial and Unclear answer in the source and skimmed the others. It did not run VyOS. The answers it changed are dated 2026-12-28. The others keep their earlier review date and cite the October commits.</p>
+<p><strong>freeRtr review.</strong> Claude Opus 5.6, an AI model, reviewed the freeRtr answers on 28 December 2026 against commit <a href="https://codeberg.org/mc36/freeRtr/src/commit/1b42821451236764ac3653ba246771e962a6a69f/" target="_blank" rel="noopener">1b428214</a> of the same day. It checked every answer other than Yes in the source and skimmed the Yes answers. It did not run freeRtr. The answers it changed are dated 2026-12-28 and cite that commit. The others keep their earlier review date and cite commit ceb9f05b of 25 March 2026.</p>
+<p><strong>osvbng review.</strong> Claude Opus 5.6, an AI model, reviewed the osvbng answers on 29 December 2026 against release <a href="https://github.com/veesix-networks/osvbng/tree/4d9721563f01cf0a9ea182192aa5ee96e69f2b8f/" target="_blank" rel="noopener">1.2.0</a> of 28 December 2026. It read the manual and the source and did not run osvbng. Most answers cite the manual. A No that says "we searched" rests on a search of the manual and the source.</p>
+<p>The evidence tables on the section pages cover Ze, VyOS and freeRtr only. For osvbng and Teraplane, each answer in the main tables has its own source.</p>
+<p><strong>Teraplane review.</strong> Claude Opus 5.6, an AI model, reviewed the Teraplane answers on 29 December 2026 against commit <a href="https://github.com/atoonk/teraplane/tree/46ab7f6f7c3a43c37a889d334bb5019b96fd6932/" target="_blank" rel="noopener">46ab7f6f</a> of 28 December 2026. It read the manual and the source and did not run Teraplane. The project has no release yet, and its manual has no version, so a manual page can change after this review. A No that says "we searched" rests on a search of the manual and the source.</p>
+<p>Teraplane does not include FRR or BIRD. Where its manual or tests show a protocol running through one of them, the answer is <strong>Partial</strong> and names that software.</p>
 <p>For VyOS, a configuration entry shows what operators can request. The
 <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/interface-definitions/protocols_bgp.xml.in" target="_blank" rel="noopener">BGP schema</a> and
 <a href="https://github.com/vyos/vyos-1x/blob/db29bdc899e4b4c27569d3c5705839b924393fe6/data/templates/frr/bgpd.frr.j2" target="_blank" rel="noopener">FRR template</a> describe the settings. The <a href="https://github.com/vyos/vyos-build/blob/92fd6f152629c8f0708c56c7de5529dbb8af80dd/scripts/package-build/frr/package.toml#L12-L20" target="_blank" rel="noopener">package recipe</a> selects <a href="https://github.com/FRRouting/frr/blob/9d7b378b80fed4e5f8cb9107a3c806e367379383/bgpd/bgp_open.c#L1759-L1799" target="_blank" rel="noopener">FRR 9d7b378b80fe</a>.
@@ -119,25 +135,34 @@ the VyOS rolling manual describe the online documentation at review time.</p>
 <strong>No</strong> applies to the operation, version and scope shown in the cell. A missing manual entry alone is inconclusive.
 <strong>Unclear</strong> means the evidence is incomplete. <strong>Not checked</strong> means the review did not cover that combination.
 <strong>N/A</strong> means the operation does not apply to the product's role. In the evidence tables, “Present” means we found the named mechanism. “Not found” records an inconclusive search.</p>
-<p>Ze is pre-release. A <strong>Yes</strong> for Ze means the feature is implemented. Unless the <a href="../../reference/feature-status/">feature status page</a> lists it as Supported, it is experimental, including where a cell does not say so. The first release excludes the VPP data plane and guest containers. A documented implementation alone does not establish production readiness.</p>
+<p>Ze is pre-release. A <strong>Yes</strong> for Ze means the feature is implemented. Unless the <a href="../../reference/feature-status/">feature status page</a> lists it as Supported, it is experimental, including where a cell does not say so. The first release supports two data planes, the Linux kernel and VPP. It excludes guest containers. A documented implementation alone does not establish production readiness.</p>
 <h2 id="how-the-routers-are-managed">How the routers are managed</h2>
 <ul>
 <li><strong>VyOS</strong> is a configuration engine. It translates configuration into settings for Linux, FRR and other services, and does not implement the protocols itself. Its image builder packages the system as an appliance based on Debian and can run tests in a virtual machine.</li>
 <li><strong>freeRtr</strong> implements routing and services itself, in Java. It exposes a CLI and NETCONF, generates YANG from command help and can export forwarding tables to other data planes.</li>
+<li><strong>osvbng</strong> is a broadband gateway. Its own Go programs and VPP plugins run the subscriber sessions. FRR runs the routing protocols and VPP forwards the packets. One control plane can serve several user planes. Its configuration uses YANG, over gNMI, NETCONF and a command-line client.</li>
+<li><strong>Teraplane</strong> forwards packets in its own program, outside the Linux network stack. BGP runs inside that program. FRR or BIRD can run beside it, and Teraplane copies the routes that they install in Linux. One text configuration has a candidate, commit and rollback, through a command-line client and a REST API on the same computer.</li>
 <li><strong>Ze</strong> implements the protocols itself, in Go. It uses YANG for configuration and registered commands for the CLI, web and API clients. The Linux kernel is the forwarding target for the first release.</li>
 </ul>
 <p>The matrices summarize each task. Open the evidence tables on each page for configuration names, source files and limitations.</p>
 <h2 id="scope-faq">Scope FAQ</h2>
 <p><strong>Which limitations matter when choosing a router?</strong></p>
 <p>In a VRF, which Ze calls a network instance, Ze supports connected routes,
-static routes (including BFD-tracked next hops), IS-IS, OSPF, unicast BGP (<code>ipv4/unicast</code> and <code>ipv6/unicast</code>),
-and management listeners (SSH, web, looking glass, gRPC, gNMI, MCP, and
-Prometheus), while cross-VRF route leaking, outbound management clients, and
-non-unicast BGP families in a VRF (EVPN, L3VPN, FlowSpec) are not available
+static routes (including BFD-tracked next hops and <code>next-table</code> lookup
+redirection), IS-IS, OSPF, unicast BGP (<code>ipv4/unicast</code> and <code>ipv6/unicast</code>),
+L3VPN PE <code>route-distinguisher</code> and <code>route-target</code> (<code>import</code>, <code>export</code>, <code>both</code>,
+<code>allow-ce</code>) distribution over <code>ipv4/mpls-vpn</code>, <code>ipv6/mpls-vpn</code>, and MPLS
+<code>[transport, vpn]</code> label stacking for CE BGP and non-BGP VRFs, cross-VRF route
+leaking (<code>import { from &lt;instance&gt; }</code> over EventBus and zero-copy BGP-to-BGP
+inside <code>bgp-rib</code>), management listeners (SSH, web, looking glass, gRPC, gNMI,
+MCP, and Prometheus), and outbound management clients (RADIUS, TACACS+, NTP,
+syslog, DNS, IRR, RPKI, and BMP sender), while non-unicast BGP families inside
+a VRF (EVPN, FlowSpec) and L3VPN inter-AS Option A/B/C ASBR are not available
 yet.
 VyOS and freeRtr both expose VRF configuration. For remote changes, Ze and
-VyOS support a timer that reverts an unconfirmed change. The freeRtr
-session-drop safeguard uses a different trigger.</p>
+VyOS support a timer that reverts an unconfirmed change. A freeRtr
+rollback session reverts its changes when the connection drops or the idle
+timeout closes it.</p>
 <p>For a deployment decision, check the release, platform, protocol role and
 forwarding path you need. For example, Ze can exchange EVPN routes and
 configure a VXLAN tunnel separately. It cannot program the tunnel from
@@ -221,7 +246,7 @@ those routes.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:40 UTC · Updated 27 December 2026 11:03 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

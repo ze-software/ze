@@ -138,7 +138,7 @@ show doctor
 show config running
 </code></pre>
 <ol start="5">
-<li>Install the tested image permanently. There is no command that promotes the tested slot in place: you push the same image again without <code>--testboot</code>. The device refuses a signature it has already accepted, so sign the image again first. Reboot the appliance before the push, so that the previous image stays in the other slot:</li>
+<li>Install the tested image permanently. There is no command that promotes the tested slot in place: you push the same image again without <code>--testboot</code>. The device refuses a signature it has already accepted, so sign the image again first. Reboot the appliance before the push. During the test boot it runs from the slot that the push writes, so it refuses every update until it reboots:</li>
 </ol>
 <pre><code class="language-bash">ssh -p 2222 exa@10.12.104.10 "request reboot"
 ./bin/ze-host appliance sign image ze-prod ~/.config/ze/appliances/ze-prod/ze-YYYYMMDD-HHMMSS.img
@@ -225,7 +225,7 @@ request data restore path /perm/ze/pre-upgrade.zefs full
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:15 UTC</span>
                 </div>
             </div>
         </footer>

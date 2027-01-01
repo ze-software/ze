@@ -11,7 +11,7 @@ what Ze has
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
 | Tested both ways | 6 | of 19 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
-| One polarity plus reason | 3 | of 19 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
+| One polarity plus reason | 2 | of 19 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 19 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 19 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Tests shown to detect a fault | 22 | 22 of 27 tests linked to requirements, 5 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
@@ -32,7 +32,7 @@ measures that are neither good news nor bad
 |---|---:|---|---|
 | Out of scope | 0 | of 19 mandatory requirements | an obligation that does not bind Ze, counted once its evidence passes. A {not-applicable} annotation says it never bound; a {feature-declined} annotation says its condition is an optional feature Ze does not offer, and quotes the RFC sentence that makes it optional. An annotation whose evidence fails is not counted here: the figures count it as exclusion unchecked. This classification records applicability and forms part of the total accounted for by the cards on this page |
 | Not applicable | 0 | of 19 mandatory requirements | a {not-applicable} annotation says the obligation does not bind Ze. No test is owed only once its evidence passes; one whose evidence fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to |
-| Met below Ze | 0 | of 19 mandatory requirements | a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze's own code. Until there is such a test, the requirement is an OS testing gap. |
+| Met below Ze | 1 | of 19 mandatory requirements | a {lower-layer} annotation says a layer under Ze performs the behavior, on state Ze installs into that layer, and names the producer that installs it. The obligation binds Ze and stays in the MUST bar, outside Ze verified. When the Linux kernel or a library Ze uses performs the required behavior, the requirement is OS verified once a test sees that behavior happen with the settings Ze installs. That test does not have to detect a deliberate fault, because the behavior is not in Ze's own code. Until there is such a test, the requirement is an OS testing gap. |
 | Optional feature declined | 0 | of 19 mandatory requirements | a {feature-declined} annotation says the obligation is conditional on a feature the RFC makes optional and Ze does not offer, and it quotes the sentence that makes it optional. The condition is false, so nothing is owed once that quote passes its evidence check; one whose quote fails stays owed, and the figures count it as exclusion unchecked. It remains in the total that these cards add up to |
 | Linux cannot do this | 0 | of 19 mandatory requirements | Linux cannot provide the primitive this requirement needs. The obligation still binds Ze and stays unmet, but as a limit of the kernel, not of Ze's code: once its limit entry is verified, the row is not owed (OS blocked) and is left out of the MUST bar; one whose entry fails stays owed, and the figures count it as not built. It remains in the total that these cards add up to and earns no test verification credit |
 
@@ -95,7 +95,7 @@ Included in automatic checks: DNS over TLS / DoT (RFC 7858): ze is a DoT server 
 
 **Test verification:** 9 of 19 MUST proven
 
-**Evidence:** unit 9
+**Evidence:** unit 8, os 1
 
 **Unmet:** RFC7858-3.1-2, RFC7858-3.3-4, RFC7858-3.3-5, RFC7858-3.4-7, RFC7858-3.4-8, RFC7858-3.4-9, RFC7858-4.2-4, RFC7858-4.2-5, RFC7858-4.2-6, RFC7858-4.2-7
 
@@ -119,8 +119,8 @@ Included in automatic checks: DNS over TLS / DoT (RFC 7858): ze is a DoT server 
 
 ## Figures
 
-- **MUST bar**: Ze verified 9, Not built 10
-- **Overview bar**: Ze MUST verified 9, Not assessed 19, Not built 10
+- **MUST bar**: Ze verified 8, OS verified 1, Not built 10
+- **Overview bar**: Ze MUST verified 8, OS verified 1, Not assessed 19, Not built 10
 
 | Figure | Rows |
 |---|---|
@@ -129,8 +129,8 @@ Included in automatic checks: DNS over TLS / DoT (RFC 7858): ze is a DoT server 
 | Mandatory requirements complete | not complete |
 | MUST rows | 19 |
 | MUST rows kept (the MUST bar) | 19 |
-| Ze verified | 9 |
-| OS verified | 0 |
+| Ze verified | 8 |
+| OS verified | 1 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
@@ -171,7 +171,7 @@ Source: [data/rfc/rfc7858.json](../../../../../data/rfc/rfc7858.json).
 | `RFC7858-3.3-1` | All messages (requests and responses) in the established TLS session MUST use the two-octet length field described in Section 4.2.2 of [RFC1035]. (§3.3) | MUST | 3.3 | **positive:** `unit/verify` [`TestDoTListener`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L59). **negative:** no negative test. **{single-polarity}:** the RFC 1035 4.2.2 two-octet length-prefixed framing is provided by the miekg/dns Server ze hands the TLS listener to (internal/core/dnsserver/secure.go:514-515). A successful DoT round trip (internal/core/dnsserver/secure_test.go TestDoTListener) proves conformant framing; ze has no code path that emits non-length-prefixed framing to exercise as a negative. |
 | `RFC7858-3.3-4` | Since pipelined responses can arrive out of order, clients MUST match responses to outstanding queries on the same TLS connection using the Message ID. (§3.3) | MUST | 3.3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze is a DNS client that implements no DoT: the dnsresolver forwarder sends its upstream queries over plain UDP and TCP only (exchange in internal/plugins/dnsresolver/forward.go) and the stub resolver queries over UDP (internal/component/resolve/dns/resolver.go), and ze's only DoT code is the server listener bindDoT (internal/core/dnsserver/secure.go); no owner decision declines a DoT client, so no ze client matches pipelined DoT responses by Message ID |
 | `RFC7858-3.3-5` | If the response contains a Question Section, the client MUST match the QNAME, QCLASS, and QTYPE fields. (§3.3) | MUST | 3.3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze is a DNS client that implements no DoT: the dnsresolver forwarder sends its upstream queries over plain UDP and TCP only (exchange in internal/plugins/dnsresolver/forward.go) and the stub resolver queries over UDP (internal/component/resolve/dns/resolver.go), and ze's only DoT code is the server listener bindDoT (internal/core/dnsserver/secure.go); no owner decision declines a DoT client, so no ze client matches the Question Section of a DoT response |
-| `RFC7858-3.4-5` | Clients and servers that keep idle connections open MUST be robust to termination of idle connection by either party. (§3.4) | MUST | 3.4 | **positive:** `unit/verify` [`TestDoTRobustToIdleConnectionClose`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L721). **positive:** `unit/verify` [`TestRFC7858ServerIdleCloseLeavesTheServerServing`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc7858_idle_close_test.go#L29). **negative:** no negative test. **{single-polarity}:** server-side liveness property. Positive proof, one per party: after a DoT client abruptly closes an idle connection the server keeps serving and answers a fresh connection (internal/core/dnsserver/secure_test.go TestDoTRobustToIdleConnectionClose), and after the server itself closes an idle connection it answers a fresh one (internal/core/dnsserver/rfc7858_idle_close_test.go TestRFC7858ServerIdleCloseLeavesTheServerServing). Ze runs no DoT client. "Remains robust" has no failure polarity to assert as a negative. |
+| `RFC7858-3.4-5` | Clients and servers that keep idle connections open MUST be robust to termination of idle connection by either party. (§3.4) | MUST | 3.4 | **positive:** `unit/verify` [`TestDoTRobustToIdleConnectionClose`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L721). **positive:** `unit/verify` [`TestRFC7858ServerIdleCloseLeavesTheServerServing`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc7858_idle_close_test.go#L29). **negative:** no negative test. **{lower-layer}:** miekg/dns DoT Server idle-close and accept loop, vendor/github.com/miekg/dns; internal/core/dnsserver/secure.go::Manager.bindDoT wraps the TCP listener with tls.NewListener and passes it to miekg/dns Server, where the library implements idle timeout closure and continued connection acceptance across client-closed and server-closed idle sessions (internal/core/dnsserver/secure_test.go::TestDoTRobustToIdleConnectionClose, internal/core/dnsserver/rfc7858_idle_close_test.go::TestRFC7858ServerIdleCloseLeavesTheServerServing). Ze runs no DoT client. Recorded finding, approved by the owner on 2026-12-30 |
 | `RFC7858-3.4-7` | As with current DNS over TCP, clients MUST handle abrupt closes and be prepared to reestablish connections and/or retry queries. (§3.4) | MUST | 3.4 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze is a DNS client that implements no DoT: the dnsresolver forwarder sends its upstream queries over plain UDP and TCP only (exchange in internal/plugins/dnsresolver/forward.go) and the stub resolver queries over UDP (internal/component/resolve/dns/resolver.go), and ze's only DoT code is the server listener bindDoT (internal/core/dnsserver/secure.go); no owner decision declines a DoT client, so no ze client handles an abrupt DoT close or retries over DoT |
 | `RFC7858-3.4-8` | when using TCP Fast Open, the client and server MUST immediately initiate or resume a TLS handshake (§3.4) | MUST | 3.4 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze's DoT listener does not use TCP Fast Open: bindDoT opens an ordinary TCP socket through lc.Listen and sets no TCP_FASTOPEN option (internal/core/dnsserver/secure.go), and ze's DNS clients speak no DoT; the obligation holds by construction for the socket ze opens, but no test asserts the listener carries no TCP Fast Open |
 | `RFC7858-3.4-9` | when using TCP Fast Open, the client and server MUST immediately initiate or resume a TLS handshake (cleartext DNS MUST NOT be exchanged). (§3.4) | MUST NOT | 3.4 | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze's DoT listener does not use TCP Fast Open: bindDoT opens an ordinary TCP socket through lc.Listen and sets no TCP_FASTOPEN option (internal/core/dnsserver/secure.go), and ze's DNS clients speak no DoT; the prohibition holds by construction for the socket ze opens, but no test asserts the listener carries no TCP Fast Open |
@@ -227,8 +227,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestDefaultSecureConfig`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L382) | unit/verify | revert, verified |
-| positive | [`TestDoTListener`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L55) | unit/verify | revert, verified |
+| positive | [`TestDefaultSecureConfig`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L382) | unit/verify | mutant, verified |
+| positive | [`TestDoTListener`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L55) | unit/verify | mutant, verified |
 
 ### [`RFC7858-3.1-2`](#rfc7858-3.1-2)
 
@@ -331,7 +331,7 @@ No test carries RFC7858-3.3-5, so there is no linked test.
 
 Clients and servers that keep idle connections open MUST be robust to termination of idle connection by either party. (§3.4)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-09-30. Both parties now: client-side close (HEAD TestDoTRobustToIdleConnectionClose) and server-side close (TestRFC7858ServerIdleCloseLeavesTheServerServing: EOF within 16 s of the 8 s idle timeout, then a fresh connection answered). Ze runs no DoT client. Record: bindDoT revert observed red. {single-polarity} holds: robustness has no failure input to refuse.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-30 (independent auditor) because the row is moving to {lower-layer: vendor/github.com/miekg/dns}. RFC 7858 Section 3.4 requires clients and servers that keep idle connections open to be robust to termination of idle connections by either party. Ze acts as a DoT server only and runs no DoT client; internal/core/dnsserver/secure.go::Manager.bindDoT wraps a TCP listener with tls.NewListener and passes it to miekg/dns Server (vendor/github.com/miekg/dns/server.go serveTCP and serveTCPConn), where the library handles tcpIdleTimeout (8s default), read errors on client close, connection cleanup, and continued accepting. Both positive tests reach bindDoT through startDoT (reconcile -> bindListeners -> bindDoT) and directly observe the server's behavior over TLS 1.2+: internal/core/dnsserver/secure_test.go::TestDoTRobustToIdleConnectionClose runs ExchangeWithConn, calls conn.Close() while idle, and verifies Exchange on a fresh connection returns an answer; internal/core/dnsserver/rfc7858_idle_close_test.go::TestRFC7858ServerIdleCloseLeavesTheServerServing runs ExchangeWithConn, waits within dotIdleWaitMax (16s) for conn.Read to return io.EOF from the server's own idle close, and verifies Exchange on a new connection is answered. Under {lower-layer}, no negative test is owed, and the existing bindDoT revert discrimination records remain valid.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -402,10 +402,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7858DoTNegotiatesOnlyBCP195Suites`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc7858_bcp195_test.go#L25) | unit/verify | revert, verified |
-| negative | [`TestDoTRejectsBelowTLS12`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L697) | unit/verify | revert, verified |
-| positive | [`TestRFC7858DoTNegotiatesOnlyBCP195Suites`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc7858_bcp195_test.go#L24) | unit/verify | revert, verified |
-| positive | [`TestDoTListener`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L60) | unit/verify | revert, verified |
+| negative | [`TestRFC7858DoTNegotiatesOnlyBCP195Suites`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc7858_bcp195_test.go#L25) | unit/verify | mutant, verified |
+| negative | [`TestDoTRejectsBelowTLS12`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L697) | unit/verify | mutant, verified |
+| positive | [`TestRFC7858DoTNegotiatesOnlyBCP195Suites`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/rfc7858_bcp195_test.go#L24) | unit/verify | mutant, verified |
+| positive | [`TestDoTListener`](https://github.com/ze-software/ze/blob/main/internal/core/dnsserver/secure_test.go#L60) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

@@ -12,9 +12,9 @@ In early December I decided to try again in two steps. First, I got my migrated 
 
 *This article was drafted with Gemini. The hardware testing, experience and conclusions are mine. Gemini helped sanitise the configuration, collect the upstream patch references, draw the diagram and draft the text.*
 
-## Why test a home router when the first release targets BGP and BMP
+## Why test a home router
 
-Ze started as a replacement for ExaBGP, so the first release supports BGP and BMP. Every other capability in the [feature catalogue](../../release/master/features/) ships marked experimental. That includes PPPoE, nftables firewalling, the DHCP server, IKEv2 IPsec, L2TP and WireGuard.
+Ze started as a replacement for ExaBGP, but the first release is not limited to BGP. It also includes OSPF, IS-IS, PPPoE, nftables firewalling, the DHCP server, IKEv2 IPsec, L2TP and WireGuard. We have not implemented every part of every specification, so the [feature catalogue](../../release/master/features/) says how far each one goes, and most are still marked experimental.
 
 My longer-term aim for Ze goes further than BGP. At Exa Networks, I want to replace our Faros customer-premises appliances with Ze. I am also interested to see whether Ze can serve as an L2TP Network Server (LNS).
 
@@ -71,7 +71,7 @@ Being blunt about Ze's unfinished CLI and known bugs is only half the picture. W
 - **Go runtime and standard library:** Crash-dump tests under `-race` hit a `SIGQUIT` hang and crash in the Go runtime, which we reported in [`golang/go#83101`](https://github.com/golang/go/issues/83101) with a proposed fix in [`golang/go#83102`](https://github.com/golang/go/pull/83102). We also carry a build-time diff in `crypto/tls` for RFC 5216 EAP-TLS session IDs ([patching the standard library](https://github.com/ze-software/ze/blob/main/docs/contributing/patching-the-standard-library.md)).
 - **`vishvananda/netlink`:** IPsec dataplane tests turned up 13 patches for XFRM state, replay-window and address-family bugs, including three reported in [`vishvananda/netlink#1213`](https://github.com/vishvananda/netlink/issues/1213).
 - **`openconfig/goyang`:** YANG RFC 7950 tests found five bugs, with fixes proposed in [`openconfig/goyang#317`](https://github.com/openconfig/goyang/pull/317) and [`openconfig/goyang#318`](https://github.com/openconfig/goyang/pull/318).
-- **VPP and `go.fd.io/govpp`:** Alongside our own VPP features (PPPoE, IPsec and policer extensions), testing led to patches in both VPP ([`third_party/vpp-patches/`](https://github.com/ze-software/ze/tree/main/third_party/vpp-patches)) and `govpp` socket handling.
+- **VPP and `go.fd.io/govpp`:** Alongside our own VPP features (PPPoE, IPsec and policer extensions), testing led to patches in both VPP ([`third_party/vpp-patches/`](https://github.com/ze-software/ze/tree/main/third_party/vpp-patches)) and `govpp` socket handling. <!-- doc-links: ignore (historical directory consolidated into third_party/vpp-patches-v26.06/) -->
 - **Charm (`charm.land/ssh`), `insomniacslk/dhcp`, `runc` and `gokrazy`:** We carry fixes for SSH shutdown error handling in Charm, `runc` and `gokrazy`, and keep a regression guard for a short-packet panic we hit in `insomniacslk/dhcp` before upstream fixed it.
 - **Interop peers and Linux kernel:** L2TP interop tests caught a concurrent map crash in `katalix/go-l2tp` ([`katalix/go-l2tp#11`](https://github.com/katalix/go-l2tp/pull/11)) and a reload issue in GoBGP, and our appliance kernel carries 22 patches under [`deploy/kernel/runtime/patches/`](https://github.com/ze-software/ze/tree/main/deploy/kernel/runtime/patches) for SRv6, MPLS, XFRM and PPP gaps found by our tests.
 

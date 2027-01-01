@@ -132,13 +132,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>10</strong><b>of 85 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 85 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 85 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>178</strong><b>178 of 239 tests linked to requirements, 61 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>215</strong><b>215 of 272 tests linked to requirements, 57 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>18</strong><b>of 85 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>66</strong><b>of 85 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 20 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>66</strong><b>of 85 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -251,16 +251,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>239</td>
+<td>272</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>239</td>
+<td>272</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>66</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>178</td>
+<td>215</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc1661.md</code></td>
@@ -689,9 +689,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1661-5.1-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L80" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPRejectRemovesOnlyRejectedOptions</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L81" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPRejectRemovesOnlyRejectedOptions</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_test.go#L492" title="internal/component/l2tp/ppp/rfc1661_lcp_test.go" target="_blank" rel="noopener"><code>TestLCPConfigureRequestIdentifierLifecycle</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L146" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPNakChangesIdentifierAndDropsStaleReply</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L147" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPNakChangesIdentifierAndDropsStaleReply</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_test.go#L493" title="internal/component/l2tp/ppp/rfc1661_lcp_test.go" target="_blank" rel="noopener"><code>TestLCPConfigureRequestIdentifierLifecycle</code></a></span></div>
 </div></td>
 </tr>
@@ -700,7 +700,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1661-5.2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_client_ack_test.go#L22" title="internal/component/l2tp/pppoeclient/rfc1661_client_ack_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientAckRepeatsOptionsInReceivedOrder</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L761" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureAckEchoesOptionsVerbatim</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_client_ack_test.go#L65" title="internal/component/l2tp/pppoeclient/rfc1661_client_ack_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientDoesNotAckUnacceptableRequest</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L825" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureRejectForUnrecognizedOption</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_dns_options_test.go#L18" title="internal/component/l2tp/ppp/rfc1661_dns_options_test.go" target="_blank" rel="noopener"><code>TestRFC1877ConfigureAckEchoesAcceptable</code></a></span></div>
 </div></td>
@@ -710,6 +712,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>5.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1661-5.2-2">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_client_owner_test.go#L111" title="internal/component/l2tp/pppoeclient/rfc1661_client_owner_test.go" target="_blank" rel="noopener"><code>TestClientInitialAttachmentFollowsIPCP</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_connected_changes_test.go#L61" title="internal/component/l2tp/pppoeclient/rfc1661_connected_changes_test.go" target="_blank" rel="noopener"><code>TestConnectedChangesNewestWins</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_client_ack_test.go#L23" title="internal/component/l2tp/pppoeclient/rfc1661_client_ack_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientAckRepeatsOptionsInReceivedOrder</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L764" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureAckEchoesOptionsVerbatim</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_dns_options_test.go#L14" title="internal/component/l2tp/ppp/rfc1661_dns_options_test.go" target="_blank" rel="noopener"><code>TestRFC1877ConfigureAckEchoesAcceptable</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L790" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureAckDoesNotReorderOptions</code></a></span></div>
@@ -720,9 +725,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1661-5.2-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L18" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L19" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_test.go#L399" title="internal/component/l2tp/ppp/rfc1661_lcp_test.go" target="_blank" rel="noopener"><code>TestLCPRepliesMatchOutstandingRequest</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L19" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L20" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_test.go#L400" title="internal/component/l2tp/ppp/rfc1661_lcp_test.go" target="_blank" rel="noopener"><code>TestLCPRepliesMatchOutstandingRequest</code></a></span></div>
 </div></td>
 </tr>
@@ -731,9 +736,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1661-5.2-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L20" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L21" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_test.go#L401" title="internal/component/l2tp/ppp/rfc1661_lcp_test.go" target="_blank" rel="noopener"><code>TestLCPRepliesMatchOutstandingRequest</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L21" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L22" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_test.go#L402" title="internal/component/l2tp/ppp/rfc1661_lcp_test.go" target="_blank" rel="noopener"><code>TestLCPRepliesMatchOutstandingRequest</code></a></span></div>
 </div></td>
 </tr>
@@ -801,9 +806,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1661-5.3-7">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L145" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPNakChangesIdentifierAndDropsStaleReply</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L146" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPNakChangesIdentifierAndDropsStaleReply</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_test.go#L403" title="internal/component/l2tp/ppp/rfc1661_lcp_test.go" target="_blank" rel="noopener"><code>TestLCPRepliesMatchOutstandingRequest</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L22" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L23" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_test.go#L404" title="internal/component/l2tp/ppp/rfc1661_lcp_test.go" target="_blank" rel="noopener"><code>TestLCPRepliesMatchOutstandingRequest</code></a></span></div>
 </div></td>
 </tr>
@@ -831,7 +836,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L176" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureRejectForOptionRefusedByConfiguration</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_option_length_test.go#L616" title="internal/component/l2tp/ppp/rfc1661_option_length_test.go" target="_blank" rel="noopener"><code>TestRFC1661NCPUnrecognizedTypeOutranksInvalidLength</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L859" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661NoConfigureRejectWhenAllOptionsRecognized</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_dns_options_test.go#L70" title="internal/component/l2tp/ppp/rfc1661_dns_options_test.go" target="_blank" rel="noopener"><code>TestRFC1877ConfigureRejectEchoesUnsupportedOnly</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_dns_options_test.go#L81" title="internal/component/l2tp/ppp/rfc1661_dns_options_test.go" target="_blank" rel="noopener"><code>TestRFC1877ConfigureRejectEchoesUnsupportedOnly</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1661-5.4-2">RFC1661-5.4-2</code></td><td colspan="3"><span class="rfc-subject">All recognizable and negotiable Configuration Options are filtered out of the Configure-Reject, but otherwise the Configuration Options MUST NOT be reordered or modified in any way. (§5.4)</span></td></tr>
@@ -842,7 +847,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_option_length_test.go#L286" title="internal/component/l2tp/pppoeclient/rfc1661_option_length_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientRejectEchoesTheRefusedOptionUnmodified</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L831" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureRejectForUnrecognizedOption</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_option_length_test.go#L971" title="internal/component/l2tp/ppp/rfc1661_option_length_test.go" target="_blank" rel="noopener"><code>TestRFC1661LCPRejectEchoesTheRefusedOptionUnmodified</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_dns_options_test.go#L67" title="internal/component/l2tp/ppp/rfc1661_dns_options_test.go" target="_blank" rel="noopener"><code>TestRFC1877ConfigureRejectEchoesUnsupportedOnly</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_dns_options_test.go#L78" title="internal/component/l2tp/ppp/rfc1661_dns_options_test.go" target="_blank" rel="noopener"><code>TestRFC1877ConfigureRejectEchoesUnsupportedOnly</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_option_length_test.go#L298" title="internal/component/l2tp/pppoeclient/rfc1661_option_length_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientRejectEchoesTheRefusedOptionUnmodified</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L877" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureRejectDoesNotReorderOptions</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_option_length_test.go#L982" title="internal/component/l2tp/ppp/rfc1661_option_length_test.go" target="_blank" rel="noopener"><code>TestRFC1661LCPRejectEchoesTheRefusedOptionUnmodified</code></a></span></div>
@@ -853,9 +858,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5.4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1661-5.4-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L76" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPRejectRemovesOnlyRejectedOptions</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L77" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPRejectRemovesOnlyRejectedOptions</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_test.go#L405" title="internal/component/l2tp/ppp/rfc1661_lcp_test.go" target="_blank" rel="noopener"><code>TestLCPRepliesMatchOutstandingRequest</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L23" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L24" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_test.go#L406" title="internal/component/l2tp/ppp/rfc1661_lcp_test.go" target="_blank" rel="noopener"><code>TestLCPRepliesMatchOutstandingRequest</code></a></span></div>
 </div></td>
 </tr>
@@ -864,9 +869,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5.4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1661-5.4-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L77" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPRejectRemovesOnlyRejectedOptions</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L78" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPRejectRemovesOnlyRejectedOptions</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_test.go#L407" title="internal/component/l2tp/ppp/rfc1661_lcp_test.go" target="_blank" rel="noopener"><code>TestLCPRepliesMatchOutstandingRequest</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L24" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L25" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_test.go#L408" title="internal/component/l2tp/ppp/rfc1661_lcp_test.go" target="_blank" rel="noopener"><code>TestLCPRepliesMatchOutstandingRequest</code></a></span></div>
 </div></td>
 </tr>
@@ -875,10 +880,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>5.4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1661-5.4-5">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L78" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPRejectRemovesOnlyRejectedOptions</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L79" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPRejectRemovesOnlyRejectedOptions</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_test.go#L533" title="internal/component/l2tp/ppp/rfc1661_lcp_test.go" target="_blank" rel="noopener"><code>TestLCPRejectedOptionsStayRemoved</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_client_dns_test.go#L149" title="internal/component/l2tp/pppoeclient/rfc1661_client_dns_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientDropsRejectedDNSOptions</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L79" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPRejectRemovesOnlyRejectedOptions</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L80" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPRejectRemovesOnlyRejectedOptions</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_test.go#L534" title="internal/component/l2tp/ppp/rfc1661_lcp_test.go" target="_blank" rel="noopener"><code>TestLCPRejectedOptionsStayRemoved</code></a></span></div>
 </div></td>
 </tr>
@@ -1097,6 +1102,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>4.6</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1661-4.6-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_configured_restart_test.go#L38" title="internal/component/l2tp/ppp/rfc1661_configured_restart_test.go" target="_blank" rel="noopener"><code>TestConfiguredLCPRestartTimer</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_config_test.go#L19" title="internal/component/l2tp/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestL2TPParseLCPContainer</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_config_test.go#L60" title="internal/component/l2tp/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestL2TPStartSessionCarriesLCPRestartConfig</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_restart_timer_test.go#L96" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_restart_timer_test.go" target="_blank" rel="noopener"><code>TestLCPConfiguredBudget</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc1661_pppoe_lcp_timing_integration_linux_test.go#L21" title="internal/component/iface/rfc1661_pppoe_lcp_timing_integration_linux_test.go" target="_blank" rel="noopener"><code>TestPPPoEClientLCPConfiguredInitialBudgetEndToEnd</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc1661_pppoe_client_lcp_timing_test.go#L65" title="internal/component/iface/rfc1661_pppoe_client_lcp_timing_test.go" target="_blank" rel="noopener"><code>TestPPPoEClientLCPTimingFromConfig</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go#L13" title="internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestPPPoEParseLCPContainer</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc1661_lcp_timing_linux_test.go#L24" title="internal/component/l2tp/pppoe/rfc1661_lcp_timing_linux_test.go" target="_blank" rel="noopener"><code>TestPPPoEStartSessionCarriesLCPRestartConfig</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_start_linux_test.go#L36" title="internal/component/l2tp/rfc1661_lcp_start_linux_test.go" target="_blank" rel="noopener"><code>TestRFC1661L2TPStartCarriesConfiguredLCPLimits</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_configured_restart_test.go#L39" title="internal/component/l2tp/ppp/rfc1661_configured_restart_test.go" target="_blank" rel="noopener"><code>TestConfiguredLCPRestartTimer</code></a></span></div>
 </div></td>
 </tr>
@@ -1106,6 +1119,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>4.6</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1661-4.6-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_configured_restart_test.go#L158" title="internal/component/l2tp/ppp/rfc1661_configured_restart_test.go" target="_blank" rel="noopener"><code>TestConfiguredLCPMaxTerminate</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_config_test.go#L20" title="internal/component/l2tp/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestL2TPParseLCPContainer</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_config_test.go#L61" title="internal/component/l2tp/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestL2TPStartSessionCarriesLCPRestartConfig</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go#L14" title="internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestPPPoEParseLCPContainer</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_start_linux_test.go#L37" title="internal/component/l2tp/rfc1661_lcp_start_linux_test.go" target="_blank" rel="noopener"><code>TestRFC1661L2TPStartCarriesConfiguredLCPLimits</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc1661_start_session_limits_test.go#L61" title="internal/component/l2tp/pppoe/rfc1661_start_session_limits_test.go" target="_blank" rel="noopener"><code>TestRFC1661PPPoEServerSessionUsesConfiguredMaxTerminate</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_configured_restart_test.go#L159" title="internal/component/l2tp/ppp/rfc1661_configured_restart_test.go" target="_blank" rel="noopener"><code>TestConfiguredLCPMaxTerminate</code></a></span></div>
 </div></td>
 </tr>
@@ -1115,7 +1133,15 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>4.6</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1661-4.6-3">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_configured_restart_test.go#L86" title="internal/component/l2tp/ppp/rfc1661_configured_restart_test.go" target="_blank" rel="noopener"><code>TestConfiguredLCPMaxConfigure</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_config_test.go#L21" title="internal/component/l2tp/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestL2TPParseLCPContainer</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_config_test.go#L62" title="internal/component/l2tp/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestL2TPStartSessionCarriesLCPRestartConfig</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_restart_timer_test.go#L97" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_restart_timer_test.go" target="_blank" rel="noopener"><code>TestLCPConfiguredBudget</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc1661_pppoe_lcp_timing_integration_linux_test.go#L22" title="internal/component/iface/rfc1661_pppoe_lcp_timing_integration_linux_test.go" target="_blank" rel="noopener"><code>TestPPPoEClientLCPConfiguredInitialBudgetEndToEnd</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc1661_pppoe_client_lcp_timing_test.go#L66" title="internal/component/iface/rfc1661_pppoe_client_lcp_timing_test.go" target="_blank" rel="noopener"><code>TestPPPoEClientLCPTimingFromConfig</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go#L15" title="internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestPPPoEParseLCPContainer</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc1661_lcp_timing_linux_test.go#L25" title="internal/component/l2tp/pppoe/rfc1661_lcp_timing_linux_test.go" target="_blank" rel="noopener"><code>TestPPPoEStartSessionCarriesLCPRestartConfig</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_proxy_restart_budget_test.go#L20" title="internal/component/l2tp/ppp/rfc1661_proxy_restart_budget_test.go" target="_blank" rel="noopener"><code>TestProxyLCPRenegotiationUsesConfiguredRestartBudget</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_start_linux_test.go#L38" title="internal/component/l2tp/rfc1661_lcp_start_linux_test.go" target="_blank" rel="noopener"><code>TestRFC1661L2TPStartCarriesConfiguredLCPLimits</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_configured_restart_test.go#L87" title="internal/component/l2tp/ppp/rfc1661_configured_restart_test.go" target="_blank" rel="noopener"><code>TestConfiguredLCPMaxConfigure</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_proxy_restart_budget_test.go#L69" title="internal/component/l2tp/ppp/rfc1661_proxy_restart_budget_test.go" target="_blank" rel="noopener"><code>TestProxyLCPRenegotiationAnswerStopsRestartBudget</code></a></span></div>
 </div></td>
@@ -1126,7 +1152,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>4.6</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1661-4.6-4">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_configured_restart_test.go#L199" title="internal/component/l2tp/ppp/rfc1661_configured_restart_test.go" target="_blank" rel="noopener"><code>TestConfiguredLCPMaxFailure</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_config_test.go#L22" title="internal/component/l2tp/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestL2TPParseLCPContainer</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_config_test.go#L63" title="internal/component/l2tp/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestL2TPStartSessionCarriesLCPRestartConfig</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc1661_pppoe_max_failure_integration_linux_test.go#L24" title="internal/component/iface/rfc1661_pppoe_max_failure_integration_linux_test.go" target="_blank" rel="noopener"><code>TestPPPoEClientLCPConfiguredMaxFailureEndToEnd</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc1661_pppoe_client_lcp_max_failure_test.go#L22" title="internal/component/iface/rfc1661_pppoe_client_lcp_max_failure_test.go" target="_blank" rel="noopener"><code>TestPPPoEClientLCPMaxFailureFromConfig</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go#L16" title="internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestPPPoEParseLCPContainer</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_max_failure_test.go#L20" title="internal/component/l2tp/pppoeclient/rfc1661_max_failure_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientMaxFailureConvertsFurtherNak</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_start_linux_test.go#L39" title="internal/component/l2tp/rfc1661_lcp_start_linux_test.go" target="_blank" rel="noopener"><code>TestRFC1661L2TPStartCarriesConfiguredLCPLimits</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc1661_start_session_limits_test.go#L116" title="internal/component/l2tp/pppoe/rfc1661_start_session_limits_test.go" target="_blank" rel="noopener"><code>TestRFC1661PPPoEServerSessionUsesConfiguredMaxFailure</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_configured_restart_test.go#L200" title="internal/component/l2tp/ppp/rfc1661_configured_restart_test.go" target="_blank" rel="noopener"><code>TestConfiguredLCPMaxFailure</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_max_failure_test.go#L58" title="internal/component/l2tp/pppoeclient/rfc1661_max_failure_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientMaxFailureAckRenewsBudget</code></a></span></div>
 </div></td>
@@ -1220,10 +1253,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>6.4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1661-6.4-7">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L186" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPMagicNakRedrawsAndUsesNegotiatedValue</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L187" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPMagicNakRedrawsAndUsesNegotiatedValue</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_magic_echo_test.go#L192" title="internal/component/l2tp/ppp/rfc1661_magic_echo_test.go" target="_blank" rel="noopener"><code>TestMagicNumberRedrawnOnNak</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_magic_loop_test.go#L79" title="internal/component/l2tp/ppp/rfc1661_magic_loop_test.go" target="_blank" rel="noopener"><code>TestRFC1661LoopedNakMagicChoosesNewMagic</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L187" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPMagicNakRedrawsAndUsesNegotiatedValue</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L188" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPMagicNakRedrawsAndUsesNegotiatedValue</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_magic_echo_test.go#L193" title="internal/component/l2tp/ppp/rfc1661_magic_echo_test.go" target="_blank" rel="noopener"><code>TestMagicNumberRedrawnOnNak</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_magic_loop_test.go#L101" title="internal/component/l2tp/ppp/rfc1661_magic_loop_test.go" target="_blank" rel="noopener"><code>TestRFC1661LoopedNakMagicRefusesRepeatedDraw</code></a></span></div>
 </div></td>
@@ -1841,7 +1874,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior. A requirement the Linux kernel or a library Ze uses performs needs no such record.</p>
 <h3><a href="#rfc1661-2-1"><code>RFC1661-2-1</code></a></h3>
 <p>All Protocols MUST be odd; the least significant bit of the least significant octet MUST equal &#34;1&#34;.  Also, all Protocols MUST be assigned such that the least significant bit of the most significant octet equals &#34;0&#34;.  Frames received which don&#39;t comply with these rules MUST be treated as having an unrecognized Protocol. (§2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized, internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized#2 moved. RFC 1661 Section 2: &#34;Frames received which don&#39;t comply with these rules MUST be treated as having an unrecognized Protocol.&#34; Rejudged after 83deb89129, which changed only the doc comment of TestRFC1661CompliantProtocolRecognized (&#39;dropped&#39; became a Protocol-Reject, matching the code). Low-octet rule: TestRFC1661NonCompliantProtocolTreatedUnrecognized sends 0xC020 and asserts no termination, exactly one Protocol-Reject naming 0xC020 and state Opened; the recorded mutant removes the final rejectUnsupportedProtocol return of handleFrame. High-octet rule: TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized sends 0xC121 and asserts one Protocol-Reject naming it, so no Echo-Reply, and state Opened. Transmit side: the same unit checks both parity bits on LCP, PAP, CHAP, IPCP, IPV6CP, IPv4 and IPv6, and the package&#39;s WriteFrame callers name LCP, PAP, CHAP and the NCP protocols; the one variable caller, session_run.go:2228, was judged earlier as writeCodeReject with ProtoLCP or ncpProto and was not re-traced here. TestRFC1661CompliantProtocolRecognized requires the Echo-Reply under 0xC021, so a blanket refusal goes red. Caveat on proof: the recorded break of the parity-constant positive panics rejectUnsupportedProtocol, which reddens the later half of the unit and never falsifies the constant loop; by reading, an even constant reaches t.Fatalf, but no record shows it.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Section 2: &#34;Frames received which don&#39;t comply with these rules MUST be treated as having an unrecognized Protocol.&#34; Each parity rule has its own input. 0xC020 (even low octet) and 0xC121 (odd high octet) each carry an Echo-Request into an Opened session, and each must draw exactly one Protocol-Reject naming that value, with the state still Opened. That is the Section 5.7 treatment of an unknown protocol, so a dispatcher that masks either octet answers with an Echo-Reply and goes red. 0xC021 with the same body must draw the Echo-Reply, so refusing every frame goes red too. The Protocol-Reject itself is now checked on the wire as Protocol 0xC021. Limits: the positive claim &#39;every Protocol value ze transmits&#39; is checked by reading seven constants from a list written in the test, and only the Protocol-Reject frame is observed. A new protocol constant would not be covered until someone adds it to the list. Reading every WriteFrame caller in ppp and pppoeclient found only those constants. The PPPoE client&#39;s refusal of such frames carries no tag for this row, and neither does the silent drop before Opened.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1887,17 +1920,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_packet_length_test.go#L77" title="internal/component/l2tp/ppp/rfc1661_packet_length_test.go" target="_blank" rel="noopener"><code>TestRFC1661ValidLengthWithPaddingIsAnswered</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/frame_test.go#L188" title="internal/component/l2tp/ppp/frame_test.go" target="_blank" rel="noopener"><code>TestIPCPFrameRejectsNonSinglePacket</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_packet_length_test.go#L36" title="internal/component/l2tp/ppp/rfc1661_packet_length_test.go" target="_blank" rel="noopener"><code>TestRFC1661InvalidLengthPacketSilentlyDiscarded</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2037,7 +2070,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_phase_lifecycle_test.go#L51" title="internal/component/l2tp/ppp/rfc1661_phase_lifecycle_test.go" target="_blank" rel="noopener"><code>TestRFC1661RunSendsLCPBeforeAnyOtherProtocol</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2062,7 +2095,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L326" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661NCPConfiguresEachFamilySeparately</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2252,7 +2285,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc1661-3.7-1"><code>RFC1661-3.7-1</code></a></h3>
 <p>The receiver of a Terminate-Request SHOULD wait for the peer to disconnect, and MUST NOT disconnect until at least one Restart time has passed after sending a Terminate-Ack. (§3.7)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661TerminateAckHoldsLinkForRestartTime moved. Single-polarity accepted: no early-disconnect branch exists after sca in Opened+RTR. TestRFC1661TerminateAckSentAndLinkHeld pins the instant of receipt; TestRFC1661TerminateAckHoldsLinkForRestartTime adds the time bound: after the Terminate-Ack the Restart timer is running (armed by zrc via armRestartTimer, which uses defaultRestartTimer, asserted &gt;= 3 s), and a Configure-Request and an Echo-Request meanwhile keep Stopping with no end and no EventSessionDown. Residual: the armed duration is asserted through the constant, not read off the timer.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Single-polarity accepted: no early-disconnect branch exists after sca in Opened+RTR. TestRFC1661TerminateAckSentAndLinkHeld pins the instant of receipt; TestRFC1661TerminateAckHoldsLinkForRestartTime adds the time bound: after the Terminate-Ack the Restart timer is running (armed by zrc via armRestartTimer, which uses defaultRestartTimer, asserted &gt;= 3 s), and a Configure-Request and an Echo-Request meanwhile keep Stopping with no end and no EventSessionDown. Residual: the armed duration is asserted through the constant, not read off the timer.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2260,7 +2293,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L378" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661TerminateAckHoldsLinkForRestartTime</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L559" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661TerminateAckSentAndLinkHeld</code></a></td>
@@ -2276,7 +2309,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC1661-3.7-2, so there is no linked test.</p>
 <h3><a href="#rfc1661-4.3-1"><code>RFC1661-4.3-1</code></a></h3>
 <p>The implementation MUST be prepared to immediately renegotiate the Configuration Options. (Section 4.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661ConfigureRequestInOpenedRenegotiates, internal/component/l2tp/pppoeclient/rfc1661_renegotiation_test.go::TestRFC1661ClientRenegotiatesLCPDuringAuth, internal/component/l2tp/pppoeclient/rfc1661_renegotiation_test.go::TestRFC1661ClientRenegotiatesLCPDuringIPCP, internal/component/l2tp/pppoeclient/rfc1661_renegotiation_test.go::TestRFC1661ClientRenegotiatesLCPInNetworkPhase moved. Re-judged against RFC 1661 Section 4.3 under RCR+/RCR- (&#39;These events may occur on a connection which is already in the Opened state. The implementation MUST be prepared to immediately renegotiate the Configuration Options.&#39;) after TestRFC1661RenegotiateOnConfigureRequestInOpened gained an RFC1661-3.4-2 tag paragraph. That change is doc comment only: the function body and its RFC1661-4.3-1 positive paragraph are byte-identical, and it still asserts the exact next state and action list of LCPDoTransition from Opened, RCR+ to Ack-Sent with [tld, scr, sca] and RCR- to Req-Sent with [tld, scr, scn], matching the Section 4.1 table, so dropping scr or staying Opened turns it red. The negative TestRFC1661EchoDoesNotRenegotiate is unchanged and still asserts Opened is kept with no scr or tld on RXR, the case just outside the clause. The other five positives are unchanged: handleLCPPacket writing Configure-Request and Configure-Ack into Ack-Sent with no session-down, restartLifecycleLCP&#39;s Configure-Request then Configure-Ack Identifier 0x42 with EventSessionParamsChanged and no second EventSessionUp, and the PPPoE client&#39;s Configure-Request then Configure-Ack for Identifier 0x73 in authentication, IPCP and the network phase.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged against RFC 1661 Section 4.3 under RCR+/RCR- (&#39;These events may occur on a connection which is already in the Opened state. The implementation MUST be prepared to immediately renegotiate the Configuration Options.&#39;) after TestRFC1661RenegotiateOnConfigureRequestInOpened gained an RFC1661-3.4-2 tag paragraph. That change is doc comment only: the function body and its RFC1661-4.3-1 positive paragraph are byte-identical, and it still asserts the exact next state and action list of LCPDoTransition from Opened, RCR+ to Ack-Sent with [tld, scr, sca] and RCR- to Req-Sent with [tld, scr, scn], matching the Section 4.1 table, so dropping scr or staying Opened turns it red. The negative TestRFC1661EchoDoesNotRenegotiate is unchanged and still asserts Opened is kept with no scr or tld on RXR, the case just outside the clause. The other five positives are unchanged: handleLCPPacket writing Configure-Request and Configure-Ack into Ack-Sent with no session-down, restartLifecycleLCP&#39;s Configure-Request then Configure-Ack Identifier 0x42 with EventSessionParamsChanged and no second EventSessionUp, and the PPPoE client&#39;s Configure-Request then Configure-Ack for Identifier 0x73 in authentication, IPCP and the network phase.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2284,7 +2317,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L658" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661EchoDoesNotRenegotiate</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/renegotiate_test.go#L239" title="internal/component/l2tp/ppp/renegotiate_test.go" target="_blank" rel="noopener"><code>TestRenegotiationEmitsParamsChangedNotSessionUp</code></a></td>
@@ -2299,7 +2332,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L619" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661RenegotiateOnConfigureRequestInOpened</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_renegotiation_test.go#L126" title="internal/component/l2tp/pppoeclient/rfc1661_renegotiation_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientRenegotiatesLCPDuringAuth</code></a></td>
@@ -2321,7 +2354,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc1661-4.3-2"><code>RFC1661-4.3-2</code></a></h3>
 <p>The implementation MUST be prepared to receive a new Configure-Request without network administrator intervention. (Section 4.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661StoppedAfterPeerTerminateTakesNewConfigureRequest moved. Judge 2026-09-29 (R16). RFC 1661 4.3 RTR note plus 4.4 tlf read. TestRFC1661StoppedAfterPeerTerminateTakesNewConfigureRequest: Opened + Terminate-Request, Timeout -&gt; run not ended, Stopped, exactly one EventSessionDown (User Request, the tlf signal), then a Configure-Request with no Open event draws ze&#39;s CONFREQ and an Ack echoing Id 0x32, Ack-Sent, no end, no second down. Red if Stopped ends the session (sessionEndedAt) or if tlf is not signalled (recorded against signalLayerFinished). Producer checked: signalLayerFinished runs only on a Stopped sessionEndedAt kept; sendEvent&#39;s at-most-once drop cannot swallow a legitimate down because every other emitter (fail, auth, NCP, run exit paths, ncp.go) ends the session and was the first down; after tlf a renegotiation ends at Opened (TestRFC1661StoppedAfterPeerTerminateEndsOnOpened) or at a later Stopped/Closed, so the wait is bounded by the CDN/PADT teardown ze started (L2TP teardownSession -&gt; kernel worker closes the PPPoX socket; PPPoE handleSessionDown closes the transport). Valid single-polarity: no refusing counterpart; marker still true.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Judge 2026-09-29 (R16). RFC 1661 4.3 RTR note plus 4.4 tlf read. TestRFC1661StoppedAfterPeerTerminateTakesNewConfigureRequest: Opened + Terminate-Request, Timeout -&gt; run not ended, Stopped, exactly one EventSessionDown (User Request, the tlf signal), then a Configure-Request with no Open event draws ze&#39;s CONFREQ and an Ack echoing Id 0x32, Ack-Sent, no end, no second down. Red if Stopped ends the session (sessionEndedAt) or if tlf is not signalled (recorded against signalLayerFinished). Producer checked: signalLayerFinished runs only on a Stopped sessionEndedAt kept; sendEvent&#39;s at-most-once drop cannot swallow a legitimate down because every other emitter (fail, auth, NCP, run exit paths, ncp.go) ends the session and was the first down; after tlf a renegotiation ends at Opened (TestRFC1661StoppedAfterPeerTerminateEndsOnOpened) or at a later Stopped/Closed, so the wait is bounded by the CDN/PADT teardown ze started (L2TP teardownSession -&gt; kernel worker closes the PPPoX socket; PPPoE handleSessionDown closes the transport). Valid single-polarity: no refusing counterpart; marker still true.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2329,12 +2362,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L263" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661StoppedAfterPeerTerminateTakesNewConfigureRequest</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L682" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661NewConfigureRequestAcceptedAfterTerminateRequest</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2366,7 +2399,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc1661-5.1-1"><code>RFC1661-5.1-1</code></a></h3>
 <p>An implementation wishing to open a connection MUST transmit a Configure-Request. (Section 5.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661OpenTransmitsConfigureRequestOnWire, internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661OpenTransmitsConfigureRequestOnWire#2 moved. TestRFC1661OpenTransmitsConfigureRequestOnWire runs applyTransition (the same path run() uses for its synthetic Open) for Closed+Open and Starting+Up: red unless exactly one LCP Configure-Request reaches the wire and state is Req-Sent. Initial+Up (no Open) writes nothing and lands in Closed. The run() entry itself is RFC1661-3.1-1&#39;s, still open.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. TestRFC1661OpenTransmitsConfigureRequestOnWire runs applyTransition (the same path run() uses for its synthetic Open) for Closed+Open and Starting+Up: red unless exactly one LCP Configure-Request reaches the wire and state is Req-Sent. Initial+Up (no Open) writes nothing and lands in Closed. The run() entry itself is RFC1661-3.1-1&#39;s, still open.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2374,22 +2407,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L427" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661OpenTransmitsConfigureRequestOnWire</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L739" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661UpWithoutOpenSendsNoConfigureRequest</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L426" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661OpenTransmitsConfigureRequestOnWire</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L708" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661OpenTransmitsConfigureRequest</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2416,7 +2449,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc1661-5.1-3"><code>RFC1661-5.1-3</code></a></h3>
 <p>The Identifier field MUST be changed whenever the contents of the Options field changes, and whenever a valid reply has been received for a previous request. (Section 5.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/l2tp/pppoeclient/session.go::negotiateLCP moved. Rejudged after e4ecb98678 changed handleLCPPacket: its refusal of a peer Nak or Reject of the Authentication-Protocol now asks authOptionRequired, which equals authRequired before establishment and is false only on an established session without periodic re-authentication (048e653e29 had only added a ze_ppp_malformed_frames_total count for an Echo missing its Magic-Number). No Identifier, Ack, Nak, Reject, Terminate or Code-Reject branch changed and the tagged units are byte-identical, so the verdict holds. Earlier judgement: Rejudged after 438bb234e4 changed handleLCPPacket: Code-Reject and Protocol-Reject now map to RXJ+ or RXJ- by what they reject, stopRejectedCode records a rejected Echo Code, and an RXJ- records lcpRejectFatalReason. Re-read Section 5.1. The Identifier lifecycle runs through the ValidateLCPReply check, the Nak/Reject option block and the RCN/RCA transitions into sendConfigureRequest, all ahead of or beside the new Code-Reject branches and byte-identical; a Configure-Ack, Nak or Reject never enters them. The tagged units are unchanged. TestLCPConfigureRequestIdentifierLifecycle still requires a new Identifier after changed options and after a valid Ack with unchanged options, keeps the timeout retransmission&#39;s bytes and Identifier, and leaves the current request in place on a stale Ack. The client Nak and MRU/Magic/all-option Reject probes still require differing replacement Identifiers, refuse the old Ack and complete on the replacement Ack. The verdict holds. The client revert records still prove reachability only; the exact Identifier assertions carry the proof.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Section 5.1 names two triggers, and TestLCPConfigureRequestIdentifierLifecycle separates them on the server. Changed options with no reply received must change the Identifier. After a valid Ack, a new request with identical options must change it as well, so dropping either condition of sendConfigureRequest goes red alone. The boundary is the lost reply: the timeout retransmission keeps the Identifier and the bytes, which Section 5.1 permits, and a stale Ack does not advance the request. On the PPPoE client, a valid Reject and a valid Nak must each give the replacement request a new Identifier, and the client Reject test also requires an unchanged retransmission. Limits: the client negative tag asserts the same thing as the client positive tag, so the boundary case rests on the server unit. The client&#39;s new Identifier after an Ack followed by a timeout is read in negotiateLCP and has no tagged unit. The server unit has no discrimination record, so its value here is judged by reading.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2427,9 +2460,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L146" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPNakChangesIdentifierAndDropsStaleReply</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L147" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPNakChangesIdentifierAndDropsStaleReply</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_test.go#L492" title="internal/component/l2tp/ppp/rfc1661_lcp_test.go" target="_blank" rel="noopener"><code>TestLCPConfigureRequestIdentifierLifecycle</code></a></td>
@@ -2437,16 +2470,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L80" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPRejectRemovesOnlyRejectedOptions</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L81" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPRejectRemovesOnlyRejectedOptions</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc1661-5.2-1"><code>RFC1661-5.2-1</code></a></h3>
 <p>If every Configuration Option received in a Configure-Request is recognizable and all values are acceptable, then the implementation MUST transmit a Configure-Ack. (Section 5.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Forbidden: not Acking a fully acceptable request. TestRFC1661ConfigureAckEchoesOptionsVerbatim goes red on no Configure-Ack; TestRFC1877ConfigureAckEchoesAcceptable goes red when an acceptable IPCP request draws no Ack echoing it. Negatives: an unrecognized option (no Ack) and an unacceptable IP-Address (Nak).</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Section 5.2: when every option is recognizable and every value acceptable, &#34;the implementation MUST transmit a Configure-Ack&#34;. Ze has two LCP Ack senders, and each is tested in both directions through its real receive path. Shared L2TP and PPPoE server (handleLCPPacket to sendConfigureAck): an acceptable MRU and Magic-Number draw an Ack with the request&#39;s Identifier. An unrecognized option beside an acceptable one draws a Reject and no Ack. For IPCP, a wrong IP-Address draws a Nak as the first reply. PPPoE client (negotiateLCP to sendLCPAck): acceptable MRU, CHAP-MD5, Magic-Number and PFC options draw an Ack with the request&#39;s Identifier. An MRU of 2000 draws a Nak and an unrecognized Type draws a Reject, and every packet with that Identifier is read, so an Ack before or after the refusal goes red too. Each LCP refusal holds one acceptable option beside the bad one, so the bad one alone decides. The recorded breaks are the ones that matter in each role: no Ack or another Code sent, and a refusal turned into an Ack.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2454,24 +2487,34 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_dns_options_test.go#L18" title="internal/component/l2tp/ppp/rfc1661_dns_options_test.go" target="_blank" rel="noopener"><code>TestRFC1877ConfigureAckEchoesAcceptable</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L825" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureRejectForUnrecognizedOption</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_client_ack_test.go#L65" title="internal/component/l2tp/pppoeclient/rfc1661_client_ack_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientDoesNotAckUnacceptableRequest</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L761" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureAckEchoesOptionsVerbatim</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_client_ack_test.go#L22" title="internal/component/l2tp/pppoeclient/rfc1661_client_ack_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientAckRepeatsOptionsInReceivedOrder</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc1661-5.2-2"><code>RFC1661-5.2-2</code></a></h3>
 <p>The acknowledged Configuration Options MUST NOT be reordered or modified in any way. (§5.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Sentence: the acknowledged Configuration Options MUST NOT be reordered or modified in any way. (a) Reordering: TestRFC1661ConfigureAckDoesNotReorderOptions sends MRU,Magic and Magic,MRU and bytes.Equal(pkt.Data, data) goes red on a normalized order. (b) Modifying: TestRFC1661ConfigureAckEchoesOptionsVerbatim bytes.Equal(pkt.Data, data) goes red on any changed value or length; TestRFC1877ConfigureAckEchoesAcceptable carries the same check for IPCP.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Section 5.2: &#34;The acknowledged Configuration Options MUST NOT be reordered or modified in any way.&#34; Each function that writes an LCP Ack is compared with the request&#39;s own bytes. Shared L2TP and PPPoE server (sendConfigureAck): two options are sent in both orders and must come back in each order, and the recorded breaks change the last octet and move one option. PPPoE client (sendLCPAck, its only LCP Ack writer): four options are sent in ascending and in mixed Type order and must come back byte for byte, so a changed value and a list sorted by Type both go red, and the recorded break is that sort. The client&#39;s whole Ack frame is also compared during initial negotiation. IPCP Acks are checked as well: three options from the server, and the one option the client accepts. The IPv6CP Acks carry no tag for this row. The server&#39;s shares sendNCPConfigureAck with its IPCP, and the client&#39;s has a writer of its own (answerRequest in ipv6cp_client.go), which this LCP clause does not need.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2479,7 +2522,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L790" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureAckDoesNotReorderOptions</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_dns_options_test.go#L14" title="internal/component/l2tp/ppp/rfc1661_dns_options_test.go" target="_blank" rel="noopener"><code>TestRFC1877ConfigureAckEchoesAcceptable</code></a></td>
@@ -2489,14 +2532,29 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L764" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureAckEchoesOptionsVerbatim</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_client_ack_test.go#L23" title="internal/component/l2tp/pppoeclient/rfc1661_client_ack_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientAckRepeatsOptionsInReceivedOrder</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_client_owner_test.go#L111" title="internal/component/l2tp/pppoeclient/rfc1661_client_owner_test.go" target="_blank" rel="noopener"><code>TestClientInitialAttachmentFollowsIPCP</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_connected_changes_test.go#L61" title="internal/component/l2tp/pppoeclient/rfc1661_connected_changes_test.go" target="_blank" rel="noopener"><code>TestConnectedChangesNewestWins</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc1661-5.2-3"><code>RFC1661-5.2-3</code></a></h3>
 <p>On reception of a Configure-Ack, the Identifier field MUST match that of the last transmitted Configure-Request. (Section 5.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/l2tp/pppoeclient/session.go::negotiateLCP moved. Rejudged after e4ecb98678 changed handleLCPPacket: its refusal of a peer Nak or Reject of the Authentication-Protocol now asks authOptionRequired, which equals authRequired before establishment and is false only on an established session without periodic re-authentication (048e653e29 had only added a ze_ppp_malformed_frames_total count for an Echo missing its Magic-Number). No Identifier, Ack, Nak, Reject, Terminate or Code-Reject branch changed and the tagged units are byte-identical, so the verdict holds. Earlier judgement: Rejudged after 438bb234e4 changed handleLCPPacket&#39;s Code-Reject and Protocol-Reject handling (RXJ+/RXJ- by rejected Code or protocol, stopRejectedCode, lcpRejectFatalReason). Re-read Section 5.2: &#39;On reception of a Configure-Ack, the Identifier field MUST match that of the last transmitted Configure-Request.&#39; The Ack path still meets ValidateLCPReply&#39;s Identifier comparison against lastLCPRequestID first, before any state change, on byte-identical code, and an Ack never enters the new branches, which are keyed on Code-Reject, Protocol-Reject or RXJ-. The tagged server and client units are unchanged. An exact Ack differing only in its Identifier still leaves the server FSM and wire and the client completion and output unchanged, while the matching Ack still advances the server to Ack-Rcvd and completes the client. Those positive controls rule out blanket silence, and the wrong-Identifier input keeps the correct options, isolating this clause. The verdict holds.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Section 5.2: &#34;On reception of a Configure-Ack, the Identifier field MUST match that of the last transmitted Configure-Request.&#34; On the server and on the PPPoE client, an Ack with the exact options and only the Identifier changed must leave negotiation where it was, with no frame written. The same Ack with the right Identifier must then advance the server to Ack-Rcvd and open the client, so ignoring every Ack also goes red. Only the Identifier differs, so the option comparison cannot carry the result. ValidateLCPReply makes the check before any state changes. The client tags have recorded breaks. The server tags have none and are judged by reading.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2507,9 +2565,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L19" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L20" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_test.go#L399" title="internal/component/l2tp/ppp/rfc1661_lcp_test.go" target="_blank" rel="noopener"><code>TestLCPRepliesMatchOutstandingRequest</code></a></td>
@@ -2517,16 +2575,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L18" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L19" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc1661-5.2-4"><code>RFC1661-5.2-4</code></a></h3>
 <p>Additionally, the Configuration Options in a Configure-Ack MUST exactly match those of the last transmitted Configure-Request. (Section 5.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/l2tp/pppoeclient/session.go::negotiateLCP moved. Rejudged after e4ecb98678 changed handleLCPPacket: its refusal of a peer Nak or Reject of the Authentication-Protocol now asks authOptionRequired, which equals authRequired before establishment and is false only on an established session without periodic re-authentication (048e653e29 had only added a ze_ppp_malformed_frames_total count for an Echo missing its Magic-Number). No Identifier, Ack, Nak, Reject, Terminate or Code-Reject branch changed and the tagged units are byte-identical, so the verdict holds. Earlier judgement: Rejudged after 438bb234e4 changed handleLCPPacket&#39;s Code-Reject and Protocol-Reject handling (RXJ+/RXJ- by rejected Code or protocol, stopRejectedCode, lcpRejectFatalReason). Re-read Section 5.2: the options in a Configure-Ack &#39;MUST exactly match those of the last transmitted Configure-Request.&#39; ValidateLCPReply&#39;s byte equality over the whole Ack options field still runs first, on an unchanged path, and an Ack never enters the new branches. The tagged units are unchanged. With the outstanding Identifier kept, missing, modified and reordered options, plus an extra option on the server, still cannot advance either negotiation. Each case is a structurally valid Ack, so no malformed-packet branch carries the proof. The exact original options still enter Ack-Rcvd on the server and open the client, as a distinct acceptance control. The verdict holds. The producer-disable records still count for reachability only.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Section 5.2: the options in a Configure-Ack &#34;MUST exactly match those of the last transmitted Configure-Request&#34;. With the right Identifier, the server must ignore an Ack with a changed value, a missing option, an extra option or reordered options, and the PPPoE client must ignore an empty, a changed and a reordered one. The Acks are well formed, so no parse error carries the result. The exact options then advance both sides. A length-only, prefix or set comparison goes red on at least one case. The extra-option case is on the server alone, but both sides call ValidateLCPReply. The client tags have recorded breaks. The server tags have none and are judged by reading.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2537,9 +2595,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L21" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L22" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_test.go#L401" title="internal/component/l2tp/ppp/rfc1661_lcp_test.go" target="_blank" rel="noopener"><code>TestLCPRepliesMatchOutstandingRequest</code></a></td>
@@ -2547,9 +2605,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L20" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L21" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2576,7 +2634,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc1661-5.3-2"><code>RFC1661-5.3-2</code></a></h3>
 <p>Options which have no value fields (boolean options) MUST use the Configure-Reject reply instead. (Section 5.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661WellFormedBooleanDeclinedWithReject, internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661WellFormedBooleanDeclinedWithReject#2 moved. TestRFC1661WellFormedBooleanDeclinedWithReject removes the length-fault confound: a well-formed Length-2 ACFC declined on PPPoE draws a Configure-Reject whose options are exactly that ACFC and no Nak; beside a Nak-earning MRU, NegotiatePeerOptions puts the ACFC in rejects not naks and the wire reply is the Reject naming only ACFC. Red on a Nak for the boolean.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. TestRFC1661WellFormedBooleanDeclinedWithReject removes the length-fault confound: a well-formed Length-2 ACFC declined on PPPoE draws a Configure-Reject whose options are exactly that ACFC and no Nak; beside a Nak-earning MRU, NegotiatePeerOptions puts the ACFC in rejects not naks and the wire reply is the Reject naming only ACFC. Red on a Nak for the boolean.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2584,22 +2642,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L99" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661WellFormedBooleanDeclinedWithReject</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L998" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661ValuedOptionUsesNak</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L98" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661WellFormedBooleanDeclinedWithReject</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L976" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661BooleanOptionsUseRejectNotNak</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2655,7 +2713,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc1661-5.3-6"><code>RFC1661-5.3-6</code></a></h3>
 <p>All acceptable Configuration Options are filtered out of the Configure-Nak, but otherwise the Configuration Options from the Configure-Request MUST NOT be reordered. (§5.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661NakFiltersAcceptableOptions, internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661NakFiltersAcceptableOptions#2 moved. Reordering: TestRFC1661NakPreservesRequestOrder / TestRFC1661NakOrderFollowsRequestNotAFixedOrder. Filtering: TestRFC1661NakFiltersAcceptableOptions puts an acceptable ACCM between Magic 0 and MRU 2000 in both orders and reads the wire Configure-Nak: red unless its Types are exactly the two Nak-earning ones in request order, so a copied ACCM or a reorder both fail.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Reordering: TestRFC1661NakPreservesRequestOrder / TestRFC1661NakOrderFollowsRequestNotAFixedOrder. Filtering: TestRFC1661NakFiltersAcceptableOptions puts an acceptable ACCM between Magic 0 and MRU 2000 in both orders and reads the wire Configure-Nak: red unless its Types are exactly the two Nak-earning ones in request order, so a copied ACCM or a reorder both fail.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2663,29 +2721,29 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L145" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661NakFiltersAcceptableOptions</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L1082" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661NakOrderFollowsRequestNotAFixedOrder</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L144" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661NakFiltersAcceptableOptions</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L1054" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661NakPreservesRequestOrder</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc1661-5.3-7"><code>RFC1661-5.3-7</code></a></h3>
 <p>On reception of a Configure-Nak, the Identifier field MUST match that of the last transmitted Configure-Request. (Section 5.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/l2tp/pppoeclient/session.go::negotiateLCP moved. Rejudged after e4ecb98678 changed handleLCPPacket: its refusal of a peer Nak or Reject of the Authentication-Protocol now asks authOptionRequired, which equals authRequired before establishment and is false only on an established session without periodic re-authentication (048e653e29 had only added a ze_ppp_malformed_frames_total count for an Echo missing its Magic-Number). No Identifier, Ack, Nak, Reject, Terminate or Code-Reject branch changed and the tagged units are byte-identical, so the verdict holds. Earlier judgement: Rejudged after 438bb234e4 changed handleLCPPacket&#39;s Code-Reject and Protocol-Reject handling (RXJ+/RXJ- by rejected Code or protocol, stopRejectedCode, lcpRejectFatalReason). Re-read Section 5.3: &#39;On reception of a Configure-Nak, the Identifier field MUST match that of the last transmitted Configure-Request.&#39; A Configure-Nak still passes ValidateLCPReply&#39;s Identifier check before adjustAuthOnNakOrReject and the MRU adoption, all byte-identical, and a Nak never enters the new branches. The tagged units are unchanged. The server&#39;s valid MRU Nak with only its Identifier changed still leaves the FSM, output and Magic unchanged, and the matching Nak still sends a fresh request carrying MRU 1400. The client&#39;s wrong-Identifier Nak still emits no replacement, and the matching-Nak unit still requires a fresh Identifier, refuses the previous Ack and completes on the new one. The verdict holds.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Section 5.3: &#34;On reception of a Configure-Nak, the Identifier field MUST match that of the last transmitted Configure-Request.&#34; On both sides a well-formed MRU Nak whose only fault is the Identifier must write no new request. On the server it must also leave the state and the Magic-Number alone. The matching Nak must produce a request with a new Identifier: the server&#39;s must carry the suggested MRU 1400, and the client must refuse an Ack of the old request and open on an Ack of the new one. Accepting a stale Nak would write an extra request, so the negative can fail. The client tags have recorded breaks. The server tags have none and are judged by reading.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2696,9 +2754,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L22" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L23" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_test.go#L403" title="internal/component/l2tp/ppp/rfc1661_lcp_test.go" target="_blank" rel="noopener"><code>TestLCPRepliesMatchOutstandingRequest</code></a></td>
@@ -2706,9 +2764,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L145" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPNakChangesIdentifierAndDropsStaleReply</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L146" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPNakChangesIdentifierAndDropsStaleReply</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2735,7 +2793,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc1661-5.4-1"><code>RFC1661-5.4-1</code></a></h3>
 <p>If some Configuration Options received in a Configure-Request are not recognizable or are not acceptable for negotiation (as configured by a network administrator), then the implementation MUST transmit a Configure-Reject. (Section 5.4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661ConfigureRejectForOptionRefusedByConfiguration, internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661ConfigureRejectForOptionRefusedByConfiguration#2 moved. Clause (a) unrecognized: TestRFC1661ConfigureRejectForUnrecognizedOption and the OutranksInvalidLength units. Clause (b) refused by configuration: TestRFC1661ConfigureRejectForOptionRefusedByConfiguration sends Auth-Protocol (any session) and ACCM (PPPoE), red unless the Reject carries exactly that option and no Ack is written; the same ACCM on L2TP, which configuration accepts, must be Acked with no Reject.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Clause (a) unrecognized: TestRFC1661ConfigureRejectForUnrecognizedOption and the OutranksInvalidLength units. Clause (b) refused by configuration: TestRFC1661ConfigureRejectForOptionRefusedByConfiguration sends Auth-Protocol (any session) and ACCM (PPPoE), red unless the Reject carries exactly that option and no Ack is written; the same ACCM on L2TP, which configuration accepts, must be Acked with no Reject.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2743,17 +2801,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L176" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureRejectForOptionRefusedByConfiguration</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_dns_options_test.go#L70" title="internal/component/l2tp/ppp/rfc1661_dns_options_test.go" target="_blank" rel="noopener"><code>TestRFC1877ConfigureRejectEchoesUnsupportedOnly</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_dns_options_test.go#L81" title="internal/component/l2tp/ppp/rfc1661_dns_options_test.go" target="_blank" rel="noopener"><code>TestRFC1877ConfigureRejectEchoesUnsupportedOnly</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_option_length_test.go#L616" title="internal/component/l2tp/ppp/rfc1661_option_length_test.go" target="_blank" rel="noopener"><code>TestRFC1661NCPUnrecognizedTypeOutranksInvalidLength</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L859" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661NoConfigureRejectWhenAllOptionsRecognized</code></a></td>
@@ -2763,17 +2821,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_option_length_test.go#L407" title="internal/component/l2tp/pppoeclient/rfc1661_option_length_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientAcceptsServerAuthProtocol</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_option_length_test.go#L255" title="internal/component/l2tp/pppoeclient/rfc1661_option_length_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientUnrecognizedTypeOutranksInvalidLength</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L175" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureRejectForOptionRefusedByConfiguration</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_option_length_test.go#L544" title="internal/component/l2tp/ppp/rfc1661_option_length_test.go" target="_blank" rel="noopener"><code>TestRFC1661LCPUnrecognizedTypeOutranksInvalidLength</code></a></td>
@@ -2783,7 +2841,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_option_length_test.go#L611" title="internal/component/l2tp/ppp/rfc1661_option_length_test.go" target="_blank" rel="noopener"><code>TestRFC1661NCPUnrecognizedTypeOutranksInvalidLength</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L828" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureRejectForUnrecognizedOption</code></a></td>
@@ -2793,7 +2851,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_option_length_test.go#L250" title="internal/component/l2tp/pppoeclient/rfc1661_option_length_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientUnrecognizedTypeOutranksInvalidLength</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2821,9 +2879,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_dns_options_test.go#L67" title="internal/component/l2tp/ppp/rfc1661_dns_options_test.go" target="_blank" rel="noopener"><code>TestRFC1877ConfigureRejectEchoesUnsupportedOnly</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_dns_options_test.go#L78" title="internal/component/l2tp/ppp/rfc1661_dns_options_test.go" target="_blank" rel="noopener"><code>TestRFC1877ConfigureRejectEchoesUnsupportedOnly</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_option_length_test.go#L971" title="internal/component/l2tp/ppp/rfc1661_option_length_test.go" target="_blank" rel="noopener"><code>TestRFC1661LCPRejectEchoesTheRefusedOptionUnmodified</code></a></td>
@@ -2845,7 +2903,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc1661-5.4-3"><code>RFC1661-5.4-3</code></a></h3>
 <p>On reception of a Configure-Reject, the Identifier field MUST match that of the last transmitted Configure-Request. (Section 5.4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/l2tp/pppoeclient/session.go::negotiateLCP moved. Rejudged after e4ecb98678 changed handleLCPPacket: its refusal of a peer Nak or Reject of the Authentication-Protocol now asks authOptionRequired, which equals authRequired before establishment and is false only on an established session without periodic re-authentication (048e653e29 had only added a ze_ppp_malformed_frames_total count for an Echo missing its Magic-Number). No Identifier, Ack, Nak, Reject, Terminate or Code-Reject branch changed and the tagged units are byte-identical, so the verdict holds. Earlier judgement: Rejudged after 438bb234e4 changed handleLCPPacket&#39;s Code-Reject and Protocol-Reject handling (RXJ+/RXJ- by rejected Code or protocol, stopRejectedCode, lcpRejectFatalReason). Re-read Section 5.4: &#39;On reception of a Configure-Reject, the Identifier field MUST match that of the last transmitted Configure-Request.&#39; A Configure-Reject still passes ValidateLCPReply&#39;s Identifier check before the lcpRejectedMRU/lcpRejectedMagic flags are set, all byte-identical, and a Configure-Reject (Code 4) never enters the Code-Reject (Code 7) branches. The tagged units are unchanged. A Reject of the requested MRU under the wrong Identifier still leaves the FSM and wire, or the client completion and output, unchanged. A matching Identifier still makes the next request omit the option, and the client still covers MRU-only, Magic-only and whole-request Rejects before completing on an exact replacement Ack. The verdict holds.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Section 5.4: &#34;On reception of a Configure-Reject, the Identifier field MUST match that of the last transmitted Configure-Request.&#34; On both sides a Reject that copies the requested MRU option byte for byte, with only the Identifier changed, must write nothing, and on the server it must leave the state alone. The option content is valid, so the subset check cannot carry the result. The matching Reject must produce one new request without that option. The client tags have recorded breaks. The server tags have none and are judged by reading.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2856,9 +2914,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L23" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L24" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_test.go#L405" title="internal/component/l2tp/ppp/rfc1661_lcp_test.go" target="_blank" rel="noopener"><code>TestLCPRepliesMatchOutstandingRequest</code></a></td>
@@ -2866,16 +2924,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L76" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPRejectRemovesOnlyRejectedOptions</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L77" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPRejectRemovesOnlyRejectedOptions</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc1661-5.4-4"><code>RFC1661-5.4-4</code></a></h3>
 <p>Additionally, the Configuration Options in a Configure-Reject MUST be a subset of those in the last transmitted Configure- Request. (§5.4, erratum 543)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/l2tp/pppoeclient/session.go::negotiateLCP moved. Rejudged after e4ecb98678 changed handleLCPPacket: its refusal of a peer Nak or Reject of the Authentication-Protocol now asks authOptionRequired, which equals authRequired before establishment and is false only on an established session without periodic re-authentication (048e653e29 had only added a ze_ppp_malformed_frames_total count for an Echo missing its Magic-Number). No Identifier, Ack, Nak, Reject, Terminate or Code-Reject branch changed and the tagged units are byte-identical, so the verdict holds. Earlier judgement: Rejudged after 438bb234e4 changed handleLCPPacket&#39;s Code-Reject and Protocol-Reject handling (RXJ+/RXJ- by rejected Code or protocol, stopRejectedCode, lcpRejectFatalReason). Re-read Section 5.4 (&#39;MUST be a proper subset of those in the last transmitted Configure-Request&#39;) with the retained verified erratum 543, which permits any subset, the whole option list included. ValidateLCPReply still matches each Reject option byte for byte against its requested instance and keeps request order, unchanged, and a Configure-Reject never enters the Code-Reject branches. The tagged units are unchanged. The client&#39;s valid MRU-only, Magic-only and all-option Rejects still yield the exact remaining options, and modified or reordered Rejects under the current Identifier still yield no replacement. The server still refuses an unrequested option and accepts the ordered MRU subset. The verdict holds. The revert records still prove reachability rather than a targeted subset cut.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Section 5.4 as corrected by verified erratum 543, stored in standards/rfc/errata/rfc1661/543.txt: the rejected options must be a subset of the last request, and the whole set is allowed. With the right Identifier, a Reject with a changed value or reordered options must be ignored on both sides, and on the server so must one naming an option Ze never sent. The accepted cases are MRU alone on the server, and MRU alone, Magic-Number alone and the whole request on the client, so a return to the uncorrected &#39;proper subset&#39; rule goes red. ValidateLCPReply compares each option byte for byte and in order. Limits: a Reject that repeats one option is refused by the code but has no tagged case. The client tags have recorded breaks. The server tags have none and are judged by reading.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2886,9 +2944,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L24" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L25" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPReplyCorrelation</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_test.go#L407" title="internal/component/l2tp/ppp/rfc1661_lcp_test.go" target="_blank" rel="noopener"><code>TestLCPRepliesMatchOutstandingRequest</code></a></td>
@@ -2896,16 +2954,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L77" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPRejectRemovesOnlyRejectedOptions</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L78" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPRejectRemovesOnlyRejectedOptions</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc1661-5.4-5"><code>RFC1661-5.4-5</code></a></h3>
 <p>Reception of a valid Configure-Reject indicates that when a new Configure-Request is sent, it MUST NOT include any of the Configuration Options listed in the Configure-Reject. (§5.4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/l2tp/pppoeclient/session.go::negotiateLCP, internal/component/l2tp/pppoeclient/session.go::runIPCP moved. Rejudged after c2c098981c changed runIPCP (pppoeclient/session.go): its stopCh arm now returns the named sentinel errStopDuringIPCP in place of an anonymous error with the same text. Re-read RFC 1661 Section 5.4 (&#39;Reception of a valid Configure-Reject indicates that when a new Configure-Request is sent, it MUST NOT include any of the Configuration Options listed in the Configure-Reject.&#39;). No other line of runIPCP changed: an IPCP Configure-Reject still passes ValidateLCPReply&#39;s ordered-subset check against the outstanding request, then the LCPConfigureReject arm clears requested.HasPrimary/HasSecondary, advances the Identifier and resends without the rejected options. handleLCPPacket, sendConfigureRequest and negotiateLCP are unchanged, and all five tagged units are byte-identical, so the verdict holds. Earlier judgement: server MRU-only rejection preserves other options while all-option rejection yields an empty request; client LCP MRU/Magic/all-option cases assert exact surviving bytes, unchanged retransmission and no resurrection on a later Nak; the IPCP DNS control removes both DNS options or Secondary-DNS alone and learns no rejected server.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Section 5.4: after a valid Configure-Reject a new Configure-Request &#34;MUST NOT include any of the Configuration Options listed in the Configure-Reject&#34;. The server must send an empty request after a Reject of MRU, Authentication-Protocol and Magic-Number together, and after a Reject of MRU alone must send the other two unchanged. The PPPoE client must send the exact remaining bytes after a Reject of MRU, Magic-Number or both, repeat them on retransmission, and still omit the option after a later Nak suggests it again. Its IPCP drops both DNS options or the secondary one alone. Dropping too little or too much goes red. Limits: the server unit reads only the next request. That a later Nak cannot bring a rejected option back on the server is read in adjustAuthOnNakOrReject and sendConfigureRequest and has no tagged unit. The server unit has no discrimination record. The client tags have recorded breaks.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2916,9 +2974,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L79" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPRejectRemovesOnlyRejectedOptions</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L80" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPRejectRemovesOnlyRejectedOptions</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_test.go#L533" title="internal/component/l2tp/ppp/rfc1661_lcp_test.go" target="_blank" rel="noopener"><code>TestLCPRejectedOptionsStayRemoved</code></a></td>
@@ -2931,9 +2989,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L78" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPRejectRemovesOnlyRejectedOptions</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L79" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPRejectRemovesOnlyRejectedOptions</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -2953,12 +3011,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_rtr_ruc_states_test.go#L26" title="internal/component/l2tp/ppp/rfc1661_rtr_ruc_states_test.go" target="_blank" rel="noopener"><code>TestRFC1661TerminateAckAcrossAllStates</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L564" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661TerminateAckSentAndLinkHeld</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/l2tp/ppp_code_reject.go#L98" title="internal/le/interoplab/l2tp/ppp_code_reject.go" target="_blank" rel="noopener"><code>checkPPPCodeReject</code></a></td>
@@ -2983,7 +3041,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_rtr_ruc_states_test.go#L92" title="internal/component/l2tp/ppp/rfc1661_rtr_ruc_states_test.go" target="_blank" rel="noopener"><code>TestRFC1661CodeRejectAcrossAllStates</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L1151" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661CodeRejectForUnknownCode</code></a></td>
@@ -3150,7 +3208,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc1661-5.8-2"><code>RFC1661-5.8-2</code></a></h3>
 <p>Echo-Request and Echo-Reply packets MUST only be sent in the LCP Opened state. (Section 5.8)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/l2tp/pppoeclient/session.go::negotiateLCP moved. Rejudged after 5de26e237a changed run: where the echo ticker arm stops because the peer Code-Rejected Echo-Request, it now also calls sendEvent(EventEchoUnsupported). Section 5.8: &#39;Echo-Request and Echo-Reply packets MUST only be sent in the LCP Opened state.&#39; sendEvent puts a value on the transport&#39;s event channel and writes no frame; the ticker is already stopped and its channel nil when it runs, and the arm still continues before sendEchoRequest. run arms the ticker only at an Opened edge (or on accepted proxy LCP, which starts Opened) and stops it on leaving Opened; LCPDoTransition gives ser to RXR in Opened alone; the PPPoE client&#39;s negotiateLCP answers no Echo-Request. Tests: TestRFC1661KeepaliveEchoOnlyInOpened drives run, reads an Echo-Request in Opened, then requires the next frame after renegotiation to be the Configure-Request retransmission, so a ticker left running outside Opened puts an Echo-Request there and fails it. TestRFC1661EchoReplyInOpened requires the reply with its Identifier and Magic-Number. TestRFC1661NoEchoOutsideOpened sends the same valid Magic-Number in Req-Sent, Ack-Sent, Ack-Rcvd and Stopped and forbids both Echo Codes. TestClientLCPEchoBeforeOpenDiscarded allows only the original Configure-Request. None sends a Code-Reject, so none reaches the changed arm, and all are unchanged. Judged by reading; no test was run for it.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Section 5.8: &#34;Echo-Request and Echo-Reply packets MUST only be sent in the LCP Opened state.&#34; Both packet types and polarities are enforced on the server with verified mutant discrimination records. Echo-Request: TestRFC1661KeepaliveEchoOnlyInOpened runs startPhaseSession with a 1s echoInterval and reads LCPEchoRequest in Opened after openLifecycleLCP, then calls restartLifecycleLCP to leave Opened for Ack-Sent and requires the next frame at the 3s restart timer to be the retransmitted LCPConfigureRequest rather than an Echo-Request. Echo-Reply: TestRFC1661EchoReplyInOpened emits LCPEchoReply in LCPStateOpened, and TestRFC1661NoEchoOutsideOpened sends matching peerMagic (0x99887766) so state alone decides across LCPStateReqSent, LCPStateAckSent, LCPStateAckRcvd, and LCPStateStopped with neither Echo-Reply nor Echo-Request emitted. Client: TestClientLCPEchoBeforeOpenDiscarded sends LCPEchoRequest in Req-Sent and Ack-Rcvd during negotiateLCP and asserts no frame is written beyond the initial Configure-Request (note: the client payload uses non-zero magic [1,2,3,4] while peerMagic is 0, isolated today because negotiateLCP discards LCPEchoRequest directly before Magic-Number checks). Commit f8fe5a7695 only changed inbound FrameQueue delivery in run() and left Opened gating untouched. Untested boundary states (server Closed/Closing/Stopping and client Ack-Sent, Stopping in acknowledgeTerminate, and keepaliveLoop Echo-Request) are verified by inspection.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -3163,17 +3221,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L1249" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661NoEchoOutsideOpened</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_transition_test.go#L115" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_transition_test.go" target="_blank" rel="noopener"><code>TestClientLCPEchoBeforeOpenDiscarded</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_phase_lifecycle_test.go#L125" title="internal/component/l2tp/ppp/rfc1661_phase_lifecycle_test.go" target="_blank" rel="noopener"><code>TestRFC1661KeepaliveEchoOnlyInOpened</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L1207" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661EchoReplyInOpened</code></a></td>
@@ -3247,17 +3305,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_magic_echo_test.go#L419" title="internal/component/l2tp/ppp/rfc1661_magic_echo_test.go" target="_blank" rel="noopener"><code>TestEchoRequestCarriesNegotiatedMagic</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L1436" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661EchoReplyDoesNotMirrorPeerMagic</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_magic_echo_test.go#L418" title="internal/component/l2tp/ppp/rfc1661_magic_echo_test.go" target="_blank" rel="noopener"><code>TestEchoRequestCarriesNegotiatedMagic</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L1216" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661EchoReplyInOpened</code></a></td>
@@ -3393,7 +3451,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc1661-4.6-1"><code>RFC1661-4.6-1</code></a></h3>
 <p>The Restart timer MUST be configurable (§4.6)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/l2tp/pppoeclient/ipv6cp_client.go::sendRequest, internal/component/l2tp/pppoeclient/session.go::negotiateLCP moved. Section 4.6 requires the Restart timer to be configurable. TestConfiguredLCPRestartTimer observes SCR&#39;s exact 500 ms and 3 s periods, rejects early expiry and checks timer cancellation on Opened. A fixed period fails the configured interval. Both server transport configuration paths supply the validated session setting read by armRestartTimer. Client LCP and IPv6CP have separate schema-backed interval snapshots and one-shot request timers; the server tags here claim the shared server timer&#39;s exact expiry and cancellation, rather than proof of every client lifecycle.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Section 4.6: &#34;The Restart timer MUST be configurable&#34;. All three LCP roles are proven from configuration to use. L2TP server: TestRFC1661L2TPStartCarriesConfiguredLCPLimits parses &#39;restart-timer 500&#39;, runs the real Subsystem.Start and reads 500 ms in the StartSession the started reactor&#39;s own loop dispatches; no step hands the value to the reactor, so losing it in Start or in newL2TPReactor (the recorded break) turns it red. The shared Driver&#39;s use of StartSession.LCP is timed in the proxy-LCP and PPPoE server tests, and armRestartTimer exactly at 500 ms and 3 s. PPPoE server: &#39;restart-timer 150&#39; crosses applyInterfaceConfig and handlePADR to the wire. PPPoE client: &#39;restart-timer 500&#39; crosses Dial to the wire, and negotiateLCP spaces requests exactly 500 ms or 60 s apart. Negative: no early expiry, and the timer stops in Opened. Judged for LCP. Outside this row: the PPPoE client&#39;s IPCP retransmits on the constant ipcpRestartInterval, an obligation that comes from RFC 1332 Section 2.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -3404,7 +3462,47 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc1661_pppoe_client_lcp_timing_test.go#L65" title="internal/component/iface/rfc1661_pppoe_client_lcp_timing_test.go" target="_blank" rel="noopener"><code>TestPPPoEClientLCPTimingFromConfig</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc1661_pppoe_lcp_timing_integration_linux_test.go#L21" title="internal/component/iface/rfc1661_pppoe_lcp_timing_integration_linux_test.go" target="_blank" rel="noopener"><code>TestPPPoEClientLCPConfiguredInitialBudgetEndToEnd</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_configured_restart_test.go#L38" title="internal/component/l2tp/ppp/rfc1661_configured_restart_test.go" target="_blank" rel="noopener"><code>TestConfiguredLCPRestartTimer</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go#L13" title="internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestPPPoEParseLCPContainer</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc1661_lcp_timing_linux_test.go#L24" title="internal/component/l2tp/pppoe/rfc1661_lcp_timing_linux_test.go" target="_blank" rel="noopener"><code>TestPPPoEStartSessionCarriesLCPRestartConfig</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_restart_timer_test.go#L96" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_restart_timer_test.go" target="_blank" rel="noopener"><code>TestLCPConfiguredBudget</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_config_test.go#L19" title="internal/component/l2tp/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestL2TPParseLCPContainer</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_config_test.go#L60" title="internal/component/l2tp/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestL2TPStartSessionCarriesLCPRestartConfig</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_start_linux_test.go#L36" title="internal/component/l2tp/rfc1661_lcp_start_linux_test.go" target="_blank" rel="noopener"><code>TestRFC1661L2TPStartCarriesConfiguredLCPLimits</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -3413,7 +3511,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc1661-4.6-2"><code>RFC1661-4.6-2</code></a></h3>
 <p>Max-Terminate MUST be configurable (§4.6)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged after e4ecb98678 changed applyTransition (and run&#39;s re-authentication ticker condition, now reauthInForce): it sets lcpRenegotiating for each transition, asks authOptionRequired, and keeps an established session&#39;s negotiated method. The irc load from Max-Terminate or Max-Configure, the zrc timer arming, sendTerminateRequest and armRestartTimer are unchanged, as are the tagged units, so the verdict holds. Earlier judgement: Rejudged at HEAD after applyTransition converted its sessionEndedAt reason/cause if-else chain to a switch statement (no behavior change). Re-read RFC 1661 Section 4.6: &#39;Max-Terminate MUST be configurable, but SHOULD default to two (2) transmissions.&#39; Producer applyTransition still loads s.lcpConfig.MaxTerminate() whenever tr.Actions includes LCPActSTR, sendTerminateRequest decrements via spendRestartCount, and pppconfig.ParseLCP parses max-terminate (1..255). Positive and negative TestConfiguredLCPMaxTerminate verify exact 2 and 4 Terminate-Requests before TO- reaches Closed and early close after 1 request on matching Terminate-Ack. Verdict stands.</p>
+<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), fresh. Section 4.6: &#34;There is one required restart counter for Terminate-Requests&#34; and &#34;Max-Terminate MUST be configurable&#34;. The two server roles are proven: the shared automaton sends exactly two or four Terminate-Requests and one when the first is answered, the PPPoE server sends exactly the configured three, and TestRFC1661L2TPStartCarriesConfiguredLCPLimits carries &#39;max-terminate 3&#39; through Subsystem.Start into the StartSession. The PPPoE client does not comply and no tagged test notices. closeIdleLCP and openedLCP.terminate each send one LCP Terminate-Request, arm no Restart timer, wait for no Terminate-Ack, and the client&#39;s &#39;lcp&#39; container has no max-terminate leaf, so its limit is a fixed one. Section 5.5 makes repeating the request a SHOULD, but Section 4.6 calls the counter required and its configuration a MUST, and exempts no sender; the summary&#39;s sentence that Max-Terminate does not apply to the client quotes no RFC text. To reach enforced: the client gets the counter, the Restart timer on its Terminate-Request and the max-terminate leaf, with tagged tests from configuration to the wire and their recorded breaks. Until then the row owes a partial annotation naming the client.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -3428,12 +3526,37 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go#L14" title="internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestPPPoEParseLCPContainer</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc1661_start_session_limits_test.go#L61" title="internal/component/l2tp/pppoe/rfc1661_start_session_limits_test.go" target="_blank" rel="noopener"><code>TestRFC1661PPPoEServerSessionUsesConfiguredMaxTerminate</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_config_test.go#L20" title="internal/component/l2tp/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestL2TPParseLCPContainer</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_config_test.go#L61" title="internal/component/l2tp/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestL2TPStartSessionCarriesLCPRestartConfig</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_start_linux_test.go#L37" title="internal/component/l2tp/rfc1661_lcp_start_linux_test.go" target="_blank" rel="noopener"><code>TestRFC1661L2TPStartCarriesConfiguredLCPLimits</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc1661-4.6-3"><code>RFC1661-4.6-3</code></a></h3>
 <p>Max-Configure MUST be configurable (§4.6)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/l2tp/pppoeclient/session.go::negotiateLCP moved. Rejudged after 5de26e237a changed run: the echo ticker arm now calls sendEvent(EventEchoUnsupported) when it stops for a peer that Code-Rejected Echo-Request. Section 4.6: &#39;Max-Configure MUST be configurable, but SHOULD default to ten (10) transmissions.&#39; The new call reads and writes neither the Restart counter nor the Restart timer, and that arm is live only in Opened, where the Restart timer is stopped, so it cannot delay or spend a Configure-Request transmission. The value still flows from ParseLCP into LCPConfig; applyTransition loads it at irc, run loads it for accepted proxy LCP, sendConfigureRequest spends it, and the PPPoE client&#39;s negotiateLCP counts cfg.lcpMaxConfigure. Tests: TestConfiguredLCPMaxConfigure requires exactly 3 and exactly 5 requests before Stopped, so a fixed budget fails, and exactly 2 when the peer answers the second. TestProxyLCPRenegotiationUsesConfiguredRestartBudget requires the same 3 and 5 on the wire through Driver and run, and TestProxyLCPRenegotiationAnswerStopsRestartBudget exactly 2. The proxy tests use a one-hour echo interval and no test sends a Code-Reject, so none reaches the changed arm, and all are unchanged. The tagged units drive the server side; the client&#39;s count is read, not proven by a tagged unit. Judged by reading; no test was run for it.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Section 4.6: &#34;Max-Configure MUST be configurable&#34;. All three LCP roles are proven. L2TP server: TestRFC1661L2TPStartCarriesConfiguredLCPLimits parses &#39;max-configure 4&#39;, runs the real Subsystem.Start and reads four in the StartSession the started reactor dispatches, with no step handing the value over; the recorded break sits in newL2TPReactor on that one path. PPPoE server: &#39;max-configure 3&#39; gives a silent subscriber exactly three requests. PPPoE client: &#39;max-configure 3&#39; crosses Dial and gives a silent access concentrator exactly three requests before the PADT. The shared automaton sends exactly three or five, also after accepted proxy LCP through the real Driver. Negative: a peer that answers the second request opens LCP after exactly two.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -3449,6 +3572,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc1661_pppoe_client_lcp_timing_test.go#L66" title="internal/component/iface/rfc1661_pppoe_client_lcp_timing_test.go" target="_blank" rel="noopener"><code>TestPPPoEClientLCPTimingFromConfig</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc1661_pppoe_lcp_timing_integration_linux_test.go#L22" title="internal/component/iface/rfc1661_pppoe_lcp_timing_integration_linux_test.go" target="_blank" rel="noopener"><code>TestPPPoEClientLCPConfiguredInitialBudgetEndToEnd</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_configured_restart_test.go#L86" title="internal/component/l2tp/ppp/rfc1661_configured_restart_test.go" target="_blank" rel="noopener"><code>TestConfiguredLCPMaxConfigure</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
@@ -3458,12 +3591,42 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go#L15" title="internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestPPPoEParseLCPContainer</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc1661_lcp_timing_linux_test.go#L25" title="internal/component/l2tp/pppoe/rfc1661_lcp_timing_linux_test.go" target="_blank" rel="noopener"><code>TestPPPoEStartSessionCarriesLCPRestartConfig</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_restart_timer_test.go#L97" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_restart_timer_test.go" target="_blank" rel="noopener"><code>TestLCPConfiguredBudget</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_config_test.go#L21" title="internal/component/l2tp/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestL2TPParseLCPContainer</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_config_test.go#L62" title="internal/component/l2tp/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestL2TPStartSessionCarriesLCPRestartConfig</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_start_linux_test.go#L38" title="internal/component/l2tp/rfc1661_lcp_start_linux_test.go" target="_blank" rel="noopener"><code>TestRFC1661L2TPStartCarriesConfiguredLCPLimits</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc1661-4.6-4"><code>RFC1661-4.6-4</code></a></h3>
 <p>Max-Failure MUST be configurable (§4.6)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), stale-unit: internal/component/l2tp/pppoeclient/session.go::negotiateLCP moved. Rejudged after Dialer.Dial changed (98b534756d and later: the body moved into dialPrepared behind a prepareClientDial backend preparation, descriptors became a clientProtocol owner, and cleanup returns errors). Re-read Section 4.6: &#39;Max-Failure MUST be configurable, but SHOULD default to five (5) transmissions.&#39; Dial still copies cfg.Timing.LCPMaxFailure into sessionConfig.lcpMaxFailure beside the restart timer and Max-Configure, before negotiateSession, so the configured value still reaches negotiateLCP&#39;s Nak counter; the refactor changes only descriptor ownership and cleanup. Section 4.6 counts Configure-Naks sent without sending a Configure-Ack. The tagged units are unchanged. TestConfiguredLCPMaxFailure and TestRFC1661ClientMaxFailureConvertsFurtherNak each exercise configured limits of two and five, require Naks through the limit, and require the next reply to be a Reject carrying the original unacceptable MRU bytes. The server test and TestRFC1661ClientMaxFailureAckRenewsBudget separately require a successful Ack to renew the budget. These assertions distinguish a fixed limit, premature rejection, substituted suggestion bytes and a missing Ack reset. This judgment covers the implemented LCP Configure-Nak senders; it makes no claim about absent IPv6CP counter configuration.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Section 4.6: &#34;Max-Failure MUST be configurable&#34;. All three LCP roles are proven. L2TP server: TestRFC1661L2TPStartCarriesConfiguredLCPLimits parses &#39;max-failure 6&#39;, runs the real Subsystem.Start and reads six in the StartSession the started reactor dispatches, with no step handing the value over; the recorded break sits in newL2TPReactor on that one path. PPPoE server and PPPoE client: &#39;max-failure 2&#39; draws exactly two Configure-Naks and then a Configure-Reject of the peer&#39;s own MRU on the wire. The shared automaton and the client&#39;s negotiateLCP do the same for two and five. Negative: a sent Configure-Ack renews the budget, so the next unacceptable request gets a Nak.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -3479,12 +3642,47 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc1661_pppoe_client_lcp_max_failure_test.go#L22" title="internal/component/iface/rfc1661_pppoe_client_lcp_max_failure_test.go" target="_blank" rel="noopener"><code>TestPPPoEClientLCPMaxFailureFromConfig</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc1661_pppoe_max_failure_integration_linux_test.go#L24" title="internal/component/iface/rfc1661_pppoe_max_failure_integration_linux_test.go" target="_blank" rel="noopener"><code>TestPPPoEClientLCPConfiguredMaxFailureEndToEnd</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_configured_restart_test.go#L199" title="internal/component/l2tp/ppp/rfc1661_configured_restart_test.go" target="_blank" rel="noopener"><code>TestConfiguredLCPMaxFailure</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go#L16" title="internal/component/l2tp/pppoe/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestPPPoEParseLCPContainer</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/rfc1661_start_session_limits_test.go#L116" title="internal/component/l2tp/pppoe/rfc1661_start_session_limits_test.go" target="_blank" rel="noopener"><code>TestRFC1661PPPoEServerSessionUsesConfiguredMaxFailure</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_max_failure_test.go#L20" title="internal/component/l2tp/pppoeclient/rfc1661_max_failure_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientMaxFailureConvertsFurtherNak</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_config_test.go#L22" title="internal/component/l2tp/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestL2TPParseLCPContainer</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_config_test.go#L63" title="internal/component/l2tp/rfc1661_lcp_config_test.go" target="_blank" rel="noopener"><code>TestL2TPStartSessionCarriesLCPRestartConfig</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc1661_lcp_start_linux_test.go#L39" title="internal/component/l2tp/rfc1661_lcp_start_linux_test.go" target="_blank" rel="noopener"><code>TestRFC1661L2TPStartCarriesConfiguredLCPLimits</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -3510,7 +3708,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_restart_counter_test.go#L136" title="internal/component/l2tp/ppp/rfc1661_lcp_restart_counter_test.go" target="_blank" rel="noopener"><code>TestLCPPeerTerminateRestartTimer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_configured_restart_test.go#L243" title="internal/component/l2tp/ppp/rfc1661_configured_restart_test.go" target="_blank" rel="noopener"><code>TestConfiguredLCPZeroRestartPeriod</code></a></td>
@@ -3520,7 +3718,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_lcp_restart_counter_test.go#L135" title="internal/component/l2tp/ppp/rfc1661_lcp_restart_counter_test.go" target="_blank" rel="noopener"><code>TestLCPPeerTerminateRestartTimer</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3535,12 +3733,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_magic_echo_test.go#L60" title="internal/component/l2tp/ppp/rfc1661_magic_echo_test.go" target="_blank" rel="noopener"><code>TestTerminateRequestIdentifierChanges</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_magic_echo_test.go#L59" title="internal/component/l2tp/ppp/rfc1661_magic_echo_test.go" target="_blank" rel="noopener"><code>TestTerminateRequestIdentifierChanges</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3555,12 +3753,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_magic_echo_test.go#L90" title="internal/component/l2tp/ppp/rfc1661_magic_echo_test.go" target="_blank" rel="noopener"><code>TestEchoRequestIdentifierChanges</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_magic_echo_test.go#L89" title="internal/component/l2tp/ppp/rfc1661_magic_echo_test.go" target="_blank" rel="noopener"><code>TestEchoRequestIdentifierChanges</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3575,12 +3773,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_magic_echo_test.go#L135" title="internal/component/l2tp/ppp/rfc1661_magic_echo_test.go" target="_blank" rel="noopener"><code>TestMagicNumberZeroUntilNegotiated</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_magic_echo_test.go#L134" title="internal/component/l2tp/ppp/rfc1661_magic_echo_test.go" target="_blank" rel="noopener"><code>TestMagicNumberZeroUntilNegotiated</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3604,7 +3802,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_magic_echo_test.go#L282" title="internal/component/l2tp/ppp/rfc1661_magic_echo_test.go" target="_blank" rel="noopener"><code>TestFullInformationFieldReceived</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_proxy_policy_driver_test.go#L124" title="internal/component/l2tp/ppp/rfc1661_proxy_policy_driver_test.go" target="_blank" rel="noopener"><code>TestReceiveFullFrameBelowConfiguredMRU</code></a></td>
@@ -3624,12 +3822,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_magic_choice_test.go#L21" title="internal/component/l2tp/ppp/rfc1661_magic_choice_test.go" target="_blank" rel="noopener"><code>TestMagicNumberChosenBeforeRequested</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_magic_choice_test.go#L20" title="internal/component/l2tp/ppp/rfc1661_magic_choice_test.go" target="_blank" rel="noopener"><code>TestMagicNumberChosenBeforeRequested</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -3644,19 +3842,19 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_magic_choice_test.go#L67" title="internal/component/l2tp/ppp/rfc1661_magic_choice_test.go" target="_blank" rel="noopener"><code>TestEqualMagicNumberIsNaked</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_magic_choice_test.go#L66" title="internal/component/l2tp/ppp/rfc1661_magic_choice_test.go" target="_blank" rel="noopener"><code>TestEqualMagicNumberIsNaked</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc1661-6.4-7"><code>RFC1661-6.4-7</code></a></h3>
 <p>If the Magic-Number is equal to the one sent in the last Configure-Nak, the possibility of a looped-back link is increased, and a new Magic-Number MUST be chosen. (Section 6.4)</p>
-<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), stale-unit: internal/component/l2tp/pppoeclient/session.go::negotiateLCP moved. Re-read Section 6.4 and all four tagged units. playMagicLoop creates the actual condition: Ze Naks its looped-back Magic and receives that same Nak value back. The server requires a new nonzero value in the next request; its deterministic negative supplies the old value as the first entropy draw and requires the second distinct draw. The MRU-only Nak control separately leaves Magic unchanged. The client loops its own Nak back and checks a fresh proposal and subsequent Echo, but its random source never deliberately repeats the previous proposal, and its two tags share the same assertions. Removing generateDifferentMagic&#39;s rejection of magic == previous therefore normally passes that client test; the server&#39;s deterministic control exercises redrawMagicOnNak, a different implementation, and cannot catch this client regression. Existing client producer-disable records prove reachability only. The current client guard is present, but the whole implemented path lacks a deterministic repeated-draw control, so the old enforced judgment&#39;s acknowledged limitation is a real proof gap. Explicit Max-Failure five does not repair that gap. Add a client repeated-draw input and a targeted guard break before restoring enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Section 6.4: when a Nak repeats the Magic-Number of Ze&#39;s last Configure-Nak, &#34;a new Magic-Number MUST be chosen&#34;. Both implementations are proven on the case the sentence describes. Server: playMagicLoop sends Ze&#39;s own Nak back, the next Configure-Request must carry a new non-zero value, and with the old value as the first random draw it must carry the second. Client: the test reflects the client&#39;s own Nak, and now feeds clientMagic as the first draw and requires the second draw in the next request. The Nak&#39;s suggestion uses no random draw (nakMagic), so that first draw does reach generateDifferentMagic, and removing its &#39;magic != previous&#39; check goes red. Keeping the old value or adopting the looped suggestion goes red too. The boundary, a Nak naming only the MRU, keeps the value (TestMagicNumberRedrawnOnNak). This closes the one gap the earlier &#39;weak&#39; named.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -3664,32 +3862,32 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_magic_echo_test.go#L193" title="internal/component/l2tp/ppp/rfc1661_magic_echo_test.go" target="_blank" rel="noopener"><code>TestMagicNumberRedrawnOnNak</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_magic_loop_test.go#L101" title="internal/component/l2tp/ppp/rfc1661_magic_loop_test.go" target="_blank" rel="noopener"><code>TestRFC1661LoopedNakMagicRefusesRepeatedDraw</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L187" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPMagicNakRedrawsAndUsesNegotiatedValue</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L188" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPMagicNakRedrawsAndUsesNegotiatedValue</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_magic_echo_test.go#L192" title="internal/component/l2tp/ppp/rfc1661_magic_echo_test.go" target="_blank" rel="noopener"><code>TestMagicNumberRedrawnOnNak</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_magic_loop_test.go#L79" title="internal/component/l2tp/ppp/rfc1661_magic_loop_test.go" target="_blank" rel="noopener"><code>TestRFC1661LoopedNakMagicChoosesNewMagic</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L186" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPMagicNakRedrawsAndUsesNegotiatedValue</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go#L187" title="internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go" target="_blank" rel="noopener"><code>TestClientLCPMagicNakRedrawsAndUsesNegotiatedValue</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -4178,7 +4376,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

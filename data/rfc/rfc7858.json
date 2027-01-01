@@ -8,8 +8,8 @@
   "must": {
     "total": 19,
     "kept": 19,
-    "ze-proven": 9,
-    "os-verified": 0,
+    "ze-proven": 8,
+    "os-verified": 1,
     "os-gap": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
@@ -31,7 +31,8 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "unit": 9
+    "os": 1,
+    "unit": 8
   },
   "unmet": [
     "RFC7858-3.1-2",

@@ -198,7 +198,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestLocRIBSinglePeerUpPerInstance`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go#L538) | unit/verify | revert, verified |
+| positive | [`TestLocRIBSinglePeerUpPerInstance`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go#L538) | unit/verify | mutant, verified |
 
 ### [`RFC9069-x-3`](#rfc9069-x-3)
 
@@ -208,7 +208,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestHandleBestChangeEmitsPeerUpThenRM`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go#L471) | unit/verify | revert, verified |
+| positive | [`TestHandleBestChangeEmitsPeerUpThenRM`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go#L471) | unit/verify | mutant, verified |
 
 ### [`RFC9069-x-4`](#rfc9069-x-4)
 
@@ -219,7 +219,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | positive | [`TestStartLocRIBTriggersInitialDump`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go#L641) | unit/verify | not verified |
-| positive | [`TestStartLocRIBDeliversTheInitialDumpAsRouteMonitoring`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go#L215) | unit/verify | revert, verified |
+| positive | [`TestStartLocRIBDeliversTheInitialDumpAsRouteMonitoring`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go#L215) | unit/verify | mutant, verified |
 
 ### [`RFC9069-x-5`](#rfc9069-x-5)
 
@@ -239,8 +239,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestLocRIBRouteMonitoringUsesFourByteASNs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go#L166) | unit/verify | revert, verified |
-| positive | [`TestLocRIBRouteMonitoringUsesFourByteASNs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go#L163) | unit/verify | revert, verified |
+| negative | [`TestLocRIBRouteMonitoringUsesFourByteASNs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go#L166) | unit/verify | mutant, verified |
+| positive | [`TestLocRIBRouteMonitoringUsesFourByteASNs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go#L163) | unit/verify | mutant, verified |
 
 ### [`RFC9069-5.2-1`](#rfc9069-5.2-1)
 
@@ -250,9 +250,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestFabricatedLocRIBOpenCarriesTheRequiredCapabilities`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go#L374) | unit/verify | revert, verified |
-| positive | [`TestFabricatedLocRIBOpenCarriesOnlyCapabilitiesTheRouteMonitoringUses`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go#L88) | unit/verify | revert, verified |
-| positive | [`TestLocRIBIPv4RouteWithIPv6NextHopIsBackedByExtendedNextHop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go#L135) | unit/verify | revert, verified |
+| positive | [`TestFabricatedLocRIBOpenCarriesTheRequiredCapabilities`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_bmp_locrib_test.go#L374) | unit/verify | mutant, verified |
+| positive | [`TestFabricatedLocRIBOpenCarriesOnlyCapabilitiesTheRouteMonitoringUses`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go#L88) | unit/verify | mutant, verified |
+| positive | [`TestLocRIBIPv4RouteWithIPv6NextHopIsBackedByExtendedNextHop`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go#L135) | unit/verify | mutant, verified |
 
 ### [`RFC9069-x-6`](#rfc9069-x-6)
 
@@ -274,7 +274,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestBMPReloadTurningLocRIBOffUnsubscribesAndSaysSo`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L1196) | unit/verify | revert, verified |
+| positive | [`TestBMPReloadTurningLocRIBOffUnsubscribesAndSaysSo`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc8671_test.go#L1196) | unit/verify | mutant, verified |
 
 ### [`RFC9069-x-7`](#rfc9069-x-7)
 
@@ -294,9 +294,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-r
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestLocallySourcedRouteIsNotConveyedUnderTheMonitoredPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go#L280) | unit/verify | revert, verified |
-| positive | [`TestLocRIBFeedConveysRoutesWithTheLocRIBPeerType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_test.go#L138) | unit/verify | revert, verified |
-| positive | [`TestLocallySourcedRouteIsConveyedWithTheLocRIBPeerType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go#L255) | unit/verify | revert, verified |
+| negative | [`TestLocallySourcedRouteIsNotConveyedUnderTheMonitoredPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go#L280) | unit/verify | mutant, verified |
+| positive | [`TestLocRIBFeedConveysRoutesWithTheLocRIBPeerType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_test.go#L138) | unit/verify | mutant, verified |
+| positive | [`TestLocallySourcedRouteIsConveyedWithTheLocRIBPeerType`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go#L255) | unit/verify | mutant, verified |
 
 ### [`RFC9069-5.1-1`](#rfc9069-5.1-1)
 
@@ -306,8 +306,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestLocRIBReplayAndPeerUpCarryNoTimestamp`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_test.go#L114) | unit/verify | revert, verified |
-| positive | [`TestLocRIBIncrementalRouteMonitoringCarriesTheInstallTime`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_test.go#L90) | unit/verify | revert, verified |
+| negative | [`TestLocRIBReplayAndPeerUpCarryNoTimestamp`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_test.go#L114) | unit/verify | mutant, verified |
+| positive | [`TestLocRIBIncrementalRouteMonitoringCarriesTheInstallTime`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_test.go#L90) | unit/verify | mutant, verified |
 
 ### [`RFC9069-5.2.1-1`](#rfc9069-5.2.1-1)
 
@@ -317,8 +317,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMonitoredPeerUpCarriesNoTableNameTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_test.go#L254) | unit/verify | revert, verified |
-| positive | [`TestLocRIBPeerUpAndPeerDownCarryTheGlobalTableName`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_test.go#L188) | unit/verify | revert, verified |
+| negative | [`TestMonitoredPeerUpCarriesNoTableNameTLV`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_test.go#L254) | unit/verify | mutant, verified |
+| positive | [`TestLocRIBPeerUpAndPeerDownCarryTheGlobalTableName`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_test.go#L188) | unit/verify | mutant, verified |
 
 ### [`RFC9069-6.1.1-2`](#rfc9069-6.1.1-2)
 
@@ -328,7 +328,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Firs
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestLocRIBPeerUpOpenIndicatesTheAddressFamilies`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go#L193) | unit/verify | revert, verified |
+| positive | [`TestLocRIBPeerUpOpenIndicatesTheAddressFamilies`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go#L193) | unit/verify | mutant, verified |
 
 ### [`RFC9069-6.1.1-1`](#rfc9069-6.1.1-1)
 
@@ -338,9 +338,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestReceiverRecordsNoFamiliesWhenThePeerUpAdvertisesNone`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_test.go#L319) | unit/verify | revert, verified |
-| positive | [`TestReceiverRecordsThePeerUpAddressFamilies`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_test.go#L286) | unit/verify | revert, verified |
-| positive | [`TestReceiverKeepsEachPeersAddressFamiliesApart`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go#L35) | unit/verify | revert, verified |
+| negative | [`TestReceiverRecordsNoFamiliesWhenThePeerUpAdvertisesNone`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_test.go#L319) | unit/verify | mutant, verified |
+| positive | [`TestReceiverRecordsThePeerUpAddressFamilies`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_test.go#L286) | unit/verify | mutant, verified |
+| positive | [`TestReceiverKeepsEachPeersAddressFamiliesApart`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go#L35) | unit/verify | mutant, verified |
 
 ### [`RFC9069-6.1.3-1`](#rfc9069-6.1.3-1)
 
@@ -350,9 +350,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAConfigurationThatAltersNoBehaviorBouncesNothing`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_test.go#L494) | unit/verify | revert, verified |
-| positive | [`TestBehaviorChangeBouncesThePeersOfALocRIBSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_test.go#L458) | unit/verify | revert, verified |
-| positive | [`TestBehaviorChangeBouncesTheLocRIBEmulatedPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go#L315) | unit/verify | revert, verified |
+| negative | [`TestAConfigurationThatAltersNoBehaviorBouncesNothing`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_test.go#L494) | unit/verify | mutant, verified |
+| positive | [`TestBehaviorChangeBouncesThePeersOfALocRIBSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_test.go#L458) | unit/verify | mutant, verified |
+| positive | [`TestBehaviorChangeBouncesTheLocRIBEmulatedPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/bmp/rfc9069_verdict_test.go#L315) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

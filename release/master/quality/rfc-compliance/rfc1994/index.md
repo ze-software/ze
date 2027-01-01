@@ -209,8 +209,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAuthProtoRejectClearsMethod`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/auth_dispatch_test.go#L155) | unit/verify | revert, verified |
-| positive | [`TestLocalCONFREQAdvertisesAuthMethod`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/auth_dispatch_test.go#L694) | unit/verify | revert, verified |
+| negative | [`TestAuthProtoRejectClearsMethod`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/auth_dispatch_test.go#L155) | unit/verify | mutant, verified |
+| positive | [`TestLocalCONFREQAdvertisesAuthMethod`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/auth_dispatch_test.go#L694) | unit/verify | mutant, verified |
 
 ### [`RFC1994-4.1-1`](#rfc1994-4.1-1)
 
@@ -253,12 +253,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestLocalAuthCHAPMD5Reject`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go#L81) | unit/verify | revert, verified |
+| negative | [`TestLocalAuthCHAPMD5Reject`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go#L81) | unit/verify | mutant, verified |
 | negative | [`TestCHAPRejectWritesFailure`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L522) | unit/verify | mutant, verified |
-| negative | [`TestRFC1994DifferentResponseValueDrawsFailureThroughLocalVerifier`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_local_verifier_test.go#L184) | unit/verify | revert, verified |
-| positive | [`TestLocalAuthCHAPMD5Accept`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go#L46) | unit/verify | revert, verified |
+| negative | [`TestRFC1994DifferentResponseValueDrawsFailureThroughLocalVerifier`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_local_verifier_test.go#L184) | unit/verify | mutant, verified |
+| positive | [`TestLocalAuthCHAPMD5Accept`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go#L46) | unit/verify | mutant, verified |
 | positive | [`TestCHAPResponseEmitsEvent`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L387) | unit/verify | mutant, verified |
-| positive | [`TestRFC1994EqualResponseValueDrawsSuccessThroughLocalVerifier`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_local_verifier_test.go#L166) | unit/verify | revert, verified |
+| positive | [`TestRFC1994EqualResponseValueDrawsSuccessThroughLocalVerifier`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_local_verifier_test.go#L166) | unit/verify | mutant, verified |
 
 ### [`RFC1994-4.2-2`](#rfc1994-4.2-2)
 
@@ -268,11 +268,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestLocalAuthCHAPMD5Accept`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go#L49) | unit/verify | revert, verified |
-| negative | [`TestRFC1994EqualResponseValueDrawsSuccessThroughLocalVerifier`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_local_verifier_test.go#L167) | unit/verify | revert, verified |
-| positive | [`TestLocalAuthCHAPMD5Reject`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go#L83) | unit/verify | revert, verified |
+| negative | [`TestLocalAuthCHAPMD5Accept`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go#L49) | unit/verify | mutant, verified |
+| negative | [`TestRFC1994EqualResponseValueDrawsSuccessThroughLocalVerifier`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_local_verifier_test.go#L167) | unit/verify | mutant, verified |
+| positive | [`TestLocalAuthCHAPMD5Reject`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authlocal/rfc1994_auth_test.go#L83) | unit/verify | mutant, verified |
 | positive | [`TestCHAPRejectWritesFailure`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_chap_test.go#L523) | unit/verify | mutant, verified |
-| positive | [`TestRFC1994DifferentResponseValueDrawsFailureThroughLocalVerifier`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_local_verifier_test.go#L183) | unit/verify | revert, verified |
+| positive | [`TestRFC1994DifferentResponseValueDrawsFailureThroughLocalVerifier`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_local_verifier_test.go#L183) | unit/verify | mutant, verified |
 
 ### [`RFC1994-4.1-4`](#rfc1994-4.1-4)
 
@@ -282,14 +282,14 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC1994IPCPWindowNoResponseWithoutChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go#L238) | unit/verify | revert, verified |
-| negative | [`TestRFC1994NetworkPhaseNoResponseWithoutChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go#L103) | unit/verify | revert, verified |
-| negative | [`TestRFC1994PeerSendsNoResponseWithoutChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go#L95) | unit/verify | revert, verified |
-| negative | [`TestBuildCHAPResponseMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/session_test.go#L60) | unit/verify | revert, verified |
-| positive | [`TestRFC1994IPCPWindowChallengeAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go#L196) | unit/verify | revert, verified |
-| positive | [`TestRFC1994NetworkPhaseChallengeAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go#L60) | unit/verify | revert, verified |
-| positive | [`TestRFC1994PeerTransmitsResponseForEveryChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go#L66) | unit/verify | revert, verified |
-| positive | [`TestBuildCHAPResponse`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/session_test.go#L22) | unit/verify | revert, verified |
+| negative | [`TestRFC1994IPCPWindowNoResponseWithoutChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go#L238) | unit/verify | mutant, verified |
+| negative | [`TestRFC1994NetworkPhaseNoResponseWithoutChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go#L103) | unit/verify | mutant, verified |
+| negative | [`TestRFC1994PeerSendsNoResponseWithoutChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go#L95) | unit/verify | mutant, verified |
+| negative | [`TestBuildCHAPResponseMalformed`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/session_test.go#L60) | unit/verify | mutant, verified |
+| positive | [`TestRFC1994IPCPWindowChallengeAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go#L196) | unit/verify | mutant, verified |
+| positive | [`TestRFC1994NetworkPhaseChallengeAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_network_phase_test.go#L60) | unit/verify | mutant, verified |
+| positive | [`TestRFC1994PeerTransmitsResponseForEveryChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go#L66) | unit/verify | mutant, verified |
+| positive | [`TestBuildCHAPResponse`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/session_test.go#L22) | unit/verify | mutant, verified |
 
 ### [`RFC1994-4.1-5`](#rfc1994-4.1-5)
 
@@ -377,8 +377,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestCHAPSuccessMessageDoesNotAffectOutcome`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_chap_message_test.go#L39) | unit/verify | revert, verified |
-| positive | [`TestRFC1994FailureMessageDoesNotAffectOutcome`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go#L118) | unit/verify | revert, verified |
+| positive | [`TestCHAPSuccessMessageDoesNotAffectOutcome`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_chap_message_test.go#L39) | unit/verify | mutant, verified |
+| positive | [`TestRFC1994FailureMessageDoesNotAffectOutcome`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1994_peer_rfc_test.go#L118) | unit/verify | mutant, verified |
 
 ### [`RFC1994-2-1`](#rfc1994-2-1)
 
@@ -389,7 +389,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC1994CHAPSuccessKeepsTheLink`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_failure_terminates_link_test.go#L135) | unit/verify | mutant, verified |
-| positive | [`TestRFC1994CHAPFailureTerminatesTheLink`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_failure_terminates_link_test.go#L98) | unit/verify | revert, verified |
+| positive | [`TestRFC1994CHAPFailureTerminatesTheLink`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_failure_terminates_link_test.go#L98) | unit/verify | mutant, verified |
 
 ### [`RFC1994-4.2-5`](#rfc1994-4.2-5)
 
@@ -400,7 +400,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC1994CHAPSuccessKeepsTheLink`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_failure_terminates_link_test.go#L132) | unit/verify | mutant, verified |
-| positive | [`TestRFC1994CHAPFailureTerminatesTheLink`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_failure_terminates_link_test.go#L93) | unit/verify | revert, verified |
+| positive | [`TestRFC1994CHAPFailureTerminatesTheLink`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1994_failure_terminates_link_test.go#L93) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

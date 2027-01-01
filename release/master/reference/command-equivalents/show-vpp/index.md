@@ -15,7 +15,7 @@ Vendor map last reviewed 21 December 2026.
 - Subcommands: `runtime`, `trace`
 - Answer shape: doc
 - Address fields: none
-- Column order: enabled\, external\, connected\, api\-socket\, telemetry\; name\, enabled\, state\, last\-poll\, last\-error
+- Column order: enabled\, start\-method\, connected\, api\-socket\, telemetry\; name\, enabled\, state\, last\-poll\, last\-error
 - Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
 - Pipes, on its rows: none
 - Pipes, while streaming: log

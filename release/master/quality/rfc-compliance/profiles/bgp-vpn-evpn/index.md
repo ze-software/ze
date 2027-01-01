@@ -8,8 +8,8 @@ Figures as of the last build, read from [data/rfc/profiles/bgp-vpn-evpn.json](..
 
 ## Figures
 
-- **MUST bar**: Ze verified 37, Not built 164
-- **Overview bar**: Ze MUST verified 37, SHOULD verified 1, Not owed 1, Not assessed 53, Not built 164
+- **MUST bar**: Ze verified 45, Not built 156
+- **Overview bar**: Ze MUST verified 45, SHOULD verified 1, Not owed 1, Not assessed 53, Not built 156
 
 | Figure | Rows |
 |---|---|
@@ -18,13 +18,13 @@ Figures as of the last build, read from [data/rfc/profiles/bgp-vpn-evpn.json](..
 | Mandatory requirements complete | not complete |
 | MUST rows | 202 |
 | MUST rows kept (the MUST bar) | 201 |
-| Ze verified | 37 |
+| Ze verified | 45 |
 | OS verified | 0 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
-| Not built | 164 |
+| Not built | 156 |
 | MUST rows not owed | 1 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
@@ -52,8 +52,8 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 4364](../../rfc4364/) (cycle with rfc4659, rfc4798, rfc6368, rfc7606, rfc8277, rfc8950) | BGP/MPLS IP Virtual Private Networks (VPNs) | Not built 8 | Not assessed 5, Not built 8 |
-| [RFC 4659](../../rfc4659/) (cycle with rfc4364, rfc4798, rfc6368, rfc7606, rfc8277, rfc8950) | BGP-MPLS IP Virtual Private Network (VPN) Extension for IPv6 VPN | Ze verified 5, Not built 13 | Ze MUST verified 5, Not assessed 6, Not built 13 |
+| [RFC 4364](../../rfc4364/) (cycle with rfc4659, rfc4798, rfc6368, rfc7606, rfc8277, rfc8950) | BGP/MPLS IP Virtual Private Networks (VPNs) | Ze verified 4, Not built 4 | Ze MUST verified 4, Not assessed 5, Not built 4 |
+| [RFC 4659](../../rfc4659/) (cycle with rfc4364, rfc4798, rfc6368, rfc7606, rfc8277, rfc8950) | BGP-MPLS IP Virtual Private Network (VPN) Extension for IPv6 VPN | Ze verified 9, Not built 9 | Ze MUST verified 9, Not assessed 6, Not built 9 |
 | [RFC 8277](../../rfc8277/) (cycle with rfc4364, rfc4659, rfc4798, rfc6368, rfc7606, rfc8950) | Using BGP to Bind MPLS Labels to Address Prefixes | Ze verified 11, Not built 24 | Ze MUST verified 11, SHOULD verified 1, Not assessed 6, Not built 24 |
 
 ### Level 8

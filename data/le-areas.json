@@ -45,9 +45,9 @@
     }
   ],
   "libraries": {
-    "name": "Go runtime and libraries",
-    "modules": "Go libraries",
-    "standard": "Go runtime and standard library"
+    "modules": "Third-party libraries",
+    "standard": "Go standard library",
+    "generated": "Compiler-generated"
   },
   "excluded": []
 }

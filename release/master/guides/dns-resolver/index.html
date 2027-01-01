@@ -202,16 +202,22 @@ server does not answer.</p>
 <td>The upstream's port. 0 is refused. 853 is refused, because Ze forwards cleartext DNS and RFC 7858 Section 3.1 forbids sending it to the DNS over TLS port.</td>
 </tr>
 <tr>
+<td><code>forward server &lt;ip&gt; network-instance</code></td>
+<td>string</td>
+<td><code>default</code></td>
+<td>Network instance whose VRF device dials forwarded UDP and TCP queries to this upstream (<code>SO_BINDTODEVICE</code> without falling back to <code>default</code>). Determines which instance owns <code>source-address</code> and scopes <code>source-address listener</code> / <code>source-listener</code> matching to listeners in that same instance.</td>
+</tr>
+<tr>
 <td><code>forward server &lt;ip&gt; source-address</code></td>
 <td>IP address, <code>auto</code>, or <code>listener</code></td>
 <td>(none; required unless <code>source-listener</code> is set)</td>
-<td>Outbound source address for queries to this upstream: an explicit IPv4 or IPv6 address of the same family, <code>auto</code> to let the OS choose, or <code>listener</code> to reuse this resolver's single non-wildcard <code>listener</code> binding address of the target family. Unspecified addresses (<code>0.0.0.0</code>, <code>::</code>, <code>::0</code>, <code>::ffff:0:0</code>) are refused.</td>
+<td>Outbound source address for queries to this upstream: an explicit IPv4 or IPv6 address of the same family in this entry's <code>network-instance</code>, <code>auto</code> to let the OS choose, or <code>listener</code> to reuse this resolver's single non-wildcard <code>listener</code> binding address of the target family in the same <code>network-instance</code>. Unspecified addresses (<code>0.0.0.0</code>, <code>::</code>, <code>::0</code>, <code>::ffff:0:0</code>) are refused.</td>
 </tr>
 <tr>
 <td><code>forward server &lt;ip&gt; source-listener</code></td>
 <td>listener name</td>
 <td>(none; mutually exclusive with <code>source-address</code>)</td>
-<td>Name of a declared <code>service dns-resolver listener</code> entry whose non-wildcard binding address of the target family is reused as the outbound source address. Use this when more than one non-wildcard listener matches <code>source-address listener</code>.</td>
+<td>Name of a declared <code>service dns-resolver listener</code> entry in the same <code>network-instance</code> whose non-wildcard binding address of the target family is reused as the outbound source address. Use this when more than one non-wildcard listener matches <code>source-address listener</code>.</td>
 </tr>
 <tr>
 <td><code>forward dns-source source</code></td>
@@ -296,8 +302,8 @@ safely, and names the fix:</p>
 <td>it would have nowhere to resolve</td>
 </tr>
 <tr>
-<td><code>forward server</code> with neither <code>source-address</code> nor <code>source-listener</code>, both set, unspecified (<code>0.0.0.0</code>, <code>::</code>), family mismatch, ambiguous/zero <code>listener</code> match, or dangling <code>source-listener</code></td>
-<td>Ze refuses to choose an outbound source address silently or bind a wildcard listener address</td>
+<td><code>forward server</code> with neither <code>source-address</code> nor <code>source-listener</code>, both set, unspecified (<code>0.0.0.0</code>, <code>::</code>), family mismatch, wrong-instance <code>source-address</code> or <code>source-listener</code>, ambiguous/zero <code>listener</code> match, or dangling <code>source-listener</code></td>
+<td>Ze refuses to choose an outbound source address silently, cross network instances, or bind a wildcard listener address</td>
 </tr>
 <tr>
 <td><code>forward dns-source</code> naming two sources with no <code>mode</code></td>
@@ -502,7 +508,7 @@ and address with port. The list is in
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

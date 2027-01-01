@@ -304,9 +304,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRSVPDecodeHeaderBadVersion`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/wire_test.go#L442) | unit/verify | revert, verified |
-| positive | [`TestRFC2205EmittedVersionIsOne`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/literals_rfc_test.go#L20) | unit/verify | revert, verified |
-| positive | [`TestRSVPHeaderRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/wire_test.go#L408) | unit/verify | revert, verified |
+| negative | [`TestRSVPDecodeHeaderBadVersion`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/wire_test.go#L442) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205EmittedVersionIsOne`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/literals_rfc_test.go#L20) | unit/verify | mutant, verified |
+| positive | [`TestRSVPHeaderRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/wire_test.go#L408) | unit/verify | mutant, verified |
 
 ### [`RFC2205-3.1-2`](#rfc2205-3.1-2)
 
@@ -316,8 +316,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC2205UnusedHeaderFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/literals_rfc_test.go#L35) | unit/verify | revert, verified |
-| positive | [`TestRSVPReservedByteZeroOnSend`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/wire_test.go#L584) | unit/verify | revert, verified |
+| positive | [`TestRFC2205UnusedHeaderFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/literals_rfc_test.go#L35) | unit/verify | mutant, verified |
+| positive | [`TestRSVPReservedByteZeroOnSend`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/wire_test.go#L584) | unit/verify | mutant, verified |
 
 ### [`RFC2205-3.1.2-1`](#rfc2205-3.1.2-1)
 
@@ -327,7 +327,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2205ReceivedObjectLengthNotMultipleOfFourRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_carrier_test.go#L48) | unit/verify | revert, verified |
+| negative | [`TestRFC2205ReceivedObjectLengthNotMultipleOfFourRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_carrier_test.go#L48) | unit/verify | mutant, verified |
 | positive | [`TestRSVPObjectLengthMultipleOfFour`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/wire_test.go#L605) | unit/verify | not verified |
 
 ### [`RFC2205-3.1.3-1`](#rfc2205-3.1.3-1)
@@ -339,11 +339,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestDecodeMandatoryObjects`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_mandatory_test.go#L98) | unit/verify | mutant, verified |
-| negative | [`TestEnginePathWithoutTimeValuesDropped`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_mandatory_test.go#L120) | unit/verify | revert, verified |
-| negative | [`TestRFC2205MalformedMessageLoggedLocally`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L196) | unit/verify | revert, verified |
+| negative | [`TestEnginePathWithoutTimeValuesDropped`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_mandatory_test.go#L120) | unit/verify | mutant, verified |
+| negative | [`TestRFC2205MalformedMessageLoggedLocally`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L196) | unit/verify | mutant, verified |
 | positive | [`TestDecodeMandatoryObjects`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_mandatory_test.go#L90) | unit/verify | mutant, verified |
-| positive | [`TestEnginePathWithTimeValuesAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_mandatory_test.go#L139) | unit/verify | revert, verified |
-| positive | [`TestRFC2205WellFormedMessageNotLogged`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L212) | unit/verify | revert, verified |
+| positive | [`TestEnginePathWithTimeValuesAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_mandatory_test.go#L139) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205WellFormedMessageNotLogged`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L212) | unit/verify | mutant, verified |
 
 ### [`RFC2205-3.1.1-1`](#rfc2205-3.1.1-1)
 
@@ -353,8 +353,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2205NonzeroChecksumStillVerified`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L533) | unit/verify | revert, verified |
-| positive | [`TestRFC2205ZeroChecksumMeansNoneTransmitted`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L515) | unit/verify | revert, verified |
+| negative | [`TestRFC2205NonzeroChecksumStillVerified`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L533) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205ZeroChecksumMeansNoneTransmitted`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L515) | unit/verify | mutant, verified |
 
 ### [`RFC2205-x-1`](#rfc2205-x-1)
 
@@ -364,9 +364,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2205PathNeverLeavesWithoutRouterAlertCarrier`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_carrier_test.go#L14) | unit/verify | revert, verified |
-| negative | [`TestRFC2205ResvConfNeverLeavesWithoutRouterAlertCarrier`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L400) | unit/verify | revert, verified |
-| positive | [`TestIntegrationRSVPPathCarriage`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_transport_integration_linux_test.go#L385) | unit/verify | revert, verified |
+| negative | [`TestRFC2205PathNeverLeavesWithoutRouterAlertCarrier`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_carrier_test.go#L14) | unit/verify | mutant, verified |
+| negative | [`TestRFC2205ResvConfNeverLeavesWithoutRouterAlertCarrier`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L400) | unit/verify | mutant, verified |
+| positive | [`TestIntegrationRSVPPathCarriage`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_transport_integration_linux_test.go#L385) | unit/verify | mutant, verified |
 
 ### [`RFC2205-3.10-1`](#rfc2205-3.10-1)
 
@@ -376,11 +376,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEnginePathWithIgnorableObjectAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/frr_test.go#L949) | unit/verify | revert, verified |
-| negative | [`TestRFC2205UnknownClassPathRejectedWithError`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L230) | unit/verify | revert, verified |
-| negative | [`TestRFC2205UnknownClassResvRejectedWithError`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L250) | unit/verify | revert, verified |
-| negative | [`TestDecodeUnknownObjectClass`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/wire_test.go#L730) | unit/verify | revert, verified |
-| positive | [`TestDecodeUnknownObjectClass`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/wire_test.go#L723) | unit/verify | revert, verified |
+| negative | [`TestEnginePathWithIgnorableObjectAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/frr_test.go#L949) | unit/verify | mutant, verified |
+| negative | [`TestRFC2205UnknownClassPathRejectedWithError`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L230) | unit/verify | mutant, verified |
+| negative | [`TestRFC2205UnknownClassResvRejectedWithError`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L250) | unit/verify | mutant, verified |
+| negative | [`TestDecodeUnknownObjectClass`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/wire_test.go#L730) | unit/verify | mutant, verified |
+| positive | [`TestDecodeUnknownObjectClass`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/wire_test.go#L723) | unit/verify | mutant, verified |
 
 ### [`RFC2205-1-1`](#rfc2205-1-1)
 
@@ -423,9 +423,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC2205ResvWithoutPathStateNotRelayed`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_engine_test.go#L105) | unit/verify | mutant, verified |
-| negative | [`TestRFC2205ResvNeverTakesAnotherSendersPath`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L392) | unit/verify | revert, verified |
-| positive | [`TestRFC2205ResvSentToPreviousHop`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_engine_test.go#L91) | unit/verify | revert, verified |
-| positive | [`TestRFC2205ResvFollowsEachSendersReversePath`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L376) | unit/verify | revert, verified |
+| negative | [`TestRFC2205ResvNeverTakesAnotherSendersPath`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L392) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205ResvSentToPreviousHop`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_engine_test.go#L91) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205ResvFollowsEachSendersReversePath`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L376) | unit/verify | mutant, verified |
 
 ### [`RFC2205-2-2`](#rfc2205-2-2)
 
@@ -446,8 +446,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2205PathWithoutSenderTemplateDropped`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_engine_test.go#L80) | unit/verify | revert, verified |
-| positive | [`TestRFC2205PathCarriesSenderTemplate`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_engine_test.go#L61) | unit/verify | revert, verified |
+| negative | [`TestRFC2205PathWithoutSenderTemplateDropped`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_engine_test.go#L80) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205PathCarriesSenderTemplate`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_engine_test.go#L61) | unit/verify | mutant, verified |
 
 ### [`RFC2205-2-4`](#rfc2205-2-4)
 
@@ -457,9 +457,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2205PathWithoutSenderTSpecDropped`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/repairs_rfc2205_test.go#L121) | unit/verify | revert, verified |
-| negative | [`TestRFC2205PathWithoutSenderTSpecRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_path_test.go#L13) | unit/verify | revert, verified |
-| positive | [`TestRFC2205PathCarriesSenderTSpec`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_engine_test.go#L71) | unit/verify | revert, verified |
+| negative | [`TestRFC2205PathWithoutSenderTSpecDropped`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/repairs_rfc2205_test.go#L121) | unit/verify | mutant, verified |
+| negative | [`TestRFC2205PathWithoutSenderTSpecRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_path_test.go#L13) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205PathCarriesSenderTSpec`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_engine_test.go#L71) | unit/verify | mutant, verified |
 
 ### [`RFC2205-2-5`](#rfc2205-2-5)
 
@@ -477,13 +477,13 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRefreshDoesNotStampEgressPSB`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_test.go#L21) | unit/verify | revert, verified |
-| negative | [`TestRFC2205RefreshedPathStateKept`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L81) | unit/verify | revert, verified |
-| negative | [`TestRFC2205RefreshedResvStateKept`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L167) | unit/verify | revert, verified |
-| positive | [`TestRefreshResendsPathAndResv`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_test.go#L56) | unit/verify | revert, verified |
-| positive | [`TestRFC2205PathStateDeletedAtCleanupTimeout`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L68) | unit/verify | revert, verified |
-| positive | [`TestRFC2205RefreshRecursEachTick`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L54) | unit/verify | revert, verified |
-| positive | [`TestRFC2205ResvStateDeletedAtCleanupTimeout`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L128) | unit/verify | revert, verified |
+| negative | [`TestRefreshDoesNotStampEgressPSB`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_test.go#L21) | unit/verify | mutant, verified |
+| negative | [`TestRFC2205RefreshedPathStateKept`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L81) | unit/verify | mutant, verified |
+| negative | [`TestRFC2205RefreshedResvStateKept`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L167) | unit/verify | mutant, verified |
+| positive | [`TestRefreshResendsPathAndResv`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_test.go#L56) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205PathStateDeletedAtCleanupTimeout`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L68) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205RefreshRecursEachTick`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L54) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205ResvStateDeletedAtCleanupTimeout`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L128) | unit/verify | mutant, verified |
 
 ### [`RFC2205-2-6`](#rfc2205-2-6)
 
@@ -501,8 +501,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2205PathTearWithoutStateNotRelayed`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_engine_test.go#L181) | unit/verify | revert, verified |
-| positive | [`TestRFC2205TransitPathTearRelayedWithoutDelay`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_engine_test.go#L166) | unit/verify | revert, verified |
+| negative | [`TestRFC2205PathTearWithoutStateNotRelayed`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_engine_test.go#L181) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205TransitPathTearRelayedWithoutDelay`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_engine_test.go#L166) | unit/verify | mutant, verified |
 
 ### [`RFC2205-2-8`](#rfc2205-2-8)
 
@@ -512,8 +512,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2205ResvErrForOtherSenderNotRelayed`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L130) | unit/verify | revert, verified |
-| positive | [`TestRFC2205ResvErrRelayedToReceiver`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L107) | unit/verify | revert, verified |
+| negative | [`TestRFC2205ResvErrForOtherSenderNotRelayed`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L130) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205ResvErrRelayedToReceiver`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L107) | unit/verify | mutant, verified |
 
 ### [`RFC2205-2-9`](#rfc2205-2-9)
 
@@ -563,10 +563,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2205NullObjectNotRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/repairs_rfc2205_test.go#L107) | unit/verify | revert, verified |
-| negative | [`TestRFC2205UnlistedClassNotRecognized`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_wire_test.go#L124) | unit/verify | revert, verified |
-| positive | [`TestRFC2205ErrorSpecClassRecognized`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/literals_rfc_test.go#L132) | unit/verify | revert, verified |
-| positive | [`TestRFC2205NullObjectRecognized`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/repairs_rfc2205_test.go#L94) | unit/verify | revert, verified |
+| negative | [`TestRFC2205NullObjectNotRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/repairs_rfc2205_test.go#L107) | unit/verify | mutant, verified |
+| negative | [`TestRFC2205UnlistedClassNotRecognized`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_wire_test.go#L124) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205ErrorSpecClassRecognized`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/literals_rfc_test.go#L132) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205NullObjectRecognized`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/repairs_rfc2205_test.go#L94) | unit/verify | mutant, verified |
 | positive | [`TestRFC2205KnownClassesRecognized`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_wire_test.go#L64) | unit/verify | mutant, verified |
 
 ### [`RFC2205-3-2`](#rfc2205-3-2)
@@ -577,8 +577,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2205PathIPAddressesNeverHopAddresses`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_carrier_test.go#L106) | unit/verify | revert, verified |
-| positive | [`TestRFC2205PathIPAddressesAreSenderAndSession`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_carrier_test.go#L93) | unit/verify | revert, verified |
+| negative | [`TestRFC2205PathIPAddressesNeverHopAddresses`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_carrier_test.go#L106) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205PathIPAddressesAreSenderAndSession`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_carrier_test.go#L93) | unit/verify | mutant, verified |
 
 ### [`RFC2205-3-3`](#rfc2205-3-3)
 
@@ -660,9 +660,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2205PathTearNotAddressedHopByHop`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_carrier_test.go#L132) | unit/verify | revert, verified |
-| positive | [`TestRFC2205PathTearRoutedLikePath`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_carrier_test.go#L118) | unit/verify | revert, verified |
-| positive | [`TestRFC2205PathTearRouteEqualsPathRoute`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L277) | unit/verify | revert, verified |
+| negative | [`TestRFC2205PathTearNotAddressedHopByHop`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_carrier_test.go#L132) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205PathTearRoutedLikePath`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_carrier_test.go#L118) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205PathTearRouteEqualsPathRoute`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L277) | unit/verify | mutant, verified |
 
 ### [`RFC2205-3.1.5-1`](#rfc2205-3.1.5-1)
 
@@ -672,8 +672,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2205PathTearSourceNotTakenFromCarrier`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L324) | unit/verify | revert, verified |
-| positive | [`TestRFC2205PathTearAddressedFromSenderToSession`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L300) | unit/verify | revert, verified |
+| negative | [`TestRFC2205PathTearSourceNotTakenFromCarrier`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L324) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205PathTearAddressedFromSenderToSession`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L300) | unit/verify | mutant, verified |
 
 ### [`RFC2205-3-13`](#rfc2205-3-13)
 
@@ -683,8 +683,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2205PathTearTSpecNotUsed`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L183) | unit/verify | revert, verified |
-| positive | [`TestRFC2205PathTearObjectsIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L154) | unit/verify | revert, verified |
+| negative | [`TestRFC2205PathTearTSpecNotUsed`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L183) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205PathTearObjectsIgnored`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L154) | unit/verify | mutant, verified |
 
 ### [`RFC2205-3.1.6-1`](#rfc2205-3.1.6-1)
 
@@ -694,8 +694,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2205ResvTearScopeNotObeyed`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L481) | unit/verify | revert, verified |
-| positive | [`TestRFC2205ResvTearWithScopeTearsDown`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L455) | unit/verify | revert, verified |
+| negative | [`TestRFC2205ResvTearScopeNotObeyed`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L481) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205ResvTearWithScopeTearsDown`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L455) | unit/verify | mutant, verified |
 
 ### [`RFC2205-3-14`](#rfc2205-3-14)
 
@@ -705,10 +705,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2205PathTearForOtherLSPLeavesReservation`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_engine_test.go#L217) | unit/verify | revert, verified |
-| negative | [`TestRFC2205RefreshedPathStateKept`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L82) | unit/verify | revert, verified |
+| negative | [`TestRFC2205PathTearForOtherLSPLeavesReservation`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_engine_test.go#L217) | unit/verify | mutant, verified |
+| negative | [`TestRFC2205RefreshedPathStateKept`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L82) | unit/verify | mutant, verified |
 | positive | [`TestRFC2205PathTearReleasesReservation`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_engine_test.go#L206) | unit/verify | mutant, verified |
-| positive | [`TestRFC2205PathStateDeletedAtCleanupTimeout`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L69) | unit/verify | revert, verified |
+| positive | [`TestRFC2205PathStateDeletedAtCleanupTimeout`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_softstate_timeout_test.go#L69) | unit/verify | mutant, verified |
 
 ### [`RFC2205-3-16`](#rfc2205-3-16)
 
@@ -726,8 +726,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2205ResvTearForOtherHopNotRouted`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L264) | unit/verify | revert, verified |
-| positive | [`TestRFC2205ResvTearRoutedLikeResv`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L238) | unit/verify | revert, verified |
+| negative | [`TestRFC2205ResvTearForOtherHopNotRouted`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L264) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205ResvTearRoutedLikeResv`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L238) | unit/verify | mutant, verified |
 
 ### [`RFC2205-3-18`](#rfc2205-3-18)
 
@@ -737,8 +737,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2205FixedFilterGoodDescriptorKept`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L310) | unit/verify | revert, verified |
-| positive | [`TestRFC2205FixedFilterErrorPerDescriptor`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L284) | unit/verify | revert, verified |
+| negative | [`TestRFC2205FixedFilterGoodDescriptorKept`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L310) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205FixedFilterErrorPerDescriptor`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L284) | unit/verify | mutant, verified |
 
 ### [`RFC2205-3-19`](#rfc2205-3-19)
 
@@ -748,8 +748,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2205ResvErrWrongStyleNotRouted`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L370) | unit/verify | revert, verified |
-| positive | [`TestRFC2205ResvErrCarriesErrorAndRoute`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L341) | unit/verify | revert, verified |
+| negative | [`TestRFC2205ResvErrWrongStyleNotRouted`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L370) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205ResvErrCarriesErrorAndRoute`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L341) | unit/verify | mutant, verified |
 
 ### [`RFC2205-3-20`](#rfc2205-3-20)
 
@@ -759,8 +759,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2205FailedFirstReservationNotInPlace`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L422) | unit/verify | revert, verified |
-| positive | [`TestRFC2205FailedIncreaseLeavesReservationInPlace`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L386) | unit/verify | revert, verified |
+| negative | [`TestRFC2205FailedFirstReservationNotInPlace`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L422) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205FailedIncreaseLeavesReservationInPlace`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_resv_error_test.go#L386) | unit/verify | mutant, verified |
 
 ### [`RFC2205-3-21`](#rfc2205-3-21)
 
@@ -997,11 +997,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2205EachMessageTypeMalformedRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/literals_rfc_test.go#L209) | unit/verify | revert, verified |
-| negative | [`TestRFC2205MissingRequiredObjectRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_wire_test.go#L142) | unit/verify | revert, verified |
+| negative | [`TestRFC2205EachMessageTypeMalformedRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/literals_rfc_test.go#L209) | unit/verify | mutant, verified |
+| negative | [`TestRFC2205MissingRequiredObjectRefused`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_wire_test.go#L142) | unit/verify | mutant, verified |
 | negative | [`TestRFC3209ObjectsAcceptedInAnyOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/wire_rfc3209_test.go#L280) | unit/verify | mutant, verified |
-| positive | [`TestRFC2205EachMessageTypeConstructionAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/literals_rfc_test.go#L200) | unit/verify | revert, verified |
-| positive | [`TestRFC2205WellFormedMessageVerified`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_wire_test.go#L133) | unit/verify | revert, verified |
+| positive | [`TestRFC2205EachMessageTypeConstructionAccepted`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/literals_rfc_test.go#L200) | unit/verify | mutant, verified |
+| positive | [`TestRFC2205WellFormedMessageVerified`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_wire_test.go#L133) | unit/verify | mutant, verified |
 | positive | [`TestRFC3209ObjectsAcceptedInAnyOrder`](https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/wire_rfc3209_test.go#L249) | unit/verify | mutant, verified |
 
 ### [`RFC2205-4-5`](#rfc2205-4-5)

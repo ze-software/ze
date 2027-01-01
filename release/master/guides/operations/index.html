@@ -284,7 +284,7 @@ commands expose decoded values, never the tree's framing bytes.</p>
 </tr>
 <tr>
 <td><code>request data restore path &lt;absolute-file&gt; config [name &lt;source-name&gt;] client &lt;name&gt;</code></td>
-<td>On a hub: restore the config it serves to managed client <code>&lt;name&gt;</code>; the hub pushes <code>config-changed</code> and does not reload</td>
+<td>The hub restores the named client's configuration and sends <code>config-changed</code> without reloading. If the configuration needs saved filter inputs, the hub refuses before staging because it can send only configuration text. See <a href="../fleet-config/">Fleet configuration</a> for recovery on the client.</td>
 </tr>
 <tr>
 <td><code>request data restore path &lt;absolute-file&gt; full</code></td>
@@ -525,22 +525,28 @@ the drain has begun the stop is final: a plugin that exits is not restarted.</p>
 (all default to <code>0</code> seconds, so stops stay fast until configured, and commit
 verification refuses values above the 60 s daemon drain ceiling):</p>
 <ul>
-<li><code>bgp drain-on-shutdown &lt;seconds&gt;</code>: tags covered routes with RFC 8326
+<li><code>bgp drain-on-shutdown &lt;seconds&gt;</code>: configured on top-level <code>bgp</code>; tags covered routes with RFC 8326
 <code>GRACEFUL_SHUTDOWN</code> (<code>65535:0</code>, plus <code>LOCAL_PREF 0</code> on iBGP copies) and
 replays <code>bgp-rib</code> before Cease 6/2; stays silent on <code>request restart</code>,
 <code>ze signal restart</code>, <code>request reboot</code>, and <code>ze signal reboot</code>.</li>
-<li><code>ospf drain-on-shutdown &lt;seconds&gt;</code>: advertises RFC 6987 <code>MaxLinkMetric</code>
+<li><code>ospf drain-on-shutdown &lt;seconds&gt;</code>: configured per instance (top-level or inside <code>network instance</code>); advertises RFC 6987 <code>MaxLinkMetric</code>
 (<code>0xffff</code>) across OSPFv2/OSPFv3 plus raised external (<code>0xfffffe</code> E2,
 <code>0x7fffff</code> E1) and stub (<code>0xffff</code>) metrics across the default instance and
 every configured named network instance concurrently within the shared stop
 deadline; on <code>restart</code>/<code>reboot</code> with the restarter role enabled, originates
 RFC 3623/5187 Grace-LSAs (reason 1 <code>in-place</code>, reason 2 <code>reboot</code>) and waits
 for neighbor acknowledgments.</li>
-<li><code>isis drain-on-shutdown &lt;seconds&gt;</code>: sets RFC 3787 overload in LSP 0 plus
+<li><code>isis drain-on-shutdown &lt;seconds&gt;</code>: configured per instance (top-level or inside <code>network instance</code>); sets RFC 3787 overload in LSP 0 plus
 raised IP reachability metrics (<code>0x7f000000</code> wide, <code>63</code> narrow) on both
 <code>stop</code> and <code>restart</code>, draining the default instance and every configured
 named network instance concurrently within the shared stop deadline.</li>
 </ul>
+<p>These same per-protocol <code>drain-on-shutdown</code> timers also drive <strong>scoped pre-teardown
+drains</strong> when a live configuration reload (<code>commit</code> or <code>ze signal reload</code>) deletes a
+non-default network instance or changes its <code>table</code> ID. Only the deleted or renumbered
+instances are drained, closed, and withdrawn before dataplane VRF teardown; <code>default</code> and
+all surviving instances remain untagged and online, and scoped live drains do not prevent
+later instance reloads or the final whole-daemon stop drain on <code>SIGTERM</code> or <code>ze signal stop</code>.</p>
 <p><code>systemctl stop ze</code> and <code>systemctl restart ze</code> both send <code>SIGTERM</code> and therefore
 run the stop drain before stopping the daemon; use <code>request restart</code> or
 <code>ze signal restart</code> when you want BGP graceful restart without draining. When
@@ -1218,7 +1224,10 @@ first. Follow <a href="#setup">Setup</a> only for a new installation.</li>
 stderr and, when the crash directory is available, a pending file. Ze recovers
 the file on its next start and makes it available under <code>show crashes</code>.
 When Ze handles the panic itself, its report includes up to 64 recent log
-entries, and it sends a summary to syslog if a destination is configured.</p>
+entries, and it sends a summary to syslog if a destination is configured.
+A report names the options that Ze was started with, without their values, because a
+value can be a secret. <code>&lt;hidden&gt;</code> stands for a word that can be one. When an option
+before the command is written without <code>=</code>, the command is hidden too.</p>
 <p><strong>Configuration (environment variables):</strong></p>
 <table>
 <thead>
@@ -1340,6 +1349,23 @@ and the <a href="#daemon-wont-start">startup log</a>. If the process exited, col
                     </a>
                     </div>
                 </details>
+                <details>
+                    <summary><span class="page-sidebar-link-label">Configuration Rescue</span></summary>
+                    <div class="page-sidebar-group">
+                    <a class="page-sidebar-link" href="./#daemon-wont-start">
+                        <span class="page-sidebar-link-label">Jump to Configuration Rescue</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../../features/#feature-config-rescue">
+                        <span class="page-sidebar-link-label">Configuration Rescue overview and evidence</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../config-editor/#rollback">
+                        <span class="page-sidebar-link-label">Roll back a change</span>
+                    </a>
+                    <a class="page-sidebar-link" href="../config-reload/">
+                        <span class="page-sidebar-link-label">Reload configuration</span>
+                    </a>
+                    </div>
+                </details>
                 <section class="page-sidebar-group">
                     <h2>Browse</h2>
                     <a class="page-sidebar-link" href="../">
@@ -1358,7 +1384,7 @@ and the <a href="#daemon-wont-start">startup log</a>. If the process exited, col
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

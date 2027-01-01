@@ -180,8 +180,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestPrefixWarningThreshold`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L95) | unit/verify | revert, verified |
-| positive | [`TestPrefixExceedTeardown`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L120) | unit/verify | revert, verified |
+| negative | [`TestPrefixWarningThreshold`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L95) | unit/verify | mutant, verified |
+| positive | [`TestPrefixExceedTeardown`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L120) | unit/verify | mutant, verified |
 | positive | [`prefix-maximum-enforce.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/prefix-maximum-enforce.ci#L6) | functional/verify | not verified |
 
 ### [`RFC4486-4-5`](#rfc4486-4-5)
@@ -192,11 +192,11 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOtherLocalAddressIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4486_refused_connection_test.go#L103) | unit/verify | revert, verified |
+| negative | [`TestOtherLocalAddressIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4486_refused_connection_test.go#L103) | unit/verify | mutant, verified |
 | positive | [`TestRFC4486PrefixHoldRejectsConnection`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4486_held_inbound_test.go#L80) | unit/verify | not verified |
-| positive | [`TestOtherLocalAddressIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4486_refused_connection_test.go#L102) | unit/verify | revert, verified |
-| positive | [`TestPasswordOnAnotherPortIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4486_refused_connection_test.go#L143) | unit/verify | revert, verified |
-| positive | [`TestUnknownSenderIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4486_refused_connection_test.go#L181) | unit/verify | revert, verified |
+| positive | [`TestOtherLocalAddressIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4486_refused_connection_test.go#L102) | unit/verify | mutant, verified |
+| positive | [`TestPasswordOnAnotherPortIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4486_refused_connection_test.go#L143) | unit/verify | mutant, verified |
+| positive | [`TestUnknownSenderIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4486_refused_connection_test.go#L181) | unit/verify | mutant, verified |
 
 ### [`RFC4486-4-10`](#rfc4486-4-10)
 
@@ -206,7 +206,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestPrefixNotificationDataCarriesTheConfiguredUpperBound`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L246) | unit/verify | revert, verified |
+| positive | [`TestPrefixNotificationDataCarriesTheConfiguredUpperBound`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L246) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

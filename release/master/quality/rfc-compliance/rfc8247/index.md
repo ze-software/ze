@@ -208,8 +208,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247NonAEADCipherNeedsIntegrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L65) | unit/verify | revert, verified |
-| positive | [`TestRFC8247NonAEADCipherNeedsIntegrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L72) | unit/verify | revert, verified |
+| negative | [`TestRFC8247NonAEADCipherNeedsIntegrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L65) | unit/verify | mutant, verified |
+| positive | [`TestRFC8247NonAEADCipherNeedsIntegrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L72) | unit/verify | mutant, verified |
 
 ### [`RFC8247-2.1-2`](#rfc8247-2.1-2)
 
@@ -220,7 +220,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC8247AESCBCKeysTheIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_aes_cbc_sk_test.go#L146) | unit/verify | mutant, verified |
-| positive | [`TestRFC8247AESCBCKeysTheIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_aes_cbc_sk_test.go#L82) | unit/verify | revert, verified |
+| positive | [`TestRFC8247AESCBCKeysTheIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_aes_cbc_sk_test.go#L82) | unit/verify | mutant, verified |
 
 ### [`RFC8247-2.1-3`](#rfc8247-2.1-3)
 
@@ -230,8 +230,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L111) | unit/verify | revert, verified |
-| positive | [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L127) | unit/verify | revert, verified |
+| negative | [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L111) | unit/verify | mutant, verified |
+| positive | [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L127) | unit/verify | mutant, verified |
 
 ### [`RFC8247-2.1-4`](#rfc8247-2.1-4)
 
@@ -241,8 +241,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L119) | unit/verify | revert, verified |
-| positive | [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L129) | unit/verify | revert, verified |
+| negative | [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L119) | unit/verify | mutant, verified |
+| positive | [`TestRFC8247IKERefusesENCRDESAndENCRNULL`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L129) | unit/verify | mutant, verified |
 
 ### [`RFC8247-2.2-1`](#rfc8247-2.2-1)
 
@@ -252,8 +252,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247PRFHMACSHA2256`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L169) | unit/verify | revert, verified |
-| positive | [`TestRFC8247PRFHMACSHA2256`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L141) | unit/verify | revert, verified |
+| negative | [`TestRFC8247PRFHMACSHA2256`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L169) | unit/verify | mutant, verified |
+| positive | [`TestRFC8247PRFHMACSHA2256`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L141) | unit/verify | mutant, verified |
 
 ### [`RFC8247-2.2-2`](#rfc8247-2.2-2)
 
@@ -271,8 +271,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247IKERefusesPRFHMACMD5`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L186) | unit/verify | revert, verified |
-| positive | [`TestRFC8247IKERefusesPRFHMACMD5`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L205) | unit/verify | revert, verified |
+| negative | [`TestRFC8247IKERefusesPRFHMACMD5`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L186) | unit/verify | mutant, verified |
+| positive | [`TestRFC8247IKERefusesPRFHMACMD5`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L205) | unit/verify | mutant, verified |
 
 ### [`RFC8247-2.3-1`](#rfc8247-2.3-1)
 
@@ -282,8 +282,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247IntegrityHMACSHA2256128`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L246) | unit/verify | revert, verified |
-| positive | [`TestRFC8247IntegrityHMACSHA2256128`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L218) | unit/verify | revert, verified |
+| negative | [`TestRFC8247IntegrityHMACSHA2256128`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L246) | unit/verify | mutant, verified |
+| positive | [`TestRFC8247IntegrityHMACSHA2256128`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L218) | unit/verify | mutant, verified |
 
 ### [`RFC8247-2.3-2`](#rfc8247-2.3-2)
 
@@ -301,8 +301,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L287) | unit/verify | revert, verified |
-| positive | [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L296) | unit/verify | revert, verified |
+| negative | [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L287) | unit/verify | mutant, verified |
+| positive | [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L296) | unit/verify | mutant, verified |
 
 ### [`RFC8247-2.3-4`](#rfc8247-2.3-4)
 
@@ -312,8 +312,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L292) | unit/verify | revert, verified |
-| positive | [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L298) | unit/verify | revert, verified |
+| negative | [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L292) | unit/verify | mutant, verified |
+| positive | [`TestRFC8247IKERefusesDESMACAndMD5Integrity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L298) | unit/verify | mutant, verified |
 
 ### [`RFC8247-2.4-1`](#rfc8247-2.4-1)
 
@@ -323,8 +323,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247DHGroup14`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L352) | unit/verify | revert, verified |
-| positive | [`TestRFC8247DHGroup14`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L310) | unit/verify | revert, verified |
+| negative | [`TestRFC8247DHGroup14`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L352) | unit/verify | mutant, verified |
+| positive | [`TestRFC8247DHGroup14`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L310) | unit/verify | mutant, verified |
 
 ### [`RFC8247-2.4-2`](#rfc8247-2.4-2)
 
@@ -334,8 +334,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L382) | unit/verify | revert, verified |
-| positive | [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L390) | unit/verify | revert, verified |
+| negative | [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L382) | unit/verify | mutant, verified |
+| positive | [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L390) | unit/verify | mutant, verified |
 
 ### [`RFC8247-2.4-3`](#rfc8247-2.4-3)
 
@@ -345,8 +345,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L386) | unit/verify | revert, verified |
-| positive | [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L392) | unit/verify | revert, verified |
+| negative | [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L386) | unit/verify | mutant, verified |
+| positive | [`TestRFC8247IKERefusesDHGroups1And22`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc8247_ike_algorithms_test.go#L392) | unit/verify | mutant, verified |
 
 ### [`RFC8247-3.1-1`](#rfc8247-3.1-1)
 
@@ -356,10 +356,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247LegacyRSAVerifiesSHA1`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_legacy_auth_test.go#L247) | unit/verify | revert, verified |
-| negative | [`TestRFC8247LegacySignatureWithoutNotify`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_legacy_auth_test.go#L72) | unit/verify | revert, verified |
-| positive | [`TestRFC8247LegacyRSAVerifiesSHA1`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_legacy_auth_test.go#L246) | unit/verify | revert, verified |
-| positive | [`TestRFC8247LegacySignatureWithoutNotify`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_legacy_auth_test.go#L71) | unit/verify | revert, verified |
+| negative | [`TestRFC8247LegacyRSAVerifiesSHA1`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_legacy_auth_test.go#L247) | unit/verify | mutant, verified |
+| negative | [`TestRFC8247LegacySignatureWithoutNotify`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_legacy_auth_test.go#L72) | unit/verify | mutant, verified |
+| positive | [`TestRFC8247LegacyRSAVerifiesSHA1`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_legacy_auth_test.go#L246) | unit/verify | mutant, verified |
+| positive | [`TestRFC8247LegacySignatureWithoutNotify`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc8247_legacy_auth_test.go#L71) | unit/verify | mutant, verified |
 
 ### [`RFC8247-3.1-2`](#rfc8247-3.1-2)
 
@@ -369,8 +369,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247SharedKeyAuth`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L56) | unit/verify | revert, verified |
-| positive | [`TestRFC8247SharedKeyAuth`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L39) | unit/verify | revert, verified |
+| negative | [`TestRFC8247SharedKeyAuth`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L56) | unit/verify | mutant, verified |
+| positive | [`TestRFC8247SharedKeyAuth`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L39) | unit/verify | mutant, verified |
 
 ### [`RFC8247-3.1.1-1`](#rfc8247-3.1.1-1)
 
@@ -380,8 +380,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247RSAKeySizes`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L88) | unit/verify | revert, verified |
-| positive | [`TestRFC8247RSAKeySizes`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L78) | unit/verify | revert, verified |
+| negative | [`TestRFC8247RSAKeySizes`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L88) | unit/verify | mutant, verified |
+| positive | [`TestRFC8247RSAKeySizes`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L78) | unit/verify | mutant, verified |
 
 ### [`RFC8247-3.2-1`](#rfc8247-3.2-1)
 
@@ -391,8 +391,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247SignatureHashes`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L133) | unit/verify | revert, verified |
-| positive | [`TestRFC8247SignatureHashes`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L125) | unit/verify | revert, verified |
+| negative | [`TestRFC8247SignatureHashes`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L133) | unit/verify | mutant, verified |
+| positive | [`TestRFC8247SignatureHashes`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L125) | unit/verify | mutant, verified |
 
 ### [`RFC8247-3.2-2`](#rfc8247-3.2-2)
 
@@ -410,8 +410,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8247SignatureHashes`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L140) | unit/verify | revert, verified |
-| positive | [`TestRFC8247SignatureHashes`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L169) | unit/verify | revert, verified |
+| negative | [`TestRFC8247SignatureHashes`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L140) | unit/verify | mutant, verified |
+| positive | [`TestRFC8247SignatureHashes`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ike_auth_algorithms_test.go#L169) | unit/verify | mutant, verified |
 
 ### [`RFC8247-3.1-4`](#rfc8247-3.1-4)
 
@@ -421,8 +421,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7427DigitalSignatureMethodIsUsed`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7427_method_test.go#L34) | unit/verify | revert, verified |
-| positive | [`TestRFC7427DigitalSignatureMethodIsUsed`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7427_method_test.go#L33) | unit/verify | revert, verified |
+| negative | [`TestRFC7427DigitalSignatureMethodIsUsed`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7427_method_test.go#L34) | unit/verify | mutant, verified |
+| positive | [`TestRFC7427DigitalSignatureMethodIsUsed`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7427_method_test.go#L33) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

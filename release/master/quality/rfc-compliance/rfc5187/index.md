@@ -174,8 +174,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5187HelperIgnoresGraceLSAMissingMandatoryTLV`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5187_grace_tlv_test.go#L109) | unit/verify | revert, verified |
-| positive | [`TestRFC5187OriginatedGraceLSACarriesPeriodAndReasonTLVs`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5187_grace_tlv_test.go#L30) | unit/verify | revert, verified |
+| negative | [`TestRFC5187HelperIgnoresGraceLSAMissingMandatoryTLV`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5187_grace_tlv_test.go#L109) | unit/verify | mutant, verified |
+| positive | [`TestRFC5187OriginatedGraceLSACarriesPeriodAndReasonTLVs`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5187_grace_tlv_test.go#L30) | unit/verify | mutant, verified |
 
 ### [`RFC5187-2.2-2`](#rfc5187-2.2-2)
 
@@ -185,8 +185,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5187HelperIgnoresGraceLSAMissingMandatoryTLV`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5187_grace_tlv_test.go#L114) | unit/verify | revert, verified |
-| positive | [`TestRFC5187OriginatedGraceLSACarriesPeriodAndReasonTLVs`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5187_grace_tlv_test.go#L33) | unit/verify | revert, verified |
+| negative | [`TestRFC5187HelperIgnoresGraceLSAMissingMandatoryTLV`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5187_grace_tlv_test.go#L114) | unit/verify | mutant, verified |
+| positive | [`TestRFC5187OriginatedGraceLSACarriesPeriodAndReasonTLVs`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5187_grace_tlv_test.go#L33) | unit/verify | mutant, verified |
 
 ### [`RFC5187-3.1-1`](#rfc5187-3.1-1)
 
@@ -196,8 +196,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5187LSAIDToPrefixPreservedAcrossRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5187_preserve_restart_test.go#L100) | unit/verify | revert, verified |
-| positive | [`TestRFC5187LSAIDToPrefixPreservedAcrossRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5187_preserve_restart_test.go#L87) | unit/verify | revert, verified |
+| negative | [`TestRFC5187LSAIDToPrefixPreservedAcrossRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5187_preserve_restart_test.go#L100) | unit/verify | mutant, verified |
+| positive | [`TestRFC5187LSAIDToPrefixPreservedAcrossRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5187_preserve_restart_test.go#L87) | unit/verify | mutant, verified |
 
 ### [`RFC5187-3.2-1`](#rfc5187-3.2-1)
 
@@ -207,8 +207,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5187InterfaceIDPreservedAcrossRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5187_preserve_restart_linux_test.go#L48) | unit/verify | revert, verified |
-| positive | [`TestRFC5187InterfaceIDPreservedAcrossRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5187_preserve_restart_linux_test.go#L58) | unit/verify | revert, verified |
+| negative | [`TestRFC5187InterfaceIDPreservedAcrossRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5187_preserve_restart_linux_test.go#L48) | unit/verify | mutant, verified |
+| positive | [`TestRFC5187InterfaceIDPreservedAcrossRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5187_preserve_restart_linux_test.go#L58) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

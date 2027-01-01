@@ -205,7 +205,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5709AnyAlgorithmUnderAnyKeyID`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_any_algorithm_any_keyid_test.go#L36) | unit/verify | revert, verified |
+| positive | [`TestRFC5709AnyAlgorithmUnderAnyKeyID`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_any_algorithm_any_keyid_test.go#L36) | unit/verify | mutant, verified |
 
 ### [`RFC5709-3.1-1`](#rfc5709-3.1-1)
 
@@ -226,9 +226,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5709WrongAuthDataLengthRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc5709_rfc7474_digest_test.go#L74) | unit/verify | revert, verified |
-| positive | [`TestOSPFAuthSignVerifyCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L61) | unit/verify | revert, verified |
-| positive | [`TestRFC5709AuthDataLengthIsHashOutputLength`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc5709_rfc7474_digest_test.go#L21) | unit/verify | revert, verified |
+| negative | [`TestRFC5709WrongAuthDataLengthRejected`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc5709_rfc7474_digest_test.go#L74) | unit/verify | mutant, verified |
+| positive | [`TestOSPFAuthSignVerifyCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L61) | unit/verify | mutant, verified |
+| positive | [`TestRFC5709AuthDataLengthIsHashOutputLength`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/rfc5709_rfc7474_digest_test.go#L21) | unit/verify | mutant, verified |
 
 ### [`RFC5709-3.1-3`](#rfc5709-3.1-3)
 
@@ -238,8 +238,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOSPFAuthReplay`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L139) | unit/verify | revert, verified |
-| positive | [`TestRFC5709CryptoSequenceNonDecreasingOnInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_crypto_sequence_test.go#L54) | unit/verify | revert, verified |
+| negative | [`TestOSPFAuthReplay`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L139) | unit/verify | mutant, verified |
+| positive | [`TestRFC5709CryptoSequenceNonDecreasingOnInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_crypto_sequence_test.go#L54) | unit/verify | mutant, verified |
 
 ### [`RFC5709-3.1-4`](#rfc5709-3.1-4)
 
@@ -272,8 +272,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5709ReceiveRejectsWrongHashConstruction`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L441) | unit/verify | revert, verified |
-| positive | [`TestOSPFAuthSignVerifyCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L71) | unit/verify | revert, verified |
+| negative | [`TestRFC5709ReceiveRejectsWrongHashConstruction`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L441) | unit/verify | mutant, verified |
+| positive | [`TestOSPFAuthSignVerifyCrypto`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/packet/auth_verify_test.go#L71) | unit/verify | mutant, verified |
 
 ### [`RFC5709-3.3-2`](#rfc5709-3.3-2)
 
@@ -360,9 +360,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5709LastKeyExpiredRefusesUnauthenticated`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_last_key_expiry_test.go#L70) | unit/verify | revert, verified |
-| positive | [`TestSignKeyNoRevertWhenAllExpired`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L378) | unit/verify | revert, verified |
-| positive | [`TestRFC5709LastKeyExpiredStillSigns`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_last_key_expiry_test.go#L48) | unit/verify | revert, verified |
+| negative | [`TestRFC5709LastKeyExpiredRefusesUnauthenticated`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_last_key_expiry_test.go#L70) | unit/verify | mutant, verified |
+| positive | [`TestSignKeyNoRevertWhenAllExpired`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/auth_keystore_test.go#L378) | unit/verify | mutant, verified |
+| positive | [`TestRFC5709LastKeyExpiredStillSigns`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_last_key_expiry_test.go#L48) | unit/verify | mutant, verified |
 
 ### [`RFC5709-3.2-5`](#rfc5709-3.2-5)
 
@@ -372,8 +372,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. New 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5709ExpiredKeyRefusedOnceNotLast`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_last_key_expiry_test.go#L150) | unit/verify | revert, verified |
-| positive | [`TestRFC5709LastKeyExpiredKeepsAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_last_key_expiry_test.go#L103) | unit/verify | revert, verified |
+| negative | [`TestRFC5709ExpiredKeyRefusedOnceNotLast`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_last_key_expiry_test.go#L150) | unit/verify | mutant, verified |
+| positive | [`TestRFC5709LastKeyExpiredKeepsAdjacency`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_last_key_expiry_test.go#L103) | unit/verify | mutant, verified |
 
 ### [`RFC5709-3.2-6`](#rfc5709-3.2-6)
 
@@ -383,7 +383,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC5709KeysSurviveRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_key_persistence_test.go#L155) | unit/verify | revert, verified |
+| positive | [`TestRFC5709KeysSurviveRestart`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5709_key_persistence_test.go#L155) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

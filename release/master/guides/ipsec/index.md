@@ -159,8 +159,8 @@ IPsec is configured under `vpn { ipsec { } }`. Named `ike-group` and `esp-group`
 
 `vpn ipsec backend` selects which IPsec dataplane backend Ze programs:
 
-- `kernel` (the default): programs Linux kernel XFRM states and policies via netlink. This is the first-release production dataplane.
-- `vpp` (post-release, compiled in only with the `ze_vpp` build tag): programs VPP's IPsec SPD and SAD through GoVPP. VPP works, but it is not supported in the first release.
+- `kernel` (the default): programs Linux kernel XFRM states and policies via netlink.
+- `vpp` (compiled in only with the `ze_vpp` build tag): programs VPP's IPsec SPD and SAD through GoVPP.
 
 `vpn ipsec backend` must match `interface backend`. Under `interface backend vpp`, leaving `vpn ipsec backend` at `kernel` fails validate, commit, and reload with `set vpn ipsec backend vpp`. At daemon start, Ze leaves `vpn` off in memory and reports `doctor-dataplane-mismatch`. Under `interface backend kernel`, selecting `vpn ipsec backend vpp` is refused with `set vpn ipsec backend kernel`. Retired names such as `xfrm` and test-only backends such as `noop` are refused at validate, commit, reload, and start. In a build without `ze_vpp`, `vpn ipsec backend vpp` is refused as an absent optional provider. See [Features by Data Plane](../dataplane-features/index.md).
 
@@ -168,7 +168,7 @@ Under `vpn ipsec backend vpp`, `ze config validate`, commit, and reload enforce 
 
 - `interface backend vpp` (with `vpp { enabled true; }`) must be selected.
 - `vpn ipsec interface <name>` must be set so Ze can bind VPP's single SPD to that WAN interface.
-- `vpn ipsec unmatched bypass` must be set (VPP has no node-wide catch-all SPD).
+- `vpn ipsec unmatched` accepts `discard` (the default) or `bypass`, enforcing the final `catch-all` `IN` and `OUT` entries on that bound WAN SPD.
 - Every peer must set `icmp-error-check false` (VPP does not perform RFC 4301 Section 6.2 ICMP error checks) and must not set `df-bit set`.
 - Every `esp-group` must omit volume lifetimes (`life-bytes` and `life-packets`).
 
@@ -1471,7 +1471,7 @@ Rekeying is make-before-break: the replacement SA is installed before the old on
 
 ## Child SA and dataplane
 
-Child SAs define traffic selectors and the ESP proposal. By default (`vpn ipsec backend kernel`), Ze programs Linux kernel XFRM policies and states through netlink, and route-based IPsec uses XFRM interfaces. Under `vpn ipsec backend vpp` (`ze_vpp` builds, post-release), Ze programs VPP's IPsec SPD and SAD through GoVPP.
+Child SAs define traffic selectors and the ESP proposal. By default (`vpn ipsec backend kernel`), Ze programs Linux kernel XFRM policies and states through netlink, and route-based IPsec uses XFRM interfaces. Under `vpn ipsec backend vpp` (`ze_vpp` builds), Ze programs VPP's IPsec SPD and SAD through GoVPP.
 
 | Feature | Detail |
 |---|---|
@@ -1480,11 +1480,52 @@ Child SAs define traffic selectors and the ESP proposal. By default (`vpn ipsec 
 | Encapsulation | Tunnel mode by default; `mode transport` negotiates transport mode per RFC 7296 Section 1.3.1 |
 | Connection | `connection-type initiate` starts the exchange; `connection-type respond` waits for the peer |
 | Replay protection | Anti-replay window on the inbound SA, default 64, the size RFC 4303 Section 3.4.3 says SHOULD be the default; the outbound SA carries none |
+| Extended Sequence Numbers | Per-proposal `esn` (`disabled`, `optional`, or `required`, default `disabled`). See Extended Sequence Numbers (ESN) below |
 | Lifetime | Simultaneous time and volume rekeying from the ESP group's `lifetime` (seconds, default `3600`, `0` disables), `life-bytes` (`0` or `65536..18446744073709551615`, default `0`), and `life-packets` (`0` or `100..18446744073709551615`, default `0`). Whichever soft limit hits first triggers a make-before-break `CREATE_CHILD_SA` rekey with a 5% to 10% randomized volume lead on `max(out, in)` XFRM counters. Whichever hard ceiling hits first stops the Child SA unconditionally (RFC 4301 Section 4.4.2.1, RFC 7296 Section 2.8). Commit refuses non-zero volume lifetimes on dataplane backends that do not expose SA counters (such as VPP) |
 | Policy order | `policy-priority` ranks this peer's SPD entries, lower first. See SPD ordering below |
 | DF bit | `df-bit copy` (default), `clear` or `set`: what the tunnel header carries in its DF bit. See DF bit of the tunnel header below |
 | Tunnel DSCP | `dscp-map copy` (default) or a value 0 to 63 for every tunnel header. See DSCP of the tunnel header below |
 | ICMP errors | `icmp-error-check true` (default) or `false`: whether an ICMP error a Child SA carries has its payload checked. `enable` and `disable` are accepted too, and `ze config fmt` and `show` print the value that way. See ICMP error messages below |
+
+### Extended Sequence Numbers (ESN)
+
+Extended Sequence Numbers (ESN) extend the ESP sequence counter from 32 bits to 64 bits (RFC 4303 Section 3.3.3). High-throughput tunnels use ESN so a Child SA does not exhaust its 32-bit sequence space early.
+
+Configure `esn` on each `esp-group` proposal as `disabled` (the default), `optional`, or `required`.
+
+| Value | Offered Transform Type 5 values | Meaning |
+|---|---|---|
+| `disabled` | `0` (No ESN) | Default. Requires 32-bit sequence numbers and refuses ESN-only peers. |
+| `optional` | `0` and `1` | Permits both modes. As responder, Ze prefers ESN when the peer also permits both. |
+| `required` | `1` (ESN) | Requires 64-bit ESN and refuses peers that offer only 32-bit sequence numbers. |
+
+```ze
+vpn {
+    ipsec {
+        esp-group site-b-esp {
+            lifetime 3600;
+            proposal 1 {
+                encryption aes256gcm;
+                esn        optional;
+            }
+        }
+    }
+}
+```
+<!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- typedef esn-mode, esp-group proposal esn -->
+<!-- source: internal/component/ike/ipsec/config.go -- parseESPProposal -->
+
+Ze also accepts `esn` on `ike-group` proposals for configuration symmetry, but that leaf has no wire effect. RFC 7296 Section 3.3.2 restricts Transform Type 5 to AH and ESP, so IKE SA proposals carry zero ESN transforms.
+<!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- ike-group proposal esn -->
+<!-- source: internal/component/ike/engine/initiator.go -- wireIKEOffer -->
+
+As initiator, Ze checks the peer's SAr2 answer before Child SA installation (RFC 7296 Section 3.3.6). SAr2 must carry one valid ESN transform (`0` or `1`) that the matched proposal offered. Ze stops the exchange if SAr2 omits ESN, duplicates ESN, names an unknown ID, or picks a value Ze did not offer. Both Linux XFRM and VPP install ESN from the negotiated wire transform, never from raw local config.
+<!-- source: internal/component/ike/engine/initiator.go -- espProposalWire, verifyAcceptedOffer, acceptedESPESNConsistent -->
+<!-- source: internal/component/ike/engine/child.go -- installChildDataplane -->
+
+`show vpn ipsec` reports the negotiated boolean under `child-sa.esn`. `show vpn ipsec dataplane sa` reports the installed dataplane flag in its `esn` column and JSON key.
+<!-- source: internal/component/ike/cmd/show_ipsec.go -- saToMap -->
+<!-- source: internal/component/ike/cmd/show_dataplane.go -- saInfoRow -->
 
 ### SPD ordering
 
@@ -1862,7 +1903,10 @@ configuration the daemon starts with is never refused: an entry the kernel
 refuses at start is left out, logged at Error, and reported by `ze doctor`
 (`ipsec-spd-install`, code `doctor-ipsec-spd-install-refused`) with
 a restart of Ze (`sudo systemctl restart ze` under ze.service, otherwise `ze signal stop`, then start ze again the way it was started) as the retry; any commit that changes `vpn ipsec` retries it
-too. When the kernel also refuses a step that puts things back (the old form of
+too. On the Linux kernel backend Ze also tries the entry again by itself, every 10
+seconds while the catch-all is installed ([When the entry is not
+there](#when-the-entry-is-not-there)). Ze logs one cause once, and one line when
+the entry is in. On the VPP backend no timer runs. When the kernel also refuses a step that puts things back (the old form of
 an entry after a refused commit, or a half written before the refusal), or a
 commit cannot remove the old form of an entry it changed or removed, the kernel
 is left holding something the running configuration does not: `ze doctor`
@@ -2187,32 +2231,95 @@ never refused for it: Ze installs every catch-all entry the kernel accepts and
 the rest of the block, logs the failure at Error, and `ze doctor`
 (`ipsec-spd-install`, code `doctor-ipsec-spd-catch-all-missing`) says the
 catch-all, under `discard` the default discard, is not in force, with the
-kernel's answer and a restart of Ze (`sudo systemctl restart ze` under ze.service, otherwise `ze signal stop`, then start ze again the way it was started) as the retry. The one exception is the
-VPP backend:
+kernel's answer and its fix. Until the catch-all is in, the kernel passes
+traffic that no entry matches in the clear.
+
+On the Linux kernel backend Ze then tries the catch-all again every 10 seconds,
+until the kernel accepts it. You need no commit and no restart once the cause is
+gone. Ze logs one cause once, not at each try. When the catch-all goes in, the
+`ze doctor` finding is gone and the log says:
+
+```
+ike: the SPD catch-all is now installed, `vpn ipsec unmatched discard` is in force
+```
+
+Ze also tries again each `policy` entry the kernel refused at the start: right
+after the catch-all goes in, then every 10 seconds while the catch-all is
+installed, until the kernel accepts the entry. This matters most with `discard`,
+because a refused `bypass` entry can be the one that lets your SSH session in. Ze
+does not try these entries while the catch-all is missing. When an entry goes in,
+its `ze doctor` finding is gone and one log line names it.
+<!-- source: internal/component/ike/engine/final_entry_retry.go -- retryRefusedFinalEntries, operatorEntryRetryClause -->
+<!-- test: internal/component/ike/engine/final_entry_retry_operator_test.go TestRefusedOperatorEntryRetriedUnderTheDiscard -->
+
+If `unmatched` is not set, the log line about the default discard (above) follows
+the first try of the `policy` entries after the catch-all goes in, because the
+discard now drops the router's own clear traffic.
+
+Some causes do not go away by themselves. A running Ze cannot gain
+`CAP_NET_ADMIN`, and a kernel cannot gain a feature it was built without. For
+those, the fix `ze doctor` names is needed. It restarts Ze: with
+`sudo systemctl restart ze` under ze.service, otherwise with `ze signal stop`,
+then a start of ze the way it was started.
+
+On the VPP backend Ze does not try again on a timer. There an address change on
+an interface, a commit that changes `vpn ipsec` or a restart of Ze installs the
+catch-all.
+
+**When Ze holds the discard back.** A commit can be refused at the catch-all
+while Ze still tries to install the one from the start. That commit has already
+changed the `policy` entries, so an entry of the running configuration can be
+missing. It may be the entry that lets your SSH session in. So Ze does not
+install the `discard` catch-all in that state. `ze doctor` keeps the finding,
+names the missing entry, and gives the restart of Ze as the fix. Until then the
+kernel still passes unmatched traffic in the clear. There are two ways out:
+
+- Restart Ze. The start installs the catch-all and your `policy` entries again.
+- Commit a change to `vpn ipsec`. When the kernel accepts it, the `policy`
+  entries and the catch-all of the new configuration are in.
+
+Ze never holds back a `bypass` catch-all, because it drops nothing. The hold
+exists on the Linux kernel backend only, because it belongs to the timer.
+
+What happens in each situation:
 
 | Situation | `discard` | `bypass` |
 |---|---|---|
-| The VPP backend, which holds no entry bound to no interface | Refused at commit. A configuration the daemon starts with is not verified, so a start with `unmatched` unset (or `discard`) runs without the discard instead: installing the entry fails, the daemon logs it at Error and `ze doctor` reports the default discard not in force. Fix: `set vpn ipsec unmatched bypass` in the configuration file, then start again | Accepted; no entry is installed, and the traffic crosses in the clear. This is an open RFC 4301 gap on VPP |
+| The VPP backend, whose single SPD is bound to `vpn ipsec interface <name>` | Accepted; Ze installs the `catch-all` `IN` and `OUT` `DISCARD` entries at `PriorityUnmatched` (`math.MinInt32` in VPP) on that bound WAN SPD | Accepted; Ze installs the `catch-all` `IN` and `OUT` `BYPASS` entries at `PriorityUnmatched` on that bound WAN SPD, passing unmatched traffic in the clear. This is not an RFC 4301 gap: the packet matches an SPD entry, and the entry says bypass |
 | A build off Linux, or a kernel without XFRM | Refused at commit; a start runs without the entry and reports it, as in the row above | A commit is refused; a start runs without the entry, logs it at Error and `ze doctor` reports it. Fix: run Ze on a Linux kernel with XFRM (`CONFIG_XFRM_USER`) |
 | No dataplane loaded (the daemon logged that the load failed) | Refused at commit, and a start fails: the configure step returns the error | The apply fails, at start too. Fix: the cause the daemon logged |
 | The install itself fails when the configuration is applied, which includes a daemon without `CAP_NET_ADMIN`: it can open the XFRM socket, so the commit check passes, and the kernel refuses the install | A commit fails with the error and is not reported applied. A start installs every entry the kernel accepts, logs the failure at Error, and `ze doctor` reports that the default discard is not in force | Same as `discard`, the finding naming the bypass entry. Fix: the one for the kernel's answer, in the table below |
-| Before the first configuration is applied, and after the engine stops | The IPsec engine holds no SPD entry and no SA, so it is not acting as an IPsec implementation and no packet is looked up in an SPD of its own; the kernel passes traffic as it does with no IPsec configured. Two exceptions: an entry the engine could not remove on stop keeps the catch-all beneath it (the warning names both), and OSPFv3 authentication with manual keys installs its own SAs and policies with no catch-all, an open RFC 4301 gap | Same |
+| Before the first configuration is applied, and after the engine stops | The IPsec engine holds no SPD entry and no SA, so it is not acting as an IPsec implementation and no packet is looked up in an SPD of its own; the kernel passes traffic as it does with no IPsec configured. Two exceptions: an entry the engine could not remove on stop keeps the catch-all beneath it (the warning names both), and OSPFv3 authentication with manual keys installs its own SAs, protocol 89 PROTECT policies, and per-interface `ospf-catch-all` `DISCARD` entries | Same |
 
-The catch-all is installed before the `policy` entries, the peers and the
-cookie threshold of the same configuration, so a refused apply leaves the
-previous entries and threshold in place.
+A start of Ze and a later commit install the entries in a different order:
 
-That order has a cost with `discard`. Between the catch-all install and the
-install of your `bypass` entries, traffic those entries are meant to pass
-matches only the catch-all and is dropped. This happens on the first apply,
-and on every reload that adds or changes a `bypass` entry, for the flows that
-entry covers (a changed entry is removed and installed again). An entry the
-reload leaves unchanged stays installed throughout. The window lasts as long as the apply takes to install the `policy`
-entries. When you first turn `discard` on, commit the `bypass` entries while
-`unmatched` is still `bypass`, then set `unmatched discard` in a later commit:
-the entries are then already installed when the catch-all starts dropping. A
-`bypass` entry added or changed once `discard` is in force always crosses the
-window.
+| Step | Start of Ze | Commit on a running engine |
+|---|---|---|
+| 1 | the catch-all | the `policy` entries |
+| 2 | the `policy` entries | the catch-all |
+| 3 | the cookie threshold, then the peers | the cookie threshold, then the peers |
+
+The order of a start has a cost with `discard`. Between the catch-all and your
+`bypass` entries, traffic those entries are meant to pass matches only the
+catch-all and is dropped. The window lasts as long as Ze takes to install the
+`policy` entries. The commit that adds the first `vpn` block starts the engine,
+so it has the order and the window of a start. To avoid the window on a router
+that is in service, commit the `bypass` entries with `unmatched bypass` first,
+then set `unmatched discard` in a later commit.
+
+A commit on a running engine has no such window. When it turns `discard` on, your
+`bypass` entries are in before the catch-all starts to drop, and the new form of
+a changed entry goes in before the old one comes out. That order has another cost. A commit refused at the catch-all has
+already changed the `policy` entries, and Ze does not put the previous ones back.
+The cookie threshold and the peers stay as they were. The next accepted commit
+that changes `vpn ipsec`, or a restart of Ze, installs the entries of its own
+configuration.
+<!-- source: internal/component/ike/engine/final_entry_retry.go -- finalEntryRetry, retryNodeWideFinalEntry, missingRunningEntry, unmatchedHeldRefusal -->
+<!-- source: internal/component/ike/engine/apply.go -- applyConfigLocked, assertUnmatched, retryPolicyInterface -->
+<!-- source: internal/component/ike/engine/spd_policy.go -- reconcileSPDPolicies, installSPDPoliciesAtStart -->
+<!-- test: internal/component/ike/engine/final_entry_retry_test.go TestFinalEntryRetriedAfterStart -->
+<!-- test: internal/component/ike/engine/final_entry_retry_node_test.go TestOperatorEntriesFollowTheNodeWideEntry, TestRetryHoldsTheDiscardWhileARunningEntryIsMissing, TestNoTimedRetryOnABoundInterfaceBackend -->
+<!-- test: internal/component/ike/engine/final_entry_retry_kernel_linux_test.go TestFinalEntryRetryInstallsAgainstTheKernel -->
 
 #### Route-based tunnels under `discard`
 
@@ -2265,10 +2372,21 @@ not in force. Either way no `if_id` 0 entry hands that interface any traffic. Wi
 kernel would still accept an unmatched inbound packet that arrived under a
 transport-mode or offloaded state. Fix: the one for the kernel's answer, in the
 table below, then commit again. An interface address change meets the same failure with no commit
-to refuse, so the daemon logs it as an error and the next commit fails until
-the entry goes in. On a reload that
+to refuse, so the daemon logs it as an error, `ze doctor` reports it under the same
+code, and the next commit that changes `vpn ipsec` fails until the entry goes in.
+After a refusal at a start or at an address change, Ze tries that interface's entry again
+every 10 seconds, as it does for the node-wide catch-all, and logs one line when
+it is in. The `if_id` 0 entries of that interface follow it. An interface
+whose entry is missing holds back neither the node-wide catch-all nor another
+interface. If Ze cannot read such an interface, the finding stays, and the
+warning comes once for each cause. All of this section is about the Linux kernel
+backend. VPP keeps no policy database for each XFRM interface, so there is no
+such entry to try again. On a reload that
 turns `discard` on, the entries go in before the catch-all changes, so a
 running tunnel never loses traffic.
+<!-- source: internal/component/ike/engine/final_entry_retry.go -- retryInterfaceFinalEntries -->
+<!-- source: internal/component/ike/engine/unmatched_xfrm_interface.go -- followXFRMInterfaces, recordInterfaceCatchAllRefusals, readBoundXFRMInterface -->
+<!-- test: internal/component/ike/engine/final_entry_retry_interface_test.go TestInterfaceFinalEntryRetriedAfterStart, TestAddressEventRecordsARefusedInterfaceFinalEntry, TestUnreadInterfaceKeepsItsFinalEntryFinding -->
 
 Each of these refusals, of the node-wide catch-all, of an interface's final
 entry or of an `if_id` 0 exemption, names its cause from the kernel's answer,
@@ -2276,7 +2394,10 @@ and so does a refused tunnel-source rule (NETLINK_ROUTE) or a refused
 publication of the tunnel-source guard's nft table (NETLINK_NETFILTER). The fix
 ends in a restart of Ze (`sudo systemctl restart ze` under ze.service, otherwise
 `ze signal stop`, then start ze again the way it was started); a refused commit
-also needs the commit again.
+also needs the commit again. On the Linux kernel backend a catch-all or an
+interface's final entry that was refused at a start needs that restart only when
+the cause is in Ze's own process or in the kernel's build. Otherwise remove the
+cause, and Ze installs the entry at its next try.
 
 | Kernel answer | Cause | Fix |
 |---------------|-------|-----|
@@ -2643,19 +2764,28 @@ site's table, and its fix depends on that:
   that owns it.
 - A table of Ze's firewall configuration (its kernel name is `ze_` and the
   table's name in the configuration) is rewritten at each firewall commit, so an
-  nft rule there would be gone after the next one. The fix is three lines to
-  paste into `ze config edit`, here for table `wan` and chain `input`:
+  nft rule there would be gone after the next one. The fix is the lines to
+  paste into `ze config edit`, here for table `wan` and chain `input`, whose
+  first term is `drop-esp`:
 
   ```console
   set firewall table wan chain input term accept-esp when protocol esp
   set firewall table wan chain input term accept-esp then accept
+  insert firewall table wan chain input term accept-esp before drop-esp
   commit now
   ```
 
-  The editor adds a new term after the chain's existing terms and has no
-  command that moves a term ahead of another, so `accept-esp` accepts ESP only
-  where no earlier term of the chain drops it. While an earlier term can drop
-  ESP, that term stays the site and the fast path stays off.
+  The editor adds a new term after the chain's existing terms, and `insert`
+  puts it before the first one, so no earlier term can drop ESP. In a chain
+  with no terms there is no `insert` line. There is none either when Ze has not
+  applied the chain yet: if the warning is still there after the commit, its fix
+  then has the line.
+
+  Ze never changes a term you wrote. If the chain already has an `accept-esp`
+  that does anything else, the lines add `accept-esp-2` instead. If `accept-esp`
+  already accepts all ESP but is not first, there is only the `insert` line.
+  <!-- source: internal/component/ike/engine/doctor_esp_form_fast_path.go -- espFormOwnedTableAccept, espFormAppliedTerms -->
+  <!-- test: internal/component/ike/engine/doctor_esp_form_fix_typed_test.go TestESPFormFixPlacesAcceptFirst -->
 - A table a Ze plugin or component writes (it reserved the table's name) has
   rules that follow that plugin's state, and Ze rewrites the table whenever the
   state changes, so neither an nft rule nor the configuration editor changes it
@@ -3398,16 +3528,16 @@ success. The SA path and the policy path each refuse it on their own.
 <!-- source: internal/component/ike/dataplane/vpp.go -- vppUnsupportedSA -->
 <!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppProtectMode -->
 
-**Selecting the VPP dataplane backend (post-release, `ze_vpp`).**
+**Selecting the VPP dataplane backend (`ze_vpp`).**
 Set `vpn ipsec backend vpp` alongside `interface backend vpp` in a `ze_vpp`
 build to program VPP's IPsec SPD and SAD instead of Linux kernel XFRM (`kernel`
-is the default and the first-release production path). VPP has no node-wide
+is the default). VPP has no node-wide
 policy database: Ze binds its single VPP SPD to the interface `vpn ipsec
-interface` names and installs both Child SA policies and operator `vpn ipsec
+interface` names and installs the `catch-all` disposition (`unmatched discard`
+by default, or `unmatched bypass`), Child SA policies, and operator `vpn ipsec
 policy` entries there. Offline `ze config validate`, commit, and reload enforce
-VPP's static capability limits (`vpn ipsec interface`, `unmatched bypass`,
-`icmp-error-check false`, no `df-bit set`, and no `life-bytes` or
-`life-packets`). The private `ze.test.ike.dataplane` environment override still
+VPP's capability limits (`vpn ipsec interface`, `icmp-error-check false`, no
+`df-bit set`, and no `life-bytes` or `life-packets`). The private `ze.test.ike.dataplane` environment override still
 takes precedence over `vpn ipsec backend` for unprivileged control-plane tests.
 
 <!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppPolicyInterface -->
@@ -3433,8 +3563,8 @@ the kernel refused, a state it expired, and a policy that outlived its owner.
 
 | Command | What it reads |
 |---|---|
-| `show vpn ipsec dataplane sa [\| limit spi <spi>]` | The Security Association Database: SPI, addresses, if-id, mode, algorithms, replay window, byte and packet counters, timestamps, and the `df-bit`, `dscp-map` and `icmp-error-check` the SA holds. `\| limit spi <spi>` selects every matching SPI, which can occur under different destinations or interfaces. The short form `show vpn ipsec dataplane sa <spi>` runs the same read. SPI 0 is refused under RFC 4303 Section 2.1 |
-| `show vpn ipsec dataplane policy` | The Security Policy Database: selector prefixes and ports, direction, priority, upper-layer protocol, if-id, if-index, tunnel endpoints, and the peer that installed each policy. `spd` names the SPD holding the policy (`node` for if-id 0, the XFRM interface a peer binds with `vti bind`, or `if-id <n>` for one no bound interface has). On VPP, `spd` names the bound WAN interface or `vpp-spd-<id>`. `role` names the job Ze installed it for (`catch-all`, `interface-catch-all`, `interface-exemption`, `ike-bypass`, `tunnel-encap-bypass`, `child-sa`, `operator`, `ospf`). A policy Ze did not install reports its owner and its role as unknown |
+| `show vpn ipsec dataplane sa [\| limit spi <spi>]` | The Security Association Database: SPI, addresses, if-id, mode, algorithms, replay window, `esn`, counters, and timestamps. Each row also reports `df-bit`, `dscp-map`, and `icmp-error-check`. `\| limit spi <spi>` selects every matching SPI, which can occur under different destinations or interfaces. The short form `show vpn ipsec dataplane sa <spi>` runs the same read. SPI 0 is refused under RFC 4303 Section 2.1 |
+| `show vpn ipsec dataplane policy` | The Security Policy Database: selector prefixes and ports, direction, priority, upper-layer protocol, if-id, if-index, tunnel endpoints, and the peer that installed each policy. `spd` names the SPD holding the policy (`node` for if-id 0, the XFRM interface a peer binds with `vti bind`, or `if-id <n>` for one no bound interface has). On VPP, `spd` names the bound WAN interface or `vpp-spd-<id>`. `role` names the job Ze installed it for (`catch-all`, `interface-catch-all`, `interface-exemption`, `ike-bypass`, `tunnel-encap-bypass`, `child-sa`, `operator`, `ospf`, `ospf-catch-all`). A policy Ze did not install reports its owner and its role as unknown |
 | `show vpn ipsec dataplane drift` | Each expected Child SA identity absent from the kernel. The command exits non-zero when it finds drift, so a script can test it |
 <!-- source: internal/component/ike/cmd/show_dataplane.go -- handleShowVPNIPsecDataplaneSA, handleShowVPNIPsecDataplanePolicy, handleShowVPNIPsecDataplaneDrift, parseIPsecSPI -->
 <!-- source: internal/component/ike/dataplane/policy_role.go -- PolicyRoleTunnelEncapBypass, policyRoleNames, PolicyInfo.SPDName -->
@@ -3541,15 +3671,27 @@ and carries no traffic.
 
 | Command | Description |
 |---|---|
-| `show vpn ipsec \| status` | Tunnel and peer status summary |
-| `show vpn ipsec` | Active IKE and Child SAs, including algorithms, kernel byte and packet counters, rekey timers, SPIs, NAT detection, and initiator role |
-| `show vpn ipsec \| limit peer <name>` | Detail for one configured peer that holds an active SA |
+| `show vpn ipsec \| status`, `show vpn ipsec \| summary` | Engine running state, peer counts, and SA totals. Returns `engine-running: false` with zero counts when no IKEv2 engine is running |
+| `show vpn ipsec` | Active IKE and Child SAs, including algorithms, negotiated ESN (`child-sa.esn`), kernel byte and packet counters, rekey timers, SPIs, NAT detection, and initiator role. Refuses when no IKEv2 engine is running |
+| `show vpn ipsec \| limit peer <name>` | Detail for one configured peer that holds an active SA. Refuses when no IKEv2 engine is running |
 | `show vpn ipsec dataplane sa [\| limit spi <spi>]` | The SAs the kernel holds. See Reading the kernel dataplane |
 | `show vpn ipsec dataplane policy` | The policies the kernel holds |
 | `show vpn ipsec dataplane drift` | Child SAs the engine expects that the kernel does not hold. Exits non-zero on drift |
-| `clear vpn ipsec sa all`, `clear vpn ipsec sa peer <name>` | Tear down and re-establish every SA, or one peer's. The bare `clear vpn ipsec sa` is refused and names both forms |
-| `monitor vpn ipsec` | Stream `sa-up`, `sa-down`, `child-up`, `child-down`, and `child-rekey` lifecycle events |
+| `clear vpn ipsec sa all`, `clear vpn ipsec sa peer <name>` | Tear down and re-establish every SA, or one peer's. The bare `clear vpn ipsec sa` is refused and names both forms. Both forms refuse when no IKEv2 engine is running |
+| `monitor vpn ipsec` | Stream `sa-up`, `sa-down`, `child-up`, `child-down`, and `child-rekey` lifecycle events. Subscribes before `vpn ipsec` starts so operators can capture initial `sa-up` events |
 | `show pki certificates` | List loaded certificates with expiry information |
+
+When no IKEv2 engine is running (for example, before `vpn ipsec` is configured,
+after a commit removes `vpn`, or when `vpn` is left off at boot), `show vpn ipsec`,
+`show vpn ipsec | limit peer <name>`, `clear vpn ipsec sa all`, and
+`clear vpn ipsec sa peer <name>` return an error naming `ipsec engine not running`
+with `fix: show vpn ipsec | status`. None of those commands collapses a stopped
+engine into an empty SA list, `terminated: 0`, or `peer not found`. Use
+`show vpn ipsec | status` or `show vpn ipsec | summary` to check `engine-running`
+state directly.
+<!-- source: internal/component/ike/cmd/show_ipsec.go -- ipsecEngineNotRunningResponse, showVPNIPsecAllSAs, showVPNIPsecPeerDetail, showVPNIPsecStatus, showVPNIPsecSummary -->
+<!-- source: internal/component/ike/cmd/ipsec.go -- handleClearIPsecSAAll, handleClearIPsecSAPeer -->
+<!-- source: internal/component/ike/cmd/monitor_ipsec.go -- streamIPsecMonitor -->
 
 The pipe form is the canonical spelling. One word after `show vpn ipsec` is a
 short form of it: `show vpn ipsec site-b` runs as
@@ -3568,7 +3710,8 @@ object whose value is an array:
 
 | Command with `\| json` | JSON shape |
 |---|---|
-| `show vpn ipsec` | Array of SA records; `[]` when none exist |
+| `show vpn ipsec` | Array of SA records (`[]` while the engine runs with no SAs, or a command error when stopped) |
+| `show vpn ipsec \| status` | Object with `engine-running`, `configured-peers`, `active-ike-sas`, and `established-sas` |
 | `show vpn ipsec dataplane sa` | Array of kernel SA records; `[]` when none exist |
 | `show vpn ipsec dataplane drift` | `[]` when there is no drift; drift is a command error |
 | `show vpn ipsec \| limit peer <name>` | Object with `peer-name` and the `ike-sas` array |
@@ -3578,11 +3721,11 @@ object whose value is an array:
 The live demonstration validator uses these same rendered shapes for its absence,
 negotiation, kernel and refusal-log checks.
 <!-- source: internal/component/command/pipe.go -- applyJSON, unwrapSingleKeyArray -->
-<!-- source: internal/component/ike/cmd/show_ipsec.go -- handleShowVPNIPsec, showVPNIPsecAllSAs, showVPNIPsecPeerDetail -->
+<!-- source: internal/component/ike/cmd/show_ipsec.go -- handleShowVPNIPsec, showVPNIPsecAllSAs, showVPNIPsecStatus, showVPNIPsecPeerDetail -->
 <!-- source: internal/component/ike/cmd/show_dataplane.go -- handleShowVPNIPsecDataplaneSA, handleShowVPNIPsecDataplaneDrift -->
 <!-- source: internal/component/ike/cmd/ipsec.go -- handleClearIPsecSAPeer -->
 <!-- source: internal/plugins/log/cmd/handlers.go -- handleLogRecent -->
-<!-- source: internal/le/site/terminaldemo/validate_topic_ipsec.go -- requireTopicIPsecAbsent, requireTopicIPsecState, requireTopicIPsecKernel -->
+<!-- source: internal/le/site/terminaldemo/validate_topic_ipsec.go -- requireTopicIPsecAbsent, checkTopicIPsecAbsentStatus, requireTopicIPsecState, requireTopicIPsecKernel -->
 
 `show vpn ipsec` also reports `peer-window-size`, the number of outstanding requests
 the peer promised in its SET_WINDOW_SIZE notification. Zero means the peer sent none, which
@@ -3614,7 +3757,16 @@ lost, the normal DPD path still removes the stale remote SA.
 
 ## Health and metrics
 
-The IPsec component registers with the health registry. It reports `healthy` when all configured tunnels are established, `degraded` when some are down, and `down` when critical tunnels fail.
+`show health` has an `ipsec` row while the configuration holds a `vpn` block. A router with no such block has no row.
+
+| Status | When |
+|--------|------|
+| `healthy` | Every configured peer is established, or no peer is configured |
+| `degraded` | A peer is not established, or the kernel does not hold the state that Ze installed, or Ze cannot read it |
+| `down` | IPsec is configured and its IKE engine does not run |
+
+`down` makes `/health` answer 503. Run `ze doctor` to see why the engine does not run.
+<!-- source: internal/component/ike/engine/health.go -- RegisterHealthCheck, ipsecHealthApplies, checkIPsecHealth -->
 
 Prometheus exposes `ze_ipsec_sa_count`, `ze_ipsec_tunnel_up{peer}`, `ze_ipsec_tunnel_degraded{peer}`, and `ze_ipsec_rekey_total{peer}`.
 

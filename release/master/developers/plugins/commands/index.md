@@ -243,7 +243,7 @@ a session from terminal two and try the commands in the table.
 ```bash
 ZE_SSH_PASSWORD=lab ./ze cli --remote 127.0.0.1:2223 --user lab
 ```
-<!-- source: internal/component/cli/client/main.go -- runBGP, runInteractiveSession -->
+<!-- source: internal/component/cli/client/main.go -- runBGP, runInteractiveCLI, runLocalInteractiveSession -->
 
 | Command in the session | What to look for |
 |---|---|
@@ -558,6 +558,7 @@ needs: the module carries the help and the arguments.
 | `Completable` | bool | No | Whether the command supports tab completion |
 | `Failures` | []CommandFailureDecl | No | Operational failures with a message, an optional explanation and a fix |
 | `Timeout` | int | No | Time to wait for the answer in seconds, from 1 to 3600. Omit it or set it to zero for the 30-second default |
+| `AfterQueuedEvents` | bool | No | Whether the command runs after the events that already wait for your plugin. The wait counts toward `Timeout`. Omit it for a command that can overtake them. Wire key `after-queued-events` |
 | `Shape` | string | No | What the answer holds: `doc`, `map`, `tab` or `blob` |
 | `Columns` | []string | No | The answer's keys, in the order a person reads them. Needs a `Shape` that has rows |
 | `AddressFields` | []string | No | The keys whose value holds an IP address or a prefix. Needs a `Shape` |
@@ -1170,9 +1171,9 @@ plugin must be allowed to send is that of the bare command.
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnExecuteInstanceCommand, refuseInstance -->
 <!-- source: pkg/plugin/sdk/sdk_types.go -- CommandInstance, InteractiveRequest -->
 <!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateInteractiveDecls -->
-<!-- source: internal/component/plugin/dispatch/instance_command.go -- instanceRefusal, instanceTableOf, deniesInstance -->
+<!-- source: internal/component/plugin/dispatch/instance_command.go -- InstanceRefusal, InstanceTableOf, deniesInstance -->
 <!-- source: internal/component/plugin/dispatch/provider_forward.go -- providerAnswer -->
-<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandPeerResponse, dispatchCommandArgsResponse -->
+<!-- source: internal/component/plugin/server/dispatch.go -- dispatchCommandPeerResponseInInstance, dispatchCommandArgsResponseInInstance -->
 <!-- test: pkg/plugin/sdk/sdk_execute_instance_test.go TestExecuteCommandInstanceReachesOnlyAHandlerThatTakesOne -->
 
 ## Complex Responses

@@ -196,9 +196,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestDraftSimpsonFlowSpecRedirectEBGPCheckRefusesOtherOrigin`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go#L126) | unit/verify | revert, verified |
+| negative | [`TestDraftSimpsonFlowSpecRedirectEBGPCheckRefusesOtherOrigin`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go#L126) | unit/verify | mutant, verified |
 | negative | [`flowspec-redirect-check-refused.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/flowspec-redirect-check-refused.ci#L1) | functional/verify | revert, verified |
-| positive | [`TestDraftSimpsonFlowSpecRedirectEBGPCheckAllowsPeerOrigin`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go#L42) | unit/verify | revert, verified |
+| positive | [`TestDraftSimpsonFlowSpecRedirectEBGPCheckAllowsPeerOrigin`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go#L42) | unit/verify | mutant, verified |
 
 ### [`DRAFT-SIMPSON-IDR-FLOWSPEC-REDIRECT-02-3-3`](#draft-simpson-idr-flowspec-redirect-02-3-3)
 
@@ -208,8 +208,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestDraftSimpsonFlowSpecRedirectPerSessionDisableRejectsInvalidAndIsolatesPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go#L272) | unit/verify | revert, verified |
-| positive | [`TestDraftSimpsonFlowSpecRedirectPerSessionDisable`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go#L213) | unit/verify | revert, verified |
+| negative | [`TestDraftSimpsonFlowSpecRedirectPerSessionDisableRejectsInvalidAndIsolatesPeers`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go#L272) | unit/verify | mutant, verified |
+| positive | [`TestDraftSimpsonFlowSpecRedirectPerSessionDisable`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/draft_simpson_idr_flowspec_redirect_02_test.go#L213) | unit/verify | mutant, verified |
 | positive | [`flowspec-redirect-check-disabled.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/flowspec-redirect-check-disabled.ci#L1) | functional/verify | revert, verified |
 
 ## Requirement list review

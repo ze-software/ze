@@ -124,6 +124,63 @@ One row is behaviour rather than a binary: `gopls-answers` runs the language
 server and checks that it replies. A server on PATH that does not answer fails
 this check, because every LSP call against it fails the same way.
 
+The `vpp-bundle` row says whether the cache of a Linux host holds the VPP that
+`./ze` embeds. VPP is optional for a developer, so this row never fails the
+check.
+
+### VPP on a Linux development host
+
+`./le setup install` also makes VPP available to `./ze`. When the checkout names
+a ready-built VPP bundle that matches its VPP sources, setup downloads it, checks
+its SHA-256 and puts it in the cache. When it names none, or one built from other
+sources, setup says so and compiles nothing. To compile VPP yourself, which needs
+Docker and can take over an hour, run:
+
+```bash
+./le build vpp bundle
+```
+
+Without VPP in the cache, `./ze` builds a `ze` that forwards with the Linux
+kernel only, and says so when it builds. `./ze` keeps the `bin/ze` it already
+built. To build it again with VPP and see its `vpp` line, run:
+
+```bash
+rm -f bin/ze && ./ze version --extended
+```
+
+On macOS, setup skips this step, because VPP runs on Linux only.
+<!-- source: internal/le/setup/vppbundle.go -- Setup.visitVPPBundle -->
+<!-- source: launcher-lib -- launcher_find_vpp -->
+
+### zig
+
+zig is the one C compiler of this repository. It compiles one small C library,
+`internal/core/programbundle/memlib`, for amd64 and arm64 on any host and with no
+container. The library is committed ready built, so building `ze` needs no C
+compiler, with or without VPP. Only a person who changes that library needs zig.
+
+| Command | What it does about zig |
+|---------|------------------------|
+| `./le setup install` | Downloads the official zig 0.17.1 for this host from ziglang.org, about 55 MB. It checks the SHA-256 that `internal/le/zig` records and keeps zig in `~/.cache/ze/zig` |
+| `./le setup check`, `./le setup tools` | Report whether zig is there, and download nothing |
+
+zig is optional, so an absent zig or a failed download never fails setup. A zig
+on PATH of the same version is used when the cache holds none. Another version is
+refused, because it compiles the library to other bytes.
+
+After a change to the library, compile it, then check it:
+
+```bash
+./le build memory-library update
+./le build memory-library check
+```
+
+`check` compiles again and compares the bytes with the committed files. On Linux
+it also runs the C tests of the library.
+<!-- source: internal/le/setup/zig.go -- Setup.visitZig -->
+<!-- source: internal/le/zig/zig.go -- Version, Store.Find, Store.Install -->
+<!-- source: internal/le/build/memorylibrary/memorylibrary.go -- update, check -->
+
 ### Editor plugin
 
 A language server on PATH is not the whole capability. Claude Code reaches it
@@ -347,6 +404,7 @@ The target and its checked feature population are documented in
 | Tool | Purpose |
 |------|---------|
 | `sshpass` | Optional SSH probe fallback |
+| `zig` | Compiles the memory library ("zig", above) |
 | `docker` / `colima` | Container appliance and kernel builds |
 | `xl2tpd` | L2TP LAC peer for the root-only L2TP PPP evidence tests (Linux only) |
 | `ppp` (`pppd`) | pppd for the same tests, which run on Linux, where setup installs it with apt. macOS ships `/usr/sbin/pppd`, so setup reports it present there. Debian installs it as `root:dip` mode 4754, so a user outside `dip` cannot run it; setup counts the file as present, because the tests run it as root |

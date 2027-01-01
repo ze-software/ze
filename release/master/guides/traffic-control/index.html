@@ -94,8 +94,7 @@ the operator chooses one via the <code>backend</code> leaf.</p>
 </tr>
 </tbody>
 </table>
-<p>The VPP backend works but is not supported in the first release. Ze loads VPP's
-policer plugin for it, so the commit that selects <code>backend vpp</code> can restart a
+<p>Ze loads VPP's policer plugin for the VPP backend, so the commit that selects <code>backend vpp</code> can restart a
 VPP that Ze started, and VPP forwards nothing until it is ready again
 (<a href="../vpp/#plugins-loaded-for-the-firewall-and-tunnels">VPP guide</a>).</p>
 <p>Selection (matching the default <code>interface backend kernel</code>):</p>
@@ -309,9 +308,6 @@ ze traffic control show interface eth0       # Offline human-readable QoS + stat
 <li><strong>VPP omits queue stats.</strong> VPP has no Linux egress qdisc queue (<code>qlen</code>/<code>backlog</code>/<code>requeues</code>). Under <code>backend vpp</code>, <code>show traffic control</code> keeps configured qdisc types and class names, and omits <code>stats</code>. Prometheus emits no <code>ze_traffic_qdisc_*</code> or <code>ze_traffic_class_*</code> series rather than fake zeros.</li>
 </ul>
 <h2 id="vpp-backend-compatibility-matrix">VPP Backend: Compatibility Matrix</h2>
-<p>VPP works, but it is not supported in the first release, which supports only
-the <code>kernel</code> backend. This section and the next describe the VPP backend for
-those who try it.</p>
 <p>When you run <code>commit now</code> in the configuration editor, the traffic plugin
 checks the candidate before the daemon applies it. The VPP backend rejects
 unsupported qdiscs and filters and names the incompatible setting.</p>
@@ -509,7 +505,7 @@ default and range.</p>
 <tr>
 <td><code>ze show doctor</code> reports <code>doctor-traffic-pending</code></td>
 <td>VPP daemon is not connected yet; Ze recorded the configuration and will apply it when VPP connects</td>
-<td>Check the VPP findings in <code>ze show doctor</code> and start the VPP service if using <code>vpp external true</code></td>
+<td>Check the VPP findings in <code>ze show doctor</code> and verify Ze can start VPP (<code>sudo ze install systemd</code> on systemd hosts, or <code>CAP_NET_ADMIN</code>/<code>CAP_NET_RAW</code> for direct exec)</td>
 </tr>
 <tr>
 <td>Commit fails with <code>interface "&lt;name&gt;" not present in vpp</code></td>
@@ -586,7 +582,7 @@ default and range.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

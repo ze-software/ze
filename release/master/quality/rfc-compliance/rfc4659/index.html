@@ -5,9 +5,9 @@
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <script id="theme-bootstrap">(function(){var t="dark";try{var s=localStorage.getItem("ze-theme");t=s==="dark"||s==="light"?s:t}catch(e){}document.documentElement.setAttribute("data-theme",t)})();</script>
         <title>RFC 4659 requirements and tests - Ze</title>
-        <meta name="description" content="RFC 4659: BGP-MPLS IP Virtual Private Network (VPN) Extension for IPv6 VPN. 18 mandatory requirements included in automatic checks, 13 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta name="description" content="RFC 4659: BGP-MPLS IP Virtual Private Network (VPN) Extension for IPv6 VPN. 18 mandatory requirements included in automatic checks, 9 declared gaps (0 demonstrated by a test), 0 with no test." />
         <meta property="og:title" content="RFC 4659 requirements and tests - Ze" />
-        <meta property="og:description" content="RFC 4659: BGP-MPLS IP Virtual Private Network (VPN) Extension for IPv6 VPN. 18 mandatory requirements included in automatic checks, 13 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta property="og:description" content="RFC 4659: BGP-MPLS IP Virtual Private Network (VPN) Extension for IPv6 VPN. 18 mandatory requirements included in automatic checks, 9 declared gaps (0 demonstrated by a test), 0 with no test." />
         <meta property="og:type" content="website" />
         <meta property="og:image" content="https://ze-software.net/assets/social-card.png" />
         <meta property="og:image:width" content="1200" />
@@ -15,7 +15,7 @@
         <meta property="og:image:alt" content="Ze, an open-source configuration and protocol engine" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="RFC 4659 requirements and tests - Ze" />
-        <meta name="twitter:description" content="RFC 4659: BGP-MPLS IP Virtual Private Network (VPN) Extension for IPv6 VPN. 18 mandatory requirements included in automatic checks, 13 declared gaps (0 demonstrated by a test), 0 with no test." />
+        <meta name="twitter:description" content="RFC 4659: BGP-MPLS IP Virtual Private Network (VPN) Extension for IPv6 VPN. 18 mandatory requirements included in automatic checks, 9 declared gaps (0 demonstrated by a test), 0 with no test." />
         <meta name="twitter:image" content="https://ze-software.net/assets/social-card.png" />
         <link rel="icon" href="../../../../../assets/ze.svg" type="image/svg+xml" />
         <link rel="stylesheet" href="../../../../../assets/vendor/fonts/fonts.css" />
@@ -128,17 +128,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <h3>Positive</h3>
 <p>what Ze has</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>3</strong><b>of 18 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
+<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>7</strong><b>of 18 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>2</strong><b>of 18 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 18 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 18 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>22</strong><b>22 of 28 tests linked to requirements, 6 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>35</strong><b>35 of 41 tests linked to requirements, 6 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>13</strong><b>of 18 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>6</strong><b>of 18 mandatory requirements reviewed</b><p>2 weak, wrong or unimplemented, 2 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>9</strong><b>of 18 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>10</strong><b>of 18 mandatory requirements reviewed</b><p>2 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -239,7 +239,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Declared gaps</td>
-<td>13</td>
+<td>9</td>
 </tr>
 <tr><td>Declared gaps a test demonstrates</td>
 <td>0</td>
@@ -251,16 +251,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>28</td>
+<td>41</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>28</td>
+<td>41</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
-<td>6</td>
+<td>10</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>22</td>
+<td>35</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc4659.md</code></td>
@@ -276,13 +276,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: BGP-MPLS IPv6 VPN / VPNv6 (RFC 4659): labeled VPNv6 NLRI, AFI2/SAFI128 capability negotiation, and configured zero-RD global-IPv6 next-hop emission. The widened originator-address obligation has independent recipient-wire proof. IPv4-mapped-IPv6 and global-plus-link-local next-hop gaps remain explicit; data-plane PE tunneling and the integrated multi-AS ASBR service remain outside the implemented baseline. Generic VPNv6 origination and cross-peer forwarding do not establish the option-(b) service.</p>
+<p>Included in automatic checks: BGP-MPLS IPv6 VPN / VPNv6 (RFC 4659): labeled VPNv6 NLRI, AFI2/SAFI128 capability negotiation, configured zero-RD global-IPv6 next-hop emission, and VRF L3VPN PE control plane plus MPLS forwarding (`internal/component/bgp/plugins/rib/rib_l3vpn_pe.go`, `internal/component/sysrib/nhresolver.go::unmapNextHop`, `ResolveWithTransport`, Linux `l3mdev` via `internal/plugins/fib/kernel/nexthop_linux.go::buildGatewayForEncap` `RTA_VIA`, VPP DEAG `OpPop`, and IPv4 LDP `[transport, vpn]` label stacking). Section 4 obligations `RFC4659-4-1`, `RFC4659-4-2`, `RFC4659-4-6`, and `RFC4659-4-7` now carry RFC-tagged unit tests with discrimination/audit records. Remaining gaps stay explicit: `internal/plugins/ldp` establishes IPv4 LDP sessions only with no RFC 7552 IPv6 LDP yet (`RFC4659-4-3`, tracked in `plan/post-release/features/spec-ldp-ipv6-and-rfc4659-ipv6-tunneling.md`), Ze builds no MPLS-in-IP/GRE tunneling headers (`RFC4659-4-4`, `RFC4659-4-5`), multi-AS Option (a)/(b)/(c) ASBR paths remain outside scope (`RFC4659-8-1..8-5`), and `RFC4659-3.2.1.2-1` still owes its RFC-tagged recipient-wire proof.</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> VPNv6</p>
-<p><strong>Test verification:</strong> 5 of 18 MUST proven</p>
-<p><strong>Evidence:</strong> interop 1, unit 4</p>
-<p><strong>Unmet:</strong> RFC4659-3.2.1.2-1, RFC4659-4-1, RFC4659-4-2, RFC4659-4-3, RFC4659-4-4, RFC4659-4-5, RFC4659-4-6, RFC4659-4-7, RFC4659-8-1, RFC4659-8-2, RFC4659-8-3, RFC4659-8-4, RFC4659-8-5</p>
+<p><strong>Test verification:</strong> 9 of 18 MUST proven</p>
+<p><strong>Evidence:</strong> interop 1, unit 8</p>
+<p><strong>Unmet:</strong> RFC4659-3.2.1.2-1, RFC4659-4-3, RFC4659-4-4, RFC4659-4-5, RFC4659-8-1, RFC4659-8-2, RFC4659-8-3, RFC4659-8-4, RFC4659-8-5</p>
 
 </section>
 <section><h2>Coverage</h2>
@@ -291,11 +291,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Bucket</th><th>Count</th><th>What it counts</th></tr></thead>
 <tbody>
 <tr><td>Positive and negative tests</td>
-<td><strong>3</strong></td>
+<td><strong>7</strong></td>
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Annotated (including scoped evidence)</td>
-<td><strong>15</strong></td>
+<td><strong>11</strong></td>
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Only a positive or negative test</td>
@@ -322,14 +322,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tbody>
 </table>
 </div>
-<p class="rfc-id-list"><strong>Positive and negative tests (3):</strong> <a href="#rfc4659-3.2-1"><code>RFC4659-3.2-1</code></a>, <a href="#rfc4659-3.4-1"><code>RFC4659-3.4-1</code></a>, <a href="#rfc4659-3.2.1.1-3"><code>RFC4659-3.2.1.1-3</code></a></p>
-<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (15):</strong> <a href="#rfc4659-3.2-2"><code>RFC4659-3.2-2</code></a>, <a href="#rfc4659-4-1"><code>RFC4659-4-1</code></a>, <a href="#rfc4659-4-2"><code>RFC4659-4-2</code></a>, <a href="#rfc4659-4-3"><code>RFC4659-4-3</code></a>, <a href="#rfc4659-4-4"><code>RFC4659-4-4</code></a>, <a href="#rfc4659-4-5"><code>RFC4659-4-5</code></a>, <a href="#rfc4659-4-6"><code>RFC4659-4-6</code></a>, <a href="#rfc4659-4-7"><code>RFC4659-4-7</code></a>, <a href="#rfc4659-8-1"><code>RFC4659-8-1</code></a>, <a href="#rfc4659-8-2"><code>RFC4659-8-2</code></a>, <a href="#rfc4659-8-3"><code>RFC4659-8-3</code></a>, <a href="#rfc4659-3.2.1.1-1"><code>RFC4659-3.2.1.1-1</code></a>, <a href="#rfc4659-3.2.1.2-1"><code>RFC4659-3.2.1.2-1</code></a>, <a href="#rfc4659-8-4"><code>RFC4659-8-4</code></a>, <a href="#rfc4659-8-5"><code>RFC4659-8-5</code></a></p>
+<p class="rfc-id-list"><strong>Positive and negative tests (7):</strong> <a href="#rfc4659-3.2-1"><code>RFC4659-3.2-1</code></a>, <a href="#rfc4659-3.4-1"><code>RFC4659-3.4-1</code></a>, <a href="#rfc4659-4-1"><code>RFC4659-4-1</code></a>, <a href="#rfc4659-4-2"><code>RFC4659-4-2</code></a>, <a href="#rfc4659-4-6"><code>RFC4659-4-6</code></a>, <a href="#rfc4659-4-7"><code>RFC4659-4-7</code></a>, <a href="#rfc4659-3.2.1.1-3"><code>RFC4659-3.2.1.1-3</code></a></p>
+<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (11):</strong> <a href="#rfc4659-3.2-2"><code>RFC4659-3.2-2</code></a>, <a href="#rfc4659-4-3"><code>RFC4659-4-3</code></a>, <a href="#rfc4659-4-4"><code>RFC4659-4-4</code></a>, <a href="#rfc4659-4-5"><code>RFC4659-4-5</code></a>, <a href="#rfc4659-8-1"><code>RFC4659-8-1</code></a>, <a href="#rfc4659-8-2"><code>RFC4659-8-2</code></a>, <a href="#rfc4659-8-3"><code>RFC4659-8-3</code></a>, <a href="#rfc4659-3.2.1.1-1"><code>RFC4659-3.2.1.1-1</code></a>, <a href="#rfc4659-3.2.1.2-1"><code>RFC4659-3.2.1.2-1</code></a>, <a href="#rfc4659-8-4"><code>RFC4659-8-4</code></a>, <a href="#rfc4659-8-5"><code>RFC4659-8-5</code></a></p>
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
-<div data-ze-rfc-bar="rfc4659:must">Ze verified 5, Not built 13</div>
+<div data-ze-rfc-bar="rfc4659:must">Ze verified 9, Not built 9</div>
 <p><strong>Overview bar</strong></p>
-<div data-ze-rfc-bar="rfc4659:overview">Ze MUST verified 5, Not assessed 6, Not built 13</div>
+<div data-ze-rfc-bar="rfc4659:overview">Ze MUST verified 9, Not assessed 6, Not built 9</div>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Figure</th><th>Rows</th></tr></thead>
@@ -350,7 +350,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc4659:must.kept">18</span></td>
 </tr>
 <tr><td>Ze verified</td>
-<td><span data-ze-rfc="rfc4659:must.ze-proven">5</span></td>
+<td><span data-ze-rfc="rfc4659:must.ze-proven">9</span></td>
 </tr>
 <tr><td>OS verified</td>
 <td><span data-ze-rfc="rfc4659:must.os-verified">0</span></td>
@@ -368,7 +368,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><span data-ze-rfc="rfc4659:must.not-assessed">0</span></td>
 </tr>
 <tr><td>Not built</td>
-<td><span data-ze-rfc="rfc4659:must.not-built">13</span></td>
+<td><span data-ze-rfc="rfc4659:must.not-built">9</span></td>
 </tr>
 <tr><td>MUST rows not owed</td>
 <td><span data-ze-rfc="rfc4659:must.not-owed">0</span></td>
@@ -447,7 +447,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4659-3.2-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/update_build_test.go#L607" title="internal/component/bgp/message/update_build_test.go" target="_blank" rel="noopener"><code>TestUpdateBuilder_BuildVPN_IPv6</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4659_update_build_test.go#L607" title="internal/component/bgp/message/rfc4659_update_build_test.go" target="_blank" rel="noopener"><code>TestUpdateBuilder_BuildVPN_IPv6</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the obligation is to SET AFI=2/SAFI=128 when advertising a VPNv6 route, so the only conforming assertion is that the emitted fields equal 2/128 and a MUST-NOT-set-other-values companion is degenerate (internal/component/bgp/message/update_build_vpn.go:221, internal/component/bgp/plugins/nlri/vpn/types.go:37)</p></td>
 </tr>
@@ -469,18 +469,19 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4659-4-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze tunnels no IPv6 VPN data over the backbone. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</p></td>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go#L41" title="internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go" target="_blank" rel="noopener"><code>TestRFC4659FIBVPPInstallsTunneledIPv6VPNRoute</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go#L36" title="internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC4659IngressPEInstallsTunneledIPv6VPNRoute</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go#L74" title="internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC4659UnreachableEgressPENotInstalledInVRFFIB</code></a></span></div>
+</div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4659-4-2">RFC4659-4-2</code></td><td colspan="3"><span class="rfc-subject">When the 16-octet IPv6 address contained in the BGP Next Hop field is encoded as an IPv4-mapped IPv6 address (see Section 3.2.1.2), the ingress PE MUST use IPv4 tunneling unless explicitly configured to do otherwise. (Section 4)</span></td></tr>
 <tr><td></td>
 <td>MUST</td>
 <td>4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4659-4-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze selects no tunnel for VPN data by the next-hop encoding, IPv4-mapped or not. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</p></td>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go#L126" title="internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC4659IPv4MappedNextHopUsesIPv4Tunneling</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go#L164" title="internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC4659NativeIPv6NextHopKeepsIPv6Tunneling</code></a></span></div>
+</div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4659-4-3">RFC4659-4-3</code></td><td colspan="3"><span class="rfc-subject">When the 16-octet IPv6 address contained in the BGP Next Hop field is not encoded as an IPv4-mapped address (see Section 3.2.1.1), the ingress PE MUST use IPv6 tunneling. (Section 4)</span></td></tr>
 <tr><td></td>
@@ -489,7 +490,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4659-4-3">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze selects no tunnel for VPN data by the next-hop encoding. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> sysrib (internal/component/sysrib/nhresolver.go::ResolveWithTransport) retains native IPv6 next hops in table 254, fib-kernel (internal/plugins/fib/kernel/nexthop_linux.go::buildGatewayForEncap) supports RTA_VIA, and fib-vpp programs MPLS labels over IPv6 gateways, while internal/plugins/ldp implements IPv4 LDP sessions only with no RFC 7552 IPv6 LDP support yet and ze builds no MPLS-in-IPv6 tunneling header (tracked in plan/post-release/features/spec-ldp-ipv6-and-rfc4659-ipv6-tunneling.md)</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4659-4-4">RFC4659-4-4</code></td><td colspan="3"><span class="rfc-subject">When tunneling is done using IPv4 tunnels (whether IPsec secured or not), the Ingress PE Router MUST use the IPv4 address that is encoded in the IPv4-mapped IPv6 address field of the BGP next hop field as the destination address of the prepended IPv4 tunneling header. (§4)</span></td></tr>
 <tr><td></td>
@@ -498,7 +499,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4659-4-4">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze builds no IPv4 tunnel header for VPN data. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze tunnels VPN packets over MPLS LSPs and builds no MPLS-in-IPv4 or MPLS-in-GRE IPv4 tunneling header (internal/plugins/fib/kernel/nexthop_linux.go::buildRouteEncap emits MPLSEncap or SEG6Encap only)</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4659-4-5">RFC4659-4-5</code></td><td colspan="3"><span class="rfc-subject">When tunneling is done using IPv6 tunnels (whether IPsec secured or not), the Ingress PE Router MUST use the IPv6 address that is contained in the IPv6 address field of the BGP next hop field as the destination address of the prepended IPv6 tunneling header. (§4)</span></td></tr>
 <tr><td></td>
@@ -507,25 +508,29 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4659-4-5">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze builds no IPv6 tunnel header for VPN data. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze tunnels VPN packets over MPLS LSPs and builds no MPLS-in-IPv6 or MPLS-in-GRE IPv6 tunneling header (internal/plugins/fib/kernel/nexthop_linux.go::buildRouteEncap emits MPLSEncap or SEG6Encap only)</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4659-4-6">RFC4659-4-6</code></td><td colspan="3"><span class="rfc-subject">When tunneling is done using MPLS LSPs, the ingress PE Router MUST directly push the LSP tunnel label on the label stack of the labeled IPv6 VPN packet (i.e., without prepending any IPv4 or IPv6 header). (Section 4)</span></td></tr>
 <tr><td></td>
 <td>MUST</td>
 <td>4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4659-4-6">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze pushes no LSP tunnel label onto a labeled IPv6 VPN packet. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</p></td>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go#L68" title="internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go" target="_blank" rel="noopener"><code>TestRFC4659FIBVPPMPLSPushesLabelsDirectlyWithoutIPHeader</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go#L203" title="internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC4659MPLSTunnelPushesLabelStackDirectlyWithoutIPHeader</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go#L89" title="internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go" target="_blank" rel="noopener"><code>TestRFC4659FIBVPPNonMPLSRoutePushesNoLabelStack</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go#L240" title="internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC4659ImplicitNULLBackboneLSPPushesVPNLabelOnly</code></a></span></div>
+</div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4659-4-7">RFC4659-4-7</code></td><td colspan="3"><span class="rfc-subject">To ensure interoperability among systems that implement this VPN architecture, all such systems MUST support tunneling using MPLS LSPs established by LDP [LDP]. (Section 4)</span></td></tr>
 <tr><td></td>
 <td>MUST</td>
 <td>4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4659-4-7">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze runs LDP (internal/plugins/ldp) and has an MPLS FIB, but carries no VPN data over an LDP LSP. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</p></td>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go#L287" title="internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC4659IPv6VPNUsesLDPEstablishedLSP</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc4659_ldp_lsp_test.go#L23" title="internal/plugins/ldp/rfc4659_ldp_lsp_test.go" target="_blank" rel="noopener"><code>TestRFC4659LDPProtocolEstablishesIPv4PEBindingForVPNv6</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go#L334" title="internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC4659LDPBindingWithdrawalRemovesLDPTunnelLabel</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc4659_ldp_lsp_test.go#L59" title="internal/plugins/ldp/rfc4659_ldp_lsp_test.go" target="_blank" rel="noopener"><code>TestRFC4659LDPProtocolWithdrawsIPv4PEBindingForVPNv6</code></a></span></div>
+</div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4659-8-1">RFC4659-8-1</code></td><td colspan="3"><span class="rfc-subject">The exchange of IPv6 routes MUST be carried out as per [BGP-IPv6]. (§8)</span></td></tr>
 <tr><td></td>
@@ -534,7 +539,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4659-8-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze holds no VRF, so it has no back-to-back VRF exchange of IPv6 routes for option (a); its plain IPv6 route exchange is judged in standards/rfc/short/rfc2545.md. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze now runs IPv6 unicast BGP inside named VRFs (internal/component/bgp/reactor/instance.go, internal/component/bgp/plugins/rib/rib_vrf_runtime.go), though no multi-AS option (a) back-to-back VRF exchange test asserts RFC4659-8-1; plain IPv6 route exchange is judged in standards/rfc/short/rfc2545.md</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4659-8-2">RFC4659-8-2</code></td><td colspan="3"><span class="rfc-subject">The exchange of labeled VPN-IPv6 routes MUST be carried out as per [BGP-IPv6] and [MPLS-BGP]. (§8)</span></td></tr>
 <tr><td></td>
@@ -543,7 +548,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4659-8-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze exchanges labeled VPN-IPv6 routes over BGP, but as an ASBR it allocates no label and installs no label swap for a VPN route it readvertises with its own next hop. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> ze exchanges labeled VPN-IPv6 routes over BGP and supports single-AS PE VRF import/export (internal/component/bgp/plugins/rib/rib_l3vpn_pe.go), but as an ASBR for multi-AS option (b) it allocates no label and installs no label swap for a VPN route readvertised with its own next hop</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4659-8-3">RFC4659-8-3</code></td><td colspan="3"><span class="rfc-subject">An example scenario where both the global IPv6 address and the link- local IPv6 address shall be included in the BGP Next Hop address field is that where the IPv6 VPN service is supported over a multi- Autonomous System (AS) backbone with redistribution of labeled VPN- IPv6 routes between Autonomous System Border Routers (ASBR) of different ASes sharing a common IPv6 subnet: in that case, both the global IPv6 address and the link-local IPv6 address shall be advertised by the ASBRs. (§3.2.1.1)</span></td></tr>
 <tr><td></td>
@@ -561,7 +566,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4659-3.2.1.1-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_configured_ipv6_transport_integration_linux_test.go#L54" title="internal/component/bgp/reactor/rfc4659_configured_ipv6_transport_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4659ConfiguredIPv6TransportNextHopWire</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_link_local_peering_test.go#L40" title="internal/component/bgp/reactor/rfc4659_link_local_peering_test.go" target="_blank" rel="noopener"><code>TestRFC4659LinkLocalPeeringPreservesUnspecifiedGlobalPair</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/update_build_test.go#L656" title="internal/component/bgp/message/update_build_test.go" target="_blank" rel="noopener"><code>TestUpdateBuilder_BuildVPN_IPv6_NextHop</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4659_update_build_test.go#L656" title="internal/component/bgp/message/rfc4659_update_build_test.go" target="_blank" rel="noopener"><code>TestUpdateBuilder_BuildVPN_IPv6_NextHop</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the obligation is sender emission under the operator-selected IPv6 transport policy; native configured origination now checks the zero-RD field and independently speaker-owned global IPv6 address on recipient Session output for self and explicit selection under both grouping modes. The separate link-local-peering exception remains governed by the surrounding Section 3.2.1.1 text; this is not a receiver-rejection obligation.</p></td>
 </tr>
@@ -572,7 +577,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4659-3.2.1.2-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> ze writes the 24-octet zero-RD + ::ffff:a.b.c.d form whenever a VPN-IPv6 route carries an IPv4 next hop -- configured routes (internal/component/bgp/message/update_build_vpn.go vpnNextHopOctets), the API batch announce (internal/core/bgp/attribute/mpnlri.go MPReachNLRI.wireNextHop) and next-hop self or explicit on the forwarding rails (internal/component/bgp/reactor/peer_forward_facts.go precomputeVPNNextHop) -- but it chooses the form from the next hop&#39;s address family alone, never from an IPv4-tunneling transport decision, and no tagged recipient-wire test carries the requirement</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> gap in proof: ze writes the 24-octet zero-RD + ::ffff:a.b.c.d form on configured routes (internal/component/bgp/message/update_build_vpn.go vpnNextHopOctets), API batch announce (internal/core/bgp/attribute/mpnlri.go MPReachNLRI.wireNextHop), forwarding next-hop self (internal/component/bgp/reactor/peer_forward_facts.go precomputeVPNNextHop), and L3VPN PE export origination (internal/component/bgp/plugins/rib/rib_l3vpn_export.go), and unmaps ::ffff:a.b.c.d on receipt (TestL3VPNBestChangeUnmapsIPv4MappedNextHop, TestL3VPNIPv6OverIPv4MappedNextHopResolution), but no RFC-tagged recipient-wire test with discrimination record carries RFC4659-3.2.1.2-1 yet</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4659-8-4">RFC4659-8-4</code></td><td colspan="3"><span class="rfc-subject">When the VPN-IPv6 traffic is to be transported using IPv4 tunneling, the BGP Next Hop Field SHALL contain an IPv4 address encoded as an IPv4-mapped IPv6 address. (Section 8)</span></td></tr>
 <tr><td></td>
@@ -581,7 +586,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4659-8-4">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> as RFC4659-3.2.1.2-1 -- the IPv4-mapped VPN-IPv6 next hop is written for every IPv4 next hop (vpnNextHopOctets, MPReachNLRI.wireNextHop, precomputeVPNNextHop), but no IPv4-tunneling transport decision selects it and no tagged recipient-wire test carries the requirement</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> the multi-AS option-(b)/(c) ASBR service path remains unimplemented under the existing no-ASBR-feature scope; the underlying 24-octet zero-RD + ::ffff:a.b.c.d encoding exists (vpnNextHopOctets, MPReachNLRI.wireNextHop, precomputeVPNNextHop), and no RFC-tagged ASBR test carries RFC4659-8-4</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4659-8-5">RFC4659-8-5</code></td><td colspan="3"><span class="rfc-subject">When the VPN-IPv6 traffic is to be transported using IPv6 tunneling, the BGP Next Hop Field SHALL contain an IPv6 address. (§8)</span></td></tr>
 <tr><td></td>
@@ -590,7 +595,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4659-8-5">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{gap}:</strong> the integrated option-(b) inter-ASBR service path remains unimplemented under the existing no-ASBR-feature scope. Generic VPNv6 origination and cross-peer forwarding exist: internal/component/bgp/message/update_build_vpn.go::buildMPReachVPN encodes the supplied next hop and labels, and internal/component/bgp/reactor/filter_delta_handlers.go::mpReachNextHopHandler retains the received NLRI during a next-hop rewrite. These do not supply an ASBR-local label binding or inter-AS forwarding relationship; internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange does not mirror native VPN routes to the Loc-RIB, and the system RIB makes FIB entries only from the Loc-RIB&#39;s selected routes (internal/component/sysrib/route_view_worker_local.go::prepareRouteViewLocal), so it makes none for them. The SHALL remains applicable when its IPv6-transport condition holds; this gap is not an exemption or permission to develop ASBR capability.</p></td>
+</div><p class="rfc-mark"><strong>{gap}:</strong> the integrated option-(b) inter-ASBR service path remains unimplemented under the existing no-ASBR-feature scope. Single-AS L3VPN PE VRF import/export now runs in internal/component/bgp/plugins/rib/rib_l3vpn_pe.go, and generic VPNv6 origination and cross-peer forwarding exist (internal/component/bgp/message/update_build_vpn.go::buildMPReachVPN, internal/component/bgp/reactor/filter_delta_handlers.go::mpReachNextHopHandler), but these do not supply an ASBR-local label swap or inter-AS forwarding relationship. The SHALL remains applicable when its IPv6-transport condition holds; this gap is not an exemption or permission to develop ASBR capability.</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4659-3.2.1.1-2">RFC4659-3.2.1.1-2</code></td><td colspan="3"><span class="rfc-subject">As a consequence, a BGP speaker that advertises a route to an internal peer may modify the Network Address of Next Hop field by removing the link-local IPv6 address of the next hop. (§3.2.1.1)</span></td></tr>
 <tr><td></td>
@@ -674,41 +679,25 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <table class="rfc-table">
 <thead><tr><th>Requirement</th><th>State</th><th>Reason</th></tr></thead>
 <tbody>
-<tr><td><a href="#rfc4659-4-1"><code>RFC4659-4-1</code></a> The ingress PE Router MUST tunnel IPv6 VPN data over the backbone towards the Egress PE router (Section 4)</td>
-<td>{gap}, no test</td>
-<td>ze tunnels no IPv6 VPN data over the backbone. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</td>
-</tr>
-<tr><td><a href="#rfc4659-4-2"><code>RFC4659-4-2</code></a> When the 16-octet IPv6 address contained in the BGP Next Hop field is encoded as an IPv4-mapped IPv6 address (see Section 3.2.1.2), the ingress PE MUST use IPv4 tunneling unless explicitly configured to do otherwise. (Section 4)</td>
-<td>{gap}, no test</td>
-<td>ze selects no tunnel for VPN data by the next-hop encoding, IPv4-mapped or not. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</td>
-</tr>
 <tr><td><a href="#rfc4659-4-3"><code>RFC4659-4-3</code></a> When the 16-octet IPv6 address contained in the BGP Next Hop field is not encoded as an IPv4-mapped address (see Section 3.2.1.1), the ingress PE MUST use IPv6 tunneling. (Section 4)</td>
 <td>{gap}, no test</td>
-<td>ze selects no tunnel for VPN data by the next-hop encoding. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</td>
+<td>sysrib (internal/component/sysrib/nhresolver.go::ResolveWithTransport) retains native IPv6 next hops in table 254, fib-kernel (internal/plugins/fib/kernel/nexthop_linux.go::buildGatewayForEncap) supports RTA_VIA, and fib-vpp programs MPLS labels over IPv6 gateways, while internal/plugins/ldp implements IPv4 LDP sessions only with no RFC 7552 IPv6 LDP support yet and ze builds no MPLS-in-IPv6 tunneling header (tracked in plan/post-release/features/spec-ldp-ipv6-and-rfc4659-ipv6-tunneling.md)</td>
 </tr>
 <tr><td><a href="#rfc4659-4-4"><code>RFC4659-4-4</code></a> When tunneling is done using IPv4 tunnels (whether IPsec secured or not), the Ingress PE Router MUST use the IPv4 address that is encoded in the IPv4-mapped IPv6 address field of the BGP next hop field as the destination address of the prepended IPv4 tunneling header. (§4)</td>
 <td>{gap}, no test</td>
-<td>ze builds no IPv4 tunnel header for VPN data. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</td>
+<td>ze tunnels VPN packets over MPLS LSPs and builds no MPLS-in-IPv4 or MPLS-in-GRE IPv4 tunneling header (internal/plugins/fib/kernel/nexthop_linux.go::buildRouteEncap emits MPLSEncap or SEG6Encap only)</td>
 </tr>
 <tr><td><a href="#rfc4659-4-5"><code>RFC4659-4-5</code></a> When tunneling is done using IPv6 tunnels (whether IPsec secured or not), the Ingress PE Router MUST use the IPv6 address that is contained in the IPv6 address field of the BGP next hop field as the destination address of the prepended IPv6 tunneling header. (§4)</td>
 <td>{gap}, no test</td>
-<td>ze builds no IPv6 tunnel header for VPN data. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</td>
-</tr>
-<tr><td><a href="#rfc4659-4-6"><code>RFC4659-4-6</code></a> When tunneling is done using MPLS LSPs, the ingress PE Router MUST directly push the LSP tunnel label on the label stack of the labeled IPv6 VPN packet (i.e., without prepending any IPv4 or IPv6 header). (Section 4)</td>
-<td>{gap}, no test</td>
-<td>ze pushes no LSP tunnel label onto a labeled IPv6 VPN packet. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</td>
-</tr>
-<tr><td><a href="#rfc4659-4-7"><code>RFC4659-4-7</code></a> To ensure interoperability among systems that implement this VPN architecture, all such systems MUST support tunneling using MPLS LSPs established by LDP [LDP]. (Section 4)</td>
-<td>{gap}, no test</td>
-<td>ze runs LDP (internal/plugins/ldp) and has an MPLS FIB, but carries no VPN data over an LDP LSP. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</td>
+<td>ze tunnels VPN packets over MPLS LSPs and builds no MPLS-in-IPv6 or MPLS-in-GRE IPv6 tunneling header (internal/plugins/fib/kernel/nexthop_linux.go::buildRouteEncap emits MPLSEncap or SEG6Encap only)</td>
 </tr>
 <tr><td><a href="#rfc4659-8-1"><code>RFC4659-8-1</code></a> The exchange of IPv6 routes MUST be carried out as per [BGP-IPv6]. (§8)</td>
 <td>{gap}, no test</td>
-<td>ze holds no VRF, so it has no back-to-back VRF exchange of IPv6 routes for option (a); its plain IPv6 route exchange is judged in standards/rfc/short/rfc2545.md. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</td>
+<td>ze now runs IPv6 unicast BGP inside named VRFs (internal/component/bgp/reactor/instance.go, internal/component/bgp/plugins/rib/rib_vrf_runtime.go), though no multi-AS option (a) back-to-back VRF exchange test asserts RFC4659-8-1; plain IPv6 route exchange is judged in standards/rfc/short/rfc2545.md</td>
 </tr>
 <tr><td><a href="#rfc4659-8-2"><code>RFC4659-8-2</code></a> The exchange of labeled VPN-IPv6 routes MUST be carried out as per [BGP-IPv6] and [MPLS-BGP]. (§8)</td>
 <td>{gap}, no test</td>
-<td>ze exchanges labeled VPN-IPv6 routes over BGP, but as an ASBR it allocates no label and installs no label swap for a VPN route it readvertises with its own next hop. ze fills the PE role on the control plane only: it originates VPN-IPv6 routes from configuration (internal/component/bgp/reactor/peer_static_routes.go through internal/component/bgp/message/update_build_vpn.go::BuildVPN), but holds no VRF: internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange keeps VPN routes out of the Loc-RIB that feeds the FIB because ze has no VRF plumbing, and the interface vrf leaf is refused as unimplemented (internal/component/iface/yang/ze-iface-conf.yang). No owner decision declines the VPN data plane, so this is owed with it</td>
+<td>ze exchanges labeled VPN-IPv6 routes over BGP and supports single-AS PE VRF import/export (internal/component/bgp/plugins/rib/rib_l3vpn_pe.go), but as an ASBR for multi-AS option (b) it allocates no label and installs no label swap for a VPN route readvertised with its own next hop</td>
 </tr>
 <tr><td><a href="#rfc4659-8-3"><code>RFC4659-8-3</code></a> An example scenario where both the global IPv6 address and the link- local IPv6 address shall be included in the BGP Next Hop address field is that where the IPv6 VPN service is supported over a multi- Autonomous System (AS) backbone with redistribution of labeled VPN- IPv6 routes between Autonomous System Border Routers (ASBR) of different ASes sharing a common IPv6 subnet: in that case, both the global IPv6 address and the link-local IPv6 address shall be advertised by the ASBRs. (§3.2.1.1)</td>
 <td>{gap}, no test</td>
@@ -716,15 +705,15 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tr>
 <tr><td><a href="#rfc4659-3.2.1.2-1"><code>RFC4659-3.2.1.2-1</code></a> When the IPv6 VPN traffic is to be transported to the BGP speaker using IPv4 tunneling (e.g., IPv4 MPLS LSPs, IPsec-protected IPv4 tunnels), the BGP speaker SHALL advertise to its peer a Next Hop Network Address field containing a VPN-IPv6 address: - whose 8-octet RD is set to zero, and - whose 16-octet IPv6 address is encoded as an IPv4-mapped IPv6 address [V6ADDR] containing the IPv4 address of the advertising BGP speaker. (§3.2.1.2)</td>
 <td>{gap}, no test</td>
-<td>ze writes the 24-octet zero-RD + ::ffff:a.b.c.d form whenever a VPN-IPv6 route carries an IPv4 next hop -- configured routes (internal/component/bgp/message/update_build_vpn.go vpnNextHopOctets), the API batch announce (internal/core/bgp/attribute/mpnlri.go MPReachNLRI.wireNextHop) and next-hop self or explicit on the forwarding rails (internal/component/bgp/reactor/peer_forward_facts.go precomputeVPNNextHop) -- but it chooses the form from the next hop&#39;s address family alone, never from an IPv4-tunneling transport decision, and no tagged recipient-wire test carries the requirement</td>
+<td>gap in proof: ze writes the 24-octet zero-RD + ::ffff:a.b.c.d form on configured routes (internal/component/bgp/message/update_build_vpn.go vpnNextHopOctets), API batch announce (internal/core/bgp/attribute/mpnlri.go MPReachNLRI.wireNextHop), forwarding next-hop self (internal/component/bgp/reactor/peer_forward_facts.go precomputeVPNNextHop), and L3VPN PE export origination (internal/component/bgp/plugins/rib/rib_l3vpn_export.go), and unmaps ::ffff:a.b.c.d on receipt (TestL3VPNBestChangeUnmapsIPv4MappedNextHop, TestL3VPNIPv6OverIPv4MappedNextHopResolution), but no RFC-tagged recipient-wire test with discrimination record carries RFC4659-3.2.1.2-1 yet</td>
 </tr>
 <tr><td><a href="#rfc4659-8-4"><code>RFC4659-8-4</code></a> When the VPN-IPv6 traffic is to be transported using IPv4 tunneling, the BGP Next Hop Field SHALL contain an IPv4 address encoded as an IPv4-mapped IPv6 address. (Section 8)</td>
 <td>{gap}, no test</td>
-<td>as RFC4659-3.2.1.2-1 -- the IPv4-mapped VPN-IPv6 next hop is written for every IPv4 next hop (vpnNextHopOctets, MPReachNLRI.wireNextHop, precomputeVPNNextHop), but no IPv4-tunneling transport decision selects it and no tagged recipient-wire test carries the requirement</td>
+<td>the multi-AS option-(b)/(c) ASBR service path remains unimplemented under the existing no-ASBR-feature scope; the underlying 24-octet zero-RD + ::ffff:a.b.c.d encoding exists (vpnNextHopOctets, MPReachNLRI.wireNextHop, precomputeVPNNextHop), and no RFC-tagged ASBR test carries RFC4659-8-4</td>
 </tr>
 <tr><td><a href="#rfc4659-8-5"><code>RFC4659-8-5</code></a> When the VPN-IPv6 traffic is to be transported using IPv6 tunneling, the BGP Next Hop Field SHALL contain an IPv6 address. (§8)</td>
 <td>{gap}, no test</td>
-<td>the integrated option-(b) inter-ASBR service path remains unimplemented under the existing no-ASBR-feature scope. Generic VPNv6 origination and cross-peer forwarding exist: internal/component/bgp/message/update_build_vpn.go::buildMPReachVPN encodes the supplied next hop and labels, and internal/component/bgp/reactor/filter_delta_handlers.go::mpReachNextHopHandler retains the received NLRI during a next-hop rewrite. These do not supply an ASBR-local label binding or inter-AS forwarding relationship; internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange does not mirror native VPN routes to the Loc-RIB, and the system RIB makes FIB entries only from the Loc-RIB&#39;s selected routes (internal/component/sysrib/route_view_worker_local.go::prepareRouteViewLocal), so it makes none for them. The SHALL remains applicable when its IPv6-transport condition holds; this gap is not an exemption or permission to develop ASBR capability.</td>
+<td>the integrated option-(b) inter-ASBR service path remains unimplemented under the existing no-ASBR-feature scope. Single-AS L3VPN PE VRF import/export now runs in internal/component/bgp/plugins/rib/rib_l3vpn_pe.go, and generic VPNv6 origination and cross-peer forwarding exist (internal/component/bgp/message/update_build_vpn.go::buildMPReachVPN, internal/component/bgp/reactor/filter_delta_handlers.go::mpReachNextHopHandler), but these do not supply an ASBR-local label swap or inter-AS forwarding relationship. The SHALL remains applicable when its IPv6-transport condition holds; this gap is not an exemption or permission to develop ASBR capability.</td>
 </tr>
 </tbody>
 </table>
@@ -742,12 +731,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc4659_vpnv6_label_test.go#L99" title="internal/component/bgp/config/rfc4659_vpnv6_label_test.go" target="_blank" rel="noopener"><code>TestRFC4659ConfiguredVPNv6RouteWithoutLabelRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/update/rfc4659_vpnv6_label_test.go#L50" title="internal/component/bgp/plugins/cmd/update/rfc4659_vpnv6_label_test.go" target="_blank" rel="noopener"><code>TestRFC4659VPNv6AnnouncementWithoutLabelRefused</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/vpn/rfc4659_vpn_test.go#L83" title="internal/component/bgp/plugins/nlri/vpn/rfc4659_vpn_test.go" target="_blank" rel="noopener"><code>TestVPNv6RejectsLabellessEncode</code></a></td>
@@ -757,12 +746,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/config/rfc4659_vpnv6_label_test.go#L75" title="internal/component/bgp/config/rfc4659_vpnv6_label_test.go" target="_blank" rel="noopener"><code>TestRFC4659ConfiguredVPNv6RouteKeepsItsLabel</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/cmd/update/rfc4659_vpnv6_label_test.go#L23" title="internal/component/bgp/plugins/cmd/update/rfc4659_vpnv6_label_test.go" target="_blank" rel="noopener"><code>TestRFC4659VPNv6AnnouncementCarriesItsLabel</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/nlri/vpn/rfc4659_vpn_test.go#L47" title="internal/component/bgp/plugins/nlri/vpn/rfc4659_vpn_test.go" target="_blank" rel="noopener"><code>TestVPNv6WireRoundTrip</code></a></td>
@@ -774,13 +763,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc4659-3.2-2"><code>RFC4659-3.2-2</code></a></h3>
 <p>The Address Family Identifier (AFI) and Subsequent Address Family Identifier (SAFI) fields MUST be set as follows: - AFI: 2; for IPv6 - SAFI: 128; for MPLS labeled VPN-IPv6 (§3.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/message/update_build_test.go::TestUpdateBuilder_BuildVPN_IPv6 moved. Forbidden: MP_REACH for a VPNv6 route with AFI != 2 or SAFI != 128. internal/component/bgp/message/update_build_test.go::TestUpdateBuilder_BuildVPN_IPv6: afi != 2 and value[2] != 128 are Errorf. Single-polarity marker.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Forbidden: MP_REACH for a VPNv6 route with AFI != 2 or SAFI != 128. internal/component/bgp/message/update_build_test.go::TestUpdateBuilder_BuildVPN_IPv6: afi != 2 and value[2] != 128 are Errorf. Single-polarity marker.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/update_build_test.go#L607" title="internal/component/bgp/message/update_build_test.go" target="_blank" rel="noopener"><code>TestUpdateBuilder_BuildVPN_IPv6</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4659_update_build_test.go#L607" title="internal/component/bgp/message/rfc4659_update_build_test.go" target="_blank" rel="noopener"><code>TestUpdateBuilder_BuildVPN_IPv6</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -802,7 +791,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go#L143" title="internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go" target="_blank" rel="noopener"><code>TestRFC4659VPNv6UpdateRefusedWhenNotNegotiated</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_negotiate_test.go#L218" title="internal/component/bgp/reactor/session_negotiate_test.go" target="_blank" rel="noopener"><code>TestNegotiateWith_VPNv6NotActiveWithoutPeerCapability</code></a></td>
@@ -817,24 +806,61 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go#L129" title="internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go" target="_blank" rel="noopener"><code>TestRFC4659VPNv6UpdateAcceptedWhenNegotiated</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_negotiate_test.go#L173" title="internal/component/bgp/reactor/session_negotiate_test.go" target="_blank" rel="noopener"><code>TestOpenAdvertisesVPNv6Capability</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc4659-4-1"><code>RFC4659-4-1</code></a></h3>
 <p>The ingress PE Router MUST tunnel IPv6 VPN data over the backbone towards the Egress PE router (Section 4)</p>
-<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
-<p>No test carries RFC4659-4-1, so there is no linked test.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. positive proves sysrib (both placements) resolves cross-table IPv6 VPN next hop via table 254 and installs [transport, vpn] over the backbone gateway, and fib-vpp lowers it to IpRouteAddDelV2 in the VRF table; negative proves unreachable egress PE next hop emits no VRF FIB entry, cascades on arrival, and withdraws on loss</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go#L74" title="internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC4659UnreachableEgressPENotInstalledInVRFFIB</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go#L36" title="internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC4659IngressPEInstallsTunneledIPv6VPNRoute</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go#L41" title="internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go" target="_blank" rel="noopener"><code>TestRFC4659FIBVPPInstallsTunneledIPv6VPNRoute</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
 <h3><a href="#rfc4659-4-2"><code>RFC4659-4-2</code></a></h3>
 <p>When the 16-octet IPv6 address contained in the BGP Next Hop field is encoded as an IPv4-mapped IPv6 address (see Section 3.2.1.2), the ingress PE MUST use IPv4 tunneling unless explicitly configured to do otherwise. (Section 4)</p>
-<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
-<p>No test carries RFC4659-4-2, so there is no linked test.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. positive proves ::ffff:a.b.c.d BGP next hop unmaps to IPv4 in ResolveWithTransport for table-254 IPv4 tunneling and transport label selection across both placements; negative proves non-mapped native IPv6 next hop stays IPv6 and resolves via IPv6 table 254</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go#L164" title="internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC4659NativeIPv6NextHopKeepsIPv6Tunneling</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go#L126" title="internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC4659IPv4MappedNextHopUsesIPv4Tunneling</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
 <h3><a href="#rfc4659-4-3"><code>RFC4659-4-3</code></a></h3>
 <p>When the 16-octet IPv6 address contained in the BGP Next Hop field is not encoded as an IPv4-mapped address (see Section 3.2.1.1), the ingress PE MUST use IPv6 tunneling. (Section 4)</p>
 <p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
@@ -849,12 +875,64 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC4659-4-5, so there is no linked test.</p>
 <h3><a href="#rfc4659-4-6"><code>RFC4659-4-6</code></a></h3>
 <p>When tunneling is done using MPLS LSPs, the ingress PE Router MUST directly push the LSP tunnel label on the label stack of the labeled IPv6 VPN packet (i.e., without prepending any IPv4 or IPv6 header). (Section 4)</p>
-<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
-<p>No test carries RFC4659-4-6, so there is no linked test.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. positive proves sysrib stacks [transport, vpn] without SRv6/IP encapsulation and fib-vpp emits FibPath Type NORMAL, Flags NONE, NLabels 2 directly; negative proves Implicit NULL (3) backbone LSP pushes only [vpn] without label 3 or IP encap and unlabeled IPv6 routes set NLabels == 0</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go#L240" title="internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC4659ImplicitNULLBackboneLSPPushesVPNLabelOnly</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go#L89" title="internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go" target="_blank" rel="noopener"><code>TestRFC4659FIBVPPNonMPLSRoutePushesNoLabelStack</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go#L203" title="internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC4659MPLSTunnelPushesLabelStackDirectlyWithoutIPHeader</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go#L68" title="internal/plugins/fib/vpp/rfc4659_mpls_encap_test.go" target="_blank" rel="noopener"><code>TestRFC4659FIBVPPMPLSPushesLabelsDirectlyWithoutIPHeader</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
 <h3><a href="#rfc4659-4-7"><code>RFC4659-4-7</code></a></h3>
 <p>To ensure interoperability among systems that implement this VPN architecture, all such systems MUST support tunneling using MPLS LSPs established by LDP [LDP]. (Section 4)</p>
-<p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
-<p>No test carries RFC4659-4-7, so there is no linked test.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. positive proves real LDP runSession establishes DU session and emits LabelBindingAdd for IPv4 PE loopback FEC and sysrib (both placements) stacks [ldp, vpn] onto IPv6 VPN routes; negative proves LDP LabelWithdraw removes the LDP tunnel label back to [vpn] (IPv6 LDP remains separately tracked as {gap} on RFC4659-4-3)</p>
+<div class="rfc-table-wrap">
+<table class="rfc-table">
+<thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
+<tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go#L334" title="internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC4659LDPBindingWithdrawalRemovesLDPTunnelLabel</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc4659_ldp_lsp_test.go#L59" title="internal/plugins/ldp/rfc4659_ldp_lsp_test.go" target="_blank" rel="noopener"><code>TestRFC4659LDPProtocolWithdrawsIPv4PEBindingForVPNv6</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go#L287" title="internal/component/sysrib/rfc4659_vpnv6_tunnel_test.go" target="_blank" rel="noopener"><code>TestRFC4659IPv6VPNUsesLDPEstablishedLSP</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc4659_ldp_lsp_test.go#L23" title="internal/plugins/ldp/rfc4659_ldp_lsp_test.go" target="_blank" rel="noopener"><code>TestRFC4659LDPProtocolEstablishesIPv4PEBindingForVPNv6</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+</tbody>
+</table>
+</div>
 <h3><a href="#rfc4659-8-1"><code>RFC4659-8-1</code></a></h3>
 <p>The exchange of IPv6 routes MUST be carried out as per [BGP-IPv6]. (§8)</p>
 <p><strong>Audit verdict:</strong> not reviewed: no reviewer has checked whether these tests enforce the requirement</p>
@@ -875,19 +953,19 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/update_build_test.go#L656" title="internal/component/bgp/message/update_build_test.go" target="_blank" rel="noopener"><code>TestUpdateBuilder_BuildVPN_IPv6_NextHop</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc4659_update_build_test.go#L656" title="internal/component/bgp/message/rfc4659_update_build_test.go" target="_blank" rel="noopener"><code>TestUpdateBuilder_BuildVPN_IPv6_NextHop</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_configured_ipv6_transport_integration_linux_test.go#L54" title="internal/component/bgp/reactor/rfc4659_configured_ipv6_transport_integration_linux_test.go" target="_blank" rel="noopener"><code>TestRFC4659ConfiguredIPv6TransportNextHopWire</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_link_local_peering_test.go#L40" title="internal/component/bgp/reactor/rfc4659_link_local_peering_test.go" target="_blank" rel="noopener"><code>TestRFC4659LinkLocalPeeringPreservesUnspecifiedGlobalPair</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -902,7 +980,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC4659-8-4, so there is no linked test.</p>
 <h3><a href="#rfc4659-8-5"><code>RFC4659-8-5</code></a></h3>
 <p>When the VPN-IPv6 traffic is to be transported using IPv6 tunneling, the BGP Next Hop Field SHALL contain an IPv6 address. (§8)</p>
-<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), stale-unit: internal/component/bgp/plugins/rib/rib_bestchange.go::RIBManager.checkRouteBestChange moved. Re-judged 2026-12-22 against RFC 4659 Section 8, approach (b): &#34;When the VPN-IPv6 traffic is to be transported using IPv6 tunneling, the BGP Next Hop Field SHALL contain an IPv6 address.&#34; The verdict was stale because selectedProjection.prepare now requires each entry to name a valid route table and keys it by table, family and prefix. That gives a selected route a table and adds no VPN service: checkRouteBestChange still returns before the Loc-RIB insert for every family that is not CIDR, so no native VPN-IPv6 route reaches the Loc-RIB or the FIB, and no ASBR-local label binding exists. buildMPReachVPN and mpReachNextHopHandler are unchanged. No test tags this row, and the {gap} stands. Its text cites internal/component/sysrib/sysrib.go::processEvent, which HEAD no longer has; the missing behaviour it describes is still missing.</p>
+<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. Re-judged 2026-12-28 against RFC 4659 Section 8, approach (b): &#34;When the VPN-IPv6 traffic is to be transported using IPv6 tunneling, the BGP Next Hop Field SHALL contain an IPv6 address.&#34; Stale because RIBManager.checkRouteBestChange was refactored to delegate to electRoute and RIBManager.checkRouteBestChangeLocked, and Phase 8b added single-AS L3VPN PE VRF import/export (rib_l3vpn_pe.go). Multi-AS Option (b) inter-ASBR VPN-IPv6 over IPv6 tunneling remains unimplemented: UpdateBuilder.buildMPReachVPN encodes 24- and 48-octet VPNv6 next hops for origination and mpReachNextHopHandler validates/rewrites MP_REACH next hops on cross-peer forwarding, while checkRouteBestChange / checkRouteBestChangeLocked still skip mirrorToLocRIB for non-CIDR families (if !cidr) and Phase 8b adds single-AS PE VRF import/export with per-(VRF, AF) OpPop labels rather than ASBR label allocation/swap or inter-AS LSP forwarding, and selectedProjection.prepare only projects IP-prefix routes per table. All four cited code keys remain valid top-level symbols (with checkRouteBestChangeLocked added for the inner decision boundary); no test tags RFC4659-8-5 and the {gap} stands.</p>
 <p>No test carries RFC4659-8-5, so there is no linked test.</p>
 <h3><a href="#rfc4659-3.2.1.1-3"><code>RFC4659-3.2.1.1-3</code></a></h3>
 <p>The link-local address shall be included in the Next Hop field if and only if the advertising BGP speaker shares a common subnet with the peer the route is being advertised to [BGP-IPv6]. (§3.2.1.1)</p>
@@ -914,22 +992,22 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_api_vpn_link_local_test.go#L79" title="internal/component/bgp/reactor/rfc4659_api_vpn_link_local_test.go" target="_blank" rel="noopener"><code>TestRFC4659APIVPNv6LinkLocalCommonSubnet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpn_link_local_test.go#L119" title="internal/component/bgp/reactor/rfc4659_vpn_link_local_test.go" target="_blank" rel="noopener"><code>TestRFC4659ForwardVPNv6LinkLocalCommonSubnet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpn_link_local_test.go#L82" title="internal/component/bgp/reactor/rfc4659_vpn_link_local_test.go" target="_blank" rel="noopener"><code>TestRFC4659StaticVPNv6LinkLocalCommonSubnet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpn_next_hop_rewrite_test.go#L107" title="internal/component/bgp/reactor/rfc4659_vpn_next_hop_rewrite_test.go" target="_blank" rel="noopener"><code>TestRFC4659ForwardVPNv6NextHopRewriteCarriesRD</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L644" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkVPNFRR</code></a></td>
@@ -939,27 +1017,27 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_api_vpn_link_local_test.go#L78" title="internal/component/bgp/reactor/rfc4659_api_vpn_link_local_test.go" target="_blank" rel="noopener"><code>TestRFC4659APIVPNv6LinkLocalCommonSubnet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpn_link_local_loopback_test.go#L39" title="internal/component/bgp/reactor/rfc4659_vpn_link_local_loopback_test.go" target="_blank" rel="noopener"><code>TestRFC4659VPNv6LinkLocalLoopbackGlobal</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpn_link_local_test.go#L118" title="internal/component/bgp/reactor/rfc4659_vpn_link_local_test.go" target="_blank" rel="noopener"><code>TestRFC4659ForwardVPNv6LinkLocalCommonSubnet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpn_link_local_test.go#L81" title="internal/component/bgp/reactor/rfc4659_vpn_link_local_test.go" target="_blank" rel="noopener"><code>TestRFC4659StaticVPNv6LinkLocalCommonSubnet</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpn_next_hop_rewrite_test.go#L106" title="internal/component/bgp/reactor/rfc4659_vpn_next_hop_rewrite_test.go" target="_blank" rel="noopener"><code>TestRFC4659ForwardVPNv6NextHopRewriteCarriesRD</code></a></td>
 <td>unit/verify</td>
-<td>revert, verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_rfc.go#L643" title="internal/le/interoplab/bgp/check_rfc.go" target="_blank" rel="noopener"><code>checkVPNFRR</code></a></td>
@@ -1219,7 +1297,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 27 December 2026 10:56 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 31 December 2026 09:53 UTC</span>
                 </div>
             </div>
         </footer>

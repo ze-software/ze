@@ -217,7 +217,7 @@ angle brackets with your own. If you need help, <a href="#get-help">prepare a re
 </tr>
 <tr>
 <td><a href="#2-bgp-session-flapping">BGP session flapping</a></td>
-<td><code>show system kernel-log | limit level warning | first 50</code></td>
+<td><code>show system kernel log | limit level warning | first 50</code></td>
 </tr>
 <tr>
 <td><a href="#5-high-cpu-usage">High CPU</a></td>
@@ -342,7 +342,7 @@ show capture raw action stop protocol bgp
 If the link drops first, restore the link before you change BGP timers.
 If the link stays up, inspect the peer's last error and <a href="../bfd/#troubleshoot-a-session">BFD session</a>.</p>
 <p><strong>Check kernel log for link events:</strong></p>
-<pre><code>show system kernel-log | limit level warning | first 50
+<pre><code>show system kernel log | limit level warning | first 50
 </code></pre>
 <p><strong>Stream live link/route events to correlate with flaps:</strong></p>
 <pre><code>monitor system netlink all
@@ -556,6 +556,10 @@ can be normal. Repeat the check after the work finishes.</p>
 that grows each time you repeat one operation and never returns to its
 baseline. Stop repeating that operation and <a href="#get-help">report</a> its
 steps and the common stack frames.</p>
+<p>A goroutine in the state <code>sync.Mutex.Lock</code>, <code>sync.RWMutex.Lock</code> or
+<code>sync.RWMutex.RLock</code> waits for a lock. Its stack names the work that waits, not
+the work that holds the lock. One that stays there each time you repeat the
+command waits for a lock that nothing releases.</p>
 <p><strong>Full stack dump for analysis:</strong></p>
 <pre><code>show system goroutines | limit mode full
 </code></pre>
@@ -578,7 +582,7 @@ is no record, keep the host logs. If Ze fails to start again, check the
 <a href="../operations/#daemon-wont-start">first startup error</a>.</p>
 <p><strong>Once Ze answers</strong>, check current memory use and recent errors at the
 Ze prompt. For an out-of-memory incident, <a href="#6-memory-leak-high-memory">check memory growth</a>.</p>
-<pre><code>show system kernel-log | limit level err
+<pre><code>show system kernel log | limit level err
 show system memory
 show warnings
 show errors
@@ -586,7 +590,7 @@ show crashes
 </code></pre>
 <h3 id="10-interface-down-link-flap">10. Interface Down / Link Flap</h3>
 <pre><code>show interface
-show system kernel-log | limit level warning
+show system kernel log | limit level warning
 monitor system netlink link
 </code></pre>
 <p>Press Esc to stop the monitor. If the interface is disabled, check the
@@ -890,7 +894,7 @@ absent, check the path to the LAC.</li>
 show errors | first 20
 show warnings
 show system goroutines | limit mode summary
-show system kernel-log | limit level err | first 20
+show system kernel log | limit level err | first 20
 </code></pre>
 <p>In the <code>plugins</code> section, identify the unhealthy plugin. Compare the first
 error with the last configuration change or upgrade. If a required file,
@@ -1212,7 +1216,7 @@ show system drift | limit subsystem interface
 show firewall trace table &lt;name&gt; chain input protocol udp source-port 53000 destination-port 53 input-interface eth0 connection-state new
 </code></pre>
 <p>Supported arguments are <code>table</code> (required), <code>chain</code>, <code>protocol</code> (<code>tcp</code>, <code>udp</code>, <code>icmp</code>, <code>icmpv6</code>), <code>source-address</code>, <code>destination-address</code>, <code>source-port</code>, <code>destination-port</code>, <code>input-interface</code>, <code>output-interface</code>, and <code>connection-state</code> (<code>new</code>, <code>established</code>, <code>related</code>, <code>invalid</code>).</p>
-<p>Predicates that require live kernel packet state (such as <code>tcp-flags</code>, <code>icmp-type</code>, or <code>ipsec-transform</code>) are not guessed. They are marked <code>unevaluated: true</code> on the step and <code>incomplete: true</code> on the result. The kernel nftables dataplane ships in the first release. VPP dataplane support is post-release.</p>
+<p>Predicates that require live kernel packet state (such as <code>tcp-flags</code>, <code>icmp-type</code>, or <code>ipsec-transform</code>) are not guessed. They are marked <code>unevaluated: true</code> on the step and <code>incomplete: true</code> on the result.</p>
 <h2 id="bad-packet-reproducers">Bad-Packet Reproducers</h2>
 <p>Ze keeps a 16-entry circular ring of offending wire frames (up to 4 KiB per frame, stored as hex) captured on cold error and panic paths. It records BGP RFC 7606 malformed UPDATEs, BGP header and length errors, and raw wire frames attached to recovered <code>taskguard</code> panics.</p>
 <pre><code>show system bad-packets
@@ -1220,7 +1224,7 @@ show system bad-packets | first 10
 show system bad-packets | limit protocol bgp
 </code></pre>
 <h2 id="recovered-task-panics">Recovered Task Panics</h2>
-<p>Network-input task boundaries use <code>taskguard</code> so a Ze defect ends only the affected session, peer, or request while the daemon keeps running. Each recovered panic logs an error, writes a crash file, and triggers an automatic flight-recorder snapshot. It also saves any attached wire frame in the bad-packet ring and raises <code>doctor-internal-defect</code> on the report bus so <code>show errors</code>, <code>show doctor</code>, and <code>show system diagnostics</code> report it.</p>
+<p>Tasks that handle network input, and the handler of each command, use <code>taskguard</code> so a Ze defect ends only the affected session, peer, request, or command while the daemon keeps running. A command that failed this way answers <code>command failed inside Ze</code> and names its crash record. The failed command may have left a lock held: <code>ze show system goroutines | limit mode blocked</code> shows what waits for a lock, and a restart of <code>ze</code> clears it. Each recovered panic logs an error, writes a crash file, and triggers an automatic flight-recorder snapshot. It also saves any attached wire frame in the bad-packet ring and raises <code>doctor-internal-defect</code> on the report bus so <code>show errors</code>, <code>show doctor</code>, and <code>show system diagnostics</code> report it.</p>
 <h2 id="support-archive">Support Archive</h2>
 <p>Collect an archive only if the <a href="#get-help">report</a> needs more evidence.
 <code>request support archive</code> collects diagnostic data into one <code>tar.gz</code> file.
@@ -1334,7 +1338,7 @@ show host | platform | json
 <p><code>persistent-storage-writable</code> says whether <code>/perm</code> is mounted read-write. The user that runs the command does not change it.</p>
 <p>Platform information is also included in <code>ze doctor</code> checks (for example, gokrazy <code>/perm</code> writability) and <code>request support archive</code> bundles (as the <code>platform</code> module).</p>
 <h2 id="platform-notes">Platform Notes</h2>
-<p>Commands that read <code>/proc</code> (<code>sockets</code>, <code>kernel</code>, <code>kernel-log</code>, <code>file-descriptors</code>, <code>memory</code>) are Linux-only. On other platforms they return "not available on this platform". The remaining commands (<code>tcp-check</code>, <code>traceroute</code>, <code>goroutines</code>, <code>dns</code>, <code>profile</code>, <code>diagnostics</code>, <code>trace</code>, <code>watchdog</code>, <code>bad-packets</code>, <code>drift</code>, <code>firewall trace</code>) work on all platforms, though <code>traceroute</code> requires <code>CAP_NET_RAW</code> and Linux dataplane drift checkers require Linux.</p>
+<p>Commands that read <code>/proc</code> (<code>sockets</code>, <code>kernel</code>, <code>kernel log</code>, <code>file-descriptors</code>, <code>memory</code>) are Linux-only. On other platforms they return "not available on this platform". The remaining commands (<code>tcp-check</code>, <code>traceroute</code>, <code>goroutines</code>, <code>dns</code>, <code>profile</code>, <code>diagnostics</code>, <code>trace</code>, <code>watchdog</code>, <code>bad-packets</code>, <code>drift</code>, <code>firewall trace</code>) work on all platforms, though <code>traceroute</code> requires <code>CAP_NET_RAW</code> and Linux dataplane drift checkers require Linux.</p>
 </div>
 </div>
             </section>
@@ -1440,7 +1444,7 @@ show host | platform | json
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 13:47 UTC</span>
                 </div>
             </div>
         </footer>

@@ -49,6 +49,12 @@
     <loc>https://ze-software.net/blog/the-repository-is-the-ai-harness/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/blog/the-work-beneath-ze/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/blog/ze-is-one-year-old/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/code-of-conduct/</loc>
   </url>
   <url>
@@ -223,6 +229,9 @@
     <loc>https://ze-software.net/project/changes/2026-11-30/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/project/changes/2026-12-07/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/project/first-release/</loc>
   </url>
   <url>
@@ -353,6 +362,24 @@
   </url>
   <url>
     <loc>https://ze-software.net/release/master/compare/nos/services/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/source/bird/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/source/freertr/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/source/frr/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/source/osvbng/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/source/teraplane/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/compare/source/vyos/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/release/master/contribute/developer-setup/</loc>
@@ -560,6 +587,9 @@
   </url>
   <url>
     <loc>https://ze-software.net/release/master/guides/fleet-config/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/guides/fleet-interface/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/release/master/guides/flow-export/</loc>
@@ -1771,6 +1801,15 @@
     <loc>https://ze-software.net/release/master/reference/command-equivalents/clear-policy-address-group/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/release/master/reference/command-equivalents/clear-pppoe-session-address/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/reference/command-equivalents/clear-pppoe-session-id/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/reference/command-equivalents/clear-pppoe-session-user/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/release/master/reference/command-equivalents/clear-vpn-ipsec-sa-all/</loc>
   </url>
   <url>
@@ -1886,6 +1925,9 @@
   </url>
   <url>
     <loc>https://ze-software.net/release/master/reference/command-equivalents/monitor-event/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/reference/command-equivalents/monitor-fleet-command-device-run/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/release/master/reference/command-equivalents/monitor-interface-rate/</loc>
@@ -2179,6 +2221,18 @@
     <loc>https://ze-software.net/release/master/reference/command-equivalents/request-data-restore/</loc>
   </url>
   <url>
+    <loc>https://ze-software.net/release/master/reference/command-equivalents/request-fleet-command-device-help/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/reference/command-equivalents/request-fleet-command-device-operate/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/reference/command-equivalents/request-fleet-command-device-run/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/reference/command-equivalents/request-fleet-command-label-run/</loc>
+  </url>
+  <url>
     <loc>https://ze-software.net/release/master/reference/command-equivalents/request-fleet-disable/</loc>
   </url>
   <url>
@@ -2186,6 +2240,12 @@
   </url>
   <url>
     <loc>https://ze-software.net/release/master/reference/command-equivalents/request-fleet-enable/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/reference/command-equivalents/request-fleet-task-id-cancel/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/reference/command-equivalents/request-fleet-task-id-retry/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/release/master/reference/command-equivalents/request-halt/</loc>
@@ -2747,6 +2807,9 @@
   </url>
   <url>
     <loc>https://ze-software.net/release/master/reference/command-equivalents/show-fleet-sample-storage/</loc>
+  </url>
+  <url>
+    <loc>https://ze-software.net/release/master/reference/command-equivalents/show-fleet-task/</loc>
   </url>
   <url>
     <loc>https://ze-software.net/release/master/reference/command-equivalents/show-fleet/</loc>

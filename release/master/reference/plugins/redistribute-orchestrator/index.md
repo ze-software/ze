@@ -13,7 +13,7 @@ Redistribute orchestrator: dispatches protocol route events to registered consum
 
 ## Configuration
 
-`redistribute`, `network/instance/*/redistribute`
+`redistribute`, `network/instance/*/redistribute`, `network/import`, `network/instance/*/import`
 
 ## Dependencies
 

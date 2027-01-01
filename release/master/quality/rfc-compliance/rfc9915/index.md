@@ -180,8 +180,8 @@ Source: [data/rfc/rfc9915.json](../../../../../data/rfc/rfc9915.json).
 | `RFC9915-12-2` | For any given use of an IA by the client, the IAID for that IA MUST be consistent across restarts of the DHCP client. (§12) | MUST | 12 | **positive:** `unit/verify` [`TestRFC9915Section12IAIDStable`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L384). **negative:** no negative test. **{single-polarity}:** the IAID is a pure function of the MAC, so no input makes a restart change it |
 | `RFC9915-14.1-1` | A DHCPv6 client MUST limit the rate of DHCP messages it transmits or retransmits. (§14.1) | MUST | 14.1 | **positive:** `unit/verify` [`TestRFC9915Section141PerInterfaceRateLimit`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L238). **negative:** no negative test. **{single-polarity}:** the limit is the client's own schedule, so no peer input makes it exceed the limit to assert negatively |
 | `RFC9915-14.1-2` | For a device that has multiple interfaces, the limit MUST be enforced on a per-interface basis. (§14.1) | MUST | 14.1 | **positive:** `unit/verify` [`TestRFC9915Section141LimitIsPerInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L361). **negative:** no negative test. **{single-polarity}:** one client runs per interface, so no input makes two interfaces share a window to assert negatively |
-| `RFC9915-14.2-1` | When T1 and/or T2 values are set to 0, the client MUST choose a time to avoid message storms. (§14.2) | MUST | 14.2 | **positive:** `unit/verify` [`TestRFC9915Section142ZeroTimersChosenByClient`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L783). **negative:** no negative test. **{single-polarity}:** the timers are chosen by the client, so the zero T1/T2 input is itself the case asserted |
-| `RFC9915-14.2-2` | In particular, it MUST NOT transmit immediately. (§14.2) | MUST NOT | 14.2 | **positive:** `unit/verify` [`TestRFC9915Section142ZeroTimersChosenByClient`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L784). **negative:** no negative test. **{single-polarity}:** the timers are chosen by the client, so the zero T1/T2 input is itself the case asserted |
+| `RFC9915-14.2-1` | When T1 and/or T2 values are set to 0, the client MUST choose a time to avoid message storms. (§14.2) | MUST | 14.2 | **positive:** `unit/verify` [`TestRFC9915Section142ZeroTimersChosenByClient`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L803). **negative:** no negative test. **{single-polarity}:** the timers are chosen by the client, so the zero T1/T2 input is itself the case asserted |
+| `RFC9915-14.2-2` | In particular, it MUST NOT transmit immediately. (§14.2) | MUST NOT | 14.2 | **positive:** `unit/verify` [`TestRFC9915Section142ZeroTimersChosenByClient`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L804). **negative:** no negative test. **{single-polarity}:** the timers are chosen by the client, so the zero T1/T2 input is itself the case asserted |
 | `RFC9915-15-1` | The client MUST update an "elapsed-time" value within an Elapsed Time option (see Section 21.9) in the retransmitted message. (§15) | MUST | 15 | **positive:** `unit/verify` [`TestRFC9915Section15ElapsedTimeUpdated`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L61). **negative:** no negative test. **{single-polarity}:** the Elapsed Time is computed by the client, so no input yields a stale value to assert negatively |
 | `RFC9915-15-2` | Of course, a client MUST listen for a Reconfigure if it has negotiated for its use with the server. (§15) | MUST | 15 | **positive:** no positive test. **negative:** no negative test. **{gap}:** Reconfigure is in scope by owner decision 2026-10-19 and not yet implemented: ze is never willing to accept Reconfigure messages: internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go::buildSolicit sends no Reconfigure Accept option, and internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go::replyMatcher discards every Reconfigure; disclosed by its own annotation, which the derived ledger lists under Unmet; plan/spec-dhcpv6-client-4-reconfigure.md |
 | `RFC9915-16-1` | Clients, relay agents, and servers MUST NOT discard messages that contain unknown options (or instances of vendor options with unknown enterprise-number values). (§16) | MUST NOT | 16 | **positive:** `unit/verify` [`TestRFC9915Section1610ReplyValidation`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L205). **negative:** no negative test. **{single-polarity}:** the conforming outcome is the acceptance, and the unknown-message-type refusal is the separate row RFC9915-16-2 |
@@ -219,7 +219,7 @@ Source: [data/rfc/rfc9915.json](../../../../../data/rfc/rfc9915.json).
 | `RFC9915-18.2.3-1` | The client MUST include a Client Identifier option (see Section 21.2) to identify itself to the server. (§18.2.3) | MUST | 18.2.3 | **positive:** `unit/verify` [`TestRFC9915Section18212ConfirmOnMove`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L617). **negative:** no negative test. **{single-polarity}:** the Client ID is written by the client, so no input removes it |
 | `RFC9915-18.2.3-2` | The client MUST include an Elapsed Time option (see Section 21.9) to indicate how long the client has been trying to complete the current DHCP message exchange. (§18.2.3) | MUST | 18.2.3 | **positive:** `unit/verify` [`TestRFC9915Section1823ConfirmRetransmission`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L726). **negative:** no negative test. **{single-polarity}:** the Elapsed Time is written by the client, so no input removes it |
 | `RFC9915-18.2.3-3` | The first Confirm message from the client on the interface MUST be delayed by a random amount of time between 0 and CNF_MAX_DELAY. (§18.2.3) | MUST | 18.2.3 | **positive:** `unit/verify` [`TestRFC9915Section18212ConfirmOnMove`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L618). **negative:** `unit/verify` [`TestDHCPv6ConfirmStopDuringDelay`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L914) |
-| `RFC9915-18.2.4-1` | However, as the client SHOULD renew/ rebind all IAs from the server at the same time, the client MUST select T1 and T2 times from all IA options that will guarantee that the client initiates transmissions of Renew/Rebind messages not later than at the T1/T2 times associated with any of the client's bindings (earliest T1/T2). (§18.2.4) | MUST | 18.2.4 | **positive:** `unit/verify` [`TestRFC9915Section1824EarliestT1AcrossIAs`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L808). **negative:** no negative test. **{single-polarity}:** the earliest-T1 selection is the client's own arithmetic, so the multi-IA input is itself the case asserted |
+| `RFC9915-18.2.4-1` | However, as the client SHOULD renew/ rebind all IAs from the server at the same time, the client MUST select T1 and T2 times from all IA options that will guarantee that the client initiates transmissions of Renew/Rebind messages not later than at the T1/T2 times associated with any of the client's bindings (earliest T1/T2). (§18.2.4) | MUST | 18.2.4 | **positive:** `unit/verify` [`TestRFC9915Section1824EarliestT1AcrossIAs`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L828). **negative:** no negative test. **{single-polarity}:** the earliest-T1 selection is the client's own arithmetic, so the multi-IA input is itself the case asserted |
 | `RFC9915-18.2.4-2` | A client MUST also initiate a Renew/Reply message exchange before time T1 if the client's link-local address used in previous interactions with the server is no longer valid and it is willing to receive Reconfigure messages. (§18.2.4) | MUST | 18.2.4 | **positive:** no positive test. **negative:** no negative test. **{gap}:** Reconfigure is in scope by owner decision 2026-10-19 and not yet implemented: ze is never willing to accept Reconfigure messages: internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go::buildSolicit sends no Reconfigure Accept option, and internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go::replyMatcher discards every Reconfigure; disclosed by its own annotation, which the derived ledger lists under Unmet; plan/spec-dhcpv6-client-4-reconfigure.md |
 | `RFC9915-18.2.4-4` | The client MUST include a Server Identifier option (see Section 21.3) in the Renew message, identifying the server with which the client most recently communicated. (§18.2.4) | MUST | 18.2.4 | **positive:** `unit/verify` [`TestRFC9915Section1824RenewAtT1CarriesLease`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L359). **negative:** no negative test. **{single-polarity}:** the Server ID is written by the client, so no input removes it |
 | `RFC9915-18.2.4-5` | The client MUST include a Client Identifier option (see Section 21.2) to identify itself to the server. (§18.2.4) | MUST | 18.2.4 | **positive:** `unit/verify` [`TestRFC9915Section1824RenewAtT1CarriesLease`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L360). **negative:** no negative test. **{single-polarity}:** the Client ID is written by the client, so no input removes it |
@@ -259,7 +259,7 @@ Source: [data/rfc/rfc9915.json](../../../../../data/rfc/rfc9915.json).
 | `RFC9915-18.2.12-3` | If the client has only obtained network information using Information-request/Reply message exchanges, the client MUST initiate an Information-request/Reply message exchange as described in Section 18.2.6. (§18.2.12) | MUST | 18.2.12 | **positive:** no positive test. **negative:** no negative test. **{gap}:** stateless DHCPv6 is in scope by owner decision 2026-10-19 and not yet implemented: every exchange the client starts is a Solicit, Request, Renew, Rebind, Decline or Release (internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go::buildSolicit, internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go::buildFromLease), so no Information-request, INF_MAX_RT or Information Refresh Time state exists; disclosed by its own annotation, which the derived ledger lists under Unmet; plan/spec-dhcpv6-client-3-stateless.md |
 | `RFC9915-18.2.12-4` | However, a client MUST rate- limit such initiation attempts to avoid flooding a server with requests when there are link issues (for example, only doing one of these at most every 30 seconds). (§18.2.12) | MUST | 18.2.12 | **positive:** `unit/verify` [`TestRFC9915Section18212MoveRebindRateLimited`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L493). **negative:** no negative test. **{single-polarity}:** a link-change Rebind before the interval is the only wrong outcome, and the delay is fixed by the client |
 | `RFC9915-18.3.2-1` | For any IA_PD option (see Section 21.21) in the Request message to which the server cannot assign any delegated prefixes, the server MUST return the IA_PD option in the Reply message with no prefixes in the IA_PD and with a Status Code option containing status code NoPrefixAvail in the IA_PD. (§18.3.2) | MUST | 18.3.2 | **positive:** `unit/verify` [`TestSolicitAndRequestAnswerEveryIAPD`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc9915_ipv6_prefix_binding_test.go#L275). **negative:** `unit/verify` [`TestSolicitCreatesNoBinding`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc9915_ipv6_prefix_binding_test.go#L225) |
-| `RFC9915-18.3.5-1` | The Reply with lifetimes of 0 constitutes an explicit notification to the client that the specific addresses and delegated prefixes are no longer valid and MUST NOT be used by the client. (§18.3.5) | MUST NOT | 18.3.5 | **positive:** no positive test. **negative:** `unit/verify` [`TestRFC9915Section182101ValidZeroDiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L735). **{single-polarity}:** a lease with a non-zero valid lifetime is recorded in every exchange test |
+| `RFC9915-18.3.5-1` | The Reply with lifetimes of 0 constitutes an explicit notification to the client that the specific addresses and delegated prefixes are no longer valid and MUST NOT be used by the client. (§18.3.5) | MUST NOT | 18.3.5 | **positive:** no positive test. **negative:** `unit/verify` [`TestRFC9915Section182101ValidZeroDiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L755). **{single-polarity}:** a lease with a non-zero valid lifetime is recorded in every exchange test |
 | `RFC9915-18.3.9-1` | If the server will not assign any prefixes to an IA_PD in subsequent Request messages from the client, the server MUST include the IA_PD option (see Section 21.21) in the Advertise message with no prefixes in the IA_PD option and a Status Code option encapsulated in the IA_PD containing status code NoPrefixAvail. (§18.3.9) | MUST | 18.3.9 | **positive:** `unit/verify` [`TestSolicitAndRequestAnswerEveryIAPD`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc9915_ipv6_prefix_binding_test.go#L274). **negative:** `unit/verify` [`TestSolicitCreatesNoBinding`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc9915_ipv6_prefix_binding_test.go#L224) |
 | `RFC9915-20.2-1` | Any DHCP message MUST NOT include more than one Authentication option. (§20.2) | MUST NOT | 20.2 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the Authentication option is in scope by owner decision 2026-10-19 and not yet implemented: ze's client sends and reads no Authentication option (internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go::newV6Message builds none, and internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go::replyMatcher accepts only Reply messages, judged without authentication); disclosed by its own annotation, which the derived ledger lists under Unmet; plan/spec-dhcpv6-client-4-reconfigure.md |
 | `RFC9915-20.3-3` | A client that receives a message with the RDM field set to 0x00 MUST compare its replay detection field with the previous value sent by that same server (based on the Server Identifier option; see Section 21.3) and only accept the message if the received value is greater and record this as the new value. (§20.3) | MUST | 20.3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** the Authentication option (RKAP) is in scope by owner decision 2026-10-19 and not yet implemented: ze never negotiates Reconfigure: internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go::buildSolicit sends no Reconfigure Accept option, so no Authentication option is processed and internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go::replyMatcher judges Replies without one; disclosed by its own annotation, which the derived ledger lists under Unmet; plan/spec-dhcpv6-client-4-reconfigure.md |
@@ -267,7 +267,7 @@ Source: [data/rfc/rfc9915.json](../../../../../data/rfc/rfc9915.json).
 | `RFC9915-21-1` | If an option does appear multiple times, each instance is considered separate and the data areas of the options MUST NOT be concatenated or otherwise combined. (§21) | MUST NOT | 21 | **positive:** `unit/verify` [`TestRFC9915RepeatedOptionsStaySeparateOnVeth`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_client_frames_integration_linux_test.go#L370). **negative:** no negative test. **{lower-layer}:** vendored insomniacslk/dhcp dhcpv6 option decoder, vendor/github.com/insomniacslk/dhcp; internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go::v6Identified reads each option through the library's per-code accessors, and the decoder keeps every instance separate, so ze combines no option data |
 | `RFC9915-21.4-2` | In a message sent by a server to a client, the client MUST use the values in the T1 and T2 fields for the T1 and T2 times, unless values in those fields are 0. (§21.4) | MUST | 21.4 | **positive:** `unit/verify` [`TestRFC9915Section1824RenewAtT1CarriesLease`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L362). **negative:** no negative test. **{single-polarity}:** using the server's T1 has no wrong input but zero, the separate row RFC9915-14.2-1 |
 | `RFC9915-21.6-3` | In a message sent by a server to a client, the client MUST use the values in the preferred-lifetime and valid-lifetime fields for the preferred and valid lifetimes. (§21.6) | MUST | 21.6 | **positive:** `unit/verify` [`TestDHCPv6LeaseHeldAcrossFiveRenewals`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L416). **negative:** no negative test. **{single-polarity}:** installing the lease's lifetimes has no wrong input but preferred above valid, the separate row RFC9915-21.6-4 |
-| `RFC9915-21.6-4` | The client MUST discard any addresses for which the preferred lifetime is greater than the valid lifetime. (§21.6) | MUST | 21.6 | **positive:** no positive test. **negative:** `unit/verify` [`TestRFC9915Section216PreferredAboveValidDiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L753). **{single-polarity}:** the valid address is recorded in every exchange test |
+| `RFC9915-21.6-4` | The client MUST discard any addresses for which the preferred lifetime is greater than the valid lifetime. (§21.6) | MUST | 21.6 | **positive:** no positive test. **negative:** `unit/verify` [`TestRFC9915Section216PreferredAboveValidDiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L773). **{single-polarity}:** the valid address is recorded in every exchange test |
 | `RFC9915-21.7-1` | A client MUST include an Option Request option in a Solicit, Request, Renew, Rebind, or Information-request message to inform the server about options the client wants the server to send to the client. (§21.7) | MUST | 21.7 | **positive:** `unit/verify` [`TestRFC9915Section217OptionRequestEveryMessage`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L223). **negative:** no negative test. **{single-polarity}:** the ORO is a constant the client writes, so no input removes it |
 | `RFC9915-21.7-2` | The Option Request option MUST NOT include the following option codes: (§21.7) | MUST NOT | 21.7 | **positive:** `unit/verify` [`TestRFC9915Section217OptionRequestEveryMessage`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L224). **negative:** no negative test. **{single-polarity}:** the ORO is a constant the client writes, so no input adds a forbidden code |
 | `RFC9915-21.9-1` | A client MUST include an Elapsed Time option in messages to indicate how long the client has been trying to complete a DHCP message exchange. (§21.9) | MUST | 21.9 | **positive:** `unit/verify` [`TestRFC9915Section217OptionRequestEveryMessage`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L226). **negative:** no negative test. **{single-polarity}:** the Elapsed Time is written by the client, so no input removes it |
@@ -407,7 +407,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section1610ReplyValidation`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L209) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section1610ReplyValidation`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L209) | unit/verify | mutant, verified |
 
 ### [`RFC9915-11-2`](#rfc9915-11-2)
 
@@ -417,7 +417,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section163AdvertiseValidation`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L92) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section163AdvertiseValidation`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L92) | unit/verify | mutant, verified |
 
 ### [`RFC9915-11.2-1`](#rfc9915-11.2-1)
 
@@ -475,7 +475,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1824RenewAtT1CarriesLease`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L363) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1824RenewAtT1CarriesLease`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L363) | unit/verify | mutant, verified |
 
 ### [`RFC9915-12-1`](#rfc9915-12-1)
 
@@ -485,7 +485,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestDHCPv6PDLengthRequestsDelegatedPrefix`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L341) | unit/verify | revert, verified |
+| positive | [`TestDHCPv6PDLengthRequestsDelegatedPrefix`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L341) | unit/verify | mutant, verified |
 
 ### [`RFC9915-12-2`](#rfc9915-12-2)
 
@@ -495,7 +495,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section12IAIDStable`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L384) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section12IAIDStable`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L384) | unit/verify | mutant, verified |
 
 ### [`RFC9915-14.1-1`](#rfc9915-14.1-1)
 
@@ -505,7 +505,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section141PerInterfaceRateLimit`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L238) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section141PerInterfaceRateLimit`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L238) | unit/verify | mutant, verified |
 
 ### [`RFC9915-14.1-2`](#rfc9915-14.1-2)
 
@@ -515,7 +515,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section141LimitIsPerInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L361) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section141LimitIsPerInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L361) | unit/verify | mutant, verified |
 
 ### [`RFC9915-14.2-1`](#rfc9915-14.2-1)
 
@@ -525,7 +525,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section142ZeroTimersChosenByClient`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L783) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section142ZeroTimersChosenByClient`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L803) | unit/verify | mutant, verified |
 
 ### [`RFC9915-14.2-2`](#rfc9915-14.2-2)
 
@@ -535,7 +535,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section142ZeroTimersChosenByClient`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L784) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section142ZeroTimersChosenByClient`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L804) | unit/verify | mutant, verified |
 
 ### [`RFC9915-15-1`](#rfc9915-15-1)
 
@@ -545,7 +545,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section15ElapsedTimeUpdated`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L61) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section15ElapsedTimeUpdated`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L61) | unit/verify | mutant, verified |
 
 ### [`RFC9915-15-2`](#rfc9915-15-2)
 
@@ -563,7 +563,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1610ReplyValidation`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L205) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1610ReplyValidation`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L205) | unit/verify | mutant, verified |
 
 ### [`RFC9915-16-2`](#rfc9915-16-2)
 
@@ -573,7 +573,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section1610ReplyValidation`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L206) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section1610ReplyValidation`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L206) | unit/verify | mutant, verified |
 
 ### [`RFC9915-16.1-1`](#rfc9915-16.1-1)
 
@@ -583,7 +583,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section15ElapsedTimeUpdated`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L62) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section15ElapsedTimeUpdated`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L62) | unit/verify | mutant, verified |
 
 ### [`RFC9915-16.2-1`](#rfc9915-16.2-1)
 
@@ -593,7 +593,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L29) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L29) | unit/verify | mutant, verified |
 
 ### [`RFC9915-16.2-2`](#rfc9915-16.2-2)
 
@@ -614,7 +614,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section163AdvertiseValidation`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L88) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section163AdvertiseValidation`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L88) | unit/verify | mutant, verified |
 
 ### [`RFC9915-16.4-1`](#rfc9915-16.4-1)
 
@@ -624,7 +624,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L30) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L30) | unit/verify | mutant, verified |
 
 ### [`RFC9915-16.5-1`](#rfc9915-16.5-1)
 
@@ -634,7 +634,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L31) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L31) | unit/verify | mutant, verified |
 
 ### [`RFC9915-16.6-1`](#rfc9915-16.6-1)
 
@@ -644,7 +644,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L32) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L32) | unit/verify | mutant, verified |
 
 ### [`RFC9915-16.7-1`](#rfc9915-16.7-1)
 
@@ -654,7 +654,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L33) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L33) | unit/verify | mutant, verified |
 
 ### [`RFC9915-16.8-1`](#rfc9915-16.8-1)
 
@@ -664,7 +664,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L34) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L34) | unit/verify | mutant, verified |
 
 ### [`RFC9915-16.9-1`](#rfc9915-16.9-1)
 
@@ -674,7 +674,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L35) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L35) | unit/verify | mutant, verified |
 
 ### [`RFC9915-16.10-1`](#rfc9915-16.10-1)
 
@@ -684,7 +684,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section1610ReplyValidation`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L207) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section1610ReplyValidation`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L207) | unit/verify | mutant, verified |
 
 ### [`RFC9915-16.10-2`](#rfc9915-16.10-2)
 
@@ -694,7 +694,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section1610ReplyValidation`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L208) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section1610ReplyValidation`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L208) | unit/verify | mutant, verified |
 
 ### [`RFC9915-16.10-3`](#rfc9915-16.10-3)
 
@@ -712,7 +712,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L39) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L39) | unit/verify | mutant, verified |
 
 ### [`RFC9915-16.12-1`](#rfc9915-16.12-1)
 
@@ -722,7 +722,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L36) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L36) | unit/verify | mutant, verified |
 
 ### [`RFC9915-16.13-1`](#rfc9915-16.13-1)
 
@@ -732,7 +732,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L37) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L37) | unit/verify | mutant, verified |
 
 ### [`RFC9915-16.14-1`](#rfc9915-16.14-1)
 
@@ -742,7 +742,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L38) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L38) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18-1`](#rfc9915-18-1)
 
@@ -752,7 +752,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1825ExpiryRemovesAndSolicits`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L487) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1825ExpiryRemovesAndSolicits`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L487) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2-1`](#rfc9915-18.2-1)
 
@@ -762,7 +762,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L42) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L42) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.1-1`](#rfc9915-18.2.1-1)
 
@@ -772,7 +772,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1821SolicitContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L148) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1821SolicitContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L148) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.1-2`](#rfc9915-18.2.1-2)
 
@@ -782,7 +782,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1821SolicitContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L149) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1821SolicitContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L149) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.1-3`](#rfc9915-18.2.1-3)
 
@@ -792,7 +792,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1821FirstSolicitRTAboveIRT`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L91) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1821FirstSolicitRTAboveIRT`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L91) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.1-4`](#rfc9915-18.2.1-4)
 
@@ -802,7 +802,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1821SolicitContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L150) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1821SolicitContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L150) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.1-5`](#rfc9915-18.2.1-5)
 
@@ -812,7 +812,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1821FirstSolicitRTAboveIRT`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L92) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1821FirstSolicitRTAboveIRT`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L92) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.1-6`](#rfc9915-18.2.1-6)
 
@@ -822,7 +822,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1821AdvertiseSelection`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L276) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1821AdvertiseSelection`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L276) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.1-7`](#rfc9915-18.2.1-7)
 
@@ -840,7 +840,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1822RequestContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L185) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1822RequestContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L185) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.2-2`](#rfc9915-18.2.2-2)
 
@@ -850,7 +850,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1822RequestContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L186) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1822RequestContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L186) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.2-3`](#rfc9915-18.2.2-3)
 
@@ -860,7 +860,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1822RequestContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L187) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1822RequestContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L187) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.2-4`](#rfc9915-18.2.2-4)
 
@@ -870,7 +870,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1822RequestContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L188) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1822RequestContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L188) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.3-1`](#rfc9915-18.2.3-1)
 
@@ -880,7 +880,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section18212ConfirmOnMove`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L617) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section18212ConfirmOnMove`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L617) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.3-2`](#rfc9915-18.2.3-2)
 
@@ -890,7 +890,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1823ConfirmRetransmission`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L726) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1823ConfirmRetransmission`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L726) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.3-3`](#rfc9915-18.2.3-3)
 
@@ -900,8 +900,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestDHCPv6ConfirmStopDuringDelay`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L914) | unit/verify | revert, verified |
-| positive | [`TestRFC9915Section18212ConfirmOnMove`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L618) | unit/verify | revert, verified |
+| negative | [`TestDHCPv6ConfirmStopDuringDelay`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L914) | unit/verify | mutant, verified |
+| positive | [`TestRFC9915Section18212ConfirmOnMove`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L618) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.4-1`](#rfc9915-18.2.4-1)
 
@@ -911,7 +911,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1824EarliestT1AcrossIAs`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L808) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1824EarliestT1AcrossIAs`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L828) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.4-2`](#rfc9915-18.2.4-2)
 
@@ -929,7 +929,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1824RenewAtT1CarriesLease`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L359) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1824RenewAtT1CarriesLease`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L359) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.4-5`](#rfc9915-18.2.4-5)
 
@@ -939,7 +939,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1824RenewAtT1CarriesLease`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L360) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1824RenewAtT1CarriesLease`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L360) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.4-6`](#rfc9915-18.2.4-6)
 
@@ -949,7 +949,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1824RenewAtT1CarriesLease`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L361) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1824RenewAtT1CarriesLease`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L361) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.4-7`](#rfc9915-18.2.4-7)
 
@@ -959,7 +959,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section1824RenewOmitsExpiredLeases`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L309) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section1824RenewOmitsExpiredLeases`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L309) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.6-1`](#rfc9915-18.2.6-1)
 
@@ -1001,7 +1001,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1827ReleaseContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L276) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1827ReleaseContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L276) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.7-2`](#rfc9915-18.2.7-2)
 
@@ -1011,7 +1011,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1827ReleaseContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L277) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1827ReleaseContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L277) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.7-3`](#rfc9915-18.2.7-3)
 
@@ -1021,7 +1021,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1827ReleaseContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L278) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1827ReleaseContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L278) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.7-4`](#rfc9915-18.2.7-4)
 
@@ -1031,7 +1031,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1827ReleaseContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L279) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1827ReleaseContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L279) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.7-5`](#rfc9915-18.2.7-5)
 
@@ -1049,7 +1049,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestDHCPv6ReleaseOnStop`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L650) | unit/verify | revert, verified |
+| positive | [`TestDHCPv6ReleaseOnStop`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L650) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.7-7`](#rfc9915-18.2.7-7)
 
@@ -1059,7 +1059,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestDHCPv6ReleaseOnStop`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L651) | unit/verify | revert, verified |
+| positive | [`TestDHCPv6ReleaseOnStop`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L651) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.7-8`](#rfc9915-18.2.7-8)
 
@@ -1077,7 +1077,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section182101DuplicateAddressDeclined`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L98) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section182101DuplicateAddressDeclined`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L98) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.8-2`](#rfc9915-18.2.8-2)
 
@@ -1087,7 +1087,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section182101DuplicateAddressDeclined`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L99) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section182101DuplicateAddressDeclined`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L99) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.8-3`](#rfc9915-18.2.8-3)
 
@@ -1097,7 +1097,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section182101DuplicateAddressDeclined`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L100) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section182101DuplicateAddressDeclined`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L100) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.8-4`](#rfc9915-18.2.8-4)
 
@@ -1107,7 +1107,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section182101DuplicateAddressDeclined`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L101) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section182101DuplicateAddressDeclined`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L101) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.8-5`](#rfc9915-18.2.8-5)
 
@@ -1117,7 +1117,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section182101DuplicateAddressDeclined`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L102) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section182101DuplicateAddressDeclined`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L102) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.8-6`](#rfc9915-18.2.8-6)
 
@@ -1127,8 +1127,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915DuplicateAddressDeclinedOnTheLink`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc9915_dhcp_v6_dad_integration_linux_test.go#L37) | unit/verify | revert, verified |
-| positive | [`TestRFC9915Section182101DuplicateAddressDeclined`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L103) | unit/verify | revert, verified |
+| positive | [`TestRFC9915DuplicateAddressDeclinedOnTheLink`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc9915_dhcp_v6_dad_integration_linux_test.go#L37) | unit/verify | mutant, verified |
+| positive | [`TestRFC9915Section182101DuplicateAddressDeclined`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L103) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.9-1`](#rfc9915-18.2.9-1)
 
@@ -1138,7 +1138,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section163AdvertiseValidation`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L90) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section163AdvertiseValidation`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L90) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.9-2`](#rfc9915-18.2.9-2)
 
@@ -1148,7 +1148,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section163AdvertiseValidation`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L89) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section163AdvertiseValidation`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L89) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.9-3`](#rfc9915-18.2.9-3)
 
@@ -1158,7 +1158,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section163AdvertiseValidation`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L91) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section163AdvertiseValidation`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L91) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.9-4`](#rfc9915-18.2.9-4)
 
@@ -1176,7 +1176,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestDHCPv6LinkOneDatagramPerExchange`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_link_linux_test.go#L109) | unit/verify | revert, verified |
+| positive | [`TestDHCPv6LinkOneDatagramPerExchange`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_link_linux_test.go#L109) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.10-1`](#rfc9915-18.2.10-1)
 
@@ -1186,7 +1186,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section2124SolMaxRTRange`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L181) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section2124SolMaxRTRange`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L181) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.10.1-1`](#rfc9915-18.2.10.1-1)
 
@@ -1196,9 +1196,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section182101UniqueAddressKept`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L184) | unit/verify | revert, verified |
-| positive | [`TestRFC9915DuplicateAddressDeclinedOnTheLink`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc9915_dhcp_v6_dad_integration_linux_test.go#L36) | unit/verify | revert, verified |
-| positive | [`TestRFC9915Section182101DuplicateAddressDeclined`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L97) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section182101UniqueAddressKept`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L184) | unit/verify | mutant, verified |
+| positive | [`TestRFC9915DuplicateAddressDeclinedOnTheLink`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc9915_dhcp_v6_dad_integration_linux_test.go#L36) | unit/verify | mutant, verified |
+| positive | [`TestRFC9915Section182101DuplicateAddressDeclined`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L97) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.10.1-3`](#rfc9915-18.2.10.1-3)
 
@@ -1208,7 +1208,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestDHCPv6LeaseHeldAcrossFiveRenewals`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L415) | unit/verify | revert, verified |
+| positive | [`TestDHCPv6LeaseHeldAcrossFiveRenewals`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L415) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.10.5-1`](#rfc9915-18.2.10.5-1)
 
@@ -1226,7 +1226,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L40) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L40) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.11-2`](#rfc9915-18.2.11-2)
 
@@ -1244,8 +1244,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section18212NoMoveNoConfirm`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L695) | unit/verify | revert, verified |
-| positive | [`TestRFC9915Section18212ConfirmOnMove`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L619) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section18212NoMoveNoConfirm`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L695) | unit/verify | mutant, verified |
+| positive | [`TestRFC9915Section18212ConfirmOnMove`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L619) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.12-2`](#rfc9915-18.2.12-2)
 
@@ -1256,9 +1256,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9915LinkChangeWithoutDownSendsNothing`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc9915_dhcp_v6_link_move_integration_linux_test.go#L100) | unit/verify | mutant, verified |
-| negative | [`TestRFC9915Section18212NoMoveNoRebind`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L447) | unit/verify | revert, verified |
-| positive | [`TestRFC9915LinkMoveRebindsThroughTheMonitor`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc9915_dhcp_v6_link_move_integration_linux_test.go#L50) | unit/verify | revert, verified |
-| positive | [`TestRFC9915Section18212MoveRebindsWithConfirmParameters`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L399) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section18212NoMoveNoRebind`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L447) | unit/verify | mutant, verified |
+| positive | [`TestRFC9915LinkMoveRebindsThroughTheMonitor`](https://github.com/ze-software/ze/blob/main/internal/component/iface/rfc9915_dhcp_v6_link_move_integration_linux_test.go#L50) | unit/verify | mutant, verified |
+| positive | [`TestRFC9915Section18212MoveRebindsWithConfirmParameters`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L399) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.2.12-3`](#rfc9915-18.2.12-3)
 
@@ -1276,7 +1276,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section18212MoveRebindRateLimited`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L493) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section18212MoveRebindRateLimited`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_attach_linux_test.go#L493) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.3.2-1`](#rfc9915-18.3.2-1)
 
@@ -1297,7 +1297,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section182101ValidZeroDiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L735) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section182101ValidZeroDiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L755) | unit/verify | mutant, verified |
 
 ### [`RFC9915-18.3.9-1`](#rfc9915-18.3.9-1)
 
@@ -1352,7 +1352,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1824RenewAtT1CarriesLease`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L362) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1824RenewAtT1CarriesLease`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L362) | unit/verify | mutant, verified |
 
 ### [`RFC9915-21.6-3`](#rfc9915-21.6-3)
 
@@ -1362,7 +1362,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestDHCPv6LeaseHeldAcrossFiveRenewals`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L416) | unit/verify | revert, verified |
+| positive | [`TestDHCPv6LeaseHeldAcrossFiveRenewals`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L416) | unit/verify | mutant, verified |
 
 ### [`RFC9915-21.6-4`](#rfc9915-21.6-4)
 
@@ -1372,7 +1372,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section216PreferredAboveValidDiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L753) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section216PreferredAboveValidDiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L773) | unit/verify | mutant, verified |
 
 ### [`RFC9915-21.7-1`](#rfc9915-21.7-1)
 
@@ -1382,7 +1382,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section217OptionRequestEveryMessage`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L223) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section217OptionRequestEveryMessage`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L223) | unit/verify | mutant, verified |
 
 ### [`RFC9915-21.7-2`](#rfc9915-21.7-2)
 
@@ -1392,7 +1392,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section217OptionRequestEveryMessage`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L224) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section217OptionRequestEveryMessage`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L224) | unit/verify | mutant, verified |
 
 ### [`RFC9915-21.9-1`](#rfc9915-21.9-1)
 
@@ -1402,7 +1402,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section217OptionRequestEveryMessage`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L226) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section217OptionRequestEveryMessage`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L226) | unit/verify | mutant, verified |
 
 ### [`RFC9915-21.15-1`](#rfc9915-21.15-1)
 
@@ -1460,7 +1460,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section2122PrefixPreferredAboveValidDiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L335) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section2122PrefixPreferredAboveValidDiscarded`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L335) | unit/verify | mutant, verified |
 
 ### [`RFC9915-21.23-1`](#rfc9915-21.23-1)
 
@@ -1478,7 +1478,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section217OptionRequestEveryMessage`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L225) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section217OptionRequestEveryMessage`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L225) | unit/verify | mutant, verified |
 
 ### [`RFC9915-21.23-5`](#rfc9915-21.23-5)
 
@@ -1512,7 +1512,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section2124SolMaxRTRange`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L179) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section2124SolMaxRTRange`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L179) | unit/verify | mutant, verified |
 
 ### [`RFC9915-21.24-4`](#rfc9915-21.24-4)
 
@@ -1522,7 +1522,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section2124SolMaxRTRange`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L180) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section2124SolMaxRTRange`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_exchange_linux_test.go#L180) | unit/verify | mutant, verified |
 
 ### [`RFC9915-21.25-2`](#rfc9915-21.25-2)
 
@@ -1556,7 +1556,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L41) | unit/verify | revert, verified |
+| negative | [`TestRFC9915Section16ClientDiscardsOtherMessageTypes`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L41) | unit/verify | mutant, verified |
 
 ### [`RFC9915-A-1`](#rfc9915-a-1)
 
@@ -1566,7 +1566,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC9915Section1821SolicitContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L151) | unit/verify | revert, verified |
+| positive | [`TestRFC9915Section1821SolicitContents`](https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L151) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

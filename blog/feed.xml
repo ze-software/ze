@@ -5,7 +5,23 @@
         <link>https://ze-software.net/blog/</link>
         <description>Editorial articles on Ze.</description>
         <language>en</language>
-        <lastBuildDate>Sat, 19 Dec 2026 00:00:00 +0000</lastBuildDate>
+        <lastBuildDate>Thu, 31 Dec 2026 00:00:00 +0000</lastBuildDate>
+        <item>
+            <title>The work beneath Ze</title>
+            <link>https://ze-software.net/blog/the-work-beneath-ze/</link>
+            <guid isPermaLink="true">https://ze-software.net/blog/the-work-beneath-ze/</guid>
+            <pubDate>Thu, 31 Dec 2026 00:00:00 +0000</pubDate>
+            <dc:creator>Thomas Mangin</dc:creator>
+            <description>Testing Ze also tests Linux, VPP, Go and the libraries it runs on. This is how we found bugs in them, the fixes their maintainers accepted, and the features we added to Linux and VPP and want to send upstream.</description>
+        </item>
+        <item>
+            <title>Ze is one year old</title>
+            <link>https://ze-software.net/blog/ze-is-one-year-old/</link>
+            <guid isPermaLink="true">https://ze-software.net/blog/ze-is-one-year-old/</guid>
+            <pubDate>Thu, 31 Dec 2026 00:00:00 +0000</pubDate>
+            <dc:creator>Thomas Mangin</dc:creator>
+            <description>A snapshot of what Ze can do at the end of its first year, from BGP, OSPF and MPLS to forwarding with the Linux kernel or VPP, broadband access, VPN, firewall and router management, with what has been tested and what is still missing.</description>
+        </item>
         <item>
             <title>A year of building Ze with AI</title>
             <link>https://ze-software.net/blog/a-year-of-building-ze-with-ai/</link>

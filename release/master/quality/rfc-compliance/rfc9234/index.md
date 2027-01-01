@@ -13,7 +13,7 @@ what Ze has
 | Tested both ways | 13 | of 19 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
 | One polarity plus reason | 2 | of 19 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 19 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
-| Tests shown to detect a fault | 64 | 64 of 89 tests linked to requirements, 25 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
+| Tests shown to detect a fault | 65 | 65 of 89 tests linked to requirements, 24 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
 
 ### Negative
 
@@ -23,7 +23,7 @@ what Ze owes
 |---|---:|---|---|
 | Partial test coverage | 1 | of 19 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 2 | of 19 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Audit verdicts | 17 | of 19 mandatory requirements reviewed | 1 weak, wrong or unimplemented, 3 no longer current. Each is named below under its own requirement id |
+| Audit verdicts | 17 | of 19 mandatory requirements reviewed | 1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -81,7 +81,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Test tags | 94 |
 | Tests linked to requirements | 89 |
 | Recorded audit verdicts | 17 |
-| Fault test records | 64 |
+| Fault test records | 65 |
 | Summary | `standards/rfc/short/rfc9234.md` |
 | Requirement table | `standards/rfc/requirements/rfc9234.md` |
 | RFC text | `standards/rfc/full/rfc9234.txt` |
@@ -206,19 +206,19 @@ A test reads not verified when no record shows it failing after a deliberate fau
 
 If the BGP Role is locally configured, the eBGP speaker MUST advertise the BGP Role Capability in the BGP OPEN message. (S4.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: test/plugin/dynamic-peer-gets-group-role-capability.ci moved. Rejudged independently against RFC 9234 Section 4.1: "If the BGP Role is locally configured, the eBGP speaker MUST advertise the BGP Role Capability in the BGP OPEN message." TestExtractRoleCapabilities_ParseBGPConfig asserts one code-9 hex declaration and its selector for every role value 00 through 04, and no declaration for absent, empty or invalid roles. dynamic-peer-gets-group-role-capability.ci drives a real dynamic group with local Role RS, compares the entire OPEN including lengths and exactly one 090101 TLV, then requires End-of-RIB, dynamic-peer creation and establishment. Missing, wrong-valued or duplicate Role emission changes that exact wire assertion. The current path is extractRoleCapabilities through GetCapabilitiesForSelectors and Peer.pluginCapabilitySnapshot to buildOpenFromSnapshot; the snapshot preserves both the selected declaration and the capabilities derived from it. The local-role configuration and wire assertions are unchanged by this work. This replaces the obsolete current-producer references in the prior note and makes no new runtime or discrimination claim.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-judgment against committed HEAD for RFC 9234 Section 4.1: "If the BGP Role is locally configured, the eBGP speaker MUST advertise the BGP Role Capability in the BGP OPEN message." TestExtractRoleCapabilities_ParseBGPConfig asserts single code-9 hex CapabilityDecl emission for all five roles (00 through 04) and empty output when absent, empty, or invalid. test/plugin/dynamic-peer-gets-group-role-capability.ci drives a real eBGP dynamic group (local AS 65533, peer AS 65010, role import rs) and asserts the entire OPEN wire message including 090101, End-of-RIB, dynamic peer creation, and session establishment. Commits 655d07b59b (removing inactive:reject-asn-NO-TRANSIT filter scaffolding) and e7a262d5cb (renaming ze.log.bgp.reactor to ze.log.bgp) leave the role configuration and wire OPEN assertions intact.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestExtractRoleCapabilities_ParseBGPConfig`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_config_test.go#L289) | unit/verify | revert, verified |
-| positive | [`TestExtractRoleCapabilities_ParseBGPConfig`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_config_test.go#L288) | unit/verify | revert, verified |
+| negative | [`TestExtractRoleCapabilities_ParseBGPConfig`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_config_test.go#L289) | unit/verify | mutant, verified |
+| positive | [`TestExtractRoleCapabilities_ParseBGPConfig`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_config_test.go#L288) | unit/verify | mutant, verified |
 | positive | [`dynamic-peer-gets-group-role-capability.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/dynamic-peer-gets-group-role-capability.ci#L21) | functional/verify | revert, verified |
 
 ### [`RFC9234-4.1-2`](#rfc9234-4.1-2)
 
 An eBGP speaker MUST NOT advertise multiple versions of the BGP Role Capability. (S4.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: test/plugin/dynamic-peer-gets-group-role-capability.ci moved. Rejudged independently against RFC 9234 Section 4.1: "An eBGP speaker MUST NOT advertise multiple versions of the BGP Role Capability." The single-polarity annotation remains supported by parseRoleContainer reading one scalar import role, extractRoleCapabilities emitting one declaration per selected peer, and GetCapabilitiesForSelectors selecting one injected capability per code across peer, address, group and global selectors. TestExtractRoleCapabilities_ParseBGPConfig requires exactly one capability and one selector for each configured role. dynamic-peer-gets-group-role-capability.ci compares the complete OPEN and all enclosing lengths with one 090101 TLV, so duplicate wire emission cannot pass as a substring match. Peer.pluginCapabilitySnapshot derives the encoded capabilities from that one selector snapshot, and buildOpenFromSnapshot packs them. The test inputs, tags and wire assertions are unchanged. This replaces the obsolete current-producer references in the prior note and makes no new runtime or discrimination claim.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-judgment against committed HEAD for RFC 9234 Section 4.1: "An eBGP speaker MUST NOT advertise multiple versions of the BGP Role Capability." The single-polarity annotation holds in HEAD: parseRoleContainer reads one scalar import role per peer or group, extractRoleCapabilitiesFromSubtree emits at most one CapabilityDecl per selector, and CapabilityInjector.GetCapabilitiesForSelectorsInInstance enforces at most one capability for code 9 via seenCodes before Peer.pluginCapabilitySnapshot and Session.buildOpenFromSnapshot pack the OPEN. TestExtractRoleCapabilities_ParseBGPConfig asserts len(caps) == 1 per configured peer, and test/plugin/dynamic-peer-gets-group-role-capability.ci asserts the complete OPEN hex (length 002E, opt params 0F, single 090101 TLV) so duplicate Role emission cannot pass. Commits 655d07b59b and e7a262d5cb did not alter the role config or wire assertions.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -234,8 +234,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. non-
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestValidateOpenRolePairRunsForADynamicGroupMember`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_dynamic_group_test.go#L123) | unit/verify | not verified |
-| negative | [`TestValidateOpenRolePair_InvalidPairs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_validate_test.go#L65) | unit/verify | revert, verified |
-| positive | [`TestValidateOpenRolePair_ValidPairs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_validate_test.go#L21) | unit/verify | revert, verified |
+| negative | [`TestValidateOpenRolePair_InvalidPairs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_validate_test.go#L65) | unit/verify | mutant, verified |
+| positive | [`TestValidateOpenRolePair_ValidPairs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_validate_test.go#L21) | unit/verify | mutant, verified |
 
 ### [`RFC9234-4.2-2`](#rfc9234-4.2-2)
 
@@ -252,7 +252,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 | positive | [`TestValidateOpenRolePair_InvalidPairs`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_validate_test.go#L66) | unit/verify | not verified |
 | positive | [`TestAskOpenValidatorsLeavesASilentPluginPending`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc9234_validate_test.go#L276) | unit/verify | not verified |
 | positive | [`TestBroadcastValidateOpenRefusesAnUnansweredPerPeerPolicy`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc9234_validate_test.go#L232) | unit/verify | not verified |
-| positive | [`TestOpenRefusedWhileValidatorDown`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc9234_validate_test.go#L320) | unit/verify | revert, verified |
+| positive | [`TestOpenRefusedWhileValidatorDown`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/server/rfc9234_validate_test.go#L320) | unit/verify | mutant, verified |
 | positive | [`role-mismatch-notification.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/role-mismatch-notification.ci#L4) | functional/verify | mutant, verified |
 
 ### [`RFC9234-4.2-3`](#rfc9234-4.2-3)
@@ -276,10 +276,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Audi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestCheckOTCIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L257) | unit/verify | revert, verified |
+| negative | [`TestCheckOTCIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L257) | unit/verify | mutant, verified |
 | positive | [`TestOTCIngressGateRunsForADynamicGroupMember`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_dynamic_group_test.go#L81) | unit/verify | not verified |
 | positive | [`TestRFC9234MixedUpdateLeakFromCustomer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go#L108) | unit/verify | mutant, verified |
-| positive | [`TestCheckOTCIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L247) | unit/verify | revert, verified |
+| positive | [`TestCheckOTCIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L247) | unit/verify | mutant, verified |
 | positive | [`role-otc-mixed-update-leak.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/role-otc-mixed-update-leak.ci#L8) | functional/verify | mutant, verified |
 
 ### [`RFC9234-5-2`](#rfc9234-5-2)
@@ -290,9 +290,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Audi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestOTCIngressFilter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L408) | unit/verify | revert, verified |
+| negative | [`TestOTCIngressFilter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L408) | unit/verify | mutant, verified |
 | positive | [`TestRFC9234MixedUpdateLeakFromPeer`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go#L134) | unit/verify | mutant, verified |
-| positive | [`TestOTCIngressFilter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L417) | unit/verify | revert, verified |
+| positive | [`TestOTCIngressFilter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L417) | unit/verify | mutant, verified |
 
 ### [`RFC9234-5-3`](#rfc9234-5-3)
 
@@ -302,11 +302,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Audi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestCheckOTCIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L242) | unit/verify | revert, verified |
+| negative | [`TestCheckOTCIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L242) | unit/verify | mutant, verified |
 | negative | [`TestOTCIngressNoStampOnMPUnreachOnly`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L2019) | unit/verify | not verified |
 | negative | [`TestOTCIngressNoStampOnPureWithdrawal`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L1990) | unit/verify | not verified |
 | positive | [`TestRFC9234MixedUpdateStampFromProvider`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_mixed_update_test.go#L193) | unit/verify | mutant, verified |
-| positive | [`TestOTCIngressFilter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L395) | unit/verify | revert, verified |
+| positive | [`TestOTCIngressFilter`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L395) | unit/verify | mutant, verified |
 
 ### [`RFC9234-5-4`](#rfc9234-5-4)
 
@@ -377,15 +377,15 @@ No test carries RFC9234-5-8, so there is no linked test.
 
 On egress from the Internet- facing AS, the OTC Attribute MUST NOT contain a value other than the Internet-facing ASN. (S5)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/le/interoplab/bgp/check_otc_private_boundary.go::checkOTCPrivateBoundary moved. Rejudged 2026-12-24 against RFC 9234 Section 5. The change of TestOTCEgressStampLocalASN is only the cleanup of testRun. The sentence is about private AS numbers behind an Internet-facing AS, and stands beside the duty to keep a set OTC unchanged, so Ze refuses the route and does not rewrite it. Red, by reading: the negative TestRFC9234PrivateOTCDoesNotLeavePublicEgress, on both transports and at the four ends of the RFC 6996 ranges, when privateOTCLeavesPublicAS admits one or a rewrite is queued; TestPublicOTCBoundaryStillStampsUnmarkedRoutes when the stamp is not 64497; TestPrivateOTCBoundaryPreservesOtherSessions on a refusal of the local OTC, a public upstream OTC, a private or internal session, or a withdrawal; TestOTCEgressStampLocalASN when the stamp takes the source or destination AS. The last uses 64999, itself a Private Use number, so it proves the choice of LocalAS and not the public boundary. The check runs only where a role activates the egress member.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Rejudged against RFC 9234 Section 5 after adding the interop carrier checkOTCPrivateBoundary. The paragraph governs private ASNs behind an Internet-facing AS alongside Section 5's requirement to preserve an already-set OTC unchanged, so Ze withholds Private Use OTCs at public-to-public eBGP egress without rewriting or stripping them. Negative leg (refusal): TestRFC9234PrivateOTCDoesNotLeavePublicEgress fails on direct and forked transports across all four RFC 6996 inclusive Private Use endpoints (64512, 65534, 4200000000, 4294967294) toward a Customer (isolating privateOTCLeavesPublicAS from Egress rule 2) if admitted or rewritten; checkOTCPrivateBoundary (covering bgp-role-otc-private-boundary-frr and bgp-role-otc-private-boundary-frr-forked against FRR 10.7.1 without local-role) proves both 10.10.1.0/24 (OTC 64512) and control 10.10.2.0/24 (no OTC) enter Ze's received RIB from roleless injector AS 64512, then fails if 10.10.1.0/24 leaks to public Customer FRR (64497->64498) over a 30s window, if control 10.10.2.0/24 is absent or not decoded with OTC 64497, if the session drops, or if ze_role_route_suppressions_total{reason="private-otc"} < 1 (verified by mutant !dest.IsIBGP at privateOTCLeavesPublicAS, citation 5). Positive leg (allowed/boundary): TestPublicOTCBoundaryStillStampsUnmarkedRoutes fails on both transports if an unmarked public-to-public route is not stamped with 64497; TestPrivateOTCBoundaryPreservesOtherSessions fails on both transports if Internet-facing local OTC (64497), public upstream OTC (64496), private-peer/private-local/iBGP-migration sessions, or withdrawal-only payloads are refused or modified; TestOTCEgressStampLocalASN fails if stamping picks src or dest peer AS instead of dest.LocalAS (uses 64999, proving LocalAS choice rather than the public boundary). Polarity labels use negative for refusal and positive for allowed/boundary cases, with distinct proofs on both sides. The check runs whenever any role activates the required bgp-role:otc-egress member.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC9234PrivateOTCDoesNotLeavePublicEgress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_private_otc_test.go#L20) | unit/verify | revert, verified |
-| negative | [`checkOTCPrivateBoundary`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_otc_private_boundary.go#L48) | interop/nightly | not verified |
-| positive | [`TestOTCEgressStampLocalASN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L1307) | unit/verify | revert, verified |
-| positive | [`TestPrivateOTCBoundaryPreservesOtherSessions`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_private_otc_test.go#L53) | unit/verify | revert, verified |
-| positive | [`TestPublicOTCBoundaryStillStampsUnmarkedRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_private_otc_test.go#L113) | unit/verify | revert, verified |
+| negative | [`TestRFC9234PrivateOTCDoesNotLeavePublicEgress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_private_otc_test.go#L20) | unit/verify | mutant, verified |
+| negative | [`checkOTCPrivateBoundary`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/bgp/check_otc_private_boundary.go#L48) | interop/nightly | mutant, verified |
+| positive | [`TestOTCEgressStampLocalASN`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L1307) | unit/verify | mutant, verified |
+| positive | [`TestPrivateOTCBoundaryPreservesOtherSessions`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_private_otc_test.go#L53) | unit/verify | mutant, verified |
+| positive | [`TestPublicOTCBoundaryStillStampsUnmarkedRoutes`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_private_otc_test.go#L113) | unit/verify | mutant, verified |
 
 ### [`RFC9234-5-10`](#rfc9234-5-10)
 
@@ -448,7 +448,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Audi
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC9234OTCLengthFourIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/message/rfc9234_otc_length_test.go#L99) | unit/verify | mutant, verified |
-| negative | [`TestRFC9234OTCOfLengthFourIsNotTreatedAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_malformed_test.go#L56) | unit/verify | revert, verified |
+| negative | [`TestRFC9234OTCOfLengthFourIsNotTreatedAsWithdraw`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_malformed_test.go#L56) | unit/verify | mutant, verified |
 | negative | [`TestCheckOTCIngress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_otc_test.go#L258) | unit/verify | not verified |
 | negative | [`otc-malformed-without-role-withdraws.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/otc-malformed-without-role-withdraws.ci#L13) | functional/verify | mutant, verified |
 | negative | [`role-otc-malformed-treat-as-withdraw.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/role-otc-malformed-treat-as-withdraw.ci#L11) | functional/verify | mutant, verified |
@@ -466,7 +466,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestValidateOpenRolePair_NoPeerRole_NoStrict`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_validate_test.go#L112) | unit/verify | revert, verified |
+| negative | [`TestValidateOpenRolePair_NoPeerRole_NoStrict`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_validate_test.go#L112) | unit/verify | mutant, verified |
 | positive | [`TestValidateOpenStrictModeRefusesADynamicGroupMemberWithNoRole`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/role/rfc9234_dynamic_group_test.go#L176) | unit/verify | not verified |
 | positive | [`role-strict-enforcement.ci`](https://github.com/ze-software/ze/blob/main/test/plugin/role-strict-enforcement.ci#L4) | functional/verify | mutant, verified |
 

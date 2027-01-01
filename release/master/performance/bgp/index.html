@@ -289,6 +289,10 @@ Neither build failure measures routing performance.</p>
 <h3 id="ipv4unicast-2026-06-05-4-gb-vm">ipv4/unicast (2026-06-05, 4 GB VM)</h3>
 <p>Fixed RPKI validation gate (was adding 30s pending delay without cache servers)
 and throughput stddev (now derived from convergence via error propagation).</p>
+<p>The freeRtr rows on this page used a configuration that left <code>scantime</code> at its
+default of one second. freeRtr waits that long between route calculations when
+more updates arrive during one. The convergence figure can include such waits,
+so it does not measure how fast freeRtr processes routes.</p>
 <table>
 <thead>
 <tr>
@@ -638,7 +642,7 @@ for details on environment variables (<code>DUT_ROUTES</code>, <code>DUT_REPEAT<
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

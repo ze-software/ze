@@ -10,11 +10,11 @@ what Ze has
 
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
-| Tested both ways | 29 | of 34 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
-| One polarity plus reason | 4 | of 34 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
+| Tested both ways | 30 | of 34 mandatory requirements | a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids |
+| One polarity plus reason | 3 | of 34 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 34 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 34 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 109 | 109 of 129 tests linked to requirements, 20 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
+| Tests shown to detect a fault | 111 | 111 of 131 tests linked to requirements, 20 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
 
 ### Negative
 
@@ -78,10 +78,10 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Declared gaps a test demonstrates | 0 |
 | Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 138 |
-| Tests linked to requirements | 129 |
+| Test tags | 140 |
+| Tests linked to requirements | 131 |
 | Recorded audit verdicts | 22 |
-| Fault test records | 109 |
+| Fault test records | 111 |
 | Summary | `standards/rfc/short/rfc2865.md` |
 | Requirement table | `standards/rfc/requirements/rfc2865.md` |
 | RFC text | `standards/rfc/full/rfc2865.txt` |
@@ -105,8 +105,8 @@ Included in automatic checks: Remote Authentication Dial In User Service (RADIUS
 
 | Bucket | Count | What it counts |
 |---|---|---|
-| Positive and negative tests | 29 | one part of the mandatory requirements |
-| Annotated (including scoped evidence) | 5 | one part of the mandatory requirements |
+| Positive and negative tests | 30 | one part of the mandatory requirements |
+| Annotated (including scoped evidence) | 4 | one part of the mandatory requirements |
 | Only a positive or negative test | 0 | one part of the mandatory requirements |
 | No test and no annotation | 0 | one part of the mandatory requirements |
 | Partial test coverage (subset of annotated; zero whole-requirement credit) | 0 | also counted in one of the groups above |
@@ -114,9 +114,9 @@ Included in automatic checks: Remote Authentication Dial In User Service (RADIUS
 | Derived from other rows | 0 | excluded from the total: each summarizes the status of other requirements, which are already counted above |
 | **Mandatory requirements (MUST level)** | **34** | every mandatory requirement appears in exactly one group above |
 
-**Positive and negative tests (29):** [`RFC2865-3-1`](#rfc2865-3-1), [`RFC2865-3-3`](#rfc2865-3-3), [`RFC2865-4.2-1`](#rfc2865-4.2-1), [`RFC2865-5-1`](#rfc2865-5-1), [`RFC2865-5.2-1`](#rfc2865-5.2-1), [`RFC2865-5.2-2`](#rfc2865-5.2-2), [`RFC2865-5-2`](#rfc2865-5-2), [`RFC2865-1.1-1`](#rfc2865-1.1-1), [`RFC2865-1.1-2`](#rfc2865-1.1-2), [`RFC2865-5.6-1`](#rfc2865-5.6-1), [`RFC2865-3-6`](#rfc2865-3-6), [`RFC2865-3-8`](#rfc2865-3-8), [`RFC2865-4.1-1`](#rfc2865-4.1-1), [`RFC2865-4.1-6`](#rfc2865-4.1-6), [`RFC2865-4.1-2`](#rfc2865-4.1-2), [`RFC2865-4.1-3`](#rfc2865-4.1-3), [`RFC2865-4.4-1`](#rfc2865-4.4-1), [`RFC2865-5-4`](#rfc2865-5-4), [`RFC2865-5-8`](#rfc2865-5-8), [`RFC2865-5-9`](#rfc2865-5-9), [`RFC2865-3-7`](#rfc2865-3-7), [`RFC2865-4.1-5`](#rfc2865-4.1-5), [`RFC2865-5-6`](#rfc2865-5-6), [`RFC2865-5-7`](#rfc2865-5-7), [`RFC2865-5.11-1`](#rfc2865-5.11-1), [`RFC2865-5.24-1`](#rfc2865-5.24-1), [`RFC2865-5.25-1`](#rfc2865-5.25-1), [`RFC2865-5.27-1`](#rfc2865-5.27-1), [`RFC2865-5.28-1`](#rfc2865-5.28-1)
+**Positive and negative tests (30):** [`RFC2865-3-1`](#rfc2865-3-1), [`RFC2865-3-3`](#rfc2865-3-3), [`RFC2865-4.2-1`](#rfc2865-4.2-1), [`RFC2865-2.5-1`](#rfc2865-2.5-1), [`RFC2865-5-1`](#rfc2865-5-1), [`RFC2865-5.2-1`](#rfc2865-5.2-1), [`RFC2865-5.2-2`](#rfc2865-5.2-2), [`RFC2865-5-2`](#rfc2865-5-2), [`RFC2865-1.1-1`](#rfc2865-1.1-1), [`RFC2865-1.1-2`](#rfc2865-1.1-2), [`RFC2865-5.6-1`](#rfc2865-5.6-1), [`RFC2865-3-6`](#rfc2865-3-6), [`RFC2865-3-8`](#rfc2865-3-8), [`RFC2865-4.1-1`](#rfc2865-4.1-1), [`RFC2865-4.1-6`](#rfc2865-4.1-6), [`RFC2865-4.1-2`](#rfc2865-4.1-2), [`RFC2865-4.1-3`](#rfc2865-4.1-3), [`RFC2865-4.4-1`](#rfc2865-4.4-1), [`RFC2865-5-4`](#rfc2865-5-4), [`RFC2865-5-8`](#rfc2865-5-8), [`RFC2865-5-9`](#rfc2865-5-9), [`RFC2865-3-7`](#rfc2865-3-7), [`RFC2865-4.1-5`](#rfc2865-4.1-5), [`RFC2865-5-6`](#rfc2865-5-6), [`RFC2865-5-7`](#rfc2865-5-7), [`RFC2865-5.11-1`](#rfc2865-5.11-1), [`RFC2865-5.24-1`](#rfc2865-5.24-1), [`RFC2865-5.25-1`](#rfc2865-5.25-1), [`RFC2865-5.27-1`](#rfc2865-5.27-1), [`RFC2865-5.28-1`](#rfc2865-5.28-1)
 
-**Annotated (including scoped evidence) (5):** [`RFC2865-3-2`](#rfc2865-3-2), [`RFC2865-2.5-1`](#rfc2865-2.5-1), [`RFC2865-4.1-4`](#rfc2865-4.1-4), [`RFC2865-5-5`](#rfc2865-5-5), [`RFC2865-5.41-1`](#rfc2865-5.41-1)
+**Annotated (including scoped evidence) (4):** [`RFC2865-3-2`](#rfc2865-3-2), [`RFC2865-4.1-4`](#rfc2865-4.1-4), [`RFC2865-5-5`](#rfc2865-5-5), [`RFC2865-5.41-1`](#rfc2865-5.41-1)
 
 ## Figures
 
@@ -162,11 +162,11 @@ Source: [data/rfc/rfc2865.json](../../../../../data/rfc/rfc2865.json).
 
 | Requirement | Text | Level | Section | Tests |
 |---|---|---|---|---|
-| `RFC2865-3-1` | The minimum length is 20 and maximum length is 4096. (§3) | MUST | 3 - Packet Format | **positive:** `unit/verify` [`TestPacketRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L141). **positive:** `unit/verify` [`TestRFC2865PacketOfTheMinimumAndMaximumLengthIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_wire_rules_test.go#L171). **negative:** `unit/verify` [`TestDecodeBadLength`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L193). **negative:** `unit/verify` [`TestDecodeTooLong`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L180). **negative:** `unit/verify` [`TestDecodeTooShort`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L171). **negative:** `unit/verify` [`TestRFC2865PacketOutsideTheLengthBoundsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_wire_rules_test.go#L204) |
+| `RFC2865-3-1` | The minimum length is 20 and maximum length is 4096. (§3) | MUST | 3 - Packet Format | **positive:** `unit/verify` [`TestPacketRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L141). **positive:** `unit/verify` [`TestRFC2865PacketOfTheMinimumAndMaximumLengthIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_wire_rules_test.go#L171). **negative:** `unit/verify` [`TestDecodeBadLength`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L194). **negative:** `unit/verify` [`TestDecodeTooLong`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L180). **negative:** `unit/verify` [`TestDecodeTooShort`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L171). **negative:** `unit/verify` [`TestRFC2865LengthFieldUnderTheMinimumIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_length_field_test.go#L18). **negative:** `unit/verify` [`TestRFC2865PacketOutsideTheLengthBoundsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_wire_rules_test.go#L204) |
 | `RFC2865-3-2` | In Access-Request Packets, the Authenticator value is a 16 octet random number, called the Request Authenticator. The value SHOULD be unpredictable and unique over the lifetime of a secret (the password shared between the client and the RADIUS server), since repetition of a request value in conjunction with the same secret would permit an attacker to reply with a previously intercepted response. (§3) | MUST | 3 - Packet Format | **positive:** `unit/verify` [`TestRFC2865RequestAuthenticatorRandom`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_test.go#L41). **negative:** no negative test. **{single-polarity}:** the Request Authenticator is 16 octets from crypto/rand (internal/component/radius/packet.go:32) and there is no invalid-authenticator generation path to drive a negative |
-| `RFC2865-3-3` | The value of the Authenticator field in Access-Accept, Access- Reject, and Access-Challenge packets is called the Response Authenticator, and contains a one-way MD5 hash calculated over a stream of octets consisting of: the RADIUS packet, beginning with the Code field, including the Identifier, the Length, the Request Authenticator field from the Access-Request packet, and the response Attributes, followed by the shared secret. That is, ResponseAuth = MD5(Code+ID+Length+RequestAuth+Attributes+Secret) where + denotes concatenation. (§3) | MUST | 3 - Packet Format | **positive:** `unit/verify` [`TestRFC2865ResponseAuthenticatorMatchesTheFormula`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_response_auth_test.go#L58). **positive:** `unit/verify` [`TestResponseAuthenticator`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L206). **positive:** `unit/verify` [`TestVerifyResponseAuth`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L240). **negative:** `unit/verify` [`TestRFC2865ResponseAuthenticatorCoversEveryNamedField`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_response_auth_test.go#L99). **negative:** `unit/verify` [`TestResponseAuthenticator`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L214). **negative:** `unit/verify` [`TestVerifyResponseAuth`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L246) |
+| `RFC2865-3-3` | The value of the Authenticator field in Access-Accept, Access- Reject, and Access-Challenge packets is called the Response Authenticator, and contains a one-way MD5 hash calculated over a stream of octets consisting of: the RADIUS packet, beginning with the Code field, including the Identifier, the Length, the Request Authenticator field from the Access-Request packet, and the response Attributes, followed by the shared secret. That is, ResponseAuth = MD5(Code+ID+Length+RequestAuth+Attributes+Secret) where + denotes concatenation. (§3) | MUST | 3 - Packet Format | **positive:** `unit/verify` [`TestRFC2865ResponseAuthenticatorMatchesTheFormula`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_response_auth_test.go#L58). **positive:** `unit/verify` [`TestResponseAuthenticator`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L207). **positive:** `unit/verify` [`TestVerifyResponseAuth`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L241). **negative:** `unit/verify` [`TestRFC2865ResponseAuthenticatorCoversEveryNamedField`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_response_auth_test.go#L99). **negative:** `unit/verify` [`TestResponseAuthenticator`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L215). **negative:** `unit/verify` [`TestVerifyResponseAuth`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L247) |
 | `RFC2865-4.2-1` | Invalid packets are silently discarded. (§4.2) | MUST | 4.2 - Access-Accept | **positive:** `unit/verify` [`TestClientAuthenticatorVerify`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_client_test.go#L425). **negative:** `unit/verify` [`TestClientAuthenticatorVerify`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_client_test.go#L436) |
-| `RFC2865-2.5-1` | If the NAS is retransmitting a RADIUS request to the same server as before, and the attributes haven't changed, you MUST use the same Request Authenticator, ID, and source port. (§2.5) | MUST | 2.5 - Retransmission Hints | **positive:** `unit/verify` [`TestClientRetransmit`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_client_test.go#L212). **positive:** `unit/verify` [`TestRFC2865RetransmitRepeatsIdentifierAuthenticatorAndSourcePort`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_wire_rules_test.go#L111). **negative:** no negative test. **{single-polarity}:** a retransmission resends the identical pre-encoded request buffer (internal/component/radius/client.go:159), so the Identifier and Request Authenticator are unchanged by construction and there is no divergent-retransmit code path |
+| `RFC2865-2.5-1` | If the NAS is retransmitting a RADIUS request to the same server as before, and the attributes haven't changed, you MUST use the same Request Authenticator, ID, and source port. (§2.5) | MUST | 2.5 - Retransmission Hints | **positive:** `unit/verify` [`TestClientRetransmit`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_client_test.go#L212). **positive:** `unit/verify` [`TestRFC2865RetransmitRepeatsIdentifierAuthenticatorAndSourcePort`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_wire_rules_test.go#L111). **negative:** `unit/verify` [`TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_sent_request_test.go#L120) |
 | `RFC2865-5-1` | It MUST be sent in Access-Request packets if available. (§5, sentence at §5.1) | MUST | 5 - Attributes | **positive:** `unit/verify` [`TestRFC2865AccessRequestUserName`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_test.go#L231). **positive:** `unit/verify` [`TestRFC2865SubscriberAccessRequestUserName`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_test.go#L33). **negative:** `unit/verify` [`TestRFC2865AccessRequestOmitsAnUnavailableUserName`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_access_request_shape_test.go#L77) |
 | `RFC2865-5.2-1` | A one- way MD5 hash is calculated over a stream of octets consisting of the shared secret followed by the Request Authenticator. This value is XORed with the first 16 octet segment of the password and placed in the first 16 octets of the String field of the User- Password Attribute. If the password is longer than 16 characters, a second one-way MD5 hash is calculated over a stream of octets consisting of the shared secret followed by the result of the first xor. That hash is XORed with the second 16 octet segment of the password and placed in the second 16 octets of the String field of the User- Password Attribute. If necessary, this operation is repeated, with each xor result being used along with the shared secret to generate the next hash to xor the next segment of the password (§5.2) | MUST | 5.2 - User-Password | **positive:** `unit/verify` [`TestEncodeUserPassword`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_attr_test.go#L38). **positive:** `unit/verify` [`TestEncodeUserPasswordMultiBlock`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_attr_test.go#L106). **negative:** `unit/verify` [`TestRFC2865UserPasswordDependsOnSecret`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_test.go#L159) |
 | `RFC2865-5.2-2` | The password is first padded at the end with nulls to a multiple of 16 octets. A one- way MD5 hash is calculated over a stream of octets consisting of the shared secret followed by the Request Authenticator. This value is XORed with the first 16 octet segment of the password and placed in the first 16 octets of the String field of the User- Password Attribute. If the password is longer than 16 characters, a second one-way MD5 hash is calculated over a stream of octets consisting of the shared secret followed by the result of the first xor. That hash is XORed with the second 16 octet segment of the password and placed in the second 16 octets of the String field of the User- Password Attribute. If necessary, this operation is repeated, with each xor result being used along with the shared secret to generate the next hash to xor the next segment of the password, to no more than 128 characters. (§5.2) | MUST | 5.2 - User-Password | **positive:** `unit/verify` [`TestEncodeUserPassword`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_attr_test.go#L20). **positive:** `unit/verify` [`TestEncodeUserPasswordEmpty`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_attr_test.go#L59). **positive:** `unit/verify` [`TestEncodeUserPasswordMultiBlock`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_attr_test.go#L84). **positive:** `unit/verify` [`TestRFC2865UserPasswordLimit`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_test.go#L186). **negative:** `unit/verify` [`TestRFC2865UserPasswordLimit`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_test.go#L192) |
@@ -192,7 +192,7 @@ Source: [data/rfc/rfc2865.json](../../../../../data/rfc/rfc2865.json).
 | `RFC2865-5-7` | Servers and servers and clients MUST be able to deal with embedded nulls. (§5) | MUST | 5 - Attributes | **positive:** `unit/verify` [`TestAttributeValueWithAnEmbeddedNullRoundTrips`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L479). **negative:** `unit/verify` [`TestAnEmbeddedNullDoesNotEndTheAttributeWalk`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L494) |
 | `RFC2865-5.11-1` | It is intended to be human readable and MUST NOT affect operation of the protocol. (§5.11) | MUST NOT | 5.11 - Filter-Id | **positive:** `unit/verify` [`TestCarrierAttributesDoNotAffectAnAccessAccept`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L546). **negative:** `unit/verify` [`TestCarrierAttributesDoNotAffectAnAccessReject`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L563) |
 | `RFC2865-5.24-1` | This Attribute is available to be sent by the server to the client in an Access-Challenge and MUST be sent unmodified from the client to the server in the new Access-Request reply to that challenge, if any. (§5.24) | MUST | 5.24 - State | **positive:** `unit/verify` [`TestRadiusAdminStateIsReturnedUnmodified`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_state_echo_test.go#L31). **negative:** `unit/verify` [`TestRadiusAdminStateIsNotManufactured`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_state_echo_test.go#L68) |
-| `RFC2865-5.25-1` | The client MUST NOT interpret the attribute locally. (§5.25) | MUST NOT | 5.25 - Class | **positive:** `unit/verify` [`TestRadiusAdminEapChallengeLoopCarriesState`](https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L454). **positive:** `unit/verify` [`TestRadiusClassIsNotInterpretedLocally`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_authenticator_test.go#L326). **positive:** `unit/verify` [`TestStateIsNotInterpretedLocally`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L583). **negative:** `unit/verify` [`TestExtractRadiusConfigProfileAttrNeverClass`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_config_test.go#L107) |
+| `RFC2865-5.25-1` | The client MUST NOT interpret the attribute locally. (§5.25) | MUST NOT | 5.25 - Class | **positive:** `unit/verify` [`TestRadiusAdminEapChallengeLoopCarriesState`](https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L453). **positive:** `unit/verify` [`TestRadiusClassIsNotInterpretedLocally`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_authenticator_test.go#L326). **positive:** `unit/verify` [`TestStateIsNotInterpretedLocally`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L583). **negative:** `unit/verify` [`TestExtractRadiusConfigProfileAttrNeverClass`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_config_test.go#L107) |
 | `RFC2865-5.27-1` | This Attribute sets the maximum number of seconds of service to be provided to the user before termination of the session or prompt. (§5.27) | MUST | 5.27 - Session-Timeout | **positive:** `unit/verify` [`TestStartSessionTimeoutsPreservesDeadline`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2865_session_timeout_test.go#L31). **negative:** `unit/verify` [`TestSessionTimeoutsKeyedOnSubscriberSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2865_session_timeout_test.go#L243) |
 | `RFC2865-5.28-1` | This Attribute sets the maximum number of consecutive seconds of idle connection allowed to the user before termination of the session or prompt. (§5.28) | MUST | 5.28 - Idle-Timeout | **positive:** `unit/verify` [`TestIdleTimeoutNeverExceedsLimit`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2865_session_timeout_test.go#L142). **negative:** `unit/verify` [`TestIdleTimeoutReadFailureIsNotIdle`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2865_session_timeout_test.go#L81). **negative:** `unit/verify` [`TestIdleTimeoutTrafficWithinLimitKeepsSession`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/rfc2865_session_timeout_test.go#L204) |
 | `RFC2865-5.41-1` | "Virtual" refers to a connection to the NAS via some transport protocol, instead of through a physical port. (§5.41) | MUST | 5.41 - NAS-Port-Type | **positive:** no positive test. **negative:** no negative test. **{gap}:** gap in proof: internal/component/l2tp/plugins/authradius/handler.go::buildAuthAttrs writes NAS-Port-Type Virtual in every Access-Request and internal/component/l2tp/plugins/authradius/acct.go::buildAcctPacket in every Accounting-Request, and Ze reads each of its sessions, a PPP session carried over L2TP or PPPoE, as a connection via a transport protocol rather than a physical port. Section 5.41's Description says the attribute "indicates the type of the physical port of the NAS which is authenticating the user", and for a PPPoE session the Ethernet interface is a physical port, so the text alone does not settle it; Ze's reading rests on what a deployed access concentrator sends (accel-ppp 1.14.0 sends Virtual for PPPoE, docs/architecture/l2tp/bng-1-radius-attributes.md, Facts); no tagged test asserts the value |
@@ -226,16 +226,17 @@ A test reads not verified when no record shows it failing after a deliberate fau
 
 The minimum length is 20 and maximum length is 4096. (§3)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Positive: Decode accepts 20- and 4096-octet packets (16 attributes kept) and EncodeTo writes exactly 4096 with Length 4096. Negative: Decode refuses 19 octets, refuses a 4097-octet packet whose Length field says 4097 and whose attributes are all valid (so only the maximum can refuse it), and EncodeTo refuses attributes making 4097 octets. Both bounds now discriminated at both edges.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged by reading; no break was observed by this judge. The gap the earlier weak verdict named is closed: TestRFC2865LengthFieldUnderTheMinimumIsRefused decodes a 20-octet datagram with Length 20, then changes only the Length field to 19 and requires a refusal, so dropping `pktLen < MinPacketLen` from Decode goes red. Minimum: a 20-octet packet is accepted, Length 19 is refused. Maximum: Decode accepts 4096 octets and refuses a well-formed 4097-octet packet whose Length says 4097 (TestDecodeTooLong, TestRFC2865PacketOutsideTheLengthBoundsIsRefused); EncodeTo writes 4096 and refuses 4097. Limits: the two 19-octet datagram inputs do not isolate the minimum (the all-zero one also has Length 0, the truncated one has Length 20 past its datagram), and TestDecodeBadLength (Length 5000 in 20 octets) is the RFC2865-3-7 case, so none of the three is what proves a bound here. The second maximum guard, in client.go insertMessageAuthenticatorFirst, which adds 18 octets to an Access-Request, has no tagged test; the pooled buffer Exchange encodes into is itself 4096 octets, so its buffer check holds the same maximum.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestDecodeBadLength`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L193) | unit/verify | revert, verified |
-| negative | [`TestDecodeTooLong`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L180) | unit/verify | revert, verified |
-| negative | [`TestDecodeTooShort`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L171) | unit/verify | revert, verified |
-| negative | [`TestRFC2865PacketOutsideTheLengthBoundsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_wire_rules_test.go#L204) | unit/verify | revert, verified |
-| positive | [`TestPacketRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L141) | unit/verify | revert, verified |
-| positive | [`TestRFC2865PacketOfTheMinimumAndMaximumLengthIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_wire_rules_test.go#L171) | unit/verify | revert, verified |
+| negative | [`TestDecodeBadLength`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L194) | unit/verify | mutant, verified |
+| negative | [`TestDecodeTooLong`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L180) | unit/verify | mutant, verified |
+| negative | [`TestDecodeTooShort`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L171) | unit/verify | mutant, verified |
+| negative | [`TestRFC2865LengthFieldUnderTheMinimumIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_length_field_test.go#L18) | unit/verify | mutant, verified |
+| negative | [`TestRFC2865PacketOutsideTheLengthBoundsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_wire_rules_test.go#L204) | unit/verify | mutant, verified |
+| positive | [`TestPacketRoundTrip`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L141) | unit/verify | mutant, verified |
+| positive | [`TestRFC2865PacketOfTheMinimumAndMaximumLengthIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_wire_rules_test.go#L171) | unit/verify | mutant, verified |
 
 ### [`RFC2865-3-2`](#rfc2865-3-2)
 
@@ -255,11 +256,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestResponseAuthenticator`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L214) | unit/verify | not verified |
-| negative | [`TestVerifyResponseAuth`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L246) | unit/verify | not verified |
+| negative | [`TestResponseAuthenticator`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L215) | unit/verify | not verified |
+| negative | [`TestVerifyResponseAuth`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L247) | unit/verify | not verified |
 | negative | [`TestRFC2865ResponseAuthenticatorCoversEveryNamedField`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_response_auth_test.go#L99) | unit/verify | mutant, verified |
-| positive | [`TestResponseAuthenticator`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L206) | unit/verify | not verified |
-| positive | [`TestVerifyResponseAuth`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L240) | unit/verify | not verified |
+| positive | [`TestResponseAuthenticator`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L207) | unit/verify | not verified |
+| positive | [`TestVerifyResponseAuth`](https://github.com/ze-software/ze/blob/main/internal/component/radius/packet_test.go#L241) | unit/verify | not verified |
 | positive | [`TestRFC2865ResponseAuthenticatorMatchesTheFormula`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_response_auth_test.go#L58) | unit/verify | mutant, verified |
 
 ### [`RFC2865-4.2-1`](#rfc2865-4.2-1)
@@ -271,18 +272,19 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestClientAuthenticatorVerify`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_client_test.go#L436) | unit/verify | mutant, verified |
-| positive | [`TestClientAuthenticatorVerify`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_client_test.go#L425) | unit/verify | revert, verified |
+| positive | [`TestClientAuthenticatorVerify`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_client_test.go#L425) | unit/verify | mutant, verified |
 
 ### [`RFC2865-2.5-1`](#rfc2865-2.5-1)
 
 If the NAS is retransmitting a RADIUS request to the same server as before, and the attributes haven't changed, you MUST use the same Request Authenticator, ID, and source port. (§2.5)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Rejudged after TestClientRetransmit (rfc2865_client_test.go) was strengthened to capture the raw bytes of attempt 1 and attempt 2 and assert both Identifier (byte 1) and all 16 Request Authenticator octets (bytes 4..20) remain identical across retransmission (no longer a floor assertion). Re-read RFC 2865 Section 2.5 ('If the NAS is retransmitting a RADIUS request to the same server as before, and the attributes haven't changed, you MUST use the same Request Authenticator, ID, and source port.'). TestRFC2865RetransmitRepeatsIdentifierAuthenticatorAndSourcePort (rfc2865_wire_rules_test.go) is unchanged and additionally byte-compares Identifier, all 16 Request Authenticator octets, attributes and UDP source addr:port across attempts; TestAccessRequestRetransmitIsByteIdentical guards full-packet equality including User-Name and User-Password. {single-polarity: positive} holds because Exchange resends the identical pre-encoded buffer over the same UDP socket.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-30 by reading, after 92057e5bab, which added two tag lines to the comment of the negative test and left its body as it was; no break was observed by this judge. Positive: TestRFC2865RetransmitRepeatsIdentifierAuthenticatorAndSourcePort leaves the first Access-Request unanswered, requires the attribute octets equal, then compares the Identifier, all 16 Request Authenticator octets and the source address and port of every retransmission with the first datagram, which is each of the three things Section 2.5 names. TestClientRetransmit compares the Identifier and the 16 octets. Negative: TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator takes the case just outside the clause, a retransmission to the same server whose attributes changed, where Section 2.5 continues "If any attributes have changed, you MUST use a new Request Authenticator and ID." It requires the Acct-Delay-Time values to differ, then a new Identifier and a new Request Authenticator, so a client that always replays its first datagram fails. Limitation: the recorded breaks change the authenticator (positives) and keep the Identifier (negative). No record breaks the source port; that assertion was judged by reading. Producer read: client.go exchange holds one socket and one encoded buffer for the whole retry loop of an Access-Request.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestClientRetransmit`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_client_test.go#L212) | unit/verify | revert, verified |
-| positive | [`TestRFC2865RetransmitRepeatsIdentifierAuthenticatorAndSourcePort`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_wire_rules_test.go#L111) | unit/verify | revert, verified |
+| negative | [`TestRFC2866AccountingRetransmitTakesANewIdentifierAndRequestAuthenticator`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_sent_request_test.go#L120) | unit/verify | mutant, verified |
+| positive | [`TestClientRetransmit`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_client_test.go#L212) | unit/verify | mutant, verified |
+| positive | [`TestRFC2865RetransmitRepeatsIdentifierAuthenticatorAndSourcePort`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_wire_rules_test.go#L111) | unit/verify | mutant, verified |
 
 ### [`RFC2865-5-1`](#rfc2865-5-1)
 
@@ -292,8 +294,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2865AccessRequestOmitsAnUnavailableUserName`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_access_request_shape_test.go#L77) | unit/verify | revert, verified |
-| positive | [`TestRFC2865SubscriberAccessRequestUserName`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_test.go#L33) | unit/verify | revert, verified |
+| negative | [`TestRFC2865AccessRequestOmitsAnUnavailableUserName`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_access_request_shape_test.go#L77) | unit/verify | mutant, verified |
+| positive | [`TestRFC2865SubscriberAccessRequestUserName`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_test.go#L33) | unit/verify | mutant, verified |
 | positive | [`TestRFC2865AccessRequestUserName`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_test.go#L231) | unit/verify | not verified |
 
 ### [`RFC2865-5.2-1`](#rfc2865-5.2-1)
@@ -304,9 +306,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2865UserPasswordDependsOnSecret`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_test.go#L159) | unit/verify | revert, verified |
+| negative | [`TestRFC2865UserPasswordDependsOnSecret`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_test.go#L159) | unit/verify | mutant, verified |
 | positive | [`TestEncodeUserPassword`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_attr_test.go#L38) | unit/verify | not verified |
-| positive | [`TestEncodeUserPasswordMultiBlock`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_attr_test.go#L106) | unit/verify | revert, verified |
+| positive | [`TestEncodeUserPasswordMultiBlock`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_attr_test.go#L106) | unit/verify | mutant, verified |
 
 ### [`RFC2865-5.2-2`](#rfc2865-5.2-2)
 
@@ -316,11 +318,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2865UserPasswordLimit`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_test.go#L192) | unit/verify | revert, verified |
-| positive | [`TestEncodeUserPassword`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_attr_test.go#L20) | unit/verify | revert, verified |
+| negative | [`TestRFC2865UserPasswordLimit`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_test.go#L192) | unit/verify | mutant, verified |
+| positive | [`TestEncodeUserPassword`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_attr_test.go#L20) | unit/verify | mutant, verified |
 | positive | [`TestEncodeUserPasswordEmpty`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_attr_test.go#L59) | unit/verify | not verified |
 | positive | [`TestEncodeUserPasswordMultiBlock`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_attr_test.go#L84) | unit/verify | not verified |
-| positive | [`TestRFC2865UserPasswordLimit`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_test.go#L186) | unit/verify | revert, verified |
+| positive | [`TestRFC2865UserPasswordLimit`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_test.go#L186) | unit/verify | mutant, verified |
 
 ### [`RFC2865-5-2`](#rfc2865-5-2)
 
@@ -330,10 +332,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Posi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2865AttributeLengthBound`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_test.go#L95) | unit/verify | revert, verified |
-| negative | [`TestRFC2865AttributeLengthOctetThatOmitsTheHeaderIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_wire_rules_test.go#L268) | unit/verify | revert, verified |
-| positive | [`TestRFC2865AttributeLengthBound`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_test.go#L79) | unit/verify | revert, verified |
-| positive | [`TestRFC2865AttributeLengthOctetCountsTypeLengthAndValue`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_wire_rules_test.go#L230) | unit/verify | revert, verified |
+| negative | [`TestRFC2865AttributeLengthBound`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_test.go#L95) | unit/verify | mutant, verified |
+| negative | [`TestRFC2865AttributeLengthOctetThatOmitsTheHeaderIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_wire_rules_test.go#L268) | unit/verify | mutant, verified |
+| positive | [`TestRFC2865AttributeLengthBound`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_test.go#L79) | unit/verify | mutant, verified |
+| positive | [`TestRFC2865AttributeLengthOctetCountsTypeLengthAndValue`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_wire_rules_test.go#L230) | unit/verify | mutant, verified |
 
 ### [`RFC2865-1.1-1`](#rfc2865-1.1-1)
 
@@ -344,7 +346,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC2869DictionaryDeclaresNoAttributeForAnUnofferedService`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2869_unoffered_service_attributes_test.go#L146) | unit/verify | not verified |
-| positive | [`TestAdminAccessRequestCarriesNoUnofferedServiceAttribute`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L38) | unit/verify | revert, verified |
+| positive | [`TestAdminAccessRequestCarriesNoUnofferedServiceAttribute`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L38) | unit/verify | mutant, verified |
 | positive | [`TestRFC2869DictionaryCoversTheServicesZeOffers`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2869_unoffered_service_attributes_test.go#L117) | unit/verify | not verified |
 
 ### [`RFC2865-1.1-2`](#rfc2865-1.1-2)
@@ -355,14 +357,14 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2865SubscriberServiceTypeAuthorization`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go#L231) | unit/verify | revert, verified |
-| negative | [`TestRFC2865AcceptForAFramingTheLNSLacksIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_unavailable_service_test.go#L56) | unit/verify | revert, verified |
-| negative | [`TestRFC2865UnsupportedServiceTypeIsRejection`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_nas_obligations_test.go#L247) | unit/verify | revert, verified |
-| negative | [`TestAdminAccessAcceptWithUnofferedServiceTypeIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L82) | unit/verify | revert, verified |
-| positive | [`TestRFC2865SubscriberServiceTypeAuthorization`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go#L224) | unit/verify | revert, verified |
-| positive | [`TestRFC2865AcceptForPPPFramingIsHonored`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_unavailable_service_test.go#L37) | unit/verify | revert, verified |
-| positive | [`TestRFC2865UnsupportedServiceTypeIsRejection`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_nas_obligations_test.go#L240) | unit/verify | revert, verified |
-| positive | [`TestAdminAccessAcceptWithOfferedServiceTypeIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L61) | unit/verify | revert, verified |
+| negative | [`TestRFC2865SubscriberServiceTypeAuthorization`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go#L231) | unit/verify | mutant, verified |
+| negative | [`TestRFC2865AcceptForAFramingTheLNSLacksIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_unavailable_service_test.go#L56) | unit/verify | mutant, verified |
+| negative | [`TestRFC2865UnsupportedServiceTypeIsRejection`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_nas_obligations_test.go#L247) | unit/verify | mutant, verified |
+| negative | [`TestAdminAccessAcceptWithUnofferedServiceTypeIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L82) | unit/verify | mutant, verified |
+| positive | [`TestRFC2865SubscriberServiceTypeAuthorization`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go#L224) | unit/verify | mutant, verified |
+| positive | [`TestRFC2865AcceptForPPPFramingIsHonored`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_unavailable_service_test.go#L37) | unit/verify | mutant, verified |
+| positive | [`TestRFC2865UnsupportedServiceTypeIsRejection`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_nas_obligations_test.go#L240) | unit/verify | mutant, verified |
+| positive | [`TestAdminAccessAcceptWithOfferedServiceTypeIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L61) | unit/verify | mutant, verified |
 
 ### [`RFC2865-5.6-1`](#rfc2865-5.6-1)
 
@@ -372,8 +374,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2865UnknownOrUnsupportedServiceTypeIsARejection`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_unavailable_service_test.go#L86) | unit/verify | revert, verified |
-| positive | [`TestRFC2865SupportedServiceTypeIsHonored`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_unavailable_service_test.go#L71) | unit/verify | revert, verified |
+| negative | [`TestRFC2865UnknownOrUnsupportedServiceTypeIsARejection`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_unavailable_service_test.go#L86) | unit/verify | mutant, verified |
+| positive | [`TestRFC2865SupportedServiceTypeIsHonored`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_unavailable_service_test.go#L71) | unit/verify | mutant, verified |
 
 ### [`RFC2865-3-6`](#rfc2865-3-6)
 
@@ -383,9 +385,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestDecodeIgnoresAnAttributeHiddenInThePadding`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L120) | unit/verify | revert, verified |
+| negative | [`TestDecodeIgnoresAnAttributeHiddenInThePadding`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L120) | unit/verify | mutant, verified |
 | negative | [`TestRFC2866LengthPaddingBoundaryIsTheLengthField`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_packet_test.go#L137) | unit/verify | not verified |
-| positive | [`TestDecodeIgnoresOctetsOutsideTheLengthField`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L104) | unit/verify | revert, verified |
+| positive | [`TestDecodeIgnoresOctetsOutsideTheLengthField`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L104) | unit/verify | mutant, verified |
 | positive | [`TestRFC2866LengthPaddingIgnoredOnReception`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2866_packet_test.go#L117) | unit/verify | not verified |
 
 ### [`RFC2865-3-8`](#rfc2865-3-8)
@@ -397,9 +399,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC2865EmptySharedSecretBuildsNoClient`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_nas_obligations_test.go#L179) | unit/verify | not verified |
-| negative | [`TestExchangeRefusesAnEmptySharedSecret`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L179) | unit/verify | revert, verified |
+| negative | [`TestExchangeRefusesAnEmptySharedSecret`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L179) | unit/verify | mutant, verified |
 | positive | [`TestRFC2865EmptySharedSecretBuildsNoClient`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_nas_obligations_test.go#L174) | unit/verify | not verified |
-| positive | [`TestExchangeAcceptsANonEmptySharedSecret`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L159) | unit/verify | revert, verified |
+| positive | [`TestExchangeAcceptsANonEmptySharedSecret`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L159) | unit/verify | mutant, verified |
 
 ### [`RFC2865-4.1-1`](#rfc2865-4.1-1)
 
@@ -409,9 +411,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2865AccountingRequestDoesNotCarryTheAccessRequestCode`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_access_request_shape_test.go#L99) | unit/verify | revert, verified |
-| positive | [`TestRADIUSAuthNASIPAddress`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_handler_test.go#L427) | unit/verify | revert, verified |
-| positive | [`TestAdminAuthenticationTransmitsAccessRequest`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L198) | unit/verify | revert, verified |
+| negative | [`TestRFC2865AccountingRequestDoesNotCarryTheAccessRequestCode`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_access_request_shape_test.go#L99) | unit/verify | mutant, verified |
+| positive | [`TestRADIUSAuthNASIPAddress`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_handler_test.go#L427) | unit/verify | mutant, verified |
+| positive | [`TestAdminAuthenticationTransmitsAccessRequest`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L198) | unit/verify | mutant, verified |
 
 ### [`RFC2865-4.1-6`](#rfc2865-4.1-6)
 
@@ -422,9 +424,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC2865FailoverRegeneratesRequestAuthenticator`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_nas_obligations_test.go#L146) | unit/verify | not verified |
-| negative | [`TestRetransmitToTheSameServerKeepsItsRequestAuthenticator`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L345) | unit/verify | revert, verified |
+| negative | [`TestRetransmitToTheSameServerKeepsItsRequestAuthenticator`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L345) | unit/verify | mutant, verified |
 | positive | [`TestRFC2865FailoverRegeneratesRequestAuthenticator`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_nas_obligations_test.go#L117) | unit/verify | not verified |
-| positive | [`TestFailoverChangesTheRequestAuthenticatorWithTheIdentifier`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L308) | unit/verify | revert, verified |
+| positive | [`TestFailoverChangesTheRequestAuthenticatorWithTheIdentifier`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L308) | unit/verify | mutant, verified |
 
 ### [`RFC2865-4.1-2`](#rfc2865-4.1-2)
 
@@ -434,25 +436,25 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2865AccessRequestNamesTheNASWithNoIdentityConfigured`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_access_request_shape_test.go#L50) | unit/verify | revert, verified |
-| positive | [`TestRADIUSAuthNASIPAddress`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_handler_test.go#L429) | unit/verify | revert, verified |
-| positive | [`TestAdminAccessRequestIdentifiesTheNAS`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L216) | unit/verify | revert, verified |
+| negative | [`TestRFC2865AccessRequestNamesTheNASWithNoIdentityConfigured`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_access_request_shape_test.go#L50) | unit/verify | mutant, verified |
+| positive | [`TestRADIUSAuthNASIPAddress`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_handler_test.go#L429) | unit/verify | mutant, verified |
+| positive | [`TestAdminAccessRequestIdentifiesTheNAS`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L216) | unit/verify | mutant, verified |
 
 ### [`RFC2865-4.1-3`](#rfc2865-4.1-3)
 
 An Access-Request MUST contain either a User-Password or a CHAP- Password or a State. An Access-Request MUST NOT contain both a User-Password and a CHAP-Password. If future extensions allow other kinds of authentication information to be conveyed, the attribute for that can be used in an Access-Request instead of User-Password or CHAP-Password. (§4.1, restated at §5.44 Note 1)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-23 by reading, no mutant run by the auditor. Subscriber PAP and CHAP requests are read off the wire and must carry User-Password or CHAP-Password; MS-CHAPv2 must carry its VSA and neither base credential. AuthMethodNone and a short MS-CHAPv2 response must put no request on the wire. Admin PAP must carry User-Password without CHAP-Password; every EAP request must carry EAP-Message and neither password, plus one State after round 0. A dropped credential goes red. The subscriber PAP and CHAP cases do not assert the other credential absent, but encodeRequest (oneCredentialType) refuses a pair, so no request would arrive and they would go red. Limits: TestNoAuthIsAdmittedWithARADIUSClientConfigured claims the mock records no request but asserts only Handled false; its sibling checks the wire. checkServer sends a User-Password, seen by reading only. Commit 2140d2b7f8 changed comments only in these units.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged by reading; no break was observed. Subscriber PAP and CHAP requests are read off the wire and must carry User-Password or CHAP-Password; MS-CHAPv2 must carry its vendor attribute and neither base credential. Admin PAP must carry User-Password without CHAP-Password. Every EAP request must carry EAP-Message and neither password, plus one State after round 0. AuthMethodNone must be answered locally, and a short MS-CHAPv2 response must put no request on the wire. A dropped credential goes red. TestNoAuthIsAdmittedWithARADIUSClientConfigured now reads the capturing server as well as Handled. Limits: assertNoRequest is a non-blocking read, so on the no-auth path it sees only a request sent before handle returned; the asynchronous path is caught by the Handled assertion. TestCredentialBearingMethodStillReachesTheServer claims a CHAP-Password but asserts only Handled; its sibling reads the attribute. The subscriber PAP and CHAP cases do not assert the other credential absent; encodeRequest (oneCredentialType) refuses the pair, so no request would arrive.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestNoAuthIsAdmittedWithARADIUSClientConfigured`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_mschap2_success_test.go#L96) | unit/verify | revert, verified |
-| negative | [`TestRFC2865SubscriberAccessRequestCarriesCredential`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go#L131) | unit/verify | revert, verified |
-| positive | [`TestRFC2865MSCHAPv2AccessRequestCarriesTheExtensionCredential`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_extension_credential_test.go#L20) | unit/verify | revert, verified |
-| positive | [`TestCredentialBearingMethodStillReachesTheServer`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_mschap2_success_test.go#L127) | unit/verify | revert, verified |
-| positive | [`TestRFC2865SubscriberAccessRequestCarriesCredential`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go#L102) | unit/verify | revert, verified |
-| positive | [`TestRFC2865EAPAccessRequestCarriesTheExtensionCredential`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_eap_credential_test.go#L36) | unit/verify | revert, verified |
-| positive | [`TestAdminAccessRequestCarriesExactlyOneCredential`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L237) | unit/verify | revert, verified |
+| negative | [`TestNoAuthIsAdmittedWithARADIUSClientConfigured`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_mschap2_success_test.go#L96) | unit/verify | mutant, verified |
+| negative | [`TestRFC2865SubscriberAccessRequestCarriesCredential`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go#L131) | unit/verify | mutant, verified |
+| positive | [`TestRFC2865MSCHAPv2AccessRequestCarriesTheExtensionCredential`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_extension_credential_test.go#L20) | unit/verify | mutant, verified |
+| positive | [`TestCredentialBearingMethodStillReachesTheServer`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_mschap2_success_test.go#L127) | unit/verify | mutant, verified |
+| positive | [`TestRFC2865SubscriberAccessRequestCarriesCredential`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go#L102) | unit/verify | mutant, verified |
+| positive | [`TestRFC2865EAPAccessRequestCarriesTheExtensionCredential`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_eap_credential_test.go#L36) | unit/verify | mutant, verified |
+| positive | [`TestAdminAccessRequestCarriesExactlyOneCredential`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L237) | unit/verify | mutant, verified |
 
 ### [`RFC2865-4.4-1`](#rfc2865-4.4-1)
 
@@ -462,12 +464,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. The 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2865SubscriberAccessAcceptIsNotTreatedAsReject`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_access_challenge_test.go#L58) | unit/verify | revert, verified |
-| negative | [`TestRFC2865AccessChallengeIsRejection`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_nas_obligations_test.go#L206) | unit/verify | revert, verified |
-| negative | [`TestAccessChallengeDoesNotFallThroughToTheNextBackend`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L396) | unit/verify | revert, verified |
-| positive | [`TestRFC2865SubscriberAccessChallengeIsTreatedAsReject`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_access_challenge_test.go#L31) | unit/verify | revert, verified |
-| positive | [`TestRFC2865AccessChallengeIsRejection`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_nas_obligations_test.go#L199) | unit/verify | revert, verified |
-| positive | [`TestAccessChallengeIsTreatedAsAccessReject`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L371) | unit/verify | revert, verified |
+| negative | [`TestRFC2865SubscriberAccessAcceptIsNotTreatedAsReject`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_access_challenge_test.go#L58) | unit/verify | mutant, verified |
+| negative | [`TestRFC2865AccessChallengeIsRejection`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_nas_obligations_test.go#L206) | unit/verify | mutant, verified |
+| negative | [`TestAccessChallengeDoesNotFallThroughToTheNextBackend`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L396) | unit/verify | mutant, verified |
+| positive | [`TestRFC2865SubscriberAccessChallengeIsTreatedAsReject`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_access_challenge_test.go#L31) | unit/verify | mutant, verified |
+| positive | [`TestRFC2865AccessChallengeIsRejection`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_nas_obligations_test.go#L199) | unit/verify | mutant, verified |
+| positive | [`TestAccessChallengeIsTreatedAsAccessReject`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L371) | unit/verify | mutant, verified |
 
 ### [`RFC2865-5-4`](#rfc2865-5-4)
 
@@ -477,9 +479,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2865AttributeOrderIsObservableByPosition`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_attribute_order_test.go#L101) | unit/verify | revert, verified |
-| positive | [`TestRFC2865AccessAcceptExtractionIsOrderIndependent`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_attribute_order_test.go#L66) | unit/verify | revert, verified |
-| positive | [`TestAttributeLookupIgnoresTheOrderOfDifferentTypes`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L417) | unit/verify | revert, verified |
+| negative | [`TestRFC2865AttributeOrderIsObservableByPosition`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_attribute_order_test.go#L101) | unit/verify | mutant, verified |
+| positive | [`TestRFC2865AccessAcceptExtractionIsOrderIndependent`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_attribute_order_test.go#L66) | unit/verify | mutant, verified |
+| positive | [`TestAttributeLookupIgnoresTheOrderOfDifferentTypes`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L417) | unit/verify | mutant, verified |
 
 ### [`RFC2865-5-8`](#rfc2865-5-8)
 
@@ -489,12 +491,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2865SubscriberZeroLengthUserNameOmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go#L185) | unit/verify | revert, verified |
+| negative | [`TestRFC2865SubscriberZeroLengthUserNameOmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go#L185) | unit/verify | mutant, verified |
 | negative | [`TestRFC2865ZeroLengthTextIsOmitted`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_nas_obligations_test.go#L288) | unit/verify | not verified |
-| negative | [`TestOneOctetAttributeIsNotOmitted`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L528) | unit/verify | revert, verified |
-| positive | [`TestRFC2865SubscriberZeroLengthUserNameOmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go#L172) | unit/verify | revert, verified |
+| negative | [`TestOneOctetAttributeIsNotOmitted`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L528) | unit/verify | mutant, verified |
+| positive | [`TestRFC2865SubscriberZeroLengthUserNameOmitted`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go#L172) | unit/verify | mutant, verified |
 | positive | [`TestRFC2865ZeroLengthTextIsOmitted`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_nas_obligations_test.go#L280) | unit/verify | not verified |
-| positive | [`TestZeroLengthAttributeIsOmitted`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L511) | unit/verify | revert, verified |
+| positive | [`TestZeroLengthAttributeIsOmitted`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L511) | unit/verify | mutant, verified |
 
 ### [`RFC2865-5-9`](#rfc2865-5-9)
 
@@ -504,8 +506,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2865OneOctetStringIsSent`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_zero_length_string_test.go#L55) | unit/verify | revert, verified |
-| positive | [`TestRFC2865ZeroLengthStringIsOmitted`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_zero_length_string_test.go#L31) | unit/verify | revert, verified |
+| negative | [`TestRFC2865OneOctetStringIsSent`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_zero_length_string_test.go#L55) | unit/verify | mutant, verified |
+| positive | [`TestRFC2865ZeroLengthStringIsOmitted`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_zero_length_string_test.go#L31) | unit/verify | mutant, verified |
 
 ### [`RFC2865-3-7`](#rfc2865-3-7)
 
@@ -515,8 +517,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestDecodeRefusesAPacketShorterThanItsLengthField`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L147) | unit/verify | revert, verified |
-| positive | [`TestDecodeAcceptsAPacketAsLongAsItsLengthField`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L136) | unit/verify | revert, verified |
+| negative | [`TestDecodeRefusesAPacketShorterThanItsLengthField`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L147) | unit/verify | mutant, verified |
+| positive | [`TestDecodeAcceptsAPacketAsLongAsItsLengthField`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L136) | unit/verify | mutant, verified |
 
 ### [`RFC2865-4.1-4`](#rfc2865-4.1-4)
 
@@ -526,8 +528,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRadiusAdminChapAttributes`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_authenticator_test.go#L423) | unit/verify | revert, verified |
-| positive | [`TestAdminAccessRequestCarriesExactlyOneCredential`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L239) | unit/verify | revert, verified |
+| positive | [`TestRadiusAdminChapAttributes`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_authenticator_test.go#L423) | unit/verify | mutant, verified |
+| positive | [`TestAdminAccessRequestCarriesExactlyOneCredential`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L239) | unit/verify | mutant, verified |
 
 ### [`RFC2865-4.1-5`](#rfc2865-4.1-5)
 
@@ -537,8 +539,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRetransmitToTheSameServerKeepsItsIdentifier`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L281) | unit/verify | revert, verified |
-| positive | [`TestSuccessiveRequestsUseDifferentIdentifiers`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L258) | unit/verify | revert, verified |
+| negative | [`TestRetransmitToTheSameServerKeepsItsIdentifier`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L281) | unit/verify | mutant, verified |
+| positive | [`TestSuccessiveRequestsUseDifferentIdentifiers`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L258) | unit/verify | mutant, verified |
 
 ### [`RFC2865-5-5`](#rfc2865-5-5)
 
@@ -548,7 +550,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestAttributeLookupDoesNotRequireContiguity`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L434) | unit/verify | revert, verified |
+| positive | [`TestAttributeLookupDoesNotRequireContiguity`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L434) | unit/verify | mutant, verified |
 
 ### [`RFC2865-5-6`](#rfc2865-5-6)
 
@@ -558,22 +560,22 @@ Audit verdict: weak (the tests pass over code that does not enforce the requirem
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAttributeOfAWrongLengthRefusesTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_attribute_length_test.go#L107) | unit/verify | revert, verified |
-| negative | [`TestFramedIPv6PrefixOfAWrongLengthRefusesTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_attribute_length_test.go#L149) | unit/verify | revert, verified |
-| negative | [`TestShortVendorSpecificRefusesTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_empty_attribute_test.go#L195) | unit/verify | revert, verified |
-| negative | [`TestAttributeOfAWrongLengthRejectsTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_attribute_length_test.go#L56) | unit/verify | revert, verified |
-| negative | [`TestChallengeWithAnAttributeOfAWrongLengthRejectsTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_attribute_length_test.go#L107) | unit/verify | revert, verified |
-| negative | [`TestShortVendorSpecificRejectsTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_empty_attribute_test.go#L185) | unit/verify | revert, verified |
-| negative | [`TestResponseWithValidAttributeLengthsIsDelivered`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L449) | unit/verify | revert, verified |
-| negative | [`TestRFC2865RejectAndChallengeWithValidAttributeLengthsAreDelivered`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_wire_rules_test.go#L283) | unit/verify | revert, verified |
-| positive | [`TestAttributeOfAWrongLengthRefusesTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_attribute_length_test.go#L75) | unit/verify | revert, verified |
-| positive | [`TestFramedIPv6PrefixOfAWrongLengthRefusesTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_attribute_length_test.go#L145) | unit/verify | revert, verified |
-| positive | [`TestShortVendorSpecificRefusesTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_empty_attribute_test.go#L173) | unit/verify | revert, verified |
-| positive | [`TestAttributeOfAWrongLengthRejectsTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_attribute_length_test.go#L52) | unit/verify | revert, verified |
-| positive | [`TestChallengeWithAnAttributeOfAWrongLengthRejectsTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_attribute_length_test.go#L103) | unit/verify | revert, verified |
-| positive | [`TestShortVendorSpecificRejectsTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_empty_attribute_test.go#L184) | unit/verify | revert, verified |
-| positive | [`TestResponseWithAnInvalidAttributeLengthIsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L462) | unit/verify | revert, verified |
-| positive | [`TestRFC2865ReplyWithAnInvalidAttributeLengthIsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_wire_rules_test.go#L307) | unit/verify | revert, verified |
+| negative | [`TestAttributeOfAWrongLengthRefusesTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_attribute_length_test.go#L107) | unit/verify | mutant, verified |
+| negative | [`TestFramedIPv6PrefixOfAWrongLengthRefusesTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_attribute_length_test.go#L149) | unit/verify | mutant, verified |
+| negative | [`TestShortVendorSpecificRefusesTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_empty_attribute_test.go#L195) | unit/verify | mutant, verified |
+| negative | [`TestAttributeOfAWrongLengthRejectsTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_attribute_length_test.go#L56) | unit/verify | mutant, verified |
+| negative | [`TestChallengeWithAnAttributeOfAWrongLengthRejectsTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_attribute_length_test.go#L107) | unit/verify | mutant, verified |
+| negative | [`TestShortVendorSpecificRejectsTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_empty_attribute_test.go#L185) | unit/verify | mutant, verified |
+| negative | [`TestResponseWithValidAttributeLengthsIsDelivered`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L449) | unit/verify | mutant, verified |
+| negative | [`TestRFC2865RejectAndChallengeWithValidAttributeLengthsAreDelivered`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_wire_rules_test.go#L283) | unit/verify | mutant, verified |
+| positive | [`TestAttributeOfAWrongLengthRefusesTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_attribute_length_test.go#L75) | unit/verify | mutant, verified |
+| positive | [`TestFramedIPv6PrefixOfAWrongLengthRefusesTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_attribute_length_test.go#L145) | unit/verify | mutant, verified |
+| positive | [`TestShortVendorSpecificRefusesTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_empty_attribute_test.go#L173) | unit/verify | mutant, verified |
+| positive | [`TestAttributeOfAWrongLengthRejectsTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_attribute_length_test.go#L52) | unit/verify | mutant, verified |
+| positive | [`TestChallengeWithAnAttributeOfAWrongLengthRejectsTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_attribute_length_test.go#L103) | unit/verify | mutant, verified |
+| positive | [`TestShortVendorSpecificRejectsTheLogin`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_empty_attribute_test.go#L184) | unit/verify | mutant, verified |
+| positive | [`TestResponseWithAnInvalidAttributeLengthIsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L462) | unit/verify | mutant, verified |
+| positive | [`TestRFC2865ReplyWithAnInvalidAttributeLengthIsDiscarded`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_wire_rules_test.go#L307) | unit/verify | mutant, verified |
 
 ### [`RFC2865-5-7`](#rfc2865-5-7)
 
@@ -583,8 +585,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Forb
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAnEmbeddedNullDoesNotEndTheAttributeWalk`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L494) | unit/verify | revert, verified |
-| positive | [`TestAttributeValueWithAnEmbeddedNullRoundTrips`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L479) | unit/verify | revert, verified |
+| negative | [`TestAnEmbeddedNullDoesNotEndTheAttributeWalk`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L494) | unit/verify | mutant, verified |
+| positive | [`TestAttributeValueWithAnEmbeddedNullRoundTrips`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L479) | unit/verify | mutant, verified |
 
 ### [`RFC2865-5.11-1`](#rfc2865-5.11-1)
 
@@ -594,8 +596,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Quot
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestCarrierAttributesDoNotAffectAnAccessReject`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L563) | unit/verify | revert, verified |
-| positive | [`TestCarrierAttributesDoNotAffectAnAccessAccept`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L546) | unit/verify | revert, verified |
+| negative | [`TestCarrierAttributesDoNotAffectAnAccessReject`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L563) | unit/verify | mutant, verified |
+| positive | [`TestCarrierAttributesDoNotAffectAnAccessAccept`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L546) | unit/verify | mutant, verified |
 
 ### [`RFC2865-5.24-1`](#rfc2865-5.24-1)
 
@@ -605,8 +607,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRadiusAdminStateIsNotManufactured`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_state_echo_test.go#L68) | unit/verify | revert, verified |
-| positive | [`TestRadiusAdminStateIsReturnedUnmodified`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_state_echo_test.go#L31) | unit/verify | revert, verified |
+| negative | [`TestRadiusAdminStateIsNotManufactured`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_state_echo_test.go#L68) | unit/verify | mutant, verified |
+| positive | [`TestRadiusAdminStateIsReturnedUnmodified`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_state_echo_test.go#L31) | unit/verify | mutant, verified |
 
 ### [`RFC2865-5.25-1`](#rfc2865-5.25-1)
 
@@ -617,9 +619,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestExtractRadiusConfigProfileAttrNeverClass`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_config_test.go#L107) | unit/verify | not verified |
-| positive | [`TestRadiusAdminEapChallengeLoopCarriesState`](https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L454) | unit/verify | revert, verified |
+| positive | [`TestRadiusAdminEapChallengeLoopCarriesState`](https://github.com/ze-software/ze/blob/main/internal/component/radius/authenticator_eap_test.go#L453) | unit/verify | mutant, verified |
 | positive | [`TestRadiusClassIsNotInterpretedLocally`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_authenticator_test.go#L326) | unit/verify | not verified |
-| positive | [`TestStateIsNotInterpretedLocally`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L583) | unit/verify | revert, verified |
+| positive | [`TestStateIsNotInterpretedLocally`](https://github.com/ze-software/ze/blob/main/internal/component/radius/rfc2865_walk_test.go#L583) | unit/verify | mutant, verified |
 
 ### [`RFC2865-5.27-1`](#rfc2865-5.27-1)
 
@@ -670,8 +672,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2865FramedIPNASSelectsDoesNotMarkNegotiated`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_framed_ip_negotiated_test.go#L78) | unit/verify | revert, verified |
-| positive | [`TestRFC2865FramedIPUserSelectsMarksNegotiated`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_framed_ip_negotiated_test.go#L27) | unit/verify | revert, verified |
+| negative | [`TestRFC2865FramedIPNASSelectsDoesNotMarkNegotiated`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_framed_ip_negotiated_test.go#L78) | unit/verify | mutant, verified |
+| positive | [`TestRFC2865FramedIPUserSelectsMarksNegotiated`](https://github.com/ze-software/ze/blob/main/internal/component/l2tp/plugins/authradius/rfc2865_framed_ip_negotiated_test.go#L27) | unit/verify | mutant, verified |
 
 ### [`RFC2865-5.25-3`](#rfc2865-5.25-3)
 

@@ -70,12 +70,15 @@ and the LAN resolver <code>dnsresolver</code> (<code>service { dns-resolver { ..
 caching forwarder that answers recursive queries from customer LANs
 (<a href="../../guides/dns-resolver/">LAN DNS resolver guide</a>).
 The client side shares no configuration and no cache with any of them. On the
-LAN resolver (<code>service dns-resolver</code>), each <code>forward server</code> entry states
-either <code>source-address &lt;ip|auto|listener&gt;</code> or <code>source-listener &lt;name&gt;</code> (reusing
-a non-wildcard <code>service dns-resolver listener</code> binding IP); at <code>ze start</code>, an
-entry without a usable source stays in the configuration, is never contacted,
-and holds the <code>configured</code> class under <code>first-usable</code> so queries get <code>SERVFAIL</code>
-rather than falling back to DHCP-learned servers.</p>
+LAN resolver (<code>service dns-resolver</code>), each <code>forward server</code> entry accepts an
+optional <code>network-instance &lt;name&gt;</code> (default <code>"default"</code>), binding forwarded UDP
+and TCP queries to that VRF's device without falling back to <code>default</code>, and
+states either <code>source-address &lt;ip|auto|listener&gt;</code> or <code>source-listener &lt;name&gt;</code>
+(reusing a non-wildcard <code>service dns-resolver listener</code> binding IP scoped to
+that same <code>network-instance</code>); at <code>ze start</code>, an entry without a usable source
+stays in the configuration, is never contacted, and holds the <code>configured</code> class
+under <code>first-usable</code> so queries get <code>SERVFAIL</code> rather than falling back to
+DHCP-learned servers.</p>
 <table>
 <thead>
 <tr>
@@ -179,7 +182,7 @@ refuse nothing: any valid IP address can be entered.</p>
 <tr>
 <td><code>name-server</code></td>
 <td>(none)</td>
-<td>Static DNS servers (each keyed by <code>address</code> with an explicit <code>source-address</code>): the <code>configured</code> source of the router's list. Under the default list, when set, they are the router's servers: the internal resolver asks them in order, and <code>resolv-conf-path</code> lists them all when configured off the appliance.</td>
+<td>Static DNS servers (each keyed by <code>address</code> with an explicit <code>source-address</code> and optional <code>network-instance</code>, default <code>"default"</code>): the <code>configured</code> source of the router's list. Under the default list, when set, they are the router's servers: the internal resolver asks them in order (binding each entry to its <code>network-instance</code> VRF device via <code>SO_BINDTODEVICE</code> without falling back to <code>default</code>), and <code>resolv-conf-path</code> lists them all when configured off the appliance.</td>
 </tr>
 <tr>
 <td><code>dns-source</code></td>
@@ -246,7 +249,10 @@ supplied. So Ze keeps no record for an interface, a PPPoE client or a Router Adv
 of a named instance, and <code>system dns-source</code> cannot select one. <code>show interface pppoe-client</code>
 still lists the servers of such a client. When an interface joins an instance, the
 commit withdraws its Router Advertisement record. A DHCP record goes when its client
-withdraws it, or when its validity ends.</p>
+withdraws it, or when its validity ends. By contrast, a static <code>system name-server</code> entry
+written by the operator accepts <code>network-instance &lt;name&gt;</code> (default <code>"default"</code>), validating
+its <code>source-address</code> against that instance and binding queries to that instance's VRF device
+without falling back to <code>default</code>.</p>
 <!-- test: internal/plugins/iface/dhcp/resolv_instance_linux_test.go TestServersOfMemberNotLeased, TestServersOfMemberWithdrawn -->
 <p>On every change, one rule selects the router's servers from them, walking
 the list <code>system dns-source</code> names. Two classes of source can be named
@@ -693,7 +699,7 @@ them needs a process restart.</p>
                     <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:59 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
                 </div>
             </div>
         </footer>

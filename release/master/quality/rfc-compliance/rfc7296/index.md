@@ -14,7 +14,7 @@ what Ze has
 | One polarity plus reason | 0 | of 236 mandatory requirements | the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required |
 | One polarity, unexcused | 0 | of 236 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 236 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Tests shown to detect a fault | 584 | 584 of 758 tests linked to requirements, 174 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
+| Tests shown to detect a fault | 591 | 591 of 763 tests linked to requirements, 172 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
 
 ### Negative
 
@@ -23,6 +23,7 @@ what Ze owes
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
 | Declared gap or no test | 2 | of 236 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
+| Audit verdicts | 95 | of 236 mandatory requirements reviewed | 1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -61,7 +62,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Optional feature declined | neutral | no color: an obligation whose condition Ze never meets is neither an achievement nor a failure. The absent FEATURE is disclosed on the RFC's own status row, as an implementation gap a later scope decision can revisit |
 | Linux cannot do this | neutral | neutral at every value: an evidenced platform limit is neither test verification nor a scope exemption |
 | Tests shown to detect a fault | ok | green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above |
-| Audit verdicts | warn | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
+| Audit verdicts | bad | RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current |
 | Mandatory requirements (MUST level) | outlined | outlined, with no colored edge: it is the total the other cards are counted against, not a measure, and a larger one is neither good news nor bad |
 
 ## At a glance
@@ -77,10 +78,10 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Declared gaps a test demonstrates | 0 |
 | Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 761 |
-| Tests linked to requirements | 758 |
+| Test tags | 766 |
+| Tests linked to requirements | 763 |
 | Recorded audit verdicts | 95 |
-| Fault test records | 584 |
+| Fault test records | 591 |
 | Summary | `standards/rfc/short/rfc7296.md` |
 | Requirement table | `standards/rfc/requirements/rfc7296.md` |
 | RFC text | `standards/rfc/full/rfc7296.txt` |
@@ -161,13 +162,13 @@ Source: [data/rfc/rfc7296.json](../../../../../data/rfc/rfc7296.json).
 
 | Requirement | Text | Level | Section | Tests |
 |---|---|---|---|---|
-| `RFC7296-1.2-1` | The first pair of messages (IKE_SA_INIT) negotiate cryptographic algorithms, exchange nonces, and do a Diffie-Hellman exchange [DH]. The second pair of messages (IKE_AUTH) authenticate the previous messages, exchange identities and certificates, and establish the first Child SA. Parts of these messages are encrypted and integrity protected with keys established through the IKE_SA_INIT exchange, so the identities are hidden from eavesdroppers and all fields in all the messages are authenticated. (§1.2) | MUST | 1.2 - The initial exchanges | **positive:** `unit/verify` [`TestInitialExchangeEncryptionBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L32). **positive:** `unit/verify` [`TestRFC7296InitialExchangesCarryWhatSection12Names`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_initial_exchanges_test.go#L81). **negative:** `unit/verify` [`TestInitialExchangeEncryptionBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L35). **negative:** `unit/verify` [`TestRFC7296TamperedIKESAInitFailsIKEAuth`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_initial_exchanges_test.go#L190) |
+| `RFC7296-1.2-1` | The first pair of messages (IKE_SA_INIT) negotiate cryptographic algorithms, exchange nonces, and do a Diffie-Hellman exchange [DH]. The second pair of messages (IKE_AUTH) authenticate the previous messages, exchange identities and certificates, and establish the first Child SA. Parts of these messages are encrypted and integrity protected with keys established through the IKE_SA_INIT exchange, so the identities are hidden from eavesdroppers and all fields in all the messages are authenticated. (§1.2) | MUST | 1.2 - The initial exchanges | **positive:** `unit/verify` [`TestInitialExchangeEncryptionBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L33). **positive:** `unit/verify` [`TestRFC7296InitialExchangesCarryWhatSection12Names`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_initial_exchanges_test.go#L81). **negative:** `unit/verify` [`TestInitialExchangeEncryptionBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L37). **negative:** `unit/verify` [`TestRFC7296TamperedIKESAInitFailsIKEAuth`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_initial_exchanges_test.go#L190) |
 | `RFC7296-2.6-1` | The initial two eight-octet fields in the header, called the "IKE SPIs", are used as a connection identifier at the beginning of IKE packets. (§2.6) | MUST | 2.6 | **positive:** `unit/verify` [`TestHeaderRoundtrip`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_header_test.go#L9). **positive:** `unit/verify` [`TestRFC7296IKESPIPairIdentifiesTheIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_spi_pair_identifier_test.go#L44). **positive:** `unit/verify` [`TestRFC7296MismatchedResponderSPIReachesNoSAThroughTheReceiveLoops`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_spi_pair_dispatch_test.go#L48). **negative:** `unit/verify` [`TestDecodeTruncatedHeader`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_header_test.go#L75). **negative:** `unit/verify` [`TestRFC7296MismatchedResponderSPIReachesNoSAThroughTheReceiveLoops`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_spi_pair_dispatch_test.go#L43). **negative:** `unit/verify` [`TestRFC7296UnknownIKESPIPairMapsToNoSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_spi_pair_identifier_test.go#L71) |
-| `RFC7296-2.7-1` | The responder MUST accept a single proposal or reject them all and return an error. The error is given in a notification of type NO_PROPOSAL_CHOSEN. Each IPsec protocol proposal contains one or more transforms. Each transform contains a Transform Type. The accepted cryptographic suite MUST contain exactly one transform of each type included in the proposal. (§2.7) | MUST | 2.7 | **positive:** `unit/verify` [`TestEsnResponderAnswersOnlyAValueTheOfferCarried`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esn_test.go#L96). **positive:** `unit/verify` [`TestProposalNegotiationFirstMatch`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_negotiation_test.go#L8). **positive:** `unit/verify` [`TestRFC7296AnswerCarriesEachTypeOfferedAsNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_none_answer_test.go#L134). **negative:** `unit/verify` [`TestEsnResponderAnswersOnlyAValueTheOfferCarried`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esn_test.go#L88). **negative:** `unit/verify` [`TestProposalNegotiationNoMatch`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_negotiation_test.go#L63). **negative:** `unit/verify` [`TestRFC7296AnswerCarriesEachTypeOfferedAsNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_none_answer_test.go#L137). **positive:** `interop/nightly` [`checkESNBothOffered`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1613). **negative:** `interop/nightly` [`checkESNExtendedOnlyRefused`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1582) |
-| `RFC7296-3.3-1` | If an initiator wants to propose both combined- mode ciphers and normal ciphers, it must include two proposals: one will have all the combined-mode ciphers, and the other will have all the normal ciphers with the integrity algorithms. (§3.3) | MUST | 3.3 | **positive:** `unit/verify` [`TestAeadAloneInItsOwnProposalIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_aead_mix_test.go#L68). **positive:** `unit/verify` [`TestESPProposalsNeverMixAEADClass`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L172). **negative:** `unit/verify` [`TestAeadMixInOneProposalIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_aead_mix_test.go#L35) |
-| `RFC7296-3.3-2` | Combined-mode ciphers include both integrity and encryption in a single encryption algorithm, and MUST either offer no integrity algorithm or a single integrity algorithm of "NONE" (§3.3) | MUST | 3.3 | **positive:** `unit/verify` [`TestESPWireProposalAEADIntegNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L148). **negative:** `unit/verify` [`TestESPWireProposalAEADIntegNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L151) |
-| `RFC7296-3.3.2-1` | An SA payload proposing the establishment of an SA has the following mandatory and optional Transform Types. A compliant implementation MUST understand all mandatory and optional types for each protocol it supports (though it need not accept proposals with unacceptable suites). A proposal MAY omit the optional types if the only value for them it will accept is NONE. Protocol Mandatory Types Optional Types --------------------------------------------------- IKE ENCR, PRF, INTEG*, D-H (§3.3.3) | MUST | 3.3.3 | **positive:** `unit/verify` [`TestIKEWireProposalHasAllTransforms`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L195). **positive:** `unit/verify` [`TestRFC7296PeerIKEProposalWithTheMandatoryTypesIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_proposal_mandatory_test.go#L46). **positive:** `unit/verify` [`TestResponderRequiresKEForDH`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L226). **positive:** `unit/verify` [`TestTftUnknownTransformTypeMakesProposalUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transformtype_test.go#L42). **negative:** `unit/verify` [`TestIKEWireProposalHasAllTransforms`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L198). **negative:** `unit/verify` [`TestRFC7296PeerIKEProposalMissingAMandatoryTypeIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_proposal_mandatory_test.go#L82). **negative:** `unit/verify` [`TestResponderRequiresKEForDH`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L229). **negative:** `unit/verify` [`TestTftUnknownTransformTypeMakesProposalUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transformtype_test.go#L43) |
-| `RFC7296-1.3.3-1` | The KEi payload MUST be included. (§1.3.2) | MUST | 1.3.2 - Rekeying the IKE SA | **positive:** `unit/verify` [`TestRespondIKERekey`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_responder_test.go#L285). **negative:** `unit/verify` [`TestRespondIKERekeyRejectsMissingKE`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L123) |
+| `RFC7296-2.7-1` | The responder MUST accept a single proposal or reject them all and return an error. The error is given in a notification of type NO_PROPOSAL_CHOSEN. Each IPsec protocol proposal contains one or more transforms. Each transform contains a Transform Type. The accepted cryptographic suite MUST contain exactly one transform of each type included in the proposal. (§2.7) | MUST | 2.7 | **positive:** `unit/verify` [`TestEsnResponderAnswersOnlyAValueTheOfferCarried`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esn_test.go#L96). **positive:** `unit/verify` [`TestProposalNegotiationFirstMatch`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_negotiation_test.go#L8). **positive:** `unit/verify` [`TestRFC7296AnswerCarriesEachTypeOfferedAsNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_none_answer_test.go#L134). **negative:** `unit/verify` [`TestEsnResponderAnswersOnlyAValueTheOfferCarried`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esn_test.go#L88). **negative:** `unit/verify` [`TestProposalNegotiationNoMatch`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_negotiation_test.go#L63). **negative:** `unit/verify` [`TestRFC7296AnswerCarriesEachTypeOfferedAsNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_none_answer_test.go#L137). **positive:** `interop/nightly` [`checkESNBothOffered`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1617). **negative:** `interop/nightly` [`checkESNExtendedOnlyRefused`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1586) |
+| `RFC7296-3.3-1` | If an initiator wants to propose both combined- mode ciphers and normal ciphers, it must include two proposals: one will have all the combined-mode ciphers, and the other will have all the normal ciphers with the integrity algorithms. (§3.3) | MUST | 3.3 | **positive:** `unit/verify` [`TestAeadAloneInItsOwnProposalIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_aead_mix_test.go#L68). **positive:** `unit/verify` [`TestESPProposalsNeverMixAEADClass`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L207). **negative:** `unit/verify` [`TestAeadMixInOneProposalIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_aead_mix_test.go#L35) |
+| `RFC7296-3.3-2` | Combined-mode ciphers include both integrity and encryption in a single encryption algorithm, and MUST either offer no integrity algorithm or a single integrity algorithm of "NONE" (§3.3) | MUST | 3.3 | **positive:** `unit/verify` [`TestESPWireProposalAEADIntegNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L183). **negative:** `unit/verify` [`TestESPWireProposalAEADIntegNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L186) |
+| `RFC7296-3.3.2-1` | An SA payload proposing the establishment of an SA has the following mandatory and optional Transform Types. A compliant implementation MUST understand all mandatory and optional types for each protocol it supports (though it need not accept proposals with unacceptable suites). A proposal MAY omit the optional types if the only value for them it will accept is NONE. Protocol Mandatory Types Optional Types --------------------------------------------------- IKE ENCR, PRF, INTEG*, D-H (§3.3.3) | MUST | 3.3.3 | **positive:** `unit/verify` [`TestIKEWireProposalHasAllTransforms`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L230). **positive:** `unit/verify` [`TestRFC7296PeerIKEProposalWithTheMandatoryTypesIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_proposal_mandatory_test.go#L46). **positive:** `unit/verify` [`TestResponderRequiresKEForDH`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L261). **positive:** `unit/verify` [`TestTftUnknownTransformTypeMakesProposalUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transformtype_test.go#L42). **negative:** `unit/verify` [`TestIKEWireProposalHasAllTransforms`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L233). **negative:** `unit/verify` [`TestRFC7296PeerIKEProposalMissingAMandatoryTypeIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_proposal_mandatory_test.go#L82). **negative:** `unit/verify` [`TestResponderRefusesIKESAProposalWithESN`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ike_esn_refusal_test.go#L53). **negative:** `unit/verify` [`TestResponderRequiresKEForDH`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L264). **negative:** `unit/verify` [`TestTftUnknownTransformTypeMakesProposalUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transformtype_test.go#L43) |
+| `RFC7296-1.3.3-1` | The KEi payload MUST be included. (§1.3.2) | MUST | 1.3.2 - Rekeying the IKE SA | **positive:** `unit/verify` [`TestRespondIKERekey`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_responder_test.go#L285). **negative:** `unit/verify` [`TestRespondIKERekeyRejectsMissingKE`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L158) |
 | `RFC7296-1.3.3-2` | The REKEY_SA notification MUST be included in a CREATE_CHILD_SA exchange if the purpose of the exchange is to replace an existing ESP or AH SA (§1.3.3) | MUST | 1.3.3 - Rekeying a Child SA | **positive:** `unit/verify` [`TestRksaChildRekeyCarriesTheRekeySANotify`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekeysa_test.go#L40). **negative:** `unit/verify` [`TestRksaChildRekeyCarriesTheRekeySANotify`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekeysa_test.go#L46) |
 | `RFC7296-1.3.3-3` | The initiator sends SA offer(s) in the SA payload, a nonce in the Ni payload, optionally a Diffie-Hellman value in the KEi payload, and the proposed Traffic Selectors for the proposed Child SA in the TSi and TSr payloads. (§1.3.3) | MUST | 1.3.3 - Rekeying a Child SA | **positive:** `unit/verify` [`TestRFC7296ChildRekeyRequestCarriesTheOfferNonceAndSelectors`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_payloads_test.go#L57). **positive:** `unit/verify` [`TestRekeyWithoutTrafficSelectorsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_collision_test.go#L344). **negative:** `unit/verify` [`TestRFC7296ChildRekeyRequestMissingAPayloadIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_payloads_test.go#L96). **negative:** `unit/verify` [`TestRekeyWithoutTrafficSelectorsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_collision_test.go#L338) |
 | `RFC7296-1.3.3-4` | The Traffic Selectors for traffic to be sent on that SA are specified in the TS payloads in the response, which may be a subset of what the initiator of the Child SA proposed. (§1.3.3) | MUST | 1.3.3 - Rekeying a Child SA | **positive:** `unit/verify` [`TestChildRekeyAnswerWithoutTrafficSelectorsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_child_rekey_initiator_answer_test.go#L287). **positive:** `unit/verify` [`TestRFC7296ChildRekeyResponseCarriesTheSelectorsAndMayNarrow`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_payloads_test.go#L157). **negative:** `unit/verify` [`TestChildRekeyAnswerWithoutTrafficSelectorsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_child_rekey_initiator_answer_test.go#L282) |
@@ -184,12 +185,12 @@ Source: [data/rfc/rfc7296.json](../../../../../data/rfc/rfc7296.json).
 | `RFC7296-3.13.1-2` | For protocols for which port is undefined (including protocol 0), or if all ports are allowed, this field MUST be 65535. (§3.13.1) | MUST | 3.13.1 | **positive:** `unit/verify` [`TestPortEncodingFollowsSection3131`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ts_narrow_test.go#L363). **positive:** `unit/verify` [`TestTSWireAnyPortsForEveryProtocol`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_protocol_selector_test.go#L170). **negative:** `unit/verify` [`TestPortEncodingFollowsSection3131`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ts_narrow_test.go#L369). **negative:** `unit/verify` [`TestTSWireRefusesUndefinedPortValues`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_protocol_selector_test.go#L195) |
 | `RFC7296-3.13.1-3` | Systems working with [IPSECARCH] that wish to indicate "OPAQUE" ports, but not "ANY" ports, MUST set the start port to 65535 and the end port to 0. (§3.13.1) | MUST | 3.13.1 | **positive:** `unit/verify` [`TestPortEncodingFollowsSection3131`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ts_narrow_test.go#L377). **negative:** `unit/verify` [`TestPortEncodingFollowsSection3131`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ts_narrow_test.go#L403) |
 | `RFC7296-2.23-1` | The IKE initiator MUST check the NAT_DETECTION_SOURCE_IP or NAT_DETECTION_DESTINATION_IP payloads if present (§2.23) | MUST | 2.23 | **positive:** `unit/verify` [`TestDNSRemoteNATMismatchFloats`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nat_dns_test.go#L210). **positive:** `unit/verify` [`TestNATDetectionPresent`](https://github.com/ze-software/ze/blob/main/internal/component/ike/transport/nat_test.go#L43). **positive:** `unit/verify` [`TestRFC7296InitiatorChecksEachNATDetectionPayload`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nat_port4500_test.go#L36). **negative:** `unit/verify` [`TestNATDetectionAbsent`](https://github.com/ze-software/ze/blob/main/internal/component/ike/transport/nat_test.go#L63). **negative:** `unit/verify` [`TestRFC7296InitiatorCheckFindsNoNATOnMatchingPayloads`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nat_port4500_test.go#L73) |
-| `RFC7296-2.23-2` | However, if a NAT is detected, both devices MUST use UDP encapsulation for ESP. (§2.23) | MUST | 2.23 | **positive:** `unit/verify` [`TestChildSANATTEncapPorts`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/child_test.go#L292). **negative:** `unit/verify` [`TestChildSANoNATNoEncap`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L276) |
+| `RFC7296-2.23-2` | However, if a NAT is detected, both devices MUST use UDP encapsulation for ESP. (§2.23) | MUST | 2.23 | **positive:** `unit/verify` [`TestChildSANATTEncapPorts`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/child_test.go#L292). **negative:** `unit/verify` [`TestChildSANoNATNoEncap`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L311) |
 | `RFC7296-2.23-3` | To tunnel IKE packets over UDP port 4500, the IKE header has four octets of zeros prepended and the result immediately follows the UDP header. (§2.23) | MUST | 2.23 | **positive:** `unit/verify` [`TestNonESPMarker`](https://github.com/ze-software/ze/blob/main/internal/component/ike/transport/nat_test.go#L80). **positive:** `unit/verify` [`TestRFC7296IKEOnPort4500CarriesTheZeroMarker`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nat_port4500_test.go#L121). **negative:** `unit/verify` [`TestNonESPMarkerESPPacket`](https://github.com/ze-software/ze/blob/main/internal/component/ike/transport/nat_test.go#L109). **negative:** `unit/verify` [`TestRFC7296IKEOnPort500CarriesNoMarker`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nat_port4500_test.go#L147) |
 | `RFC7296-2.8-1` | If redundant SAs are created through such a collision, the SA created with the lowest of the four nonces used in the two exchanges SHOULD be closed by the endpoint that created it (§2.8, §2.8.1) | SHOULD | 2.8 | **positive:** `unit/verify` [`TestRekeyCollision`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_collision_test.go#L23). **positive:** `unit/verify` [`TestRekeyCollisionIKEBranchLowestNonceAbandons`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_collision_test.go#L101). **positive:** `unit/verify` [`TestRekeyCollisionLowestNonceAbandons`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_collision_test.go#L46). **negative:** `unit/verify` [`TestRekeyCollision`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_collision_test.go#L27). **negative:** `unit/verify` [`TestRekeyCollisionIKEBranchLowestNonceAbandons`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_collision_test.go#L104). **negative:** `unit/verify` [`TestRekeyCollisionLowestNonceAbandons`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_collision_test.go#L50) |
-| `RFC7296-2.4-1` | To check whether the other side is alive, IKE specifies an empty INFORMATIONAL request that (like all IKE requests) requires an acknowledgement (§2.4) | MUST | 2.4 | **positive:** `unit/verify` [`TestDPDEmptyInformationalGetsEmptyResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L70). **negative:** `unit/verify` [`TestDPDEmptyInformationalGetsEmptyResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L73) |
+| `RFC7296-2.4-1` | To check whether the other side is alive, IKE specifies an empty INFORMATIONAL request that (like all IKE requests) requires an acknowledgement (§2.4) | MUST | 2.4 | **positive:** `unit/verify` [`TestDPDEmptyInformationalGetsEmptyResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L105). **negative:** `unit/verify` [`TestDPDEmptyInformationalGetsEmptyResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L108) |
 | `RFC7296-1.4-1` | Normally, the response in the INFORMATIONAL exchange will contain Delete payloads for the paired SAs going in the other direction. (§1.4.1) | SHOULD | 1.4.1 - Deleting an SA | **positive:** `unit/verify` [`TestDelResponseCarriesThePairedDelete`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_delete_test.go#L111). **negative:** `unit/verify` [`TestDelIKEDeleteDrawsAnEmptyResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_delete_test.go#L132) |
-| `RFC7296-2.8-2` | A difference between IKEv1 and IKEv2 is that in IKEv1 SA lifetimes were negotiated. In IKEv2, each end of the SA is responsible for enforcing its own lifetime policy on the SA and rekeying the SA when necessary. (§2.8) | MUST NOT | 2.8 | **positive:** `unit/verify` [`TestSALifetimeTime`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_collision_test.go#L151). **negative:** `unit/verify` [`TestLifetimesNotNegotiatedOnWire`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L300) |
+| `RFC7296-2.8-2` | A difference between IKEv1 and IKEv2 is that in IKEv1 SA lifetimes were negotiated. In IKEv2, each end of the SA is responsible for enforcing its own lifetime policy on the SA and rekeying the SA when necessary. (§2.8) | MUST NOT | 2.8 | **positive:** `unit/verify` [`TestSALifetimeTime`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_collision_test.go#L151). **negative:** `unit/verify` [`TestLifetimesNotNegotiatedOnWire`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L335) |
 | `RFC7296-1-1` | In all cases, all IKE_SA_INIT exchanges MUST complete before any other exchange type, then all IKE_AUTH exchanges MUST complete, and following that, any number of CREATE_CHILD_SA and INFORMATIONAL exchanges may occur in any order (§1) | MUST | 1 | **positive:** `unit/verify` [`TestAutExchangesRunInRFCOrder`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_auth_test.go#L168). **negative:** `unit/verify` [`TestAutExchangesRunInRFCOrder`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_auth_test.go#L170) |
 | `RFC7296-1.2-2` | If any CERT payloads are included, the first certificate provided MUST contain the public key used to verify the AUTH field (§1.2, §3.6) | MUST | 1.2 - The initial exchanges | **positive:** `unit/verify` [`TestAutFirstCertificateCarriesTheAuthKey`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_auth_test.go#L250). **positive:** `unit/verify` [`TestRccTwoLevelChainAuthenticates`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_remote_cert_chain_test.go#L210). **negative:** `unit/verify` [`TestAutFirstCertificateCarriesTheAuthKey`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_auth_test.go#L252). **negative:** `unit/verify` [`TestRccTwoLevelChainAuthenticates`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_remote_cert_chain_test.go#L213) |
 | `RFC7296-1.2-3` | Both parties in the IKE_AUTH exchange MUST verify that all signatures and Message Authentication Codes (MACs) are computed correctly (§1.2) | MUST | 1.2 - The initial exchanges | **positive:** `unit/verify` [`TestAutIKEAuthVerifiesEveryMAC`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_auth_test.go#L301). **positive:** `unit/verify` [`TestAutIKEAuthVerifiesSignatures`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_auth_test.go#L366). **negative:** `unit/verify` [`TestAutIKEAuthVerifiesEveryMAC`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_auth_test.go#L303). **negative:** `unit/verify` [`TestAutIKEAuthVerifiesSignatures`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_auth_test.go#L368) |
@@ -220,8 +221,8 @@ Source: [data/rfc/rfc7296.json](../../../../../data/rfc/rfc7296.json).
 | `RFC7296-2.8.3-1` | Rekeying the IKE SA establishes new keys for the IKE SA and resets the Message ID counters, but it does not authenticate the parties again (no AUTH or EAP payloads are involved). (§2.8.3) | MUST | 2.8.3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** gap in proof: internal/component/ike/engine/rekey.go::initiateIKERekey meets it, because the CREATE_CHILD_SA request that rekeys the IKE SA carries only SA, Nonce and KE payloads; no tagged test asserts that an IKE SA rekey carries no AUTH or EAP payload |
 | `RFC7296-2.8.3-2` | Reauthentication is done by creating a new IKE SA from scratch (using IKE_SA_INIT/IKE_AUTH exchanges, without any REKEY_SA Notify payloads), creating new Child SAs within the new IKE SA (without REKEY_SA Notify payloads), and finally deleting the old IKE SA (which deletes the old Child SAs as well). (§2.8.3) | MUST | 2.8.3 | **positive:** no positive test. **negative:** no negative test. **{gap}:** gap in proof: internal/component/ike/engine/reauth_receive.go::adoptPeerStartedSuccessor meets it on the side that receives a reauthentication, because it adopts the IKE SA the gateway created from scratch only once its Child SA is installed and then retires the old IKE SA; no tagged test asserts the sequence |
 | `RFC7296-3.3.6-3` | The initiator of an exchange MUST check that the accepted offer is consistent with one of its proposals, and if not MUST terminate the exchange (§3.3.6) | MUST | 3.3.6 | **positive:** `unit/verify` [`TestEsnInitiatorRefusesAnESNValueItNeverOffered`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esn_test.go#L151). **positive:** `unit/verify` [`TestInitiatorParseAgreedESN`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esn_test.go#L236). **positive:** `unit/verify` [`TestKlnInitiatorRefusesLongerAcceptedKey`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_keylength_test.go#L52). **positive:** `unit/verify` [`TestNegInitiatorRejectsUnproposedOffer`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_negotiation_test.go#L554). **positive:** `unit/verify` [`TestVerInitiatorRefusesUnsentESPKeyLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_verify_test.go#L76). **positive:** `unit/verify` [`TestVerInitiatorRefusesUnsentIKEKeyLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_verify_test.go#L41). **negative:** `unit/verify` [`TestEsnInitiatorRefusesAnESNValueItNeverOffered`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esn_test.go#L145). **negative:** `unit/verify` [`TestInitiatorParseAgreedESN`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esn_test.go#L228). **negative:** `unit/verify` [`TestKlnInitiatorRefusesLongerAcceptedKey`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_keylength_test.go#L46). **negative:** `unit/verify` [`TestNegInitiatorRejectsUnproposedOffer`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_negotiation_test.go#L558). **negative:** `unit/verify` [`TestVerInitiatorRefusesUnsentESPKeyLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_verify_test.go#L74). **negative:** `unit/verify` [`TestVerInitiatorRefusesUnsentIKEKeyLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_verify_test.go#L34) |
-| `RFC7296-1.4-3` | Control messages that pertain to an IKE SA MUST be sent under that IKE SA. Control messages that pertain to Child SAs MUST be sent under the protection of the IKE SA that generated them (§1.4) | MUST | 1.4 - The INFORMATIONAL exchange | **positive:** `unit/verify` [`TestLcyControlMessagesRideTheirOwnIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L116). **negative:** `unit/verify` [`TestLcyControlMessagesRideTheirOwnIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L120) |
-| `RFC7296-1.4-4` | The recipient of an INFORMATIONAL exchange request MUST send some response; otherwise, the sender will assume the message was lost in the network and will retransmit it (§1.4, §4) | MUST | 1.4 - The INFORMATIONAL exchange | **positive:** `unit/verify` [`TestHeldSuccessorAnswersLivenessAndDelete`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_reauth_receive_test.go#L553). **positive:** `unit/verify` [`TestLcyEveryInformationalRequestDrawsAResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L176). **negative:** `unit/verify` [`TestLcyEveryInformationalRequestDrawsAResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L179) |
+| `RFC7296-1.4-3` | Control messages that pertain to an IKE SA MUST be sent under that IKE SA. Control messages that pertain to Child SAs MUST be sent under the protection of the IKE SA that generated them (§1.4) | MUST | 1.4 - The INFORMATIONAL exchange | **positive:** `unit/verify` [`TestLcyControlMessagesRideTheirOwnIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L126). **negative:** `unit/verify` [`TestLcyControlMessagesRideTheirOwnIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L130) |
+| `RFC7296-1.4-4` | The recipient of an INFORMATIONAL exchange request MUST send some response; otherwise, the sender will assume the message was lost in the network and will retransmit it (§1.4, §4) | MUST | 1.4 - The INFORMATIONAL exchange | **positive:** `unit/verify` [`TestHeldSuccessorAnswersLivenessAndDelete`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_reauth_receive_test.go#L553). **positive:** `unit/verify` [`TestLcyEveryInformationalRequestDrawsAResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L186). **negative:** `unit/verify` [`TestLcyEveryInformationalRequestDrawsAResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L189) |
 | `RFC7296-1.4-5` | INFORMATIONAL exchanges MUST ONLY occur after the initial exchanges and are cryptographically protected with the negotiated keys (§1.4) | MUST | 1.4 - The INFORMATIONAL exchange | **positive:** `unit/verify` [`TestDpdProbeIsEncrypted`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_dpd_test.go#L63). **negative:** `unit/verify` [`TestDpdProbeIsEncrypted`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_dpd_test.go#L67) |
 | `RFC7296-1.4.1-6` | To delete an SA, an INFORMATIONAL exchange with one or more Delete payloads is sent listing the SPIs (as they would be expected in the headers of inbound packets) of the SAs to be deleted. The recipient MUST close the designated SAs (§1.4.1) | MUST | 1.4.1 - Deleting an SA | **positive:** `unit/verify` [`TestDelPeerDeleteClosesTheDesignatedChildSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_delete_test.go#L61). **positive:** `unit/verify` [`TestHeldSuccessorAnswersLivenessAndDelete`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_reauth_receive_test.go#L557). **negative:** `unit/verify` [`TestDelUnknownSPIClosesNothing`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_delete_test.go#L81) |
 | `RFC7296-1.4.1-7` | If a node receives a delete request for SAs for which it has already issued a delete request, it MUST delete the outgoing SAs while processing the request and the incoming SAs while processing the response (§1.4.1) | MUST | 1.4.1 - Deleting an SA | **positive:** `unit/verify` [`TestDelCrossingDeleteAnswersWithoutAPairedDelete`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_delete_test.go#L159). **negative:** `unit/verify` [`TestDelWithoutOwnDeleteTheSameRequestIsPaired`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_delete_test.go#L281) |
@@ -236,11 +237,11 @@ Source: [data/rfc/rfc7296.json](../../../../../data/rfc/rfc7296.json).
 | `RFC7296-3.1-13` | * I (Initiator) - This bit MUST be set in messages sent by the original initiator of the IKE SA and MUST be cleared in messages sent by the original responder. (§3.1) | MUST | 3.1 | **positive:** `unit/verify` [`TestRFC7296InitiatorBitAtEveryRemainingCallSite`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_initiator_bit_sites_test.go#L75). **positive:** `unit/verify` [`TestRFC7296InitiatorBitFollowsTheOriginalRole`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_initiator_bit_test.go#L34). **positive:** `unit/verify` [`TestWp2DPDProbeIBitFollowsRole`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_wp2_test.go#L259). **negative:** `unit/verify` [`TestWp2DPDProbeIBitDiffersByRole`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_wp2_test.go#L276) |
 | `RFC7296-3.5-5` | A fully-qualified domain name string. An example of an ID_FQDN is "example.com". The string MUST NOT contain any terminators (e.g., NULL, CR, etc.). (§3.5) | MUST NOT | 3.5 | **positive:** `unit/verify` [`TestWp2IDTerminatorRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_wp2_test.go#L299). **negative:** `unit/verify` [`TestWp2IDWithoutTerminatorAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_wp2_test.go#L342) |
 | `RFC7296-3.5-6` | A fully-qualified RFC 822 email address string. An example of a ID_RFC822_ADDR is "jsmith@example.com". The string MUST NOT contain any terminators. (§3.5) | MUST NOT | 3.5 | **positive:** `unit/verify` [`TestWp2IDTerminatorRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_wp2_test.go#L303). **negative:** `unit/verify` [`TestWp2IDWithoutTerminatorAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_wp2_test.go#L346) |
-| `RFC7296-1.4.1-1` | When an SA is closed, both members of the pair MUST be closed (that is, deleted). Each endpoint MUST close its incoming SAs and allow the other endpoint to close the other SA in each pair (§1.4.1) | MUST | 1.4.1 - Deleting an SA | **positive:** `unit/verify` [`TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L232). **positive:** `unit/verify` [`TestRFC7296RefusedRekeyAnswerDeletesTheNewPair`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_refused_delete_test.go#L22). **negative:** `unit/verify` [`TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L236) |
+| `RFC7296-1.4.1-1` | When an SA is closed, both members of the pair MUST be closed (that is, deleted). Each endpoint MUST close its incoming SAs and allow the other endpoint to close the other SA in each pair (§1.4.1) | MUST | 1.4.1 - Deleting an SA | **positive:** `unit/verify` [`TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L242). **positive:** `unit/verify` [`TestRFC7296RefusedRekeyAnswerDeletesTheNewPair`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_refused_delete_test.go#L23). **negative:** `unit/verify` [`TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L246). **negative:** `unit/verify` [`TestRFC7296RefusedRekeyAnswerDeletesTheNewPair`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_refused_delete_test.go#L24) |
 | `RFC7296-1.4.1-4` | In that case, the responses MUST NOT include Delete payloads for the deleted SAs, since that would result in duplicate deletion and could in theory delete the wrong SA. (§1.4.1) | MUST NOT | 1.4.1 - Deleting an SA | **positive:** `unit/verify` [`TestDelCrossingDeleteAnswersWithoutAPairedDelete`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_delete_test.go#L166). **negative:** `unit/verify` [`TestDelWithoutOwnDeleteTheSameRequestIsPaired`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_delete_test.go#L284) |
-| `RFC7296-1.4.1-5` | A node MAY refuse to accept incoming data on half-closed connections but MUST NOT unilaterally close them and reuse the SPIs (§1.4.1) | MUST NOT | 1.4.1 - Deleting an SA | **positive:** `unit/verify` [`TestLcyRetiredSPIsAreNeverReused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L330). **negative:** `unit/verify` [`TestLcyRetiredSPIsAreNeverReused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L334) |
-| `RFC7296-2.4-9` | If a system creates Child SAs that can fail independently from one another without the associated IKE SA being able to send a delete message, then the system MUST negotiate such Child SAs using separate IKE SAs (§2.4) | MUST | 2.4 | **positive:** `unit/verify` [`TestLcyOneChildSALivesUnderOneIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L403). **negative:** `unit/verify` [`TestLcyOneChildSALivesUnderOneIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L408) |
-| `RFC7296-2.4-10` | If an IKE endpoint chooses to delete Child SAs, it MUST send Delete payloads to the other end notifying it of the deletion (§2.4) | MUST | 2.4 | **positive:** `unit/verify` [`TestLcyRetiringAChildSASendsADeletePayload`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L439). **negative:** `unit/verify` [`TestLcyRetiringAChildSASendsADeletePayload`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L442) |
+| `RFC7296-1.4.1-5` | A node MAY refuse to accept incoming data on half-closed connections but MUST NOT unilaterally close them and reuse the SPIs (§1.4.1) | MUST NOT | 1.4.1 - Deleting an SA | **positive:** `unit/verify` [`TestLcyRetiredSPIsAreNeverReused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L357). **negative:** `unit/verify` [`TestLcyRetiredSPIsAreNeverReused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L361) |
+| `RFC7296-2.4-9` | If a system creates Child SAs that can fail independently from one another without the associated IKE SA being able to send a delete message, then the system MUST negotiate such Child SAs using separate IKE SAs (§2.4) | MUST | 2.4 | **positive:** `unit/verify` [`TestLcyOneChildSALivesUnderOneIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L430). **negative:** `unit/verify` [`TestLcyOneChildSALivesUnderOneIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L435) |
+| `RFC7296-2.4-10` | If an IKE endpoint chooses to delete Child SAs, it MUST send Delete payloads to the other end notifying it of the deletion (§2.4) | MUST | 2.4 | **positive:** `unit/verify` [`TestLcyRetiringAChildSASendsADeletePayload`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L466). **negative:** `unit/verify` [`TestLcyRetiringAChildSASendsADeletePayload`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L469) |
 | `RFC7296-2.16-5` | If EAP methods that do not generate a shared key are used, the AUTH payloads in messages 7 and 8 MUST be generated using SK_pi and SK_pr, respectively (§2.16) | MUST | 2.16 | **positive:** `unit/verify` [`TestEAPAuthOfNonKeyDerivingMethodUsesSKpiAndSKpr`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_nonkeying_auth_test.go#L126). **negative:** `unit/verify` [`TestEAPAuthOfKeyDerivingMethodStillUsesTheMSK`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_nonkeying_auth_test.go#L174) |
 | `RFC7296-2.16-16` | EAP methods that do not establish a shared key SHOULD NOT be used, as they are subject to a number of man-in-the-middle attacks [EAPMITM] if these EAP methods are used in other protocols that do not use a server-authenticated tunnel. (§2.16) | SHOULD NOT | 2.16 | **positive:** `unit/verify` [`TestRFC3748IKEv2EAPModesSelectAKeyDerivingMethod`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ikev2_method_selection_test.go#L121). **negative:** `unit/verify` [`TestRFC3748IKEv2NoAuthModeSelectsAKeylessMethod`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ikev2_method_selection_test.go#L172) |
 | `RFC7296-3.4-1` | The length of the Diffie-Hellman public value for MODP groups MUST be equal to the length of the prime modulus over which the exponentiation was performed, prepending zero bits to the value if necessary (§3.4) | MUST | 3.4 | **positive:** `unit/verify` [`TestRFC7296MODPPublicValueMatchesModulusLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_dh_test.go#L30). **negative:** `unit/verify` [`TestRFC7296MODPShortPublicValueIsRefusedOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_dh_test.go#L91) |
@@ -251,7 +252,7 @@ Source: [data/rfc/rfc7296.json](../../../../../data/rfc/rfc7296.json).
 | `RFC7296-2.1-6` | If the responder receives a retransmitted request for which it has already forgotten the response, it MUST ignore the request (and not, for example, attempt constructing a new response) (§2.1) | MUST | 2.1 - Retransmission timers | **positive:** `unit/verify` [`TestRtxResponderIgnoresRequestWithForgottenResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L272). **negative:** `unit/verify` [`TestRtxResponderIgnoresRequestWithForgottenResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L275) |
 | `RFC7296-2.1-7` | IKE is a reliable protocol: the initiator MUST retransmit a request until it either receives a corresponding response or deems the IKE SA to have failed (§2.1) | MUST | 2.1 - Retransmission timers | **positive:** `unit/verify` [`TestRtxInitiatorResendsUnansweredRekeyRequest`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L331). **positive:** `unit/verify` [`TestRtxInitiatorResendsUnansweredSAInit`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L395). **positive:** `unit/verify` [`TestWinUnansweredRequestFailsTheSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L341). **negative:** `unit/verify` [`TestRtxInitiatorResendsUnansweredRekeyRequest`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L334). **negative:** `unit/verify` [`TestRtxInitiatorResendsUnansweredSAInit`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L398). **negative:** `unit/verify` [`TestWinUnansweredRequestFailsTheSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L346) |
 | `RFC7296-2.1-8` | A retransmission from the initiator MUST be bitwise identical to the original request (§2.1) | MUST | 2.1 - Retransmission timers | **positive:** `unit/verify` [`TestRtxRetransmissionIsBitwiseIdenticalAndReusesMessageID`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L446). **negative:** `unit/verify` [`TestRtxRetransmissionIsBitwiseIdenticalAndReusesMessageID`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L448) |
-| `RFC7296-2.2-1` | Retransmission of a message MUST use the same Message ID as the original message (§2.2) | MUST | 2.2 - Message ID sequence numbers | **positive:** `unit/verify` [`TestRtxRetransmissionIsBitwiseIdenticalAndReusesMessageID`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L450). **negative:** `unit/verify` [`TestRtxRetransmissionIsBitwiseIdenticalAndReusesMessageID`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L452) |
+| `RFC7296-2.2-1` | Retransmission of a message MUST use the same Message ID as the original message (§2.2) | MUST | 2.2 - Message ID sequence numbers | **positive:** `unit/verify` [`TestRtxRetransmissionIsBitwiseIdenticalAndReusesMessageID`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L451). **negative:** `unit/verify` [`TestRtxRetransmissionIsBitwiseIdenticalAndReusesMessageID`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L453) |
 | `RFC7296-2.2-2` | In the unlikely event that Message IDs grow too large to fit in 32 bits, the IKE SA MUST be closed or rekeyed (§2.2) | MUST | 2.2 - Message ID sequence numbers | **positive:** `unit/verify` [`TestMidInboundCounterFreezesAtTheCeiling`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L211). **positive:** `unit/verify` [`TestMidNearExhaustionRekeysTheIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L112). **positive:** `unit/verify` [`TestMidOutboundCounterFreezesAtTheCeiling`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L42). **positive:** `unit/verify` [`TestMidResponderEstablishDoesNotWrapTheCounter`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L464). **negative:** `unit/verify` [`TestMidInboundCounterFreezesAtTheCeiling`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L217). **negative:** `unit/verify` [`TestMidNearExhaustionRekeysTheIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L118). **negative:** `unit/verify` [`TestMidOutboundCounterFreezesAtTheCeiling`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L49). **negative:** `unit/verify` [`TestMidResponderEstablishDoesNotWrapTheCounter`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L469) |
 | `RFC7296-2.2-3` | Each endpoint in the IKE Security Association maintains two "current" Message IDs: the next one to be used for a request it initiates and the next one it expects to see in a request from the other end. (§2.2) | MUST | 2.2 - Message ID sequence numbers | **positive:** `unit/verify` [`TestResponderFirstRequestMatchesWhatTheInitiatorExpects`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_responder_request_test.go#L35). **negative:** `unit/verify` [`TestMidResponderEstablishDoesNotWrapTheCounter`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L474) |
 | `RFC7296-2.3-2` | An IKE endpoint MUST wait for a response to each of its messages before sending a subsequent message unless it has received a SET_WINDOW_SIZE Notify message from its peer (§2.3) | MUST | 2.3 - Window size for overlapping requests | **positive:** `unit/verify` [`TestWinOneRequestPerTick`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L84). **positive:** `unit/verify` [`TestWinTeardownDoesNotHang`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L546). **negative:** `unit/verify` [`TestDPDNoTransportTakesNoWindow`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_dpd_liveness_test.go#L106). **negative:** `unit/verify` [`TestWinOneRequestPerTick`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L89). **negative:** `unit/verify` [`TestWinTeardownDoesNotHang`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L552) |
@@ -265,7 +266,7 @@ Source: [data/rfc/rfc7296.json](../../../../../data/rfc/rfc7296.json).
 | `RFC7296-2.8-6` | After the new equivalent IKE SA is created, the initiator deletes the old IKE SA, and the Delete payload to delete itself MUST be the last request sent over the old IKE SA (§2.8) | MUST | 2.8 | **positive:** `unit/verify` [`TestRkyIKERekeyDeleteIsTheLastRequestOnTheOldSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_test.go#L305). **negative:** `unit/verify` [`TestRkyIKERekeyDeleteIsTheLastRequestOnTheOldSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_test.go#L308) |
 | `RFC7296-2.8-7` | The responder to a CREATE_CHILD_SA MUST be prepared to accept messages on an SA before sending its response to the creation request, so there is no ambiguity for the initiator (§2.8) | MUST | 2.8 | **positive:** `unit/verify` [`TestRkyResponderInstallsTheNewChildBeforeItAnswers`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_test.go#L414). **negative:** `unit/verify` [`TestRkyResponderInstallsTheNewChildBeforeItAnswers`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_test.go#L417) |
 | `RFC7296-2.8.1-1` | When there are two SAs eligible to receive packets, a node MUST accept incoming packets through either SA (§2.8.1) | MUST | 2.8.1 | **positive:** `unit/verify` [`TestRkyOldAndNewChildBothReceiveUntilThePeerDeletes`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_test.go#L527). **negative:** `unit/verify` [`TestRkyOldAndNewChildBothReceiveUntilThePeerDeletes`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_test.go#L530) |
-| `RFC7296-2.18-2` | The new IKE SA MUST reset its message counters to 0 (§2.18) | MUST | 2.18 | **positive:** `unit/verify` [`TestRtxRekeyedIKESAResetsMessageCounters`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L506). **negative:** `unit/verify` [`TestRtxRekeyedIKESAResetsMessageCounters`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L509) |
+| `RFC7296-2.18-2` | The new IKE SA MUST reset its message counters to 0 (§2.18) | MUST | 2.18 | **positive:** `unit/verify` [`TestRtxRekeyedIKESAResetsMessageCounters`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L543). **negative:** `unit/verify` [`TestRtxRekeyedIKESAResetsMessageCounters`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L546) |
 | `RFC7296-2.18-3` | implementations MUST perform a new Diffie-Hellman exchange when rekeying the IKE SA. In other words, an initiator MUST NOT propose the value "NONE" for the Diffie-Hellman transform, and a responder MUST NOT accept such a proposal. (§2.18) | MUST NOT | 2.18 | **positive:** `unit/verify` [`TestPropDHNoneRefusedForIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L313). **positive:** `unit/verify` [`TestRFC7296IKERekeyInitiatorNeverProposesDHNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_dh_test.go#L38). **positive:** `unit/verify` [`TestRFC7296IKERekeyResponderRefusesDHNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_dh_test.go#L98). **negative:** `unit/verify` [`TestPropDHNoneRefusedForIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L309). **negative:** `unit/verify` [`TestRFC7296IKERekeyInitiatorNeverProposesDHNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_dh_test.go#L42). **negative:** `unit/verify` [`TestRFC7296IKERekeyResponderRefusesDHNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_dh_test.go#L93) |
 | `RFC7296-3.16-1` | Identifier (1 octet) - Used in PPP to distinguish replayed messages from repeated ones. Since in IKE, EAP runs over a reliable protocol, the Identifier serves no function here. In a response message, this octet MUST be set to match the identifier in the corresponding request. (§3.16) | MUST | 3.16 - The EAP payload and the EAP message format | **positive:** `unit/verify` [`TestEapfmtResponseIdentifierMatchesRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc7296_eap_test.go#L20). **negative:** `unit/verify` [`TestEapfmtResponseIdentifierMatchesRequest`](https://github.com/ze-software/ze/blob/main/internal/core/eap/rfc7296_eap_test.go#L25) |
 | `RFC7296-3.16-2` | Length (2 octets, unsigned integer) - The length of the EAP message. MUST be four less than the Payload Length of the encapsulating payload. (§3.16) | MUST | 3.16 - The EAP payload and the EAP message format | **positive:** `unit/verify` [`TestEapfmtEAPLengthIsFourLessThanPayloadLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_eap_test.go#L47). **negative:** `unit/verify` [`TestEapfmtEAPLengthIsFourLessThanPayloadLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_eap_test.go#L52) |
@@ -307,7 +308,7 @@ Source: [data/rfc/rfc7296.json](../../../../../data/rfc/rfc7296.json).
 | `RFC7296-2.6-4` | If the IKE_SA_INIT response includes the COOKIE notification, the initiator MUST then retry the IKE_SA_INIT request, and include the COOKIE notification containing the received data as the first payload, and all other payloads unchanged (§2.6) | MUST | 2.6 | **positive:** `unit/verify` [`TestCkeRetryCarriesCookieFirstAndNothingElseChanged`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cookie_test.go#L140). **negative:** `unit/verify` [`TestCkeCookieIsAbsentWithoutAChallenge`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cookie_test.go#L204) |
 | `RFC7296-2.6-5` | When one party receives an IKE_SA_INIT request containing a cookie whose contents do not match the value expected, that party MUST ignore the cookie and process the message as if no cookie had been included; usually this means sending a response containing a new cookie (§2.6) | MUST | 2.6 | **positive:** `unit/verify` [`TestCkeMismatchedCookieIsIgnoredNotRejected`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cookie_test.go#L223). **negative:** `unit/verify` [`TestCkeValidCookieReachesTheHandshake`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cookie_test.go#L258) |
 | `RFC7296-2.6.1-1` | Implementations SHOULD support this shorter exchange, but MUST NOT fail if other implementations do not support this shorter exchange (§2.6.1) | MUST NOT | 2.6.1 | **positive:** `unit/verify` [`TestCkeSecondCookieReplacesTheFirstWithoutFailing`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cookie_test.go#L304). **negative:** `unit/verify` [`TestCkeCookieAndInvalidKECombineWithoutFailing`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cookie_test.go#L350) |
-| `RFC7296-2.10-2` | Nonces used in IKEv2 MUST be randomly chosen, MUST be at least 128 bits in size (§2.10) | MUST | 2.10 | **positive:** `unit/verify` [`TestNonceLengthBounds`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_test.go#L609). **positive:** `unit/verify` [`TestRFC7296EmittedNoncesAreAtLeast128Bits`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nonce_floor_test.go#L17). **negative:** `unit/verify` [`TestNonceLengthBounds`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_test.go#L611) |
+| `RFC7296-2.10-2` | Nonces used in IKEv2 MUST be randomly chosen, MUST be at least 128 bits in size (§2.10) | MUST | 2.10 | **positive:** `unit/verify` [`TestNonceLengthBounds`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_test.go#L609). **positive:** `unit/verify` [`TestRFC7296EmittedNoncesAreAtLeast128Bits`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nonce_floor_test.go#L57). **negative:** `unit/verify` [`TestNonceLengthBounds`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_test.go#L611) |
 | `RFC7296-2.10-3` | Nonces used in IKEv2 MUST be randomly chosen, MUST be at least 128 bits in size, and MUST be at least half the key size of the negotiated pseudorandom function (PRF). (§2.10) | MUST | 2.10 | **positive:** `unit/verify` [`TestRFC7296EmittedNoncesMeetHalfOfEveryPRFKey`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nonce_size_test.go#L128). **negative:** `unit/verify` [`TestRFC7296EmittedNoncesMeetTheLargestPRFBound`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nonce_size_test.go#L150) |
 | `RFC7296-2.13-1` | For algorithms that accept a variable-length key, a fixed key size MUST be specified as part of the cryptographic transform negotiated (§2.13) | MUST | 2.13 | **positive:** `unit/verify` [`TestTransformRegistryStatesKeySizes`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_test.go#L60). **negative:** `unit/verify` [`TestTransformRegistryStatesKeySizes`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_test.go#L64) |
 | `RFC7296-2.13-3` | The preferred key size MUST be used as the length of SK_d, SK_pi, and SK_pr (§2.13, §2.14) | MUST | 2.13 | **positive:** `unit/verify` [`TestSKKeyLengthsComeFromTransforms`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_test.go#L113). **negative:** `unit/verify` [`TestSKKeyLengthsComeFromTransforms`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_test.go#L116) |
@@ -347,7 +348,7 @@ Source: [data/rfc/rfc7296.json](../../../../../data/rfc/rfc7296.json).
 | `RFC7296-3.3.5-3` | The Key Length attribute specifies the key length in bits (MUST use network byte order) (§3.3.5) | MUST | 3.3.5 | **positive:** `unit/verify` [`TestPropKeyLengthUsesNetworkByteOrder`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_sa_test.go#L184). **negative:** `unit/verify` [`TestPropKeyLengthUsesNetworkByteOrder`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_sa_test.go#L187) |
 | `RFC7296-3.3.5-4` | The Key Length attribute MUST NOT be used with transforms that use a fixed-length key (§3.3.5) | MUST NOT | 3.3.5 | **positive:** `unit/verify` [`TestPropKeyLengthRejectedOnFixedKeyTransform`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_sa_test.go#L223). **negative:** `unit/verify` [`TestPropKeyLengthRejectedOnFixedKeyTransform`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_sa_test.go#L219) |
 | `RFC7296-3.3.5-5` | o Some transforms specify that the Key Length attribute MUST be always included (omitting the attribute is not allowed, and proposals not containing it MUST be rejected). (§3.3.5) | MUST | 3.3.5 | **positive:** `unit/verify` [`TestPropKeyLengthRequiredTransformRejectedWithoutIt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L193). **positive:** `unit/verify` [`TestRFC7296OffersAlwaysCarryTheRequiredKeyLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_keylength_sender_test.go#L52). **negative:** `unit/verify` [`TestPropKeyLengthRequiredTransformRejectedWithoutIt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L188) |
-| `RFC7296-3.3.6-4` | If the responder receives a proposal that contains a Transform Type it does not understand, or a proposal that is missing a mandatory Transform Type, it MUST consider this proposal unacceptable; however, other proposals in the same SA payload are processed as usual (§3.3.6) | MUST | 3.3.6 | **positive:** `unit/verify` [`TestPropProposalMissingMandatoryTransformTypeUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L253). **positive:** `unit/verify` [`TestRFC7296ResponderRefusesESPOfferMissingESN`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esp_mandatory_type_test.go#L22). **positive:** `unit/verify` [`TestTftForeignTransformTypeRefusedInESPOffer`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transformtype_test.go#L82). **positive:** `unit/verify` [`TestTftUnknownTransformTypeMakesProposalUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transformtype_test.go#L34). **negative:** `unit/verify` [`TestPropProposalMissingMandatoryTransformTypeUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L247). **negative:** `unit/verify` [`TestRFC7296ResponderRefusesESPOfferMissingESN`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esp_mandatory_type_test.go#L14). **negative:** `unit/verify` [`TestTftForeignTransformTypeRefusedInESPOffer`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transformtype_test.go#L79). **negative:** `unit/verify` [`TestTftUnknownTransformTypeMakesProposalUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transformtype_test.go#L29) |
+| `RFC7296-3.3.6-4` | If the responder receives a proposal that contains a Transform Type it does not understand, or a proposal that is missing a mandatory Transform Type, it MUST consider this proposal unacceptable; however, other proposals in the same SA payload are processed as usual (§3.3.6) | MUST | 3.3.6 | **positive:** `unit/verify` [`TestPropProposalMissingMandatoryTransformTypeUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L253). **positive:** `unit/verify` [`TestRFC7296ResponderRefusesESPOfferMissingESN`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esp_mandatory_type_test.go#L22). **positive:** `unit/verify` [`TestResponderIKERekeyRefusesProposalWithESN`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ike_esn_refusal_test.go#L164). **positive:** `unit/verify` [`TestResponderRefusesIKESAProposalWithESN`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ike_esn_refusal_test.go#L56). **positive:** `unit/verify` [`TestTftForeignTransformTypeRefusedInESPOffer`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transformtype_test.go#L82). **positive:** `unit/verify` [`TestTftUnknownTransformTypeMakesProposalUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transformtype_test.go#L34). **negative:** `unit/verify` [`TestPropProposalMissingMandatoryTransformTypeUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L247). **negative:** `unit/verify` [`TestRFC7296ResponderRefusesESPOfferMissingESN`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esp_mandatory_type_test.go#L14). **negative:** `unit/verify` [`TestResponderIKERekeyRefusesProposalWithESN`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ike_esn_refusal_test.go#L161). **negative:** `unit/verify` [`TestTftForeignTransformTypeRefusedInESPOffer`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transformtype_test.go#L79). **negative:** `unit/verify` [`TestTftUnknownTransformTypeMakesProposalUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transformtype_test.go#L29) |
 | `RFC7296-3.3.6-5` | Similarly, if the responder receives a transform that it does not understand, or one that contains a Transform Attribute it does not understand, it MUST consider this transform unacceptable; other transforms with the same Transform Type are processed as usual. (§3.3.6) | MUST | 3.3.6 | **positive:** `unit/verify` [`TestAltDHAlternativesAreBothOffered`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transform_alternatives_test.go#L52). **positive:** `unit/verify` [`TestPropUnknownTransformIDMakesTransformUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L287). **positive:** `unit/verify` [`TestRFC7296UnacceptableTransformLeavesSiblingsOnOffer`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unknown_transform_test.go#L91). **negative:** `unit/verify` [`TestAltUnusableAlternativesAreStillRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transform_alternatives_test.go#L89). **negative:** `unit/verify` [`TestPropUnknownTransformIDMakesTransformUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L283). **negative:** `unit/verify` [`TestRFC7296UnacceptableTransformAloneRefusesTheProposal`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unknown_transform_test.go#L140) |
 | `RFC7296-3.3.6-7` | Any attributes of a selected transform MUST be returned unmodified (§3.3.6) | MUST | 3.3.6 | **positive:** `unit/verify` [`TestPropSelectedTransformAttributesUnmodified`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L214). **negative:** `unit/verify` [`TestPropSelectedTransformAttributesUnmodified`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L218) |
 | `RFC7296-3.9-1` | The size of the Nonce Data MUST be between 16 and 256 octets, inclusive (§3.9) | MUST | 3.9 | **positive:** `unit/verify` [`TestNonceLengthBounds`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_test.go#L604). **negative:** `unit/verify` [`TestNonceLengthBounds`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_test.go#L607) |
@@ -388,7 +389,7 @@ Source: [data/rfc/rfc7296.json](../../../../../data/rfc/rfc7296.json).
 | `RFC7296-2.1-2` | they SHOULD be able to send, receive, and process messages that are up to 3000 octets long. (§2) | SHOULD | 2 - IKE protocol details and variations | **positive:** no positive test. **negative:** no negative test |
 | `RFC7296-2.4-2` | If there has only been outgoing traffic on all of the SAs associated with an IKE SA, it is essential to confirm liveness of the other endpoint to avoid black holes.  If no cryptographically protected messages have been received on an IKE SA or any of its Child SAs recently, the system needs to perform a liveness check in order to prevent sending messages to a dead peer. (§2.4) | SHOULD | 2.4 | **positive:** `unit/verify` [`TestRFC7296LivenessCheckFollowsTheInterval`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_dpd_arming_test.go#L47). **negative:** `unit/verify` [`TestRFC7296LivenessCheckWaitsForTheOutstandingProbe`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_dpd_arming_test.go#L76) |
 | `RFC7296-2.4-3` | Since IKE is designed to operate in spite of DoS attacks from the network, an endpoint MUST NOT conclude that the other endpoint has failed based on any routing information (e.g., ICMP messages) or IKE messages that arrive without cryptographic protection (e.g., Notify messages complaining about unknown SPIs). (§2.4) | MUST NOT | 2.4 | **positive:** `unit/verify` [`TestInitiatorAuthEndsOnAuthenticatedMalformedResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unprotected_response_test.go#L565). **positive:** `unit/verify` [`TestRFC7296ICMPUnreachableDoesNotFailTheSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_icmp_linux_test.go#L67). **positive:** `unit/verify` [`TestResponderAcceptsReinitAfterStaleSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_responder_test.go#L700). **positive:** `unit/verify` [`TestResponderEAPEndsOnAuthenticatedMalformedRound`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unprotected_handshake_test.go#L198). **positive:** `unit/verify` [`TestRteUnownedEstablishedSATrustsNothing`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_routing_test.go#L53). **negative:** `unit/verify` [`TestEstablishedSACountsUnprotectedMessage`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unprotected_response_test.go#L923). **negative:** `unit/verify` [`TestEstablishedSACountsUnprotectedOutOfWindowResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unprotected_response_test.go#L983). **negative:** `unit/verify` [`TestHeldSuccessorSurvivesUnprotectedMessage`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unprotected_response_test.go#L1047). **negative:** `unit/verify` [`TestInitiatorAuthSurvivesUnprotectedIKEAuthResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unprotected_response_test.go#L52). **negative:** `unit/verify` [`TestInitiatorEAPSurvivesUnprotectedIKEAuthResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unprotected_response_test.go#L125). **negative:** `unit/verify` [`TestInitiatorSecondAuthExchangeCountsUnprotectedResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unprotected_response_test.go#L507). **negative:** `unit/verify` [`TestMobikeRetransmitArmCountsUnprotectedMessage`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L1945). **negative:** `unit/verify` [`TestRFC7296ICMPFromThePeerWhileWaitingFailsNothing`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_icmp_linux_test.go#L95). **negative:** `unit/verify` [`TestResponderAuthSurvivesUnprotectedIKEAuth`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unprotected_handshake_test.go#L160). **negative:** `unit/verify` [`TestResponderEAPSurvivesUnprotectedIKEAuth`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unprotected_handshake_test.go#L107). **negative:** `unit/verify` [`TestResponderKeepsOldSAOnUnauthenticatedInit`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_responder_test.go#L751). **negative:** `unit/verify` [`TestResponderSecondAuthRoundDropsUnprotectedRequestQuietly`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unprotected_handshake_test.go#L322). **negative:** `unit/verify` [`TestRteUnownedEstablishedSATrustsNothing`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_routing_test.go#L47). **negative:** `functional/verify` [`ike-auth-corrupt-response.ci`](https://github.com/ze-software/ze/blob/main/test/ipsec/ike-auth-corrupt-response.ci#L5). **negative:** `interop/nightly` [`checkInitiatorSurvivesUnprotectedAuthResponse`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/unprotected_response.go#L111) |
-| `RFC7296-2.4-4` | The INITIAL_CONTACT notification, if sent, MUST be in the first IKE_AUTH request or response, not as a separate exchange afterwards (§2.4) | MUST | 2.4 | **positive:** `unit/verify` [`TestInitiatorEmitsInitialContact`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_responder_test.go#L849). **negative:** `unit/verify` [`TestInitialContactAbsentFromRekey`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L330) |
+| `RFC7296-2.4-4` | The INITIAL_CONTACT notification, if sent, MUST be in the first IKE_AUTH request or response, not as a separate exchange afterwards (§2.4) | MUST | 2.4 | **positive:** `unit/verify` [`TestInitiatorEmitsInitialContact`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_responder_test.go#L849). **negative:** `unit/verify` [`TestInitialContactAbsentFromRekey`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L365) |
 | `RFC7296-2.8-3` | To reduce the probability of this happening, the timing of rekeying requests SHOULD be jittered (delayed by a random amount of time after the need for rekeying is noticed). (§2.8.1) | SHOULD | 2.8.1 | **positive:** no positive test. **negative:** no negative test |
 | `RFC7296-3.4-2` | This Diffie-Hellman Group Num MUST match a Diffie-Hellman group specified in a proposal in the SA payload that is sent in the same message (§3.4) | MUST | 3.4 | **positive:** `unit/verify` [`TestKesaKEGroupOfferedIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_kesa_test.go#L38). **negative:** `unit/verify` [`TestKesaKEGroupNotOfferedIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_kesa_test.go#L70). **negative:** `unit/verify` [`TestResInitiatorRejectsKEGroupOutsideTheAcceptedOffer`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_residual_test.go#L332) |
 | `RFC7296-3.4-3` | If none of the proposals in that SA payload specifies a Diffie-Hellman group, the KE payload MUST NOT be present (§3.4) | MUST NOT | 3.4 | **positive:** `unit/verify` [`TestKesaAbsentKEIsAlwaysAllowed`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_kesa_test.go#L127). **negative:** `unit/verify` [`TestKesaKEWithoutDHProposalIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_kesa_test.go#L100) |
@@ -401,9 +402,9 @@ Source: [data/rfc/rfc7296.json](../../../../../data/rfc/rfc7296.json).
 | `RFC7296-3.5-2` | To assure maximum interoperability, implementations MUST be configurable to send at least one of ID_IPV4_ADDR, ID_FQDN, ID_RFC822_ADDR, or ID_KEY_ID (§3.5) | MUST | 3.5 | **positive:** `unit/verify` [`TestLocalIDTypeFollowsConfiguredIdentity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_identity_test.go#L40). **negative:** `unit/verify` [`TestLocalIDIsOperatorControlledNotDerived`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_identity_test.go#L93) |
 | `RFC7296-3.5-3` | To assure maximum interoperability, implementations MUST be configurable to send at least one of ID_IPV4_ADDR, ID_FQDN, ID_RFC822_ADDR, or ID_KEY_ID, and MUST be configurable to accept all of these four types. (§3.5) | MUST | 3.5 | **positive:** `unit/verify` [`TestRemoteIDAcceptsEveryMandatoryType`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_identity_test.go#L133). **negative:** `unit/verify` [`TestRemoteIDRefusesTypesItCannotCompare`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_identity_test.go#L188) |
 | `RFC7296-3.5-4` | IPv6-capable implementations MUST additionally be configurable to accept ID_IPV6_ADDR (§3.5) | MUST | 3.5 | **positive:** `unit/verify` [`TestRemoteIDAcceptsIPv6Identity`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_identity_test.go#L217). **negative:** `unit/verify` [`TestIPv6IdentityLengthIsEnforced`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_identity_test.go#L256) |
-| `RFC7296-3.6-1` | Implementations MUST be capable of being configured to send and accept up to four X.509 certificates in support of authentication (§3.6) | MUST | 3.6 | **positive:** `unit/verify` [`TestCcnCertificateCountReachesFourInBothDirections`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L230). **negative:** `unit/verify` [`TestCcnCertificateCountIsBoundedAndConfigurable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L293). **negative:** `unit/verify` [`TestCcnCertificateCountReachesFourInBothDirections`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L232). **negative:** `unit/verify` [`TestCcnOverlongChainKillsTheSAOnBothRoles`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L794). **negative:** `functional/verify` [`ipsec-certificate-count-range.ci`](https://github.com/ze-software/ze/blob/main/test/parse/ipsec-certificate-count-range.ci#L9) |
-| `RFC7296-3.6-2` | and also MUST be capable of being configured to send and accept the two Hash and URL formats (with HTTP URLs). (§3.6) | MUST | 3.6 | **positive:** `unit/verify` [`TestChuBothHashAndURLFormatsAreConfigurable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L348). **positive:** `unit/verify` [`TestRFC7296ReceivedHashAndURLFormatsAreAcceptedWhenConfigured`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_hash_url_accept_test.go#L66). **negative:** `unit/verify` [`TestChuBothHashAndURLFormatsAreConfigurable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L350). **negative:** `unit/verify` [`TestChuHashAndURLIsOffByDefault`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L439). **positive:** `functional/verify` [`ipsec-hash-and-url-accepted.ci`](https://github.com/ze-software/ze/blob/main/test/parse/ipsec-hash-and-url-accepted.ci#L25) |
-| `RFC7296-3.6-3` | Implementations MUST support the "http:" scheme for hash-and-URL lookup (§3.6, §1.7) | MUST | 3.6 | **positive:** `unit/verify` [`TestChuHashURLLookupCacheIsContentAddressed`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L717). **positive:** `unit/verify` [`TestChuHashURLLookupUsesHTTPAndVerifiesTheHash`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L548). **negative:** `unit/verify` [`TestChuHashURLLookupRefusesEverythingOutsideTheBound`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L609). **negative:** `unit/verify` [`TestChuHashURLLookupUsesHTTPAndVerifiesTheHash`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L550) |
+| `RFC7296-3.6-1` | Implementations MUST be capable of being configured to send and accept up to four X.509 certificates in support of authentication (§3.6) | MUST | 3.6 | **positive:** `unit/verify` [`TestCcnCertificateCountReachesFourInBothDirections`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L230). **negative:** `unit/verify` [`TestCcnCertificateCountIsBoundedAndConfigurable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L293). **negative:** `unit/verify` [`TestCcnCertificateCountReachesFourInBothDirections`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L232). **negative:** `unit/verify` [`TestCcnOverlongChainKillsTheSAOnBothRoles`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L837). **negative:** `functional/verify` [`ipsec-certificate-count-range.ci`](https://github.com/ze-software/ze/blob/main/test/parse/ipsec-certificate-count-range.ci#L9) |
+| `RFC7296-3.6-2` | and also MUST be capable of being configured to send and accept the two Hash and URL formats (with HTTP URLs). (§3.6) | MUST | 3.6 | **positive:** `unit/verify` [`TestChuBothHashAndURLFormatsAreConfigurable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L348). **positive:** `unit/verify` [`TestRFC7296ReceivedHashAndURLFormatsAreAcceptedWhenConfigured`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_hash_url_accept_test.go#L66). **negative:** `unit/verify` [`TestChuBothHashAndURLFormatsAreConfigurable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L350). **negative:** `unit/verify` [`TestChuHashAndURLIsOffByDefault`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L482). **positive:** `functional/verify` [`ipsec-hash-and-url-accepted.ci`](https://github.com/ze-software/ze/blob/main/test/parse/ipsec-hash-and-url-accepted.ci#L25) |
+| `RFC7296-3.6-3` | Implementations MUST support the "http:" scheme for hash-and-URL lookup (§3.6, §1.7) | MUST | 3.6 | **positive:** `unit/verify` [`TestChuHashURLLookupCacheIsContentAddressed`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L760). **positive:** `unit/verify` [`TestChuHashURLLookupUsesHTTPAndVerifiesTheHash`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L591). **negative:** `unit/verify` [`TestChuHashURLLookupRefusesEverythingOutsideTheBound`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L652). **negative:** `unit/verify` [`TestChuHashURLLookupUsesHTTPAndVerifiesTheHash`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L593) |
 | `RFC7296-4-4` | For an implementation to be called conforming to this specification, it MUST be possible to configure it to accept the following: o  Public Key Infrastructure using X.509 (PKIX) Certificates containing and signed by RSA keys of size 1024 or 2048 bits, where the ID passed is any of ID_KEY_ID, ID_FQDN, ID_RFC822_ADDR, or ID_DER_ASN1_DN. o  Shared key authentication where the ID passed is any of ID_KEY_ID, ID_FQDN, or ID_RFC822_ADDR. (§4) | MUST | 4 - Conformance requirements | **positive:** `unit/verify` [`TestCfmConformanceConfigurationSetIsAcceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_conformance_test.go#L132). **negative:** `unit/verify` [`TestCfmConformanceConfigurationSetIsAcceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_conformance_test.go#L134). **negative:** `unit/verify` [`TestCfmConformanceSetDoesNotAcceptWhatItMustNot`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_conformance_test.go#L226). **positive:** `functional/verify` [`ipsec-hash-and-url-accepted.ci`](https://github.com/ze-software/ze/blob/main/test/parse/ipsec-hash-and-url-accepted.ci#L28). **negative:** `functional/verify` [`ipsec-remote-id-type-enum.ci`](https://github.com/ze-software/ze/blob/main/test/parse/ipsec-remote-id-type-enum.ci#L14) |
 | `RFC7296-4-5` | Every implementation MUST be capable of doing four-message IKE_SA_INIT and IKE_AUTH exchanges establishing two SAs (one for IKE, one for ESP or AH) (§4) | MUST | 4 - Conformance requirements | **positive:** `unit/verify` [`TestResponderHandshakePSKEndToEnd`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_responder_test.go#L365). **negative:** `unit/verify` [`TestFourmFirstPairEstablishesNeitherSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_fourmessage_test.go#L26) |
 
@@ -422,14 +423,14 @@ A test reads not verified when no record shows it failing after a deliberate fau
 
 The first pair of messages (IKE_SA_INIT) negotiate cryptographic algorithms, exchange nonces, and do a Diffie-Hellman exchange [DH]. The second pair of messages (IKE_AUTH) authenticate the previous messages, exchange identities and certificates, and establish the first Child SA. Parts of these messages are encrypted and integrity protected with keys established through the IKE_SA_INIT exchange, so the identities are hidden from eavesdroppers and all fields in all the messages are authenticated. (§1.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-09-30. Descriptive row kept MUST under D-3. Positive TestRFC7296InitialExchangesCarryWhatSection12Names runs production handleSAInitRequest/handleAuthRequest/handleAuthResponse in X.509 mode over all four captured messages: IKE_SA_INIT req/resp carry SA+KE+Nonce, the single accepted proposal is one offered and both SAs hold it; Ni/Nr held crosswise and distinct; both KE name the negotiated group, each side holds the other's public value, equal SK_d; IKE_AUTH req IDi+CERT+AUTH+ESP SA+TSi+TSr, resp IDr+CERT+AUTH+one ESP proposal+TSi+TSr; identities recorded, both Established, initiator holds negotiated TS. Negative TestRFC7296TamperedIKESAInitFailsIKEAuth ('authenticate the previous messages'): one flipped octet in the stored IKE_SA_INIT copy on either side (PSK and X.509) keeps that side off Established while an untouched control establishes; genuine, it fails if AUTH stopped covering the IKE_SA_INIT octets. Encryption clause: TestInitialExchangeEncryptionBoundary +/-. The negotiation, nonce and DH clauses are positive-only here; their refusals are held by their own rows (3.3.6, 2.10, 1.2 KE/3.4). Records: handleSAInitRequest +, verifyRemoteAuth -, observed red.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-29 (independent auditor) after 50c39f6538. RFC 7296 Section 1.2. TestRFC7296InitialExchangesCarryWhatSection12Names (unchanged) follows all four X.509 messages: the accepted proposal is one offered, nonces and KE values are held crosswise, SK_d matches, IKE_AUTH carries ID, CERT, AUTH, an ESP SA and TSi/TSr each way, and both ends establish. 'authenticate the previous messages': TestRFC7296TamperedIKESAInitFailsIKEAuth flips one octet of the stored IKE_SA_INIT, in PSK and X.509, and that side does not establish. Encryption: TestInitialExchangeEncryptionBoundary now reads the IKE_AUTH request before delivery and requires a 37-octet identity absent from its octets and present once decrypted, so a request that left it readable goes red for that reason. Its negative requires SA, KE and Nonce readable in IKE_SA_INIT with no SK payload. Limits: the readable-identity search covers the initiator's request only, over PSK; the responder's IDr is shown inside SK by the X.509 unit. Receiver-side MAC verification is its own row, RFC7296-1.2-3.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7296TamperedIKESAInitFailsIKEAuth`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_initial_exchanges_test.go#L190) | unit/verify | revert, verified |
-| negative | [`TestInitialExchangeEncryptionBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L35) | unit/verify | revert, verified |
-| positive | [`TestRFC7296InitialExchangesCarryWhatSection12Names`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_initial_exchanges_test.go#L81) | unit/verify | revert, verified |
-| positive | [`TestInitialExchangeEncryptionBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L32) | unit/verify | revert, verified |
+| negative | [`TestRFC7296TamperedIKESAInitFailsIKEAuth`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_initial_exchanges_test.go#L190) | unit/verify | mutant, verified |
+| negative | [`TestInitialExchangeEncryptionBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L37) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296InitialExchangesCarryWhatSection12Names`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_initial_exchanges_test.go#L81) | unit/verify | mutant, verified |
+| positive | [`TestInitialExchangeEncryptionBoundary`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L33) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.6-1`](#rfc7296-2.6-1)
 
@@ -439,29 +440,29 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. The 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7296MismatchedResponderSPIReachesNoSAThroughTheReceiveLoops`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_spi_pair_dispatch_test.go#L43) | unit/verify | revert, verified |
-| negative | [`TestRFC7296UnknownIKESPIPairMapsToNoSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_spi_pair_identifier_test.go#L71) | unit/verify | revert, verified |
-| negative | [`TestDecodeTruncatedHeader`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_header_test.go#L75) | unit/verify | revert, verified |
-| positive | [`TestRFC7296MismatchedResponderSPIReachesNoSAThroughTheReceiveLoops`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_spi_pair_dispatch_test.go#L48) | unit/verify | revert, verified |
-| positive | [`TestRFC7296IKESPIPairIdentifiesTheIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_spi_pair_identifier_test.go#L44) | unit/verify | revert, verified |
-| positive | [`TestHeaderRoundtrip`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_header_test.go#L9) | unit/verify | revert, verified |
+| negative | [`TestRFC7296MismatchedResponderSPIReachesNoSAThroughTheReceiveLoops`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_spi_pair_dispatch_test.go#L43) | unit/verify | mutant, verified |
+| negative | [`TestRFC7296UnknownIKESPIPairMapsToNoSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_spi_pair_identifier_test.go#L71) | unit/verify | mutant, verified |
+| negative | [`TestDecodeTruncatedHeader`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_header_test.go#L75) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296MismatchedResponderSPIReachesNoSAThroughTheReceiveLoops`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_spi_pair_dispatch_test.go#L48) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296IKESPIPairIdentifiesTheIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_spi_pair_identifier_test.go#L44) | unit/verify | mutant, verified |
+| positive | [`TestHeaderRoundtrip`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_header_test.go#L9) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.7-1`](#rfc7296-2.7-1)
 
 The responder MUST accept a single proposal or reject them all and return an error. The error is given in a notification of type NO_PROPOSAL_CHOSEN. Each IPsec protocol proposal contains one or more transforms. Each transform contains a Transform Type. The accepted cryptographic suite MUST contain exactly one transform of each type included in the proposal. (§2.7)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/ike/engine/rfc7296_none_answer_test.go::TestRFC7296AnswerCarriesEachTypeOfferedAsNone, internal/component/ike/engine/rfc7296_none_answer_test.go::TestRFC7296AnswerCarriesEachTypeOfferedAsNone#2 moved. RFC 7296 Section 2.7 (rfc/full/rfc7296.txt): "The responder MUST accept a single proposal or reject them all and return an error. The error is given in a notification of type NO_PROPOSAL_CHOSEN." and "The accepted cryptographic suite MUST contain exactly one transform of each type included in the proposal." NegotiateIKE picks one proposal or returns ErrNoProposalChosen (TestProposalNegotiationFirstMatch/NoMatch); TestEsnResponderAnswersOnlyAValueTheOfferCarried asserts SAr2 carries one proposal with exactly one ESN transform of a value the offer carried and maps refusal to NO_PROPOSAL_CHOSEN. Interop: checkESNExtendedOnlyRefused isolates the ESN type (aes256gcm16-esn alone) and asserts ze reached NO_PROPOSAL_CHOSEN (logged by buildChildlessAuthResponse as it builds the refusal notify) with no CHILD_SA on strongSwan and zero XFRM states on both ends, recorded red with the espProposalMatches ESN comparison reverted; checkESNBothOffered asserts both ends keyed, strongSwan's state carries no esn, and traffic crosses, so both ends selected the same single ESN value. Limitation, not a defect: the interop negative reads ze's log, not strongSwan's receipt of the notify; the wire mapping is held by the engine unit test. Re-judged 2026-10-10 (independent judge, mode rejudge): every tagged unit, and the helpers they call (waitLog, listSAs, checkXFRMCount, establish, waitXFRM, xfrmState, verifyTunnelTraffic), is byte-identical between 35c3b0b699 and HEAD; the diff touches the scenarioCheckers registry shape (both ESN scenarios still map to these checkers) and the childless-IKE-SA checkers, and the producer change adds only a fix field to the refusal log line, so the verdict stands.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-30 by reading, after 8f1fdef1cb added TestRFC7296AnswerCarriesEachTypeOfferedAsNone; no break was observed by this judge. Exactly one transform of each offered type: the new test compares the complete transform list, the proposal count and the Proposal Num of the ESP answer, for seven offers, on IKE_AUTH, a new Child SA and a Child SA rekey. Its negative half is a true boundary: a type the proposal leaves out is not answered, so an answer that always adds NONE fails as surely as one that never does. TestEsnResponderAnswersOnlyAValueTheOfferCarried holds the ESN type and maps its refusal to NO_PROPOSAL_CHOSEN. Accept one proposal or reject all: TestProposalNegotiationFirstMatch selects proposal 2 of 3, TestProposalNegotiationNoMatch gets ErrNoProposalChosen. Interop: checkESNExtendedOnlyRefused and checkESNBothOffered drive a strongSwan peer. Limitations: (1) no tagged unit reads the IKE SA answer (chosenIKEProposalToWire); strongSwan accepting it in checkESNBothOffered is the only tagged witness, and TestIKEAnswerCarriesOfferedIntegrityNone, which reads its integrity transform, is untagged. (2) The NO_PROPOSAL_CHOSEN notify is checked as a mapping and in ze's log, not in octets a peer received. (3) TestProposalNegotiationFirstMatch asserts the number and the encryption, not the PRF, integrity or group its claim names. (4) Only the two crypto tests carry discrimination records; the ESN, NONE and interop tags have none and were judged by reading.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestProposalNegotiationNoMatch`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_negotiation_test.go#L63) | unit/verify | mutant, verified |
 | negative | [`TestEsnResponderAnswersOnlyAValueTheOfferCarried`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esn_test.go#L88) | unit/verify | not verified |
 | negative | [`TestRFC7296AnswerCarriesEachTypeOfferedAsNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_none_answer_test.go#L137) | unit/verify | not verified |
-| negative | [`checkESNExtendedOnlyRefused`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1582) | interop/nightly | not verified |
+| negative | [`checkESNExtendedOnlyRefused`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1586) | interop/nightly | not verified |
 | positive | [`TestProposalNegotiationFirstMatch`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_negotiation_test.go#L8) | unit/verify | mutant, verified |
 | positive | [`TestEsnResponderAnswersOnlyAValueTheOfferCarried`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esn_test.go#L96) | unit/verify | not verified |
 | positive | [`TestRFC7296AnswerCarriesEachTypeOfferedAsNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_none_answer_test.go#L134) | unit/verify | not verified |
-| positive | [`checkESNBothOffered`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1613) | interop/nightly | not verified |
+| positive | [`checkESNBothOffered`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/checkers.go#L1617) | interop/nightly | not verified |
 
 ### [`RFC7296-3.3-1`](#rfc7296-3.3-1)
 
@@ -471,9 +472,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestAeadMixInOneProposalIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_aead_mix_test.go#L35) | unit/verify | revert, verified |
+| negative | [`TestAeadMixInOneProposalIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_aead_mix_test.go#L35) | unit/verify | mutant, verified |
 | positive | [`TestAeadAloneInItsOwnProposalIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_aead_mix_test.go#L68) | unit/verify | not verified |
-| positive | [`TestESPProposalsNeverMixAEADClass`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L172) | unit/verify | not verified |
+| positive | [`TestESPProposalsNeverMixAEADClass`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L207) | unit/verify | not verified |
 
 ### [`RFC7296-3.3-2`](#rfc7296-3.3-2)
 
@@ -483,25 +484,26 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. AEAD
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestESPWireProposalAEADIntegNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L151) | unit/verify | mutant, verified |
-| positive | [`TestESPWireProposalAEADIntegNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L148) | unit/verify | mutant, verified |
+| negative | [`TestESPWireProposalAEADIntegNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L186) | unit/verify | mutant, verified |
+| positive | [`TestESPWireProposalAEADIntegNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L183) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.3.2-1`](#rfc7296-3.3.2-1)
 
 An SA payload proposing the establishment of an SA has the following mandatory and optional Transform Types. A compliant implementation MUST understand all mandatory and optional types for each protocol it supports (though it need not accept proposals with unacceptable suites). A proposal MAY omit the optional types if the only value for them it will accept is NONE. Protocol Mandatory Types Optional Types --------------------------------------------------- IKE ENCR, PRF, INTEG*, D-H (§3.3.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Row quotes the Section 3.3.3 span: the understand-all-types sentence and the IKE line (ENCR, PRF, INTEG*, D-H). IKE line through the responder's selection (wireProposalsToIKE + crypto.NegotiateIKE): a complete proposal is chosen and an AES-GCM proposal without INTEG is chosen with integrity NONE (TestRFC7296PeerIKEProposalWithTheMandatoryTypesIsAccepted); proposals missing ENCR or INTEG draw ErrProposalIncomplete and one missing D-H draws ErrDHGroupNone (TestRFC7296PeerIKEProposalMissingAMandatoryTypeIsRefused); missing PRF draws ErrNoProposalChosen (TestIKEWireProposalHasAllTransforms). TestResponderRequiresKEForDH proves the KE payload, a neighbour. Re-judged 2026-09-30 (leftovers): the weak finding (understand-every-type clause unproven under this id) is closed by tagging TestTftUnknownTransformTypeMakesProposalUnacceptable: positive, a wire IKE proposal of ENCR, PRF, INTEG and D-H is converted and accepted, so every IKE-line type is understood (an ununderstood one would mark the proposal unacceptable); negative, the same proposal plus an unassigned type 6 or an ESN transform is refused with ErrNoProposalChosen, which shows the understood predicate is what admits the four. The negative is the table-bound side (shared with RFC7296-3.3.3-1 and 3.3.6-4); the missing-type negatives above remain this row's direct violations. Records: TransformTypeUnderstoodIKE panic revert observed red both polarities. Judge ran the unit: PASS.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Row quotes the Section 3.3.3 span: the understand-all-types sentence and the IKE line (ENCR, PRF, INTEG*, D-H). IKE line through the responder's selection (wireProposalsToIKE + crypto.NegotiateIKE): a complete proposal is chosen and an AES-GCM proposal without INTEG is chosen with integrity NONE (TestRFC7296PeerIKEProposalWithTheMandatoryTypesIsAccepted); proposals missing ENCR or INTEG draw ErrProposalIncomplete and one missing D-H draws ErrDHGroupNone (TestRFC7296PeerIKEProposalMissingAMandatoryTypeIsRefused); missing PRF draws ErrNoProposalChosen (TestIKEWireProposalHasAllTransforms). TestResponderRequiresKEForDH proves the KE payload, a neighbour. Re-judged 2026-09-30 (leftovers): the weak finding (understand-every-type clause unproven under this id) is closed by tagging TestTftUnknownTransformTypeMakesProposalUnacceptable: positive, a wire IKE proposal of ENCR, PRF, INTEG and D-H is converted and accepted, so every IKE-line type is understood (an ununderstood one would mark the proposal unacceptable); negative, the same proposal plus an unassigned type 6 or an ESN transform is refused with ErrNoProposalChosen, which shows the understood predicate is what admits the four. Re-judged 2026-12-27: TestResponderRefusesIKESAProposalWithESN adds a full handleSAInitRequest UDP loopback negative test for Transform Type 5 (ESN IDs 0 and 1) in an otherwise valid IKE_SA_INIT offer, asserting exact StateDead, single NotifyNoProposalChosen, and ErrTransformTypeNotUnderstood in logs against an unmodified clean-control (Proposal 1 accepted). Its recorded mutant break on TransformTypeUnderstoodIKE (line 108: transformTypeUnderstood(protoIKE, tt) -> true) specifically simulates accepting/ignoring ESN in IKE while leaving valid IKE offers green. Prior records on TransformTypeUnderstoodIKE, ikeProposalComplete, negotiateIKE, and handleSAInitRequest remain present.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7296PeerIKEProposalMissingAMandatoryTypeIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_proposal_mandatory_test.go#L82) | unit/verify | revert, verified |
-| negative | [`TestIKEWireProposalHasAllTransforms`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L198) | unit/verify | revert, verified |
-| negative | [`TestResponderRequiresKEForDH`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L229) | unit/verify | revert, verified |
-| negative | [`TestTftUnknownTransformTypeMakesProposalUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transformtype_test.go#L43) | unit/verify | revert, verified |
-| positive | [`TestRFC7296PeerIKEProposalWithTheMandatoryTypesIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_proposal_mandatory_test.go#L46) | unit/verify | revert, verified |
-| positive | [`TestIKEWireProposalHasAllTransforms`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L195) | unit/verify | revert, verified |
-| positive | [`TestResponderRequiresKEForDH`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L226) | unit/verify | revert, verified |
-| positive | [`TestTftUnknownTransformTypeMakesProposalUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transformtype_test.go#L42) | unit/verify | revert, verified |
+| negative | [`TestResponderRefusesIKESAProposalWithESN`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ike_esn_refusal_test.go#L53) | unit/verify | mutant, verified |
+| negative | [`TestRFC7296PeerIKEProposalMissingAMandatoryTypeIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_proposal_mandatory_test.go#L82) | unit/verify | mutant, verified |
+| negative | [`TestIKEWireProposalHasAllTransforms`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L233) | unit/verify | mutant, verified |
+| negative | [`TestResponderRequiresKEForDH`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L264) | unit/verify | mutant, verified |
+| negative | [`TestTftUnknownTransformTypeMakesProposalUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transformtype_test.go#L43) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296PeerIKEProposalWithTheMandatoryTypesIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_proposal_mandatory_test.go#L46) | unit/verify | mutant, verified |
+| positive | [`TestIKEWireProposalHasAllTransforms`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L230) | unit/verify | mutant, verified |
+| positive | [`TestResponderRequiresKEForDH`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L261) | unit/verify | mutant, verified |
+| positive | [`TestTftUnknownTransformTypeMakesProposalUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transformtype_test.go#L42) | unit/verify | mutant, verified |
 
 ### [`RFC7296-1.3.3-1`](#rfc7296-1.3.3-1)
 
@@ -511,7 +513,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRespondIKERekeyRejectsMissingKE`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L123) | unit/verify | mutant, verified |
+| negative | [`TestRespondIKERekeyRejectsMissingKE`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L158) | unit/verify | mutant, verified |
 | positive | [`TestRespondIKERekey`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_responder_test.go#L285) | unit/verify | mutant, verified |
 
 ### [`RFC7296-1.3.3-2`](#rfc7296-1.3.3-2)
@@ -533,10 +535,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Posi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRekeyWithoutTrafficSelectorsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_collision_test.go#L338) | unit/verify | revert, verified |
-| negative | [`TestRFC7296ChildRekeyRequestMissingAPayloadIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_payloads_test.go#L96) | unit/verify | revert, verified |
-| positive | [`TestRekeyWithoutTrafficSelectorsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_collision_test.go#L344) | unit/verify | revert, verified |
-| positive | [`TestRFC7296ChildRekeyRequestCarriesTheOfferNonceAndSelectors`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_payloads_test.go#L57) | unit/verify | revert, verified |
+| negative | [`TestRekeyWithoutTrafficSelectorsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_collision_test.go#L338) | unit/verify | mutant, verified |
+| negative | [`TestRFC7296ChildRekeyRequestMissingAPayloadIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_payloads_test.go#L96) | unit/verify | mutant, verified |
+| positive | [`TestRekeyWithoutTrafficSelectorsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_collision_test.go#L344) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296ChildRekeyRequestCarriesTheOfferNonceAndSelectors`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_payloads_test.go#L57) | unit/verify | mutant, verified |
 
 ### [`RFC7296-1.3.3-4`](#rfc7296-1.3.3-4)
 
@@ -546,9 +548,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestChildRekeyAnswerWithoutTrafficSelectorsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_child_rekey_initiator_answer_test.go#L282) | unit/verify | revert, verified |
-| positive | [`TestChildRekeyAnswerWithoutTrafficSelectorsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_child_rekey_initiator_answer_test.go#L287) | unit/verify | revert, verified |
-| positive | [`TestRFC7296ChildRekeyResponseCarriesTheSelectorsAndMayNarrow`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_payloads_test.go#L157) | unit/verify | revert, verified |
+| negative | [`TestChildRekeyAnswerWithoutTrafficSelectorsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_child_rekey_initiator_answer_test.go#L282) | unit/verify | mutant, verified |
+| positive | [`TestChildRekeyAnswerWithoutTrafficSelectorsIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_child_rekey_initiator_answer_test.go#L287) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296ChildRekeyResponseCarriesTheSelectorsAndMayNarrow`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_payloads_test.go#L157) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.9-1`](#rfc7296-2.9-1)
 
@@ -560,13 +562,13 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 |---|---|---|---|
 | negative | [`TestChildRekeyInitiatorInstallsTheAnsweredSelectors`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_child_rekey_initiator_answer_test.go#L127) | unit/verify | not verified |
 | negative | [`TestRFC7296RekeyFloorIsAnsweredOnlyInsideTheProposal`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_floor_scope_test.go#L25) | unit/verify | mutant, verified |
-| negative | [`TestResponderNarrowsBothSelectorsToPolicy`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_test.go#L649) | unit/verify | revert, verified |
+| negative | [`TestResponderNarrowsBothSelectorsToPolicy`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_test.go#L649) | unit/verify | mutant, verified |
 | negative | [`TestTSUnacceptableIsSentWhenNothingIsAcceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_test.go#L77) | unit/verify | not verified |
 | negative | [`TestRFC7296ResponderAnswersOnlyCombinationsItChose`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ts_combinations_test.go#L138) | unit/verify | mutant, verified |
 | negative | [`TestRFC7296VirtualIPAnsweredOnlyInsideTheProposal`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_virtual_ip_subset_test.go#L56) | unit/verify | mutant, verified |
 | positive | [`TestChildRekeyInitiatorInstallsTheAnsweredSelectors`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_child_rekey_initiator_answer_test.go#L120) | unit/verify | not verified |
 | positive | [`TestRFC7296RekeyFloorIsAnsweredOnlyInsideTheProposal`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_floor_scope_test.go#L24) | unit/verify | mutant, verified |
-| positive | [`TestResponderNarrowsBothSelectorsToPolicy`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_test.go#L620) | unit/verify | revert, verified |
+| positive | [`TestResponderNarrowsBothSelectorsToPolicy`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_test.go#L620) | unit/verify | mutant, verified |
 | positive | [`TestTSUnacceptableIsSentWhenNothingIsAcceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_test.go#L61) | unit/verify | not verified |
 | positive | [`TestRFC7296ResponderAnswersOnlyCombinationsItChose`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ts_combinations_test.go#L123) | unit/verify | mutant, verified |
 | positive | [`TestRFC7296VirtualIPAnsweredOnlyInsideTheProposal`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_virtual_ip_subset_test.go#L55) | unit/verify | mutant, verified |
@@ -634,7 +636,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestTransportRequiredDeletesTheSAOnDecline`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_test.go#L319) | unit/verify | mutant, verified |
-| positive | [`TestChildlessInitiatorDeletesDeclinedTransportChildSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_create_child_transport_test.go#L85) | unit/verify | revert, verified |
+| positive | [`TestChildlessInitiatorDeletesDeclinedTransportChildSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_create_child_transport_test.go#L85) | unit/verify | mutant, verified |
 | positive | [`TestTransportRequiredDeletesTheSAOnDecline`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_test.go#L303) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.23.1-1`](#rfc7296-2.23.1-1)
@@ -645,10 +647,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestResponderAnswersTheIKESAAddressesBehindANAT`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_nat_test.go#L117) | unit/verify | revert, verified |
+| negative | [`TestResponderAnswersTheIKESAAddressesBehindANAT`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_nat_test.go#L117) | unit/verify | mutant, verified |
 | negative | [`TestTransportModeUsesExactlyOneAddress`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_test.go#L134) | unit/verify | mutant, verified |
 | positive | [`TestTransportChildRekeyAfterIKERekeyHoldsOneAddress`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_nat_rekey_test.go#L302) | unit/verify | mutant, verified |
-| positive | [`TestResponderAnswersTheIKESAAddressesBehindANAT`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_nat_test.go#L107) | unit/verify | revert, verified |
+| positive | [`TestResponderAnswersTheIKESAAddressesBehindANAT`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_nat_test.go#L107) | unit/verify | mutant, verified |
 | positive | [`TestTransportModeUsesExactlyOneAddress`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_test.go#L121) | unit/verify | not verified |
 
 ### [`RFC7296-2.23.1-2`](#rfc7296-2.23.1-2)
@@ -659,10 +661,10 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestTransportSelectorsMatchTheIKESAAddressesBehindANAT`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_nat_test.go#L62) | unit/verify | revert, verified |
+| negative | [`TestTransportSelectorsMatchTheIKESAAddressesBehindANAT`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_nat_test.go#L62) | unit/verify | mutant, verified |
 | negative | [`TestTransportModeUsesExactlyOneAddress`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_test.go#L175) | unit/verify | not verified |
 | positive | [`TestTransportModeDNSRemoteProposesResolvedPair`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_mode_test.go#L17) | unit/verify | mutant, verified |
-| positive | [`TestTransportSelectorsMatchTheIKESAAddressesBehindANAT`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_nat_test.go#L39) | unit/verify | revert, verified |
+| positive | [`TestTransportSelectorsMatchTheIKESAAddressesBehindANAT`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_nat_test.go#L39) | unit/verify | mutant, verified |
 | positive | [`TestTransportModeUsesExactlyOneAddress`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_test.go#L145) | unit/verify | not verified |
 
 ### [`RFC7296-2.23.1-3`](#rfc7296-2.23.1-3)
@@ -673,10 +675,10 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestTransportSelectorsMatchTheIKESAAddressesBehindANAT`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_nat_test.go#L71) | unit/verify | revert, verified |
+| negative | [`TestTransportSelectorsMatchTheIKESAAddressesBehindANAT`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_nat_test.go#L71) | unit/verify | mutant, verified |
 | negative | [`TestTransportModeUsesExactlyOneAddress`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_test.go#L181) | unit/verify | not verified |
 | positive | [`TestTransportModeDNSRemoteProposesResolvedPair`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_mode_test.go#L19) | unit/verify | mutant, verified |
-| positive | [`TestTransportSelectorsMatchTheIKESAAddressesBehindANAT`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_nat_test.go#L51) | unit/verify | revert, verified |
+| positive | [`TestTransportSelectorsMatchTheIKESAAddressesBehindANAT`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_nat_test.go#L51) | unit/verify | mutant, verified |
 | positive | [`TestTransportModeUsesExactlyOneAddress`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transport_test.go#L155) | unit/verify | not verified |
 
 ### [`RFC7296-3.13.1-1`](#rfc7296-3.13.1-1)
@@ -687,9 +689,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestTSWireRefusesUndefinedPortValues`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_protocol_selector_test.go#L194) | unit/verify | revert, verified |
+| negative | [`TestTSWireRefusesUndefinedPortValues`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_protocol_selector_test.go#L194) | unit/verify | mutant, verified |
 | negative | [`TestPortEncodingFollowsSection3131`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ts_narrow_test.go#L355) | unit/verify | mutant, verified |
-| positive | [`TestTSWireAnyPortsForEveryProtocol`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_protocol_selector_test.go#L169) | unit/verify | revert, verified |
+| positive | [`TestTSWireAnyPortsForEveryProtocol`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_protocol_selector_test.go#L169) | unit/verify | mutant, verified |
 | positive | [`TestPortEncodingFollowsSection3131`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ts_narrow_test.go#L346) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.13.1-2`](#rfc7296-3.13.1-2)
@@ -700,9 +702,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestTSWireRefusesUndefinedPortValues`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_protocol_selector_test.go#L195) | unit/verify | revert, verified |
+| negative | [`TestTSWireRefusesUndefinedPortValues`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_protocol_selector_test.go#L195) | unit/verify | mutant, verified |
 | negative | [`TestPortEncodingFollowsSection3131`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ts_narrow_test.go#L369) | unit/verify | mutant, verified |
-| positive | [`TestTSWireAnyPortsForEveryProtocol`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_protocol_selector_test.go#L170) | unit/verify | revert, verified |
+| positive | [`TestTSWireAnyPortsForEveryProtocol`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_protocol_selector_test.go#L170) | unit/verify | mutant, verified |
 | positive | [`TestPortEncodingFollowsSection3131`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/ts_narrow_test.go#L363) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.13.1-3`](#rfc7296-3.13.1-3)
@@ -720,26 +722,26 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 The IKE initiator MUST check the NAT_DETECTION_SOURCE_IP or NAT_DETECTION_DESTINATION_IP payloads if present (§2.23)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/ike/engine/rfc7296_nat_dns_test.go::TestDNSRemoteNATMismatchFloats moved. Re-judged 2026-11-08 (independent auditor) after 67700fd37e. A new positive tag, TestDNSRemoteNATMismatchFloats (nat_dns_test.go), drives handleSAInitResponse for a peer named by DNS over a real encoded response: a NAT_DETECTION_SOURCE_IP hash that is not over the resolved address sets detected+peerBehindNAT and floats to 4500, and one over the resolved address changes nothing, so a check made against the configured name, or skipped, goes red. It carries a mutant record. The earlier units are unchanged and keep their records. Prior judgement: Rejudged 2026-09-30 (ike-eap judge). TestRFC7296InitiatorChecksEachNATDetectionPayload drives handleSAInitResponse over a real encoded IKE_SA_INIT response: a SOURCE_IP mismatch alone sets NATDetected+PeerBehindNAT and floats to 4500, a DESTINATION_IP mismatch alone sets NATDetected+BehindNAT and floats, so ignoring either payload goes red. TestRFC7296InitiatorCheckFindsNoNATOnMatchingPayloads (both present, both matching: no NAT, not floated) goes red if presence alone were taken as a NAT, i.e. if the payloads were not checked. Both carry observed-red records on fsm.go handleSAInitResponse. HEAD tags on transport TestNATDetectionPresent/Absent (DetectNAT in isolation) are supplementary and hold no record.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-08 (independent auditor) after 67700fd37e. A new positive tag, TestDNSRemoteNATMismatchFloats (nat_dns_test.go), drives handleSAInitResponse for a peer named by DNS over a real encoded response: a NAT_DETECTION_SOURCE_IP hash that is not over the resolved address sets detected+peerBehindNAT and floats to 4500, and one over the resolved address changes nothing, so a check made against the configured name, or skipped, goes red. It carries a mutant record. The earlier units are unchanged and keep their records. Prior judgement: Rejudged 2026-09-30 (ike-eap judge). TestRFC7296InitiatorChecksEachNATDetectionPayload drives handleSAInitResponse over a real encoded IKE_SA_INIT response: a SOURCE_IP mismatch alone sets NATDetected+PeerBehindNAT and floats to 4500, a DESTINATION_IP mismatch alone sets NATDetected+BehindNAT and floats, so ignoring either payload goes red. TestRFC7296InitiatorCheckFindsNoNATOnMatchingPayloads (both present, both matching: no NAT, not floated) goes red if presence alone were taken as a NAT, i.e. if the payloads were not checked. Both carry observed-red records on fsm.go handleSAInitResponse. HEAD tags on transport TestNATDetectionPresent/Absent (DetectNAT in isolation) are supplementary and hold no record.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7296InitiatorCheckFindsNoNATOnMatchingPayloads`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nat_port4500_test.go#L73) | unit/verify | revert, verified |
-| negative | [`TestNATDetectionAbsent`](https://github.com/ze-software/ze/blob/main/internal/component/ike/transport/nat_test.go#L63) | unit/verify | revert, verified |
+| negative | [`TestRFC7296InitiatorCheckFindsNoNATOnMatchingPayloads`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nat_port4500_test.go#L73) | unit/verify | mutant, verified |
+| negative | [`TestNATDetectionAbsent`](https://github.com/ze-software/ze/blob/main/internal/component/ike/transport/nat_test.go#L63) | unit/verify | mutant, verified |
 | positive | [`TestDNSRemoteNATMismatchFloats`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nat_dns_test.go#L210) | unit/verify | mutant, verified |
-| positive | [`TestRFC7296InitiatorChecksEachNATDetectionPayload`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nat_port4500_test.go#L36) | unit/verify | revert, verified |
-| positive | [`TestNATDetectionPresent`](https://github.com/ze-software/ze/blob/main/internal/component/ike/transport/nat_test.go#L43) | unit/verify | revert, verified |
+| positive | [`TestRFC7296InitiatorChecksEachNATDetectionPayload`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nat_port4500_test.go#L36) | unit/verify | mutant, verified |
+| positive | [`TestNATDetectionPresent`](https://github.com/ze-software/ze/blob/main/internal/component/ike/transport/nat_test.go#L43) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.23-2`](#rfc7296-2.23-2)
 
 However, if a NAT is detected, both devices MUST use UDP encapsulation for ESP. (§2.23)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/ike/engine/child_test.go::TestChildSANATTEncapPorts moved. Re-judged 2026-10-15 after b457ba88cf rewrote TestChildSANATTEncapPorts. RFC 7296 Section 2.23: 'However, if a NAT is detected, both devices MUST use UDP encapsulation for ESP.' With NATDetected and the IKE SA floated to its NAT-T socket, the test runs createFirstChildSA and requires exactly two installed states, inbound and outbound, each with UDPEncap true, so a NAT-detected Child SA installed without UDP encapsulation on either direction fails. The rewrite added port assertions (the IKE SA's ports, both fixtures off 4500) that serve RFC 3948 Section 2.1 and do not weaken the UDPEncap assertion. No receive-side refusal is legitimate (RFC7296-2.23-10 requires plain ESP to stay accepted), so TestChildSANoNATNoEncap stays a supplementary no-NAT guard. Rekey still carries NATDetected and UDPEncap from the old child (rekey.go newRekeyedChild), asserted by the untagged TestRekeyKeepsBothESPFormAcceptance outside this fingerprint.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-15 after b457ba88cf rewrote TestChildSANATTEncapPorts. RFC 7296 Section 2.23: 'However, if a NAT is detected, both devices MUST use UDP encapsulation for ESP.' With NATDetected and the IKE SA floated to its NAT-T socket, the test runs createFirstChildSA and requires exactly two installed states, inbound and outbound, each with UDPEncap true, so a NAT-detected Child SA installed without UDP encapsulation on either direction fails. The rewrite added port assertions (the IKE SA's ports, both fixtures off 4500) that serve RFC 3948 Section 2.1 and do not weaken the UDPEncap assertion. No receive-side refusal is legitimate (RFC7296-2.23-10 requires plain ESP to stay accepted), so TestChildSANoNATNoEncap stays a supplementary no-NAT guard. Rekey still carries NATDetected and UDPEncap from the old child (rekey.go newRekeyedChild), asserted by the untagged TestRekeyKeepsBothESPFormAcceptance outside this fingerprint.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestChildSANoNATNoEncap`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L276) | unit/verify | revert, verified |
-| positive | [`TestChildSANATTEncapPorts`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/child_test.go#L292) | unit/verify | revert, verified |
+| negative | [`TestChildSANoNATNoEncap`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L311) | unit/verify | mutant, verified |
+| positive | [`TestChildSANATTEncapPorts`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/child_test.go#L292) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.23-3`](#rfc7296-2.23-3)
 
@@ -749,10 +751,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7296IKEOnPort500CarriesNoMarker`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nat_port4500_test.go#L147) | unit/verify | revert, verified |
-| negative | [`TestNonESPMarkerESPPacket`](https://github.com/ze-software/ze/blob/main/internal/component/ike/transport/nat_test.go#L109) | unit/verify | revert, verified |
-| positive | [`TestRFC7296IKEOnPort4500CarriesTheZeroMarker`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nat_port4500_test.go#L121) | unit/verify | revert, verified |
-| positive | [`TestNonESPMarker`](https://github.com/ze-software/ze/blob/main/internal/component/ike/transport/nat_test.go#L80) | unit/verify | revert, verified |
+| negative | [`TestRFC7296IKEOnPort500CarriesNoMarker`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nat_port4500_test.go#L147) | unit/verify | mutant, verified |
+| negative | [`TestNonESPMarkerESPPacket`](https://github.com/ze-software/ze/blob/main/internal/component/ike/transport/nat_test.go#L109) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296IKEOnPort4500CarriesTheZeroMarker`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nat_port4500_test.go#L121) | unit/verify | mutant, verified |
+| positive | [`TestNonESPMarker`](https://github.com/ze-software/ze/blob/main/internal/component/ike/transport/nat_test.go#L80) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.8-1`](#rfc7296-2.8-1)
 
@@ -777,8 +779,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. empt
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestDPDEmptyInformationalGetsEmptyResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L73) | unit/verify | mutant, verified |
-| positive | [`TestDPDEmptyInformationalGetsEmptyResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L70) | unit/verify | mutant, verified |
+| negative | [`TestDPDEmptyInformationalGetsEmptyResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L108) | unit/verify | mutant, verified |
+| positive | [`TestDPDEmptyInformationalGetsEmptyResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L105) | unit/verify | mutant, verified |
 
 ### [`RFC7296-1.4-1`](#rfc7296-1.4-1)
 
@@ -799,7 +801,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. no l
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestLifetimesNotNegotiatedOnWire`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L300) | unit/verify | mutant, verified |
+| negative | [`TestLifetimesNotNegotiatedOnWire`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L335) | unit/verify | mutant, verified |
 | positive | [`TestSALifetimeTime`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_collision_test.go#L151) | unit/verify | mutant, verified |
 
 ### [`RFC7296-1-1`](#rfc7296-1-1)
@@ -956,9 +958,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7296ReplyDoesNotGoToTheConfiguredEndpoint`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_reply_port_test.go#L77) | unit/verify | revert, verified |
-| positive | [`TestNattRepliesToTheObservedSourcePort`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_natt_test.go#L111) | unit/verify | revert, verified |
-| positive | [`TestRFC7296ReplyLandsOnTheRequestSourcePort`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_reply_port_test.go#L51) | unit/verify | revert, verified |
+| negative | [`TestRFC7296ReplyDoesNotGoToTheConfiguredEndpoint`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_reply_port_test.go#L77) | unit/verify | mutant, verified |
+| positive | [`TestNattRepliesToTheObservedSourcePort`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_natt_test.go#L111) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296ReplyLandsOnTheRequestSourcePort`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_reply_port_test.go#L51) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.11-3`](#rfc7296-2.11-3)
 
@@ -1028,10 +1030,10 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestNattFloatedSAWithoutNATTSocketSendsNothing`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_natt_test.go#L461) | unit/verify | revert, verified |
-| negative | [`TestNattNoFloatWithoutNAT`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_natt_test.go#L427) | unit/verify | revert, verified |
+| negative | [`TestNattFloatedSAWithoutNATTSocketSendsNothing`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_natt_test.go#L461) | unit/verify | mutant, verified |
+| negative | [`TestNattNoFloatWithoutNAT`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_natt_test.go#L427) | unit/verify | mutant, verified |
 | positive | [`TestDNSRemoteNATMismatchFloats`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nat_dns_test.go#L213) | unit/verify | mutant, verified |
-| positive | [`TestNattFloatsEverySenderToPort4500`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_natt_test.go#L357) | unit/verify | revert, verified |
+| positive | [`TestNattFloatsEverySenderToPort4500`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_natt_test.go#L357) | unit/verify | mutant, verified |
 | positive | [`TestNattRekeyedChildKeepsUDPEncap`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_natt_test.go#L558) | unit/verify | not verified |
 
 ### [`RFC7296-2.23-9`](#rfc7296-2.23-9)
@@ -1043,7 +1045,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestEncapPortsAreExpressible`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_natt_test.go#L590) | unit/verify | not verified |
-| positive | [`TestEncapNeverRequestedOnPort500`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_natt_test.go#L483) | unit/verify | revert, verified |
+| positive | [`TestEncapNeverRequestedOnPort500`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_natt_test.go#L483) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.23-10`](#rfc7296-2.23-10)
 
@@ -1065,8 +1067,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestBfmBareESPKeptForUnfloatedSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_natt_bothforms_test.go#L143) | unit/verify | not verified |
-| positive | [`TestBfmEncapsulatedESPAcceptedWithoutNAT`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_natt_bothforms_test.go#L66) | unit/verify | revert, verified |
-| positive | [`TestBfmEncapsulatedESPSentWhenNATDetected`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_natt_bothforms_test.go#L117) | unit/verify | revert, verified |
+| positive | [`TestBfmEncapsulatedESPAcceptedWithoutNAT`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_natt_bothforms_test.go#L66) | unit/verify | mutant, verified |
+| positive | [`TestBfmEncapsulatedESPSentWhenNATDetected`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_natt_bothforms_test.go#L117) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.23-12`](#rfc7296-2.23-12)
 
@@ -1076,10 +1078,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7296ESPInUDPStateRefusesSPIZero`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc7296_esp_in_udp_linux_test.go#L54) | unit/verify | revert, verified |
-| negative | [`TestNonESPMarkerESPPacket`](https://github.com/ze-software/ze/blob/main/internal/component/ike/transport/nat_test.go#L112) | unit/verify | revert, verified |
-| positive | [`TestRFC7296ESPInUDPStateHasESPRightAfterUDP`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc7296_esp_in_udp_linux_test.go#L24) | unit/verify | revert, verified |
-| positive | [`TestNonESPMarker`](https://github.com/ze-software/ze/blob/main/internal/component/ike/transport/nat_test.go#L83) | unit/verify | revert, verified |
+| negative | [`TestRFC7296ESPInUDPStateRefusesSPIZero`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc7296_esp_in_udp_linux_test.go#L54) | unit/verify | mutant, verified |
+| negative | [`TestNonESPMarkerESPPacket`](https://github.com/ze-software/ze/blob/main/internal/component/ike/transport/nat_test.go#L112) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296ESPInUDPStateHasESPRightAfterUDP`](https://github.com/ze-software/ze/blob/main/internal/component/ike/dataplane/rfc7296_esp_in_udp_linux_test.go#L24) | unit/verify | mutant, verified |
+| positive | [`TestNonESPMarker`](https://github.com/ze-software/ze/blob/main/internal/component/ike/transport/nat_test.go#L83) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.23-13`](#rfc7296-2.23-13)
 
@@ -1089,9 +1091,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Row 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7296ValidatedPacketDoesNotMoveTheSAOutsideTheRow`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_dynamic_update_test.go#L106) | unit/verify | revert, verified |
-| negative | [`TestNattUnauthenticatedPacketDoesNotMoveTheEndpoint`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_natt_test.go#L174) | unit/verify | revert, verified |
-| positive | [`TestRFC7296ValidatedPacketFromANewEndpointMovesTheSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_dynamic_update_test.go#L62) | unit/verify | revert, verified |
+| negative | [`TestRFC7296ValidatedPacketDoesNotMoveTheSAOutsideTheRow`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_dynamic_update_test.go#L106) | unit/verify | mutant, verified |
+| negative | [`TestNattUnauthenticatedPacketDoesNotMoveTheEndpoint`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_natt_test.go#L174) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296ValidatedPacketFromANewEndpointMovesTheSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_dynamic_update_test.go#L62) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.9-2`](#rfc7296-3.9-2)
 
@@ -1175,8 +1177,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestLcyControlMessagesRideTheirOwnIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L120) | unit/verify | mutant, verified |
-| positive | [`TestLcyControlMessagesRideTheirOwnIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L116) | unit/verify | mutant, verified |
+| negative | [`TestLcyControlMessagesRideTheirOwnIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L130) | unit/verify | mutant, verified |
+| positive | [`TestLcyControlMessagesRideTheirOwnIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L126) | unit/verify | mutant, verified |
 
 ### [`RFC7296-1.4-4`](#rfc7296-1.4-4)
 
@@ -1186,8 +1188,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestLcyEveryInformationalRequestDrawsAResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L179) | unit/verify | not verified |
-| positive | [`TestLcyEveryInformationalRequestDrawsAResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L176) | unit/verify | not verified |
+| negative | [`TestLcyEveryInformationalRequestDrawsAResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L189) | unit/verify | not verified |
+| positive | [`TestLcyEveryInformationalRequestDrawsAResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L186) | unit/verify | not verified |
 | positive | [`TestHeldSuccessorAnswersLivenessAndDelete`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_reauth_receive_test.go#L553) | unit/verify | mutant, verified |
 
 ### [`RFC7296-1.4-5`](#rfc7296-1.4-5)
@@ -1251,7 +1253,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 tunnel encapsulators and decapsulators for all tunnel mode SAs created by IKEv2 MUST support the ECN full-functionality option for tunnels specified in [ECN] (§2.24)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/ike/dataplane/rfc7296_vpp_message_test.go::TestVPPInstallSACopiesECN, internal/component/ike/dataplane/rfc7296_vpp_message_test.go::TestVPPInstallSAECNIsOnTheSAZeInstalls, internal/component/ike/engine/rfc4301_espform_policy_integration_linux_test.go::TestRFC7296BareESPOnTemplatedSAKeepsTheOuterCE moved. Re-judged 2026-11-20 by an independent agent after the tag set moved (d5f71bb580, 2dd2252506): engine/rfc7296_ecn_test.go is gone, rfc7296_ecn_linux_test.go is untagged, and the row is now carried by TestEcnKernelStoresTunnelSAWithoutNoECN, TestRFC7296BareESPOnTemplatedSAKeepsTheOuterCE and the VPP message units. RFC 7296 Section 2.24: "tunnel encapsulators and decapsulators for all tunnel mode SAs created by IKEv2 MUST support the ECN full-functionality option for tunnels specified in [ECN]". The positive installs a tunnel ESP state through xfrmBackend.InstallSA in a private namespace, dumps the SAD over raw netlink and decodes the stored xfrm_usersa_info: mode tunnel, XFRM_STATE_AF_UNSPEC set (proving the octet is Ze's) and XFRM_STATE_NOECN clear, the flag under which Linux skips the ECN step on encapsulation and decapsulation; its documented mutant sets NOECN in the serializer and goes red. The VPP positive asserts ENCAP_COPY_ECN and DECAP_COPY_ECN in the SAD message sent. The negative is on the decapsulated packet: a fragmented bare ESP datagram with outer ECT(0) around an ECN-capable inner packet arrives with inner TOS 0x02, so the CE the positive row of the same test delivers comes from the outer header and is not set unconditionally; the VPP negative shows a refused SA sends no message. Verdict stands.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-20 by an independent agent after the tag set moved (d5f71bb580, 2dd2252506): engine/rfc7296_ecn_test.go is gone, rfc7296_ecn_linux_test.go is untagged, and the row is now carried by TestEcnKernelStoresTunnelSAWithoutNoECN, TestRFC7296BareESPOnTemplatedSAKeepsTheOuterCE and the VPP message units. RFC 7296 Section 2.24: "tunnel encapsulators and decapsulators for all tunnel mode SAs created by IKEv2 MUST support the ECN full-functionality option for tunnels specified in [ECN]". The positive installs a tunnel ESP state through xfrmBackend.InstallSA in a private namespace, dumps the SAD over raw netlink and decodes the stored xfrm_usersa_info: mode tunnel, XFRM_STATE_AF_UNSPEC set (proving the octet is Ze's) and XFRM_STATE_NOECN clear, the flag under which Linux skips the ECN step on encapsulation and decapsulation; its documented mutant sets NOECN in the serializer and goes red. The VPP positive asserts ENCAP_COPY_ECN and DECAP_COPY_ECN in the SAD message sent. The negative is on the decapsulated packet: a fragmented bare ESP datagram with outer ECT(0) around an ECN-capable inner packet arrives with inner TOS 0x02, so the CE the positive row of the same test delivers comes from the outer header and is not set unconditionally; the VPP negative shows a refused SA sends no message. Verdict stands.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -1264,7 +1266,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 MUST implement the tunnel encapsulation and decapsulation processing specified in [IPSECARCH] to prevent discarding of ECN congestion indications. (§2.24)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/ike/dataplane/rfc7296_vpp_message_test.go::TestVPPInstallSACopiesECN, internal/component/ike/dataplane/rfc7296_vpp_message_test.go::TestVPPInstallSAECNIsOnTheSAZeInstalls, internal/component/ike/engine/rfc4301_espform_policy_integration_linux_test.go::TestRFC7296BareESPOnTemplatedSAKeepsTheOuterCE, internal/component/ike/engine/rfc4301_espform_policy_integration_linux_test.go::TestRFC7296BareESPOnTemplatedSAKeepsTheOuterCE#2 moved. Re-judged 2026-11-20 by an independent agent after the tag set moved (d5f71bb580, 2dd2252506): engine/rfc7296_ecn_test.go is gone and rfc7296_ecn_linux_test.go is untagged. RFC 7296 Section 2.24: "MUST implement the tunnel encapsulation and decapsulation processing specified in [IPSECARCH] to prevent discarding of ECN congestion indications." TestRFC7296BareESPOnTemplatedSAKeepsTheOuterCE, on a Child SA from createFirstChildSA under the first-apply SPD, sends bare ESP with outer CE around an ECT(0) inner packet: whole, it must be rewritten once by the fast path and delivered with inner TOS 0x03; fragmented past the link MTU, it must move ReasmOKs, not touch the fast path and also arrive as 0x03. Its negative row sends the fragmented datagram with outer ECT(0) and requires inner 0x02, so the complete path copies the outer indication rather than marking every packet. The VPP units assert both COPY_ECN flags in the SAD message and no message for a refused SA. Each receive path that could drop CE is observed on the packet Ze delivers. Verdict stands.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-11-20 by an independent agent after the tag set moved (d5f71bb580, 2dd2252506): engine/rfc7296_ecn_test.go is gone and rfc7296_ecn_linux_test.go is untagged. RFC 7296 Section 2.24: "MUST implement the tunnel encapsulation and decapsulation processing specified in [IPSECARCH] to prevent discarding of ECN congestion indications." TestRFC7296BareESPOnTemplatedSAKeepsTheOuterCE, on a Child SA from createFirstChildSA under the first-apply SPD, sends bare ESP with outer CE around an ECT(0) inner packet: whole, it must be rewritten once by the fast path and delivered with inner TOS 0x03; fragmented past the link MTU, it must move ReasmOKs, not touch the fast path and also arrive as 0x03. Its negative row sends the fragmented datagram with outer ECT(0) and requires inner 0x02, so the complete path copies the outer indication rather than marking every packet. The VPP units assert both COPY_ECN flags in the SAD message and no message for a refused SA. Each receive path that could drop CE is observed on the packet Ze delivers. Verdict stands.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -1325,10 +1327,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Ever
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestWp2DPDProbeIBitDiffersByRole`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_wp2_test.go#L276) | unit/verify | revert, verified |
-| positive | [`TestRFC7296InitiatorBitAtEveryRemainingCallSite`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_initiator_bit_sites_test.go#L75) | unit/verify | revert, verified |
-| positive | [`TestRFC7296InitiatorBitFollowsTheOriginalRole`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_initiator_bit_test.go#L34) | unit/verify | revert, verified |
-| positive | [`TestWp2DPDProbeIBitFollowsRole`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_wp2_test.go#L259) | unit/verify | revert, verified |
+| negative | [`TestWp2DPDProbeIBitDiffersByRole`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_wp2_test.go#L276) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296InitiatorBitAtEveryRemainingCallSite`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_initiator_bit_sites_test.go#L75) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296InitiatorBitFollowsTheOriginalRole`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_initiator_bit_test.go#L34) | unit/verify | mutant, verified |
+| positive | [`TestWp2DPDProbeIBitFollowsRole`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_wp2_test.go#L259) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.5-5`](#rfc7296-3.5-5)
 
@@ -1338,8 +1340,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Row 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestWp2IDWithoutTerminatorAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_wp2_test.go#L342) | unit/verify | revert, verified |
-| positive | [`TestWp2IDTerminatorRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_wp2_test.go#L299) | unit/verify | revert, verified |
+| negative | [`TestWp2IDWithoutTerminatorAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_wp2_test.go#L342) | unit/verify | mutant, verified |
+| positive | [`TestWp2IDTerminatorRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_wp2_test.go#L299) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.5-6`](#rfc7296-3.5-6)
 
@@ -1349,20 +1351,21 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestWp2IDWithoutTerminatorAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_wp2_test.go#L346) | unit/verify | revert, verified |
-| positive | [`TestWp2IDTerminatorRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_wp2_test.go#L303) | unit/verify | revert, verified |
+| negative | [`TestWp2IDWithoutTerminatorAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_wp2_test.go#L346) | unit/verify | mutant, verified |
+| positive | [`TestWp2IDTerminatorRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_wp2_test.go#L303) | unit/verify | mutant, verified |
 
 ### [`RFC7296-1.4.1-1`](#rfc7296-1.4.1-1)
 
 When an SA is closed, both members of the pair MUST be closed (that is, deleted). Each endpoint MUST close its incoming SAs and allow the other endpoint to close the other SA in each pair (§1.4.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/ike/engine/inbound.go::handleCreateChildSAOwned moved. Re-judged 2026-11-08 (independent auditor) after f50e28c360 and 48254e243a. handleCreateChildSAOwned changed only by returning retiredChild beside newChild on its two successful rekey exits, for the tunnel-route move; the locally refused rekey answer still sends sendDeleteESP(p.newInboundSPI) and keeps the current child. The mutant record on TestRFC7296RefusedRekeyAnswerDeletesTheNewPair is current. Prior judgement: Independently re-judged against committed a617f53893dab242be088ea985b9baae7e66c430. RFC 7296 Section 1.4.1 states: "When an SA is closed, both members of the pair MUST be closed (that is, deleted)." It also states: "Each endpoint MUST close its incoming SAs and allow the other endpoint to close the other SA in each pair." handleCreateChildSAOwned deletes a locally refused successful Child rekey answer with sendDeleteESP(p.newInboundSPI), retaining the current child. Error-notify refusals remain distinct because they created no replacement pair. TestRFC7296RefusedRekeyAnswerDeletesTheNewPair exercises the missing-Nr refusal through the authenticated-response relay, asserting no new installation, preservation of the old child and an authenticated ESP Delete naming the new inbound SPI; this relay is not a full owner-loop dispatch test. TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound drives retirement through handleOwnedInbound, distinguishes inbound from outbound SPI and asserts removal of both states on cleanup. cleanupChild/removeChildSAExcept preserve surviving shared policies without retaining the closed pair. Verdict retained from source review; no new execution result is claimed by this rejudgment.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Section 1.4.1: "When an SA is closed, both members of the pair MUST be closed" and "Each endpoint MUST close its incoming SAs and allow the other endpoint to close the other SA in each pair". TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound runs a rekey through handleOwnedInbound over a recording dataplane: the Delete names exactly the retired inbound SPI, and the removed set equals exactly the retired inbound and outbound SPIs, so a missing half or an extra removal is red. It then requires cleanupChild, the session's common teardown, to remove both SPIs of the live pair. TestRFC7296RefusedRekeyAnswerDeletesTheNewPair requires one Delete naming only the new inbound SPI when ze refuses a rekey answer. The negatives take the case just outside the clause, a Child SA that is not being closed: the replacement keeps both SPIs, and the Child SA in use keeps both after a refusal. All four tags carry a recorded break. Both holes the previous verdict named are closed. Scope: cleanupChild is called directly, so the session exits that call it are not each driven here; an exit that skipped it would close neither half, which is not the half-closed pair this clause forbids.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L236) | unit/verify | not verified |
-| positive | [`TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L232) | unit/verify | not verified |
-| positive | [`TestRFC7296RefusedRekeyAnswerDeletesTheNewPair`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_refused_delete_test.go#L22) | unit/verify | mutant, verified |
+| negative | [`TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L246) | unit/verify | mutant, verified |
+| negative | [`TestRFC7296RefusedRekeyAnswerDeletesTheNewPair`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_refused_delete_test.go#L24) | unit/verify | mutant, verified |
+| positive | [`TestLcyClosingAChildSAClosesBothHalvesAndDeletesOurInbound`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L242) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296RefusedRekeyAnswerDeletesTheNewPair`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_refused_delete_test.go#L23) | unit/verify | mutant, verified |
 
 ### [`RFC7296-1.4.1-4`](#rfc7296-1.4.1-4)
 
@@ -1372,8 +1375,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestDelWithoutOwnDeleteTheSameRequestIsPaired`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_delete_test.go#L284) | unit/verify | revert, verified |
-| positive | [`TestDelCrossingDeleteAnswersWithoutAPairedDelete`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_delete_test.go#L166) | unit/verify | revert, verified |
+| negative | [`TestDelWithoutOwnDeleteTheSameRequestIsPaired`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_delete_test.go#L284) | unit/verify | mutant, verified |
+| positive | [`TestDelCrossingDeleteAnswersWithoutAPairedDelete`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_delete_test.go#L166) | unit/verify | mutant, verified |
 
 ### [`RFC7296-1.4.1-5`](#rfc7296-1.4.1-5)
 
@@ -1383,8 +1386,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestLcyRetiredSPIsAreNeverReused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L334) | unit/verify | mutant, verified |
-| positive | [`TestLcyRetiredSPIsAreNeverReused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L330) | unit/verify | mutant, verified |
+| negative | [`TestLcyRetiredSPIsAreNeverReused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L361) | unit/verify | mutant, verified |
+| positive | [`TestLcyRetiredSPIsAreNeverReused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L357) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.4-9`](#rfc7296-2.4-9)
 
@@ -1394,8 +1397,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestLcyOneChildSALivesUnderOneIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L408) | unit/verify | mutant, verified |
-| positive | [`TestLcyOneChildSALivesUnderOneIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L403) | unit/verify | mutant, verified |
+| negative | [`TestLcyOneChildSALivesUnderOneIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L435) | unit/verify | mutant, verified |
+| positive | [`TestLcyOneChildSALivesUnderOneIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L430) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.4-10`](#rfc7296-2.4-10)
 
@@ -1405,8 +1408,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestLcyRetiringAChildSASendsADeletePayload`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L442) | unit/verify | mutant, verified |
-| positive | [`TestLcyRetiringAChildSASendsADeletePayload`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L439) | unit/verify | mutant, verified |
+| negative | [`TestLcyRetiringAChildSASendsADeletePayload`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L469) | unit/verify | mutant, verified |
+| positive | [`TestLcyRetiringAChildSASendsADeletePayload`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_lifecycle_test.go#L466) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.16-5`](#rfc7296-2.16-5)
 
@@ -1416,8 +1419,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEAPAuthOfKeyDerivingMethodStillUsesTheMSK`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_nonkeying_auth_test.go#L174) | unit/verify | revert, verified |
-| positive | [`TestEAPAuthOfNonKeyDerivingMethodUsesSKpiAndSKpr`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_nonkeying_auth_test.go#L126) | unit/verify | revert, verified |
+| negative | [`TestEAPAuthOfKeyDerivingMethodStillUsesTheMSK`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_nonkeying_auth_test.go#L174) | unit/verify | mutant, verified |
+| positive | [`TestEAPAuthOfNonKeyDerivingMethodUsesSKpiAndSKpr`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_nonkeying_auth_test.go#L126) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.16-16`](#rfc7296-2.16-16)
 
@@ -1427,8 +1430,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Non-
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC3748IKEv2NoAuthModeSelectsAKeylessMethod`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ikev2_method_selection_test.go#L172) | unit/verify | revert, verified |
-| positive | [`TestRFC3748IKEv2EAPModesSelectAKeyDerivingMethod`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ikev2_method_selection_test.go#L121) | unit/verify | revert, verified |
+| negative | [`TestRFC3748IKEv2NoAuthModeSelectsAKeylessMethod`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ikev2_method_selection_test.go#L172) | unit/verify | mutant, verified |
+| positive | [`TestRFC3748IKEv2EAPModesSelectAKeyDerivingMethod`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ikev2_method_selection_test.go#L121) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.4-1`](#rfc7296-3.4-1)
 
@@ -1450,9 +1453,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestChildRekeyProposesDiffieHellmanWhenPFSIsEnabled`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_child_rekey_pfs_test.go#L66) | unit/verify | not verified |
-| negative | [`TestChildRekeyProposesNoDiffieHellmanWhenPFSIsDisabled`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_child_rekey_pfs_test.go#L100) | unit/verify | revert, verified |
+| negative | [`TestChildRekeyProposesNoDiffieHellmanWhenPFSIsDisabled`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_child_rekey_pfs_test.go#L100) | unit/verify | mutant, verified |
 | negative | [`TestRkyIKERekeyOffersTheKEiGroup`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_test.go#L173) | unit/verify | not verified |
-| positive | [`TestChildRekeyProposesDiffieHellmanWhenPFSIsEnabled`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_child_rekey_pfs_test.go#L62) | unit/verify | revert, verified |
+| positive | [`TestChildRekeyProposesDiffieHellmanWhenPFSIsEnabled`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_child_rekey_pfs_test.go#L62) | unit/verify | mutant, verified |
 | positive | [`TestRkyIKERekeyOffersTheKEiGroup`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_test.go#L169) | unit/verify | not verified |
 
 ### [`RFC7296-2.1-3`](#rfc7296-2.1-3)
@@ -1463,10 +1466,10 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEapRtxMidEAPReplayRefusesUnprotected`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L226) | unit/verify | revert, verified |
-| negative | [`TestRtxResponderReplaysCachedResponseOnlyForDuplicate`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L209) | unit/verify | revert, verified |
-| positive | [`TestEapRtxResponderReplaysCachedResponseMidEAP`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L97) | unit/verify | revert, verified |
-| positive | [`TestRtxResponderReplaysCachedResponseOnlyForDuplicate`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L206) | unit/verify | revert, verified |
+| negative | [`TestEapRtxMidEAPReplayRefusesUnprotected`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L226) | unit/verify | mutant, verified |
+| negative | [`TestRtxResponderReplaysCachedResponseOnlyForDuplicate`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L209) | unit/verify | mutant, verified |
+| positive | [`TestEapRtxResponderReplaysCachedResponseMidEAP`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L97) | unit/verify | mutant, verified |
+| positive | [`TestRtxResponderReplaysCachedResponseOnlyForDuplicate`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L206) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.1-4`](#rfc7296-2.1-4)
 
@@ -1476,10 +1479,10 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestEapRtxResponderReplaysCachedResponseMidEAP`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L94) | unit/verify | revert, verified |
-| negative | [`TestRtxResponderReplaysCachedResponseOnlyForDuplicate`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L213) | unit/verify | revert, verified |
-| positive | [`TestEapRtxResponderReplaysCachedResponseMidEAP`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L90) | unit/verify | revert, verified |
-| positive | [`TestRtxResponderReplaysCachedResponseOnlyForDuplicate`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L211) | unit/verify | revert, verified |
+| negative | [`TestEapRtxResponderReplaysCachedResponseMidEAP`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L94) | unit/verify | mutant, verified |
+| negative | [`TestRtxResponderReplaysCachedResponseOnlyForDuplicate`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L213) | unit/verify | mutant, verified |
+| positive | [`TestEapRtxResponderReplaysCachedResponseMidEAP`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_eap_retransmit_test.go#L90) | unit/verify | mutant, verified |
+| positive | [`TestRtxResponderReplaysCachedResponseOnlyForDuplicate`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L211) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.1-5`](#rfc7296-2.1-5)
 
@@ -1490,9 +1493,9 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRtxEachSideRemembersWhatItSent`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L150) | unit/verify | not verified |
-| negative | [`TestWinDeleteIsRememberedUntilAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L439) | unit/verify | revert, verified |
+| negative | [`TestWinDeleteIsRememberedUntilAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L439) | unit/verify | mutant, verified |
 | positive | [`TestRtxEachSideRemembersWhatItSent`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L147) | unit/verify | not verified |
-| positive | [`TestWinDeleteIsRememberedUntilAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L434) | unit/verify | revert, verified |
+| positive | [`TestWinDeleteIsRememberedUntilAnswered`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L434) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.1-6`](#rfc7296-2.1-6)
 
@@ -1502,8 +1505,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRtxResponderIgnoresRequestWithForgottenResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L275) | unit/verify | revert, verified |
-| positive | [`TestRtxResponderIgnoresRequestWithForgottenResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L272) | unit/verify | revert, verified |
+| negative | [`TestRtxResponderIgnoresRequestWithForgottenResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L275) | unit/verify | mutant, verified |
+| positive | [`TestRtxResponderIgnoresRequestWithForgottenResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L272) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.1-7`](#rfc7296-2.1-7)
 
@@ -1513,12 +1516,12 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRtxInitiatorResendsUnansweredRekeyRequest`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L334) | unit/verify | revert, verified |
+| negative | [`TestRtxInitiatorResendsUnansweredRekeyRequest`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L334) | unit/verify | mutant, verified |
 | negative | [`TestRtxInitiatorResendsUnansweredSAInit`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L398) | unit/verify | not verified |
-| negative | [`TestWinUnansweredRequestFailsTheSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L346) | unit/verify | revert, verified |
-| positive | [`TestRtxInitiatorResendsUnansweredRekeyRequest`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L331) | unit/verify | revert, verified |
+| negative | [`TestWinUnansweredRequestFailsTheSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L346) | unit/verify | mutant, verified |
+| positive | [`TestRtxInitiatorResendsUnansweredRekeyRequest`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L331) | unit/verify | mutant, verified |
 | positive | [`TestRtxInitiatorResendsUnansweredSAInit`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L395) | unit/verify | not verified |
-| positive | [`TestWinUnansweredRequestFailsTheSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L341) | unit/verify | revert, verified |
+| positive | [`TestWinUnansweredRequestFailsTheSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L341) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.1-8`](#rfc7296-2.1-8)
 
@@ -1528,8 +1531,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRtxRetransmissionIsBitwiseIdenticalAndReusesMessageID`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L448) | unit/verify | revert, verified |
-| positive | [`TestRtxRetransmissionIsBitwiseIdenticalAndReusesMessageID`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L446) | unit/verify | revert, verified |
+| negative | [`TestRtxRetransmissionIsBitwiseIdenticalAndReusesMessageID`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L448) | unit/verify | mutant, verified |
+| positive | [`TestRtxRetransmissionIsBitwiseIdenticalAndReusesMessageID`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L446) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.2-1`](#rfc7296-2.2-1)
 
@@ -1539,8 +1542,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRtxRetransmissionIsBitwiseIdenticalAndReusesMessageID`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L452) | unit/verify | revert, verified |
-| positive | [`TestRtxRetransmissionIsBitwiseIdenticalAndReusesMessageID`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L450) | unit/verify | revert, verified |
+| negative | [`TestRtxRetransmissionIsBitwiseIdenticalAndReusesMessageID`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L453) | unit/verify | mutant, verified |
+| positive | [`TestRtxRetransmissionIsBitwiseIdenticalAndReusesMessageID`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L451) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.2-2`](#rfc7296-2.2-2)
 
@@ -1551,19 +1554,19 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestMidInboundCounterFreezesAtTheCeiling`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L217) | unit/verify | not verified |
-| negative | [`TestMidNearExhaustionRekeysTheIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L118) | unit/verify | revert, verified |
-| negative | [`TestMidOutboundCounterFreezesAtTheCeiling`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L49) | unit/verify | revert, verified |
+| negative | [`TestMidNearExhaustionRekeysTheIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L118) | unit/verify | mutant, verified |
+| negative | [`TestMidOutboundCounterFreezesAtTheCeiling`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L49) | unit/verify | mutant, verified |
 | negative | [`TestMidResponderEstablishDoesNotWrapTheCounter`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L469) | unit/verify | not verified |
 | positive | [`TestMidInboundCounterFreezesAtTheCeiling`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L211) | unit/verify | not verified |
-| positive | [`TestMidNearExhaustionRekeysTheIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L112) | unit/verify | revert, verified |
-| positive | [`TestMidOutboundCounterFreezesAtTheCeiling`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L42) | unit/verify | revert, verified |
+| positive | [`TestMidNearExhaustionRekeysTheIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L112) | unit/verify | mutant, verified |
+| positive | [`TestMidOutboundCounterFreezesAtTheCeiling`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L42) | unit/verify | mutant, verified |
 | positive | [`TestMidResponderEstablishDoesNotWrapTheCounter`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L464) | unit/verify | not verified |
 
 ### [`RFC7296-2.2-3`](#rfc7296-2.2-3)
 
 Each endpoint in the IKE Security Association maintains two "current" Message IDs: the next one to be used for a request it initiates and the next one it expects to see in a request from the other end. (§2.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/ike/engine/rfc7296_msgid_test.go::TestMidResponderEstablishDoesNotWrapTheCounter moved. finishResponderEstablish advances only the inbound counter; responder's first request id 0 is classified as new by the initiator
+Audit verdict: enforced (the tests do what the requirement demands), fresh. finishResponderEstablish advances only the inbound counter; responder's first request id 0 is classified as new by the initiator
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -1579,10 +1582,10 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestDPDNoTransportTakesNoWindow`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_dpd_liveness_test.go#L106) | unit/verify | not verified |
-| negative | [`TestWinOneRequestPerTick`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L89) | unit/verify | revert, verified |
-| negative | [`TestWinTeardownDoesNotHang`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L552) | unit/verify | revert, verified |
-| positive | [`TestWinOneRequestPerTick`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L84) | unit/verify | revert, verified |
-| positive | [`TestWinTeardownDoesNotHang`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L546) | unit/verify | revert, verified |
+| negative | [`TestWinOneRequestPerTick`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L89) | unit/verify | mutant, verified |
+| negative | [`TestWinTeardownDoesNotHang`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L552) | unit/verify | mutant, verified |
+| positive | [`TestWinOneRequestPerTick`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L84) | unit/verify | mutant, verified |
+| positive | [`TestWinTeardownDoesNotHang`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L546) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.3-4`](#rfc7296-2.3-4)
 
@@ -1592,8 +1595,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestWinResponseReleasesSlot`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L186) | unit/verify | revert, verified |
-| positive | [`TestWinResponseReleasesSlot`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L180) | unit/verify | revert, verified |
+| negative | [`TestWinResponseReleasesSlot`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L186) | unit/verify | mutant, verified |
+| positive | [`TestWinResponseReleasesSlot`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_window_test.go#L180) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.3-5`](#rfc7296-2.3-5)
 
@@ -1657,10 +1660,10 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMidTemporaryFailureDefersTheIKERekey`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L394) | unit/verify | revert, verified |
-| negative | [`TestMidTemporaryFailureDefersTheRetry`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L276) | unit/verify | revert, verified |
-| positive | [`TestMidTemporaryFailureDefersTheIKERekey`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L390) | unit/verify | revert, verified |
-| positive | [`TestMidTemporaryFailureDefersTheRetry`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L268) | unit/verify | revert, verified |
+| negative | [`TestMidTemporaryFailureDefersTheIKERekey`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L394) | unit/verify | mutant, verified |
+| negative | [`TestMidTemporaryFailureDefersTheRetry`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L276) | unit/verify | mutant, verified |
+| positive | [`TestMidTemporaryFailureDefersTheIKERekey`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L390) | unit/verify | mutant, verified |
+| positive | [`TestMidTemporaryFailureDefersTheRetry`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_msgid_test.go#L268) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.8-5`](#rfc7296-2.8-5)
 
@@ -1681,8 +1684,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRkyIKERekeyDeleteIsTheLastRequestOnTheOldSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_test.go#L308) | unit/verify | revert, verified |
-| positive | [`TestRkyIKERekeyDeleteIsTheLastRequestOnTheOldSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_test.go#L305) | unit/verify | revert, verified |
+| negative | [`TestRkyIKERekeyDeleteIsTheLastRequestOnTheOldSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_test.go#L308) | unit/verify | mutant, verified |
+| positive | [`TestRkyIKERekeyDeleteIsTheLastRequestOnTheOldSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_test.go#L305) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.8-7`](#rfc7296-2.8-7)
 
@@ -1692,8 +1695,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRkyResponderInstallsTheNewChildBeforeItAnswers`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_test.go#L417) | unit/verify | revert, verified |
-| positive | [`TestRkyResponderInstallsTheNewChildBeforeItAnswers`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_test.go#L414) | unit/verify | revert, verified |
+| negative | [`TestRkyResponderInstallsTheNewChildBeforeItAnswers`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_test.go#L417) | unit/verify | mutant, verified |
+| positive | [`TestRkyResponderInstallsTheNewChildBeforeItAnswers`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_test.go#L414) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.8.1-1`](#rfc7296-2.8.1-1)
 
@@ -1714,8 +1717,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRtxRekeyedIKESAResetsMessageCounters`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L509) | unit/verify | mutant, verified |
-| positive | [`TestRtxRekeyedIKESAResetsMessageCounters`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L506) | unit/verify | mutant, verified |
+| negative | [`TestRtxRekeyedIKESAResetsMessageCounters`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L546) | unit/verify | mutant, verified |
+| positive | [`TestRtxRekeyedIKESAResetsMessageCounters`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_retransmit_test.go#L543) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.18-3`](#rfc7296-2.18-3)
 
@@ -1725,12 +1728,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Both
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestPropDHNoneRefusedForIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L309) | unit/verify | revert, verified |
-| negative | [`TestRFC7296IKERekeyInitiatorNeverProposesDHNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_dh_test.go#L42) | unit/verify | revert, verified |
-| negative | [`TestRFC7296IKERekeyResponderRefusesDHNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_dh_test.go#L93) | unit/verify | revert, verified |
-| positive | [`TestPropDHNoneRefusedForIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L313) | unit/verify | revert, verified |
-| positive | [`TestRFC7296IKERekeyInitiatorNeverProposesDHNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_dh_test.go#L38) | unit/verify | revert, verified |
-| positive | [`TestRFC7296IKERekeyResponderRefusesDHNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_dh_test.go#L98) | unit/verify | revert, verified |
+| negative | [`TestPropDHNoneRefusedForIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L309) | unit/verify | mutant, verified |
+| negative | [`TestRFC7296IKERekeyInitiatorNeverProposesDHNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_dh_test.go#L42) | unit/verify | mutant, verified |
+| negative | [`TestRFC7296IKERekeyResponderRefusesDHNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_dh_test.go#L93) | unit/verify | mutant, verified |
+| positive | [`TestPropDHNoneRefusedForIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L313) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296IKERekeyInitiatorNeverProposesDHNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_dh_test.go#L38) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296IKERekeyResponderRefusesDHNone`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_rekey_dh_test.go#L98) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.16-1`](#rfc7296-3.16-1)
 
@@ -1841,12 +1844,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestConfigAttributeReservedBitIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_cp_test.go#L48) | unit/verify | revert, verified |
-| negative | [`TestRFC7296DefinedOctetBesideReservedIsNotIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_reserved_fields_test.go#L108) | unit/verify | revert, verified |
-| negative | [`TestReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_test.go#L213) | unit/verify | revert, verified |
-| positive | [`TestConfigAttributeReservedBitIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_cp_test.go#L38) | unit/verify | revert, verified |
-| positive | [`TestRFC7296EveryReservedOctetIsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_reserved_fields_test.go#L78) | unit/verify | revert, verified |
-| positive | [`TestReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_test.go#L209) | unit/verify | revert, verified |
+| negative | [`TestConfigAttributeReservedBitIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_cp_test.go#L48) | unit/verify | mutant, verified |
+| negative | [`TestRFC7296DefinedOctetBesideReservedIsNotIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_reserved_fields_test.go#L108) | unit/verify | mutant, verified |
+| negative | [`TestReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_test.go#L213) | unit/verify | mutant, verified |
+| positive | [`TestConfigAttributeReservedBitIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_cp_test.go#L38) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296EveryReservedOctetIsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_reserved_fields_test.go#L78) | unit/verify | mutant, verified |
+| positive | [`TestReservedFieldsIgnoredOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_test.go#L209) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.5-8`](#rfc7296-2.5-8)
 
@@ -1952,10 +1955,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Resp
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7296NonCriticalUnknownPayloadDrawsNoUnsupportedCritical`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unsupported_critical_test.go#L59) | unit/verify | revert, verified |
-| negative | [`TestCritUnknownCriticalPayloadNamesItsType`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_critpayload_test.go#L206) | unit/verify | revert, verified |
-| positive | [`TestRFC7296UnsupportedCriticalResponseNamesThePayloadType`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unsupported_critical_test.go#L36) | unit/verify | revert, verified |
-| positive | [`TestCritUnknownCriticalPayloadNamesItsType`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_critpayload_test.go#L201) | unit/verify | revert, verified |
+| negative | [`TestRFC7296NonCriticalUnknownPayloadDrawsNoUnsupportedCritical`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unsupported_critical_test.go#L59) | unit/verify | mutant, verified |
+| negative | [`TestCritUnknownCriticalPayloadNamesItsType`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_critpayload_test.go#L206) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296UnsupportedCriticalResponseNamesThePayloadType`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unsupported_critical_test.go#L36) | unit/verify | mutant, verified |
+| positive | [`TestCritUnknownCriticalPayloadNamesItsType`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_critpayload_test.go#L201) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.21.2-1`](#rfc7296-2.21.2-1)
 
@@ -1965,10 +1968,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestCritChainReportsTruncationButNotBadContents`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_critpayload_test.go#L284) | unit/verify | revert, verified |
-| positive | [`TestRFC7296UnsupportedCriticalPayloadDrawsOnlyThatNotify`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_inner_error_answers_test.go#L89) | unit/verify | revert, verified |
-| positive | [`TestErrInnerParseFailureDrawsInvalidSyntaxAndOuterDrawsNothing`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_notify_error_test.go#L161) | unit/verify | revert, verified |
-| positive | [`TestCritChainReportsTruncationButNotBadContents`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_critpayload_test.go#L278) | unit/verify | revert, verified |
+| negative | [`TestCritChainReportsTruncationButNotBadContents`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_critpayload_test.go#L284) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296UnsupportedCriticalPayloadDrawsOnlyThatNotify`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_inner_error_answers_test.go#L89) | unit/verify | mutant, verified |
+| positive | [`TestErrInnerParseFailureDrawsInvalidSyntaxAndOuterDrawsNothing`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_notify_error_test.go#L161) | unit/verify | mutant, verified |
+| positive | [`TestCritChainReportsTruncationButNotBadContents`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_critpayload_test.go#L278) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.21.2-2`](#rfc7296-2.21.2-2)
 
@@ -1978,9 +1981,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestInitiatorKeepsChildlessIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_auth_child_refusal_test.go#L118) | unit/verify | revert, verified |
+| negative | [`TestInitiatorKeepsChildlessIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_auth_child_refusal_test.go#L118) | unit/verify | mutant, verified |
 | negative | [`TestErrInitiatorSurvivesPiggybackedErrorNotify`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_notify_error_test.go#L468) | unit/verify | not verified |
-| positive | [`TestInitiatorKeepsChildlessIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_auth_child_refusal_test.go#L115) | unit/verify | revert, verified |
+| positive | [`TestInitiatorKeepsChildlessIKESA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_auth_child_refusal_test.go#L115) | unit/verify | mutant, verified |
 | positive | [`TestErrInitiatorSurvivesPiggybackedErrorNotify`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_notify_error_test.go#L458) | unit/verify | not verified |
 
 ### [`RFC7296-2.21.2-3`](#rfc7296-2.21.2-3)
@@ -1991,8 +1994,8 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestMobikeAuthExtensionErrorsRequirePeerUnderstanding`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L141) | unit/verify | revert, verified |
-| positive | [`TestMobikeAuthExtensionErrorsRequirePeerUnderstanding`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L139) | unit/verify | revert, verified |
+| negative | [`TestMobikeAuthExtensionErrorsRequirePeerUnderstanding`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L141) | unit/verify | mutant, verified |
+| positive | [`TestMobikeAuthExtensionErrorsRequirePeerUnderstanding`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L139) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.21.3-1`](#rfc7296-2.21.3-1)
 
@@ -2097,8 +2100,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestErrProtectedInformationalNotifyChangesNoState`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_notify_error_test.go#L410) | unit/verify | revert, verified |
-| positive | [`TestErrProtectedInformationalNotifyChangesNoState`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_notify_error_test.go#L403) | unit/verify | revert, verified |
+| negative | [`TestErrProtectedInformationalNotifyChangesNoState`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_notify_error_test.go#L410) | unit/verify | mutant, verified |
+| positive | [`TestErrProtectedInformationalNotifyChangesNoState`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_notify_error_test.go#L403) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.21.4-8`](#rfc7296-2.21.4-8)
 
@@ -2111,7 +2114,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 | negative | [`TestSusOnlyTheSAEndpointDrawsTheNotify`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_suspicious_test.go#L137) | unit/verify | mutant, verified |
 | negative | [`TestSusRateLimitCapsTheNotify`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_suspicious_test.go#L191) | unit/verify | mutant, verified |
 | positive | [`TestSusMovedSAEndpointDrawsTheNotify`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_suspicious_test.go#L222) | unit/verify | mutant, verified |
-| positive | [`TestSusOutOfSARequestFromSAPeerDrawsProtectedNotify`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_suspicious_test.go#L79) | unit/verify | revert, verified |
+| positive | [`TestSusOutOfSARequestFromSAPeerDrawsProtectedNotify`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_suspicious_test.go#L79) | unit/verify | mutant, verified |
 | positive | [`TestSusOwnerLoopPublishesMovedEndpoint`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_suspicious_test.go#L284) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.10.1-1`](#rfc7296-3.10.1-1)
@@ -2146,9 +2149,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestErrInnerParseFailureDrawsInvalidSyntaxAndOuterDrawsNothing`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_notify_error_test.go#L167) | unit/verify | revert, verified |
-| positive | [`TestRFC7296UncoveredInnerErrorsDrawInvalidSyntax`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_inner_error_answers_test.go#L130) | unit/verify | revert, verified |
-| positive | [`TestErrInnerParseFailureDrawsInvalidSyntaxAndOuterDrawsNothing`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_notify_error_test.go#L164) | unit/verify | revert, verified |
+| negative | [`TestErrInnerParseFailureDrawsInvalidSyntaxAndOuterDrawsNothing`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_notify_error_test.go#L167) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296UncoveredInnerErrorsDrawInvalidSyntax`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_inner_error_answers_test.go#L130) | unit/verify | mutant, verified |
+| positive | [`TestErrInnerParseFailureDrawsInvalidSyntaxAndOuterDrawsNothing`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_notify_error_test.go#L164) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.6-2`](#rfc7296-2.6-2)
 
@@ -2209,13 +2212,13 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 Nonces used in IKEv2 MUST be randomly chosen, MUST be at least 128 bits in size (§2.10)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged under the D-10 corrected row 'Nonces used in IKEv2 MUST be randomly chosen, MUST be at least 128 bits in size'. The 128-bit floor, both directions: send, TestRFC7296EmittedNoncesAreAtLeast128Bits checks all six emitted nonces (IKE_SA_INIT Ni/Nr, Child SA rekey Ni/Nr, IKE SA rekey Ni/Nr off the wire) are >= 16 octets; receive, TestNonceLengthBounds accepts 16 and refuses 15 octets with ErrNonceTooShort. The randomness clause the span passes through is the verbatim text of RFC7296-2.10-4, whose own tagged units (engine/rfc7296_session_test.go) carry it; this row's units assert the floor alone, as the correction states. Record: GenerateNonce revert observed red, re-recorded for the new row text.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-29 (independent auditor) after 50c39f6538. RFC 7296 Section 2.10, the 128-bit floor. Send: TestRFC7296EmittedNoncesAreAtLeast128Bits now also measures Ni and Nr in the octets of the built IKE_SA_INIT request and response with its own payload walker, because Ze's decoder refuses a short nonce and hid the length; the four rekey nonces are still read from the decrypted exchanges, six in all, each at least 16 octets. Receive: TestNonceLengthBounds accepts 16 octets and refuses 15 with ErrNonceTooShort. Scope, stated and not hidden: the row's quote also holds 'MUST be randomly chosen', and no unit tagged here fails on a constant nonce. That clause is row RFC7296-2.10-4 word for word, whose tagged unit carries recorded mutants of GenerateNonce's random read in both polarities. This verdict covers the floor alone.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestNonceLengthBounds`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_test.go#L611) | unit/verify | revert, verified |
-| positive | [`TestRFC7296EmittedNoncesAreAtLeast128Bits`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nonce_floor_test.go#L17) | unit/verify | revert, verified |
-| positive | [`TestNonceLengthBounds`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_test.go#L609) | unit/verify | revert, verified |
+| negative | [`TestNonceLengthBounds`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_test.go#L611) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296EmittedNoncesAreAtLeast128Bits`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nonce_floor_test.go#L57) | unit/verify | mutant, verified |
+| positive | [`TestNonceLengthBounds`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_test.go#L609) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.10-3`](#rfc7296-2.10-3)
 
@@ -2225,8 +2228,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7296EmittedNoncesMeetTheLargestPRFBound`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nonce_size_test.go#L150) | unit/verify | revert, verified |
-| positive | [`TestRFC7296EmittedNoncesMeetHalfOfEveryPRFKey`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nonce_size_test.go#L128) | unit/verify | revert, verified |
+| negative | [`TestRFC7296EmittedNoncesMeetTheLargestPRFBound`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nonce_size_test.go#L150) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296EmittedNoncesMeetHalfOfEveryPRFKey`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_nonce_size_test.go#L128) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.13-1`](#rfc7296-2.13-1)
 
@@ -2280,10 +2283,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. The 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7296PSKWithANullTerminatorAddedIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_psk_terminator_test.go#L85) | unit/verify | revert, verified |
-| negative | [`TestPSKHasNoNullTerminatorAdded`](https://github.com/ze-software/ze/blob/main/internal/component/ike/ipsec/rfc7296_test.go#L86) | unit/verify | revert, verified |
-| positive | [`TestRFC7296PSKIsUsedWithoutANullTerminator`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_psk_terminator_test.go#L57) | unit/verify | revert, verified |
-| positive | [`TestPSKHasNoNullTerminatorAdded`](https://github.com/ze-software/ze/blob/main/internal/component/ike/ipsec/rfc7296_test.go#L81) | unit/verify | revert, verified |
+| negative | [`TestRFC7296PSKWithANullTerminatorAddedIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_psk_terminator_test.go#L85) | unit/verify | mutant, verified |
+| negative | [`TestPSKHasNoNullTerminatorAdded`](https://github.com/ze-software/ze/blob/main/internal/component/ike/ipsec/rfc7296_test.go#L86) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296PSKIsUsedWithoutANullTerminator`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_psk_terminator_test.go#L57) | unit/verify | mutant, verified |
+| positive | [`TestPSKHasNoNullTerminatorAdded`](https://github.com/ze-software/ze/blob/main/internal/component/ike/ipsec/rfc7296_test.go#L81) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.17-1`](#rfc7296-2.17-1)
 
@@ -2337,9 +2340,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Send
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7296ZeroInitiatorSPIIsDroppedOnTheNATTSocket`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_zero_ispi_natt_test.go#L33) | unit/verify | revert, verified |
-| negative | [`TestRFC7296ZeroInitiatorSPIIsDroppedOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_zero_ispi_test.go#L34) | unit/verify | revert, verified |
-| positive | [`TestSPIZeroRules`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_header_test.go#L201) | unit/verify | revert, verified |
+| negative | [`TestRFC7296ZeroInitiatorSPIIsDroppedOnTheNATTSocket`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_zero_ispi_natt_test.go#L33) | unit/verify | mutant, verified |
+| negative | [`TestRFC7296ZeroInitiatorSPIIsDroppedOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_zero_ispi_test.go#L34) | unit/verify | mutant, verified |
+| positive | [`TestSPIZeroRules`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_header_test.go#L201) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.1-4`](#rfc7296-3.1-4)
 
@@ -2349,9 +2352,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Firs
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSPIZeroRules`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_header_test.go#L209) | unit/verify | revert, verified |
-| positive | [`TestSPIZeroRules`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_header_test.go#L204) | unit/verify | revert, verified |
-| positive | [`TestRFC7296ResponderSPIIsZeroInTheFirstMessageAndItsCookieRepeat`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_spi_cookie_test.go#L32) | unit/verify | revert, verified |
+| negative | [`TestSPIZeroRules`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_header_test.go#L209) | unit/verify | mutant, verified |
+| positive | [`TestSPIZeroRules`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_header_test.go#L204) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296ResponderSPIIsZeroInTheFirstMessageAndItsCookieRepeat`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_spi_cookie_test.go#L32) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.1-5`](#rfc7296-3.1-5)
 
@@ -2405,8 +2408,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7296InitiatorIgnoresAResponseWithTheRBitClear`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_response_bit_receive_test.go#L33) | unit/verify | revert, verified |
-| positive | [`TestResponseBitMatchesDirection`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_header_test.go#L370) | unit/verify | revert, verified |
+| negative | [`TestRFC7296InitiatorIgnoresAResponseWithTheRBitClear`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_response_bit_receive_test.go#L33) | unit/verify | mutant, verified |
+| positive | [`TestResponseBitMatchesDirection`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_header_test.go#L370) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.1-11`](#rfc7296-3.1-11)
 
@@ -2430,11 +2433,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestResponseBitMatchesDirection`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_header_test.go#L374) | unit/verify | revert, verified |
-| negative | [`TestNrsInformationalHandlerRefusesAResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_noresponse_test.go#L257) | unit/verify | revert, verified |
-| negative | [`TestNrsResponseNeverDrawsAResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_noresponse_test.go#L56) | unit/verify | revert, verified |
-| positive | [`TestNrsInformationalHandlerRefusesAResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_noresponse_test.go#L252) | unit/verify | revert, verified |
-| positive | [`TestNrsResponseNeverDrawsAResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_noresponse_test.go#L46) | unit/verify | revert, verified |
+| negative | [`TestResponseBitMatchesDirection`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_header_test.go#L374) | unit/verify | mutant, verified |
+| negative | [`TestNrsInformationalHandlerRefusesAResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_noresponse_test.go#L257) | unit/verify | mutant, verified |
+| negative | [`TestNrsResponseNeverDrawsAResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_noresponse_test.go#L56) | unit/verify | mutant, verified |
+| positive | [`TestNrsInformationalHandlerRefusesAResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_noresponse_test.go#L252) | unit/verify | mutant, verified |
+| positive | [`TestNrsResponseNeverDrawsAResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_noresponse_test.go#L46) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.2-2`](#rfc7296-3.2-2)
 
@@ -2546,9 +2549,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Prop
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestPropAlternateKeyLengthsUseSeparateTransforms`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_sa_test.go#L102) | unit/verify | revert, verified |
-| positive | [`TestRFC7296AlternateKeyLengthsAreOfferedAsSeparateTransforms`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_alternate_key_length_test.go#L65) | unit/verify | revert, verified |
-| positive | [`TestPropAlternateKeyLengthsUseSeparateTransforms`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_sa_test.go#L98) | unit/verify | revert, verified |
+| negative | [`TestPropAlternateKeyLengthsUseSeparateTransforms`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_sa_test.go#L102) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296AlternateKeyLengthsAreOfferedAsSeparateTransforms`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_alternate_key_length_test.go#L65) | unit/verify | mutant, verified |
+| positive | [`TestPropAlternateKeyLengthsUseSeparateTransforms`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_sa_test.go#L98) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.3.1-1`](#rfc7296-3.3.1-1)
 
@@ -2661,9 +2664,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Whol
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestPropKeyLengthRequiredTransformRejectedWithoutIt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L188) | unit/verify | revert, verified |
-| positive | [`TestPropKeyLengthRequiredTransformRejectedWithoutIt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L193) | unit/verify | revert, verified |
-| positive | [`TestRFC7296OffersAlwaysCarryTheRequiredKeyLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_keylength_sender_test.go#L52) | unit/verify | revert, verified |
+| negative | [`TestPropKeyLengthRequiredTransformRejectedWithoutIt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L188) | unit/verify | mutant, verified |
+| positive | [`TestPropKeyLengthRequiredTransformRejectedWithoutIt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L193) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296OffersAlwaysCarryTheRequiredKeyLength`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_keylength_sender_test.go#L52) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.3.6-4`](#rfc7296-3.3.6-4)
 
@@ -2674,11 +2677,14 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestPropProposalMissingMandatoryTransformTypeUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L247) | unit/verify | not verified |
-| negative | [`TestRFC7296ResponderRefusesESPOfferMissingESN`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esp_mandatory_type_test.go#L14) | unit/verify | revert, verified |
+| negative | [`TestRFC7296ResponderRefusesESPOfferMissingESN`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esp_mandatory_type_test.go#L14) | unit/verify | mutant, verified |
+| negative | [`TestResponderIKERekeyRefusesProposalWithESN`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ike_esn_refusal_test.go#L161) | unit/verify | mutant, verified |
 | negative | [`TestTftForeignTransformTypeRefusedInESPOffer`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transformtype_test.go#L79) | unit/verify | not verified |
 | negative | [`TestTftUnknownTransformTypeMakesProposalUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transformtype_test.go#L29) | unit/verify | not verified |
 | positive | [`TestPropProposalMissingMandatoryTransformTypeUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L253) | unit/verify | not verified |
-| positive | [`TestRFC7296ResponderRefusesESPOfferMissingESN`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esp_mandatory_type_test.go#L22) | unit/verify | revert, verified |
+| positive | [`TestRFC7296ResponderRefusesESPOfferMissingESN`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_esp_mandatory_type_test.go#L22) | unit/verify | mutant, verified |
+| positive | [`TestResponderIKERekeyRefusesProposalWithESN`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ike_esn_refusal_test.go#L164) | unit/verify | mutant, verified |
+| positive | [`TestResponderRefusesIKESAProposalWithESN`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ike_esn_refusal_test.go#L56) | unit/verify | mutant, verified |
 | positive | [`TestTftForeignTransformTypeRefusedInESPOffer`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transformtype_test.go#L82) | unit/verify | not verified |
 | positive | [`TestTftUnknownTransformTypeMakesProposalUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transformtype_test.go#L34) | unit/verify | not verified |
 
@@ -2686,16 +2692,16 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 Similarly, if the responder receives a transform that it does not understand, or one that contains a Transform Attribute it does not understand, it MUST consider this transform unacceptable; other transforms with the same Transform Type are processed as usual. (§3.3.6)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/ike/engine/rfc7296_unknown_transform_test.go::TestRFC7296UnacceptableTransformAloneRefusesTheProposal, internal/component/ike/engine/rfc7296_unknown_transform_test.go::TestRFC7296UnacceptableTransformLeavesSiblingsOnOffer moved. Re-judged 2026-11-10 (independent closure auditor, spec-ipsec-esp-offer-requires-esn) after affa3d8684 and da3ff616f6. Section 3.3.6: "if the responder receives a transform that it does not understand, or one that contains a Transform Attribute it does not understand, it MUST consider this transform unacceptable; other transforms with the same Transform Type are processed as usual." TestRFC7296UnacceptableTransformLeavesSiblingsOnOffer changed only by adding the ESN 0 transform to each of the six ESP offers (judge-approved in affa3d8684, RFC 7296 Section 3.3.3 makes ESN mandatory for ESP). ESN is understood and carries no attribute, so a match can still only come from the understood ENCR or INTEG sibling, in both orders; an implementation that refused the type or the proposal for one unacceptable transform still turns it red. The negative TestRFC7296UnacceptableTransformAloneRefusesTheProposal already carried ESN in its ESP control and cases, so the mask leaves its isolation unchanged. Records: the negative revert on espProposalMatches is re-recorded; the positive revert record on initiator.go::appendIKECombinations reads unit-changed in ./le rfc check and is owed a re-record. Retain enforced. Prior judgement: Judged 2026-09-30 at the producers after the D-8 fix: wire Transform.AttrsUnderstood (attrFormats, Key Length only); appendIKECombinations and espProposalMatches drop a transform carrying an unknown attribute and keep its siblings, and refuse the proposal only when an offered type loses every transform (IKEProposal.UnacceptableTransformType -> ErrTransformUnacceptable in ikeProposalComplete; ESP offered!=usable). This matches Section 3.3.6: the transform is unacceptable, other transforms of the same type are processed as usual, and a type with nothing acceptable leaves no complete set to select. Negative TestRFC7296UnacceptableTransformAloneRefusesTheProposal: unknown ENCR id alone, and each IKE type (ENCR/PRF/INTEG/D-H) and ESP type (ENCR/INTEG/ESN) carrying attribute 99 alone is refused, with a per-type control without the attribute accepted, so the attribute is the only difference (isolated); this failed before the fix. Positive TestRFC7296UnacceptableTransformLeavesSiblingsOnOffer: the unknown-id and unknown-attribute transform beside an understood sibling, both orders, IKE accepted with the sibling's ENCR and ESP matched (catches an over-reaction that refuses the type or proposal). ESP response is built from config, so no unacceptable attribute is echoed. HEAD crypto/engine tags remain supplementary. Records: appendIKECombinations +, espProposalMatches -, observed red.
+Audit verdict: weak (the tests pass over code that does not enforce the requirement), fresh. Re-judged 2026-12-30 by reading; no break was observed by this judge. The change that made this stale (the espDHMatch argument in 8f1fdef1cb) costs nothing, and the first half stands: TestRFC7296UnacceptableTransformAloneRefusesTheProposal refuses an unknown ENCR id and an unknown attribute on each IKE and ESP type, each beside an accepted control. The second half does not hold in the code, and the tests cannot see it. Section 3.3.6: "other transforms with the same Transform Type are processed as usual." appendIKECombinations (initiator.go) drops a transform with an unknown attribute, but keeps one with an unknown Transform ID in the cross product, and stops at maxIKECombinations = 64 with ENCR turning slowest. An IKE proposal listing an unknown ENCR id first, then an ENCR ze runs, with 4 PRF, 4 INTEG and 4 D-H transforms, spends all 64 places on the unknown id: the understood sibling is never tried and the offer is refused NO_PROPOSAL_CHOSEN. Every tagged positive puts one unacceptable transform beside one sibling in an otherwise single-valued proposal, so the expansion never exceeds 2 and the cap is never reached. The ESP reader (espProposalMatchESN) has no cross product and is not affected. The earlier enforced verdict judged the drop and the refusal and did not weigh the cap. Closes with a producer fix that keeps transforms ze cannot use from consuming the cap, and a positive in rfc7296_unknown_transform_test.go that sends the offer above through wireProposalsToIKE and crypto.NegotiateIKE and requires the understood ENCR to be selected, red before the fix.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestPropUnknownTransformIDMakesTransformUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L283) | unit/verify | revert, verified |
-| negative | [`TestAltUnusableAlternativesAreStillRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transform_alternatives_test.go#L89) | unit/verify | revert, verified |
-| negative | [`TestRFC7296UnacceptableTransformAloneRefusesTheProposal`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unknown_transform_test.go#L140) | unit/verify | revert, verified |
-| positive | [`TestPropUnknownTransformIDMakesTransformUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L287) | unit/verify | revert, verified |
-| positive | [`TestAltDHAlternativesAreBothOffered`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transform_alternatives_test.go#L52) | unit/verify | revert, verified |
-| positive | [`TestRFC7296UnacceptableTransformLeavesSiblingsOnOffer`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unknown_transform_test.go#L91) | unit/verify | revert, verified |
+| negative | [`TestPropUnknownTransformIDMakesTransformUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L283) | unit/verify | mutant, verified |
+| negative | [`TestAltUnusableAlternativesAreStillRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transform_alternatives_test.go#L89) | unit/verify | mutant, verified |
+| negative | [`TestRFC7296UnacceptableTransformAloneRefusesTheProposal`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unknown_transform_test.go#L140) | unit/verify | mutant, verified |
+| positive | [`TestPropUnknownTransformIDMakesTransformUnacceptable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_proposal_test.go#L287) | unit/verify | mutant, verified |
+| positive | [`TestAltDHAlternativesAreBothOffered`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_transform_alternatives_test.go#L52) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296UnacceptableTransformLeavesSiblingsOnOffer`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unknown_transform_test.go#L91) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.3.6-7`](#rfc7296-3.3.6-7)
 
@@ -2727,10 +2733,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Prod
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7296IKESANotifyWithAnSPISizeButNoSPIIsSentEmpty`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ikesa_notify_spi_test.go#L82) | unit/verify | revert, verified |
-| negative | [`TestNotifyIKESAHasEmptySPI`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_test.go#L639) | unit/verify | revert, verified |
-| positive | [`TestRFC7296IKESANotifiesZeSendsCarryNoSPI`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ikesa_notify_spi_test.go#L58) | unit/verify | revert, verified |
-| positive | [`TestNotifyIKESAHasEmptySPI`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_test.go#L633) | unit/verify | revert, verified |
+| negative | [`TestRFC7296IKESANotifyWithAnSPISizeButNoSPIIsSentEmpty`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ikesa_notify_spi_test.go#L82) | unit/verify | mutant, verified |
+| negative | [`TestNotifyIKESAHasEmptySPI`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_test.go#L639) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296IKESANotifiesZeSendsCarryNoSPI`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_ikesa_notify_spi_test.go#L58) | unit/verify | mutant, verified |
+| positive | [`TestNotifyIKESAHasEmptySPI`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_test.go#L633) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.10-4`](#rfc7296-3.10-4)
 
@@ -2775,12 +2781,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Test
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7296DeleteWrongSPISizeForItsProtocolIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_delete_spi_size_test.go#L21) | unit/verify | revert, verified |
-| negative | [`TestDelMalformedSPISizeDrawsInvalidSyntax`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_delete_test.go#L221) | unit/verify | revert, verified |
-| negative | [`TestDeleteSPISizeByProtocol`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_test.go#L733) | unit/verify | revert, verified |
-| positive | [`TestRFC7296DeleteSPISizeFixedForItsProtocolIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_delete_spi_size_test.go#L71) | unit/verify | revert, verified |
-| positive | [`TestDelWellFormedSPISizeIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_delete_test.go#L261) | unit/verify | revert, verified |
-| positive | [`TestDeleteSPISizeByProtocol`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_test.go#L729) | unit/verify | revert, verified |
+| negative | [`TestRFC7296DeleteWrongSPISizeForItsProtocolIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_delete_spi_size_test.go#L21) | unit/verify | mutant, verified |
+| negative | [`TestDelMalformedSPISizeDrawsInvalidSyntax`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_delete_test.go#L221) | unit/verify | mutant, verified |
+| negative | [`TestDeleteSPISizeByProtocol`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_test.go#L733) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296DeleteSPISizeFixedForItsProtocolIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_delete_spi_size_test.go#L71) | unit/verify | mutant, verified |
+| positive | [`TestDelWellFormedSPISizeIsAccepted`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_delete_test.go#L261) | unit/verify | mutant, verified |
+| positive | [`TestDeleteSPISizeByProtocol`](https://github.com/ze-software/ze/blob/main/internal/component/ike/wire/rfc7296_test.go#L729) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.12-2`](#rfc7296-3.12-2)
 
@@ -2834,8 +2840,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7296RecipientAcceptsAnIVTheSenderShouldNotHaveChosen`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_iv_receive_test.go#L30) | unit/verify | revert, verified |
-| positive | [`TestSKAcceptsAnyIVOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_encrypt_test.go#L189) | unit/verify | revert, verified |
+| negative | [`TestRFC7296RecipientAcceptsAnIVTheSenderShouldNotHaveChosen`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_iv_receive_test.go#L30) | unit/verify | mutant, verified |
+| positive | [`TestSKAcceptsAnyIVOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_encrypt_test.go#L189) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.14-4`](#rfc7296-3.14-4)
 
@@ -2867,11 +2873,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7296ChecksumOverThePlaintextIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_checksum_scope_test.go#L75) | unit/verify | revert, verified |
-| negative | [`TestSKAcceptsAnyIVOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_encrypt_test.go#L193) | unit/verify | revert, verified |
-| negative | [`TestSKPaddingAlignsAndChecksumCoversCiphertext`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_encrypt_test.go#L258) | unit/verify | revert, verified |
-| positive | [`TestRFC7296ChecksumIsTheHMACOfTheEncryptedMessage`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_checksum_scope_test.go#L50) | unit/verify | revert, verified |
-| positive | [`TestSKPaddingAlignsAndChecksumCoversCiphertext`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_encrypt_test.go#L250) | unit/verify | revert, verified |
+| negative | [`TestRFC7296ChecksumOverThePlaintextIsRefused`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_checksum_scope_test.go#L75) | unit/verify | mutant, verified |
+| negative | [`TestSKAcceptsAnyIVOnReceipt`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_encrypt_test.go#L193) | unit/verify | mutant, verified |
+| negative | [`TestSKPaddingAlignsAndChecksumCoversCiphertext`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_encrypt_test.go#L258) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296ChecksumIsTheHMACOfTheEncryptedMessage`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_checksum_scope_test.go#L50) | unit/verify | mutant, verified |
+| positive | [`TestSKPaddingAlignsAndChecksumCoversCiphertext`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_encrypt_test.go#L250) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.14-7`](#rfc7296-3.14-7)
 
@@ -2892,9 +2898,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC7296NegotiationRefusesNullIntegrityAndNullCipher`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_null_negotiation_test.go#L31) | unit/verify | revert, verified |
-| positive | [`TestRFC7296NegotiationRefusesNullIntegrityAndNullCipher`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_null_negotiation_test.go#L36) | unit/verify | revert, verified |
-| positive | [`TestIKENeverNegotiatesNullAlgorithms`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_test.go#L300) | unit/verify | revert, verified |
+| negative | [`TestRFC7296NegotiationRefusesNullIntegrityAndNullCipher`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_null_negotiation_test.go#L31) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296NegotiationRefusesNullIntegrityAndNullCipher`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_null_negotiation_test.go#L36) | unit/verify | mutant, verified |
+| positive | [`TestIKENeverNegotiatesNullAlgorithms`](https://github.com/ze-software/ze/blob/main/internal/component/ike/crypto/rfc7296_test.go#L300) | unit/verify | mutant, verified |
 
 ### [`RFC7296-5-3`](#rfc7296-5-3)
 
@@ -2918,7 +2924,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestZeSendsNoConfigurationRequest`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cp_test.go#L80) | unit/verify | not verified |
-| positive | [`TestZeSendsNoConfigurationRequest`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cp_test.go#L67) | unit/verify | revert, verified |
+| positive | [`TestZeSendsNoConfigurationRequest`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cp_test.go#L67) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.19-4`](#rfc7296-2.19-4)
 
@@ -2939,13 +2945,13 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestZeDeclinesApplicationVersion`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cp_test.go#L141) | unit/verify | revert, verified |
-| negative | [`TestRFC7296InformationalVersionRequestReflectsNoVersionString`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cp_version_informational_test.go#L78) | unit/verify | revert, verified |
+| negative | [`TestZeDeclinesApplicationVersion`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cp_test.go#L141) | unit/verify | mutant, verified |
+| negative | [`TestRFC7296InformationalVersionRequestReflectsNoVersionString`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cp_version_informational_test.go#L78) | unit/verify | mutant, verified |
 | negative | [`TestRFC7296GrantedVersionRequestReflectsNoVersionString`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cp_version_reply_test.go#L76) | unit/verify | mutant, verified |
-| positive | [`TestZeDeclinesApplicationVersion`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cp_test.go#L133) | unit/verify | revert, verified |
-| positive | [`TestRFC7296InformationalVersionRequestDrawsNoCP`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cp_version_informational_test.go#L63) | unit/verify | revert, verified |
+| positive | [`TestZeDeclinesApplicationVersion`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cp_test.go#L133) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296InformationalVersionRequestDrawsNoCP`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cp_version_informational_test.go#L63) | unit/verify | mutant, verified |
 | positive | [`TestRFC7296GrantedVersionRequestIsAnsweredEmpty`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cp_version_reply_test.go#L48) | unit/verify | mutant, verified |
-| positive | [`TestRFC7296ResponderAnswersAVersionRequestWithNoCP`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cp_version_test.go#L34) | unit/verify | revert, verified |
+| positive | [`TestRFC7296ResponderAnswersAVersionRequestWithNoCP`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cp_version_test.go#L34) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.15.1-2`](#rfc7296-3.15.1-2)
 
@@ -2955,8 +2961,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestZeSendsNoConfigRequestNetmask`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cp_test.go#L184) | unit/verify | revert, verified |
-| positive | [`TestZeSendsNoConfigRequestNetmask`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cp_test.go#L178) | unit/verify | revert, verified |
+| negative | [`TestZeSendsNoConfigRequestNetmask`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cp_test.go#L184) | unit/verify | mutant, verified |
+| positive | [`TestZeSendsNoConfigRequestNetmask`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cp_test.go#L178) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.15.1-5`](#rfc7296-3.15.1-5)
 
@@ -3000,7 +3006,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestOnlyUnrecognizedAttributesIsNoRequest`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/cp_test.go#L584) | unit/verify | mutant, verified |
-| positive | [`TestUnknownAttributesIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/cp_test.go#L493) | unit/verify | revert, verified |
+| positive | [`TestUnknownAttributesIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/cp_test.go#L493) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.19-5`](#rfc7296-2.19-5)
 
@@ -3010,7 +3016,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestNoCPReplyWithoutRequest`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/cp_test.go#L456) | unit/verify | revert, verified |
+| negative | [`TestNoCPReplyWithoutRequest`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/cp_test.go#L456) | unit/verify | mutant, verified |
 | positive | [`TestNoChildSAWithoutLeaseOnBoundPeer`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/cp_test.go#L368) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.19-6`](#rfc7296-2.19-6)
@@ -3077,7 +3083,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestOnlyUnrecognizedAttributesIsNoRequest`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/cp_test.go#L583) | unit/verify | mutant, verified |
-| positive | [`TestUnknownAttributesIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/cp_test.go#L492) | unit/verify | revert, verified |
+| positive | [`TestUnknownAttributesIgnored`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/cp_test.go#L492) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.15.4-1`](#rfc7296-3.15.4-1)
 
@@ -3121,20 +3127,20 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestRFC7296LivenessCheckWaitsForTheOutstandingProbe`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_dpd_arming_test.go#L76) | unit/verify | mutant, verified |
-| positive | [`TestRFC7296LivenessCheckFollowsTheInterval`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_dpd_arming_test.go#L47) | unit/verify | revert, verified |
+| positive | [`TestRFC7296LivenessCheckFollowsTheInterval`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_dpd_arming_test.go#L47) | unit/verify | mutant, verified |
 
 ### [`RFC7296-2.4-3`](#rfc7296-2.4-3)
 
 Since IKE is designed to operate in spite of DoS attacks from the network, an endpoint MUST NOT conclude that the other endpoint has failed based on any routing information (e.g., ICMP messages) or IKE messages that arrive without cryptographic protection (e.g., Notify messages complaining about unknown SPIs). (§2.4)
 
-Audit verdict: enforced (the tests do what the requirement demands), stale-unit: internal/component/ike/engine/fsm.go::handleAuthResponse moved. Rejudged 2026-12-20 after b522bae4b0 changed test/ipsec/ike-auth-corrupt-response.ci only in the show command spelling (show vpn ipsec sa -> show vpn ipsec, and its | json form) used as the establishment gate, with the same expectations (peer-1, then aes-cbc and sha256 once IKE_AUTH completed). Re-read RFC 7296 Section 2.4: 'an endpoint MUST NOT conclude that the other endpoint has failed based on any routing information (e.g., ICMP messages) or IKE messages that arrive without cryptographic protection (e.g., Notify messages complaining about unknown SPIs).' The .ci still drives a Ze initiator on real IKE sockets against a responder that sends three corrupted copies of each first IKE_AUTH response ahead of the genuine one, and requires the unauthenticated-drop log, sa-up, the negotiated ESP algorithm, and no handshake-abandoned or reconnect line, so an initiator that failed the handshake on an unprotected message goes red. The cited producers (openProtected, handleAuthResponse, handleEAPResponse, handleHeldSuccessorInbound) and the other 19 tagged units are unchanged; they prove the same for ICMP unreachables, unprotected IKE_AUTH requests and responses, out-of-window responses, held successors and unowned established SAs, each with an authenticated-malformed counterpart that does end the exchange.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-27 after spec-ipsec-12-esn (commit 2b540551a2) added sa.ChildESN = offer.ESPESN in engine/fsm.go::handleAuthResponse. Re-read RFC 7296 Section 2.4: "Since IKE is designed to operate in spite of DoS attacks from the network, an endpoint MUST NOT conclude that the other endpoint has failed based on any routing information (e.g., ICMP messages) or IKE messages that arrive without cryptographic protection (e.g., Notify messages complaining about unknown SPIs)." The new ChildESN assignment executes strictly after openProtected (which drops unauthenticated responses without mutating SA state), verifyRemoteAuth, and verifyAcceptedOffer have all succeeded. Unprotected IKE_AUTH responses still drop quietly at openProtected and leave the SA alive to retransmit, while authenticated malformed responses still transition to StateDead. The other cited producers (handleEAPResponse, handleHeldSuccessorInbound, openProtected) and all 20 tagged test units are unchanged and continue to enforce the requirement.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
 | negative | [`TestMobikeRetransmitArmCountsUnprotectedMessage`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/mobike_test.go#L1945) | unit/verify | mutant, verified |
-| negative | [`TestRFC7296ICMPFromThePeerWhileWaitingFailsNothing`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_icmp_linux_test.go#L95) | unit/verify | revert, verified |
-| negative | [`TestResponderKeepsOldSAOnUnauthenticatedInit`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_responder_test.go#L751) | unit/verify | revert, verified |
-| negative | [`TestRteUnownedEstablishedSATrustsNothing`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_routing_test.go#L47) | unit/verify | revert, verified |
+| negative | [`TestRFC7296ICMPFromThePeerWhileWaitingFailsNothing`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_icmp_linux_test.go#L95) | unit/verify | mutant, verified |
+| negative | [`TestResponderKeepsOldSAOnUnauthenticatedInit`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_responder_test.go#L751) | unit/verify | mutant, verified |
+| negative | [`TestRteUnownedEstablishedSATrustsNothing`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_routing_test.go#L47) | unit/verify | mutant, verified |
 | negative | [`TestResponderAuthSurvivesUnprotectedIKEAuth`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unprotected_handshake_test.go#L160) | unit/verify | mutant, verified |
 | negative | [`TestResponderEAPSurvivesUnprotectedIKEAuth`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unprotected_handshake_test.go#L107) | unit/verify | mutant, verified |
 | negative | [`TestResponderSecondAuthRoundDropsUnprotectedRequestQuietly`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unprotected_handshake_test.go#L322) | unit/verify | mutant, verified |
@@ -3146,9 +3152,9 @@ Audit verdict: enforced (the tests do what the requirement demands), stale-unit:
 | negative | [`TestInitiatorSecondAuthExchangeCountsUnprotectedResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unprotected_response_test.go#L507) | unit/verify | mutant, verified |
 | negative | [`checkInitiatorSurvivesUnprotectedAuthResponse`](https://github.com/ze-software/ze/blob/main/internal/le/interoplab/ipsec/unprotected_response.go#L111) | interop/nightly | mutant, verified |
 | negative | [`ike-auth-corrupt-response.ci`](https://github.com/ze-software/ze/blob/main/test/ipsec/ike-auth-corrupt-response.ci#L5) | functional/verify | mutant, verified |
-| positive | [`TestRFC7296ICMPUnreachableDoesNotFailTheSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_icmp_linux_test.go#L67) | unit/verify | revert, verified |
-| positive | [`TestResponderAcceptsReinitAfterStaleSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_responder_test.go#L700) | unit/verify | revert, verified |
-| positive | [`TestRteUnownedEstablishedSATrustsNothing`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_routing_test.go#L53) | unit/verify | revert, verified |
+| positive | [`TestRFC7296ICMPUnreachableDoesNotFailTheSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_icmp_linux_test.go#L67) | unit/verify | mutant, verified |
+| positive | [`TestResponderAcceptsReinitAfterStaleSA`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_responder_test.go#L700) | unit/verify | mutant, verified |
+| positive | [`TestRteUnownedEstablishedSATrustsNothing`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_routing_test.go#L53) | unit/verify | mutant, verified |
 | positive | [`TestResponderEAPEndsOnAuthenticatedMalformedRound`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unprotected_handshake_test.go#L198) | unit/verify | mutant, verified |
 | positive | [`TestInitiatorAuthEndsOnAuthenticatedMalformedResponse`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_unprotected_response_test.go#L565) | unit/verify | mutant, verified |
 
@@ -3160,7 +3166,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestInitialContactAbsentFromRekey`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L330) | unit/verify | mutant, verified |
+| negative | [`TestInitialContactAbsentFromRekey`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_test.go#L365) | unit/verify | mutant, verified |
 | positive | [`TestInitiatorEmitsInitialContact`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_responder_test.go#L849) | unit/verify | mutant, verified |
 
 ### [`RFC7296-3.4-2`](#rfc7296-3.4-2)
@@ -3272,7 +3278,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRemoteIDRefusesTypesItCannotCompare`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_identity_test.go#L188) | unit/verify | revert, verified |
+| negative | [`TestRemoteIDRefusesTypesItCannotCompare`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_identity_test.go#L188) | unit/verify | mutant, verified |
 | positive | [`TestRemoteIDAcceptsEveryMandatoryType`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_identity_test.go#L133) | unit/verify | not verified |
 
 ### [`RFC7296-3.5-4`](#rfc7296-3.5-4)
@@ -3296,7 +3302,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 |---|---|---|---|
 | negative | [`TestCcnCertificateCountIsBoundedAndConfigurable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L293) | unit/verify | mutant, verified |
 | negative | [`TestCcnCertificateCountReachesFourInBothDirections`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L232) | unit/verify | not verified |
-| negative | [`TestCcnOverlongChainKillsTheSAOnBothRoles`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L794) | unit/verify | not verified |
+| negative | [`TestCcnOverlongChainKillsTheSAOnBothRoles`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L837) | unit/verify | not verified |
 | negative | [`ipsec-certificate-count-range.ci`](https://github.com/ze-software/ze/blob/main/test/parse/ipsec-certificate-count-range.ci#L9) | functional/verify | not verified |
 | positive | [`TestCcnCertificateCountReachesFourInBothDirections`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L230) | unit/verify | mutant, verified |
 
@@ -3304,14 +3310,14 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 and also MUST be capable of being configured to send and accept the two Hash and URL formats (with HTTP URLs). (§3.6)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-09-30 (independent judge). Send half unchanged: TestChuBothHashAndURLFormatsAreConfigurable fails unless buildCertPayloads emits encodings 12 and 13 with the SHA-1 and URL. Accept half now asserted: rfc7296_hash_url_accept_test.go::TestRFC7296ReceivedHashAndURLFormatsAreAcceptedWhenConfigured, hash-and-url ON, receives encoding 12 (leaf DER) and encoding 13 (DER bundle leaf+intermediate) with http URLs on a loopback server; acceptedCertEncoding admits each, storeRemoteCerts fetches (server hit), matches the SHA-1, stores the leaf as the peer cert and the bundle's intermediate in the chain. Negative: TestChuHashAndURLIsOffByDefault drops encodings 12 and 13 and refuses a live, hash-matching fetch with the option off, and the ON control admits it. Revert record observed red on cert_payload.go::acceptedCertEncoding. Re-judge 2026-10-12 (independent auditor) after 6e7a370dba changed test/parse/ipsec-hash-and-url-accepted.ci: the only edit adds bgp router-id 203.0.113.253 to the peer block, because a YANG mandatory leaf is now refused when absent (RFC 7950 7.6.5). The vpn ipsec block, the hash-and-url/certificate-url/certificate-url-allow leaves, the der-asn1-dn remote-id and the expectations (exit 0, stdout 'configuration valid') are unchanged. The edit keeps the buffer isolated: without it validate would fail on the bgp mandatory leaf, a neighbouring rule, rather than on the IPsec surface under test. RFC 7296 text re-read at the cited section. Verdict unchanged. Re-judge 2026-10-26 (closure of spec-rfc-profile-declared-membership, independent of d49d3a5bc5) after d49d3a5bc5 changed TestRFC7296ReceivedHashAndURLFormatsAreAcceptedWhenConfigured: the only edit adds three comment lines carrying an RFC5280-4.2.2.1-1 positive tag inside the encoding loop; no statement, input or assertion changed, so the accept half is asserted exactly as before. RFC 7296 Section 3.6 row text unchanged. Verdict unchanged.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-29 (independent auditor) after 50c39f6538. RFC 7296 Section 3.6: 'capable of being configured to send and accept the two Hash and URL formats (with HTTP URLs)'. Send: TestChuBothHashAndURLFormatsAreConfigurable requires encoding 12 for a lone certificate and 13 for a bundle, the SHA-1 of the replaced structure and the http URL. Accept: TestRFC7296ReceivedHashAndURLFormatsAreAcceptedWhenConfigured fetches both from an http server and stores the leaf and the intermediate. Configured: test/parse/ipsec-hash-and-url-accepted.ci sets certificate-url-allow, which parseCertificatePolicy refuses unless hash-and-url was read as true, so a parser that dropped the leaf goes red there. Negative: the new subtest keeps the bundle and the certificate-url, leaves hash-and-url out, and requires encoding 4 for the whole chain, no HTTP_CERT_LOOKUP_SUPPORTED, encodings 12 and 13 not collected and encoding 4 still collected; before it, this function's negative tag had no assertion under it. TestChuHashAndURLIsOffByDefault adds the refused live fetch.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestChuBothHashAndURLFormatsAreConfigurable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L350) | unit/verify | revert, verified |
-| negative | [`TestChuHashAndURLIsOffByDefault`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L439) | unit/verify | revert, verified |
-| positive | [`TestChuBothHashAndURLFormatsAreConfigurable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L348) | unit/verify | revert, verified |
-| positive | [`TestRFC7296ReceivedHashAndURLFormatsAreAcceptedWhenConfigured`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_hash_url_accept_test.go#L66) | unit/verify | revert, verified |
+| negative | [`TestChuBothHashAndURLFormatsAreConfigurable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L350) | unit/verify | mutant, verified |
+| negative | [`TestChuHashAndURLIsOffByDefault`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L482) | unit/verify | mutant, verified |
+| positive | [`TestChuBothHashAndURLFormatsAreConfigurable`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L348) | unit/verify | mutant, verified |
+| positive | [`TestRFC7296ReceivedHashAndURLFormatsAreAcceptedWhenConfigured`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_hash_url_accept_test.go#L66) | unit/verify | mutant, verified |
 | positive | [`ipsec-hash-and-url-accepted.ci`](https://github.com/ze-software/ze/blob/main/test/parse/ipsec-hash-and-url-accepted.ci#L25) | functional/verify | revert, verified |
 
 ### [`RFC7296-3.6-3`](#rfc7296-3.6-3)
@@ -3322,10 +3328,10 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestChuHashURLLookupRefusesEverythingOutsideTheBound`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L609) | unit/verify | mutant, verified |
-| negative | [`TestChuHashURLLookupUsesHTTPAndVerifiesTheHash`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L550) | unit/verify | not verified |
-| positive | [`TestChuHashURLLookupCacheIsContentAddressed`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L717) | unit/verify | not verified |
-| positive | [`TestChuHashURLLookupUsesHTTPAndVerifiesTheHash`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L548) | unit/verify | mutant, verified |
+| negative | [`TestChuHashURLLookupRefusesEverythingOutsideTheBound`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L652) | unit/verify | mutant, verified |
+| negative | [`TestChuHashURLLookupUsesHTTPAndVerifiesTheHash`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L593) | unit/verify | not verified |
+| positive | [`TestChuHashURLLookupCacheIsContentAddressed`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L760) | unit/verify | not verified |
+| positive | [`TestChuHashURLLookupUsesHTTPAndVerifiesTheHash`](https://github.com/ze-software/ze/blob/main/internal/component/ike/engine/rfc7296_cert_chain_test.go#L591) | unit/verify | mutant, verified |
 
 ### [`RFC7296-4-4`](#rfc7296-4-4)
 

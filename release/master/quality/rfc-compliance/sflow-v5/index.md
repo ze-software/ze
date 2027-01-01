@@ -232,7 +232,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestSFlowDatagramHeaderIPv4`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_encoder_test.go#L11) | unit/verify | revert, verified |
+| positive | [`TestSFlowDatagramHeaderIPv4`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_encoder_test.go#L11) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-x-2`](#sflow-v5-x-2)
 
@@ -242,10 +242,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Row 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSFlowV5AgentAddressIsTheAgentKey`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_config_test.go#L60) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5AgentAddressIsTheAgentKey`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_config_test.go#L56) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5AgentAddressSpellingsNameOneAgent`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_config_test.go#L107) | unit/verify | revert, verified |
-| positive | [`TestSFlowDatagramHeaderIPv4`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_encoder_test.go#L12) | unit/verify | revert, verified |
+| negative | [`TestSFlowV5AgentAddressIsTheAgentKey`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_config_test.go#L60) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5AgentAddressIsTheAgentKey`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_config_test.go#L56) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5AgentAddressSpellingsNameOneAgent`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_config_test.go#L107) | unit/verify | mutant, verified |
+| positive | [`TestSFlowDatagramHeaderIPv4`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_encoder_test.go#L12) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-4.3-2`](#sflow-v5-4.3-2)
 
@@ -255,10 +255,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Reju
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSFlowV5AgentAddressOnLoopbackWhenMultiHomed`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_agent_loopback_test.go#L43) | unit/verify | revert, verified |
-| negative | [`TestSFlowV5AgentAddressSingleHomedNoAdvice`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_agent_loopback_test.go#L90) | unit/verify | revert, verified |
+| negative | [`TestSFlowV5AgentAddressOnLoopbackWhenMultiHomed`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_agent_loopback_test.go#L43) | unit/verify | mutant, verified |
+| negative | [`TestSFlowV5AgentAddressSingleHomedNoAdvice`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_agent_loopback_test.go#L90) | unit/verify | mutant, verified |
 | negative | [`TestSFlowV5AgentAddressOnLoopbackEngineSilent`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_agent_advice_test.go#L283) | unit/verify | mutant, verified |
-| positive | [`TestSFlowV5AgentAddressOnLoopbackWhenMultiHomed`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_agent_loopback_test.go#L42) | unit/verify | revert, verified |
+| positive | [`TestSFlowV5AgentAddressOnLoopbackWhenMultiHomed`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_agent_loopback_test.go#L42) | unit/verify | mutant, verified |
 | positive | [`TestSFlowV5AgentAddressMultiHomedEngineWarns`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_agent_advice_test.go#L249) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-x-3`](#sflow-v5-x-3)
@@ -269,7 +269,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestSFlowDatagramHeaderIPv6`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_encoder_test.go#L53) | unit/verify | revert, verified |
+| positive | [`TestSFlowDatagramHeaderIPv6`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_encoder_test.go#L53) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-x-4`](#sflow-v5-x-4)
 
@@ -279,7 +279,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestSFlowMultiInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_encoder_test.go#L93) | unit/verify | revert, verified |
+| positive | [`TestSFlowMultiInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_encoder_test.go#L93) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-5-1`](#sflow-v5-5-1)
 
@@ -300,8 +300,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestSFlowV5ConfiguredMaxDatagramBoundsEveryDatagram`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_datagram_test.go#L43) | unit/verify | revert, verified |
-| positive | [`TestSFlowMultiInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_encoder_test.go#L94) | unit/verify | revert, verified |
+| positive | [`TestSFlowV5ConfiguredMaxDatagramBoundsEveryDatagram`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_datagram_test.go#L43) | unit/verify | mutant, verified |
+| positive | [`TestSFlowMultiInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_encoder_test.go#L94) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-x-6`](#sflow-v5-x-6)
 
@@ -311,8 +311,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestSFlowV5FlowSampleSentWithinOneSecond`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_datagram_test.go#L85) | unit/verify | revert, verified |
-| positive | [`TestExportFlowSampleDispatch`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_exporter_test.go#L99) | unit/verify | revert, verified |
+| positive | [`TestSFlowV5FlowSampleSentWithinOneSecond`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_datagram_test.go#L85) | unit/verify | mutant, verified |
+| positive | [`TestExportFlowSampleDispatch`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_exporter_test.go#L99) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-x-7`](#sflow-v5-x-7)
 
@@ -322,11 +322,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestSFlowIfCounters`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_counter_test.go#L35) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5FlowDatagramIsXDR`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_flow_sampling_test.go#L77) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5CounterSampleWrapperIsXDR`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_xdr_test.go#L33) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5ExtendedGatewayIsXDR`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_xdr_test.go#L66) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5FlowSampleWordsAreXDR`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_xdr_test.go#L50) | unit/verify | revert, verified |
+| positive | [`TestSFlowIfCounters`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_counter_test.go#L35) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5FlowDatagramIsXDR`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_flow_sampling_test.go#L77) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5CounterSampleWrapperIsXDR`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_xdr_test.go#L33) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5ExtendedGatewayIsXDR`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_xdr_test.go#L66) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5FlowSampleWordsAreXDR`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_xdr_test.go#L50) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-x-9`](#sflow-v5-x-9)
 
@@ -336,8 +336,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. posi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSFlowCounterResetDoesNotResetDatagrams`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_counters_test.go#L240) | unit/verify | revert, verified |
-| positive | [`TestSFlowMixedDatagramSequenceWraps`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_counters_test.go#L203) | unit/verify | revert, verified |
+| negative | [`TestSFlowCounterResetDoesNotResetDatagrams`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_counters_test.go#L240) | unit/verify | mutant, verified |
+| positive | [`TestSFlowMixedDatagramSequenceWraps`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_counters_test.go#L203) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-x-10`](#sflow-v5-x-10)
 
@@ -347,8 +347,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestSFlowV5SamplingRateIsTheSourceRate`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_flow_sampling_test.go#L32) | unit/verify | revert, verified |
-| positive | [`TestSFlowFlowSample`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_flow_test.go#L9) | unit/verify | revert, verified |
+| positive | [`TestSFlowV5SamplingRateIsTheSourceRate`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_flow_sampling_test.go#L32) | unit/verify | mutant, verified |
+| positive | [`TestSFlowFlowSample`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_flow_test.go#L9) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-x-11`](#sflow-v5-x-11)
 
@@ -358,8 +358,8 @@ Audit verdict: weak (the tests pass over code that does not enforce the requirem
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestSFlowFlowSamplePoolTracksTotal`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_flow_adapter_test.go#L56) | unit/verify | revert, verified |
-| positive | [`TestSFlowSamplePoolPerSource`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_flow_adapter_test.go#L144) | unit/verify | revert, verified |
+| positive | [`TestSFlowFlowSamplePoolTracksTotal`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_flow_adapter_test.go#L56) | unit/verify | mutant, verified |
+| positive | [`TestSFlowSamplePoolPerSource`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_flow_adapter_test.go#L144) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-x-12`](#sflow-v5-x-12)
 
@@ -369,8 +369,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. posi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSFlowCounterSampleSourceIDOverflow`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_counter_test.go#L216) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5ExpandedEncodingForEveryInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L242) | unit/verify | revert, verified |
+| negative | [`TestSFlowCounterSampleSourceIDOverflow`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_counter_test.go#L216) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5ExpandedEncodingForEveryInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L242) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-x-13`](#sflow-v5-x-13)
 
@@ -388,9 +388,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. noti
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSFlowV5CounterGapNeverExceedsInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_polling_test.go#L86) | unit/verify | revert, verified |
-| positive | [`TestSFlowCounterPollAtInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_exporter_test.go#L227) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5CounterGapNeverExceedsInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_polling_test.go#L83) | unit/verify | revert, verified |
+| negative | [`TestSFlowV5CounterGapNeverExceedsInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_polling_test.go#L86) | unit/verify | mutant, verified |
+| positive | [`TestSFlowCounterPollAtInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_exporter_test.go#L227) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5CounterGapNeverExceedsInterval`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_polling_test.go#L83) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-x-16`](#sflow-v5-x-16)
 
@@ -400,10 +400,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inte
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSFlowV5AvailableCountersNeverTurnUnavailable`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_counters_test.go#L66) | unit/verify | revert, verified |
+| negative | [`TestSFlowV5AvailableCountersNeverTurnUnavailable`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_counters_test.go#L66) | unit/verify | mutant, verified |
 | negative | [`TestInterfaceCountersFromExtended`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_register_test.go#L35) | unit/verify | mutant, verified |
-| positive | [`TestSFlowV5UnknownEgressInterfaceIsZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_flow_sampling_test.go#L56) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5UnavailableCountersCarrySentinelEveryPoll`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_counters_test.go#L49) | unit/verify | revert, verified |
+| positive | [`TestSFlowV5UnknownEgressInterfaceIsZero`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_flow_sampling_test.go#L56) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5UnavailableCountersCarrySentinelEveryPoll`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_counters_test.go#L49) | unit/verify | mutant, verified |
 | positive | [`TestInterfaceCountersFromUnknownSpeed`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_register_test.go#L83) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-x-25`](#sflow-v5-x-25)
@@ -414,8 +414,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. posi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSFlowV5NoDatagramHeldForMoreSamples`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L170) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5SampleSentWithoutWaitingForBuffer`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L147) | unit/verify | revert, verified |
+| negative | [`TestSFlowV5NoDatagramHeldForMoreSamples`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L170) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5SampleSentWithoutWaitingForBuffer`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L147) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-x-26`](#sflow-v5-x-26)
 
@@ -425,10 +425,10 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Chai
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSFlowV5TailDatagramNotWithheld`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L215) | unit/verify | revert, verified |
-| negative | [`TestSFlowV5DueCountersAreSent`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_polling_test.go#L116) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5OutstandingCountersAllSent`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L192) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5DueCountersAreSent`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_polling_test.go#L113) | unit/verify | revert, verified |
+| negative | [`TestSFlowV5TailDatagramNotWithheld`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L215) | unit/verify | mutant, verified |
+| negative | [`TestSFlowV5DueCountersAreSent`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_polling_test.go#L116) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5OutstandingCountersAllSent`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L192) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5DueCountersAreSent`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_polling_test.go#L113) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-x-27`](#sflow-v5-x-27)
 
@@ -438,8 +438,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Ze c
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSFlowV5CompactFormatsNeverMixedIn`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L278) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5ExpandedEncodingForEveryInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L241) | unit/verify | revert, verified |
+| negative | [`TestSFlowV5CompactFormatsNeverMixedIn`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L278) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5ExpandedEncodingForEveryInterface`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L241) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-x-28`](#sflow-v5-x-28)
 
@@ -449,9 +449,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Per-
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSFlowV5PoolNeverResetsWithoutSequence`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L326) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5FlowSequencePerSourceID`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_sequence_test.go#L71) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5PoolAndSequenceResetTogether`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L309) | unit/verify | revert, verified |
+| negative | [`TestSFlowV5PoolNeverResetsWithoutSequence`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L326) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5FlowSequencePerSourceID`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_sequence_test.go#L71) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5PoolAndSequenceResetTogether`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L309) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-x-29`](#sflow-v5-x-29)
 
@@ -461,9 +461,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Rese
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSFlowV5SequenceNeverResetWithoutDiscontinuity`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_counters_test.go#L57) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5SequenceResetWithCounters`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_counters_test.go#L38) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5SequenceResetOnAnyCounterGoingBack`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_sequence_test.go#L32) | unit/verify | revert, verified |
+| negative | [`TestSFlowV5SequenceNeverResetWithoutDiscontinuity`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_counters_test.go#L57) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5SequenceResetWithCounters`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_counters_test.go#L38) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5SequenceResetOnAnyCounterGoingBack`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_sequence_test.go#L32) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-x-30`](#sflow-v5-x-30)
 
@@ -473,8 +473,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. posi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSFlowV5SequenceKeptWhileDiscontinuityTimeSteady`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_discontinuity_test.go#L34) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5SequenceResetOnDiscontinuityTime`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_discontinuity_test.go#L15) | unit/verify | revert, verified |
+| negative | [`TestSFlowV5SequenceKeptWhileDiscontinuityTimeSteady`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_discontinuity_test.go#L34) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5SequenceResetOnDiscontinuityTime`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_discontinuity_test.go#L15) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-x-31`](#sflow-v5-x-31)
 
@@ -484,11 +484,11 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Only
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSFlowV5OneSubAgentPerDataSource`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_config_test.go#L40) | unit/verify | revert, verified |
-| negative | [`TestSFlowV5SubAgentBindingConstantForSession`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L369) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5OneSubAgentPerDataSource`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_config_test.go#L37) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5DataSourceKeepsOneSubAgent`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_subagent_test.go#L20) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5DataSourcesCarryTheirSubAgent`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L351) | unit/verify | revert, verified |
+| negative | [`TestSFlowV5OneSubAgentPerDataSource`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_config_test.go#L40) | unit/verify | mutant, verified |
+| negative | [`TestSFlowV5SubAgentBindingConstantForSession`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L369) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5OneSubAgentPerDataSource`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_config_test.go#L37) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5DataSourceKeepsOneSubAgent`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_subagent_test.go#L20) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5DataSourcesCarryTheirSubAgent`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L351) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-x-32`](#sflow-v5-x-32)
 
@@ -498,8 +498,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. posi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSFlowV5AvailableCountersNeverTurnUnavailable`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_counters_test.go#L67) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5UnavailableCountersCarrySentinelEveryPoll`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_counters_test.go#L50) | unit/verify | revert, verified |
+| negative | [`TestSFlowV5AvailableCountersNeverTurnUnavailable`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_counters_test.go#L67) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5UnavailableCountersCarrySentinelEveryPoll`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow_v5_counters_test.go#L50) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-x-33`](#sflow-v5-x-33)
 
@@ -509,8 +509,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. posi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSFlowV5FlowSampleNeverWithoutHeader`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L408) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5FlowSampleCarriesPacketHeader`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L388) | unit/verify | revert, verified |
+| negative | [`TestSFlowV5FlowSampleNeverWithoutHeader`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L408) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5FlowSampleCarriesPacketHeader`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_test.go#L388) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-x-34`](#sflow-v5-x-34)
 
@@ -520,8 +520,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. posi
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestSFlowV5FrameCompensationNeverUnstripped`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_counters_test.go#L105) | unit/verify | revert, verified |
-| positive | [`TestSFlowV5FrameLengthAndStrippedIncludeFCS`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_counters_test.go#L89) | unit/verify | revert, verified |
+| negative | [`TestSFlowV5FrameCompensationNeverUnstripped`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_counters_test.go#L105) | unit/verify | mutant, verified |
+| positive | [`TestSFlowV5FrameLengthAndStrippedIncludeFCS`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/sflow/sflow_v5_counters_test.go#L89) | unit/verify | mutant, verified |
 
 ### [`SFLOW-V5-x-35`](#sflow-v5-x-35)
 

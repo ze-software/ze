@@ -220,8 +220,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Sing
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestRFC7012EmittedIEIdentifiersInRange`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/integral_rfc7011_test.go#L104) | unit/verify | revert, verified |
-| positive | [`TestIPFIXFlowTemplate`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7012_flow_template_test.go#L9) | unit/verify | revert, verified |
+| positive | [`TestRFC7012EmittedIEIdentifiersInRange`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/integral_rfc7011_test.go#L104) | unit/verify | mutant, verified |
+| positive | [`TestIPFIXFlowTemplate`](https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/ipfix/rfc7012_flow_template_test.go#L9) | unit/verify | mutant, verified |
 
 ### [`RFC7012-4-2`](#rfc7012-4-2)
 

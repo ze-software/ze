@@ -231,17 +231,17 @@ Audit verdict: partial (the tests enforce only the declared tested scope; the wh
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestBFDDistinctSessionsDifferentKey`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5882_shared_session_test.go#L73) | unit/verify | revert, verified |
-| negative | [`TestMultiHopClientsToTwoRemoteSystemsGetTwoSessions`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5882_vrf_shared_key_test.go#L73) | unit/verify | revert, verified |
-| positive | [`TestCanonicalCollapsesEveryClientShapeOntoOneKey`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/api/rfc5882_session_identity_test.go#L59) | unit/verify | revert, verified |
-| positive | [`TestCanonicalCollapsesMultiHopShapesOntoOneKey`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/api/rfc5882_session_identity_test.go#L150) | unit/verify | revert, verified |
-| positive | [`TestBFDSharedSessionSameKey`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5882_shared_session_test.go#L18) | unit/verify | revert, verified |
-| positive | [`TestSharedSessionWidensOnRelease`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5882_shared_session_test.go#L112) | unit/verify | revert, verified |
-| positive | [`TestPinnedSessionReachesTheSharedKey`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5882_session_identity_test.go#L19) | unit/verify | revert, verified |
-| positive | [`bfd/TestMultiHopClientsInAVRFShareOneSession`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5882_vrf_shared_key_test.go#L39) | unit/verify | revert, verified |
-| positive | [`TestStrictPeerRequestReachesTheSharedKey`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/config_bfd_strict_test.go#L206) | unit/verify | revert, verified |
+| negative | [`TestBFDDistinctSessionsDifferentKey`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5882_shared_session_test.go#L73) | unit/verify | mutant, verified |
+| negative | [`TestMultiHopClientsToTwoRemoteSystemsGetTwoSessions`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5882_vrf_shared_key_test.go#L73) | unit/verify | mutant, verified |
+| positive | [`TestCanonicalCollapsesEveryClientShapeOntoOneKey`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/api/rfc5882_session_identity_test.go#L59) | unit/verify | mutant, verified |
+| positive | [`TestCanonicalCollapsesMultiHopShapesOntoOneKey`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/api/rfc5882_session_identity_test.go#L150) | unit/verify | mutant, verified |
+| positive | [`TestBFDSharedSessionSameKey`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5882_shared_session_test.go#L18) | unit/verify | mutant, verified |
+| positive | [`TestSharedSessionWidensOnRelease`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5882_shared_session_test.go#L112) | unit/verify | mutant, verified |
+| positive | [`TestPinnedSessionReachesTheSharedKey`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5882_session_identity_test.go#L19) | unit/verify | mutant, verified |
+| positive | [`bfd/TestMultiHopClientsInAVRFShareOneSession`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5882_vrf_shared_key_test.go#L39) | unit/verify | mutant, verified |
+| positive | [`TestStrictPeerRequestReachesTheSharedKey`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/config_bfd_strict_test.go#L206) | unit/verify | mutant, verified |
 | positive | [`reactor/TestMultiHopClientsInAVRFShareOneSession`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5882_vrf_bfd_test.go#L26) | unit/verify | mutant, verified |
-| positive | [`TestOSPFNeighborRequestReachesTheSharedKey`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5882_shared_key_test.go#L16) | unit/verify | revert, verified |
+| positive | [`TestOSPFNeighborRequestReachesTheSharedKey`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5882_shared_key_test.go#L16) | unit/verify | mutant, verified |
 
 ### [`RFC5882-10.1.3-1`](#rfc5882-10.1.3-1)
 
@@ -272,12 +272,12 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5882NeighborDownIsNotRemoteAdminDown`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5882_admindown_test.go#L97) | unit/verify | revert, verified |
-| positive | [`TestRFC5882RemoteAdminDownIsDistinguished`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5882_admindown_test.go#L70) | unit/verify | revert, verified |
-| positive | [`TestBFDClientAdminDownDoesNotTeardown`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5882_peer_bfd_test.go#L313) | unit/verify | revert, verified |
-| positive | [`TestBFDRemoteAdminDownDoesNotTeardown`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5882_peer_bfd_test.go#L477) | unit/verify | revert, verified |
-| positive | [`TestOSPFBFDAdminDownTakesNoAction`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5882_bfd_client_test.go#L466) | unit/verify | revert, verified |
-| positive | [`TestOSPFBFDRemoteAdminDownTakesNoAction`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5882_bfd_client_test.go#L483) | unit/verify | revert, verified |
+| negative | [`TestRFC5882NeighborDownIsNotRemoteAdminDown`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5882_admindown_test.go#L97) | unit/verify | mutant, verified |
+| positive | [`TestRFC5882RemoteAdminDownIsDistinguished`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/engine/rfc5882_admindown_test.go#L70) | unit/verify | mutant, verified |
+| positive | [`TestBFDClientAdminDownDoesNotTeardown`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5882_peer_bfd_test.go#L313) | unit/verify | mutant, verified |
+| positive | [`TestBFDRemoteAdminDownDoesNotTeardown`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5882_peer_bfd_test.go#L477) | unit/verify | mutant, verified |
+| positive | [`TestOSPFBFDAdminDownTakesNoAction`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5882_bfd_client_test.go#L466) | unit/verify | mutant, verified |
+| positive | [`TestOSPFBFDRemoteAdminDownTakesNoAction`](https://github.com/ze-software/ze/blob/main/internal/plugins/ospf/rfc5882_bfd_client_test.go#L483) | unit/verify | mutant, verified |
 
 ### [`RFC5882-4.2.2.1-1`](#rfc5882-4.2.2.1-1)
 
@@ -287,7 +287,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestBFDClient_TeardownOnDown`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5882_peer_bfd_test.go#L252) | unit/verify | revert, verified |
+| positive | [`TestBFDClient_TeardownOnDown`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5882_peer_bfd_test.go#L252) | unit/verify | mutant, verified |
 
 ### [`RFC5882-4.2.2.1-2`](#rfc5882-4.2.2.1-2)
 
@@ -297,7 +297,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestBFDClient_TeardownOnDown`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5882_peer_bfd_test.go#L257) | unit/verify | revert, verified |
+| positive | [`TestBFDClient_TeardownOnDown`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5882_peer_bfd_test.go#L257) | unit/verify | mutant, verified |
 
 ### [`RFC5882-4.2.2.2-1`](#rfc5882-4.2.2.2-1)
 
@@ -307,7 +307,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-j
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| positive | [`TestBFDClient_TeardownOnDown`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5882_peer_bfd_test.go#L261) | unit/verify | revert, verified |
+| positive | [`TestBFDClient_TeardownOnDown`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5882_peer_bfd_test.go#L261) | unit/verify | mutant, verified |
 
 ### [`RFC5882-10.2-1`](#rfc5882-10.2-1)
 
@@ -317,17 +317,17 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Judg
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC5882AuthJoinDifferentAuthRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5882_auth_join_test.go#L182) | unit/verify | revert, verified |
-| negative | [`TestRFC5882BGPPeerAuthProfileRefusesMismatchedNeighbor`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5882_bgp_auth_test.go#L207) | unit/verify | revert, verified |
-| negative | [`TestRFC5882BGPPeerAuthProfileRefusesUnauthenticatedNeighbor`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5882_bgp_auth_test.go#L227) | unit/verify | revert, verified |
-| negative | [`TestRFC5882BGPPeerProfileWithoutAuthRunsUnauthenticated`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5882_bgp_auth_test.go#L246) | unit/verify | revert, verified |
-| negative | [`TestRFC5882EBGPPeerWithoutProfileWarns`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5882_bfd_auth_warn_test.go#L115) | unit/verify | revert, verified |
-| negative | [`TestRFC5882EBGPUnauthenticatedProfileWarns`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5882_bfd_auth_warn_test.go#L64) | unit/verify | revert, verified |
-| positive | [`TestRFC5882AuthJoinIdenticalAuthShares`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5882_auth_join_test.go#L235) | unit/verify | revert, verified |
-| positive | [`TestRFC5882BGPPeerAuthProfileSignsItsSession`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5882_bgp_auth_test.go#L165) | unit/verify | revert, verified |
-| positive | [`TestRFC5882EBGPPeerNamesAuthenticatedProfile`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5882_bfd_auth_test.go#L25) | unit/verify | revert, verified |
-| positive | [`TestRFC5882AuthenticatedOrIBGPProfileDoesNotWarn`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5882_bfd_auth_warn_test.go#L88) | unit/verify | revert, verified |
-| positive | [`TestRFC5882IBGPPeerWithoutProfileDoesNotWarn`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5882_bfd_auth_warn_test.go#L142) | unit/verify | revert, verified |
+| negative | [`TestRFC5882AuthJoinDifferentAuthRefused`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5882_auth_join_test.go#L182) | unit/verify | mutant, verified |
+| negative | [`TestRFC5882BGPPeerAuthProfileRefusesMismatchedNeighbor`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5882_bgp_auth_test.go#L207) | unit/verify | mutant, verified |
+| negative | [`TestRFC5882BGPPeerAuthProfileRefusesUnauthenticatedNeighbor`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5882_bgp_auth_test.go#L227) | unit/verify | mutant, verified |
+| negative | [`TestRFC5882BGPPeerProfileWithoutAuthRunsUnauthenticated`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5882_bgp_auth_test.go#L246) | unit/verify | mutant, verified |
+| negative | [`TestRFC5882EBGPPeerWithoutProfileWarns`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5882_bfd_auth_warn_test.go#L115) | unit/verify | mutant, verified |
+| negative | [`TestRFC5882EBGPUnauthenticatedProfileWarns`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5882_bfd_auth_warn_test.go#L64) | unit/verify | mutant, verified |
+| positive | [`TestRFC5882AuthJoinIdenticalAuthShares`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5882_auth_join_test.go#L235) | unit/verify | mutant, verified |
+| positive | [`TestRFC5882BGPPeerAuthProfileSignsItsSession`](https://github.com/ze-software/ze/blob/main/internal/component/bfd/rfc5882_bgp_auth_test.go#L165) | unit/verify | mutant, verified |
+| positive | [`TestRFC5882EBGPPeerNamesAuthenticatedProfile`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5882_bfd_auth_test.go#L25) | unit/verify | mutant, verified |
+| positive | [`TestRFC5882AuthenticatedOrIBGPProfileDoesNotWarn`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5882_bfd_auth_warn_test.go#L88) | unit/verify | mutant, verified |
+| positive | [`TestRFC5882IBGPPeerWithoutProfileDoesNotWarn`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc5882_bfd_auth_warn_test.go#L142) | unit/verify | mutant, verified |
 
 ## Requirement list review
 
