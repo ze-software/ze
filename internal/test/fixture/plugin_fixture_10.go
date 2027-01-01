@@ -548,8 +548,7 @@ func fixture10Multipath(ctx context.Context, plugin *sdk.Plugin) error {
 	if err := multipathNextHopCovers10.install(ctx, plugin); err != nil {
 		return err
 	}
-	inject := fixture10Call(ctx, plugin, "request bgp rib inject 10.0.0.99 ipv4/unicast 10.1.0.0/24 nexthop 10.0.0.2 origin igp aspath 65001 localpref 100")
-	if err := inject.requireDone("rib inject"); err != nil {
+	if err := fixture10WaitEOR(ctx, plugin, "peer2", 40); err != nil {
 		return err
 	}
 	var matched []map[string]any
@@ -564,6 +563,14 @@ func fixture10Multipath(ctx context.Context, plugin *sdk.Plugin) error {
 		return fmt.Errorf("10.1.0.0/24 never formed a two-path multipath entry")
 	}
 	bestPeer, siblings := fixture06BestPeers(matched)
+	if len(siblings) != 1 {
+		return fmt.Errorf("10.1.0.0/24 has siblings %v beside best %v, want one of each", siblings, bestPeer)
+	}
+	for _, address := range []string{"127.0.0.1", "127.0.0.2"} {
+		if bestPeer != address && siblings[0] != address {
+			return fmt.Errorf("the path of %s is not in the multipath set: best %v, sibling %v", address, bestPeer, siblings[0])
+		}
+	}
 	fmt.Fprintln(os.Stderr, "OK: multipath: best=", bestPeer, "siblings=", siblings)
 	return fixture10WaitEOR(ctx, plugin, "peer1", 40)
 }
@@ -687,7 +694,18 @@ func fixture10OriginatedNextHop(ctx context.Context, plugin *sdk.Plugin) error {
 		return fmt.Errorf("peer was never sent the route before the withheld one")
 	}
 	middle, _ := peerUpdates()
-	if err := announce("127.0.0.1", "10.1.0.0/24"); err != nil {
+	// The peer's own address as next hop: the writer withholds the route, and the
+	// command names the peer and the reason instead of answering done.
+	refused := announce("127.0.0.1", "10.1.0.0/24")
+	if refused == nil {
+		return fmt.Errorf("the route whose next hop is the peer's own address was answered as sent")
+	}
+	for _, want := range []string{"The route was not sent to 127.0.0.1", "no next hop this peer can use"} {
+		if !strings.Contains(refused.Error(), want) {
+			return fmt.Errorf("the refusal of the withheld route lacks %q: %w", want, refused)
+		}
+	}
+	if err := fixture10Quiesce(ctx, plugin); err != nil {
 		return err
 	}
 	if err := announce("203.0.113.1", "10.2.0.0/24"); err != nil {

@@ -2,32 +2,30 @@
 # VALIDATES: cmd-3 AC-2 -- maximum-paths=4, equal-cost paths selected in multipath set
 # PREVENTS: multipath config not wired to RIB or ecmp-paths missing from output
 
-# One real peer sends a route. The native observer injects a second route from a
-# synthetic peer with identical attributes, then verifies ecmp-paths.
+# Two real iBGP peers announce 10.1.0.0/24 with equal attributes and different next
+# hops. Both must be live sessions: a path whose session type is unknown, as an
+# injected one is, ranks after every eBGP and iBGP path and joins no multipath set
+# with them (docs/architecture/route-selection.md, lost-ebgp-over-ibgp).
 
 stdin=peer:terminator=EOF_PEER
-option=tcp_connections:value=1
+option=tcp_connections:value=2
 option=timeout:value=20s
-# The multipath assertion needs BOTH paths for 10.1.0.0/24: the one injected
-# synthetically (10.0.0.99) and the one learned from THIS peer over the wire. The
-# wire path exists only while this session is up: when the peer goes away ze
-# correctly withdraws it, leaving a single-path entry and an empty
-# ecmp-paths. Without linger the peer exits the instant it receives ze's
-# End-of-RIB, so the test only passed by winning a ~500ms race (ze holds the EOR
-# behind the initial-sync barrier, peer_initial_sync.go). linger holds the session
-# open past the expectation, making the multipath assertion load-independent.
+option=bind:value=0.0.0.0
+option=conn_map:value=remote-ip
+# The assertion needs both learned paths, and ze withdraws a path when its session
+# ends. linger holds both sessions open past the expectations, until teardown.
 option=linger:value=true
 
-# Send IPv4 UPDATE with LOCAL_PREF=100, AS_PATH=[65001], NEXT_HOP=10.0.0.1
+# Both paths: LOCAL_PREF=100, AS_PATH=[65001]. NEXT_HOP is 10.0.0.1 on the first
+# session and 10.0.0.2 on the second.
 action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE94003040A00000140050400000064180A0100
-# Assert ze's ipv4/unicast End-of-RIB (RFC 4724 S2: the empty UPDATE). This is a
-# real wire assertion, not just a TCP-hold: the observer gates `request shutdown`
-# on eor-sent >= 1 (see wait_eor_sent below), so ze is given the chance to emit it.
-# It also keeps the peer from closing TCP while the observer polls for peer state.
+action=send:conn=2:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0036020000001B4001010040020602010000FDE94003040A00000240050400000064180A0100
+# ze's ipv4/unicast End-of-RIB (RFC 4724 S2: the empty UPDATE) on each session.
 expect=bgp:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
+expect=bgp:conn=2:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF00170200000000
 EOF_PEER
 
-# Native observer injects the equal-cost route and polls the RIB multipath state.
+# Native observer waits for both sessions and polls the RIB multipath state.
 
 stdin=ze-bgp:terminator=EOF_CONF
 bus {
@@ -57,6 +55,31 @@ bgp {
 			}
 			local {
 				ip 127.0.0.1
+				accept false
+			}
+		}
+		session {
+			asn {
+				local 65000
+				remote 65000
+			}
+			router-id 1.2.3.4
+			family {
+				ipv4/unicast { prefix { maximum 10000; } }
+			}
+			capability {
+				graceful-restart disable
+			}
+		}
+
+	}
+	peer peer2 {
+		connection {
+			remote {
+				ip 127.0.0.2
+			}
+			local {
+				ip 127.0.0.2
 				accept false
 			}
 		}
