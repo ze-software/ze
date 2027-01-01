@@ -215,13 +215,17 @@ func SplitChunks(exchanges []Exchange, group func(Exchange) string) (ChunkSplit,
 
 // EncodeChunk answers a chunk file's bytes: the exchanges as one JSON list,
 // with no indentation, because a chunk is read by the player and never by a
-// person, and one trailing newline.
+// person, and one trailing newline. Angle brackets and ampersands are written
+// as they are: the host fetches the file as JSON and no page holds its text, so
+// escaping them would only make a visitor download more.
 func EncodeChunk(exchanges []Exchange) ([]byte, error) {
 	if exchanges == nil {
 		exchanges = []Exchange{}
 	}
 	var out bytes.Buffer
-	if err := json.NewEncoder(&out).Encode(exchanges); err != nil {
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(exchanges); err != nil {
 		return nil, fmt.Errorf("encode a recording chunk: %w", err)
 	}
 	return out.Bytes(), nil

@@ -381,6 +381,31 @@ func TestSplitChunksGroupsTheExchanges(t *testing.T) {
 	}
 }
 
+// VALIDATES: a chunk file writes the markup of an answer as it is, and reads back
+// as the same exchange.
+// PREVENTS: a chunk file that spells each angle bracket and ampersand as an escape
+// of six bytes, which a visitor downloads for nothing.
+func TestEncodeChunkWritesMarkupUnescaped(t *testing.T) {
+	exchanges := []Exchange{{
+		Key: "GET /fleet/?a=1&b=2", Method: "GET", Path: "/fleet/", Via: viaLink, Status: 200,
+		ContentType: "text/html; charset=utf-8", Body: `<a href="/fleet/?a=1&amp;b=2">1 > 0</a>`,
+	}}
+	content, err := EncodeChunk(exchanges)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(content, []byte(`<a href=\"/fleet/?a=1&amp;b=2\">1 > 0</a>`)) {
+		t.Errorf("the chunk does not hold the markup as it is: %s", content)
+	}
+	var held []Exchange
+	if err := json.Unmarshal(content, &held); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(held, exchanges) {
+		t.Errorf("the chunk reads back as %+v, want %+v", held, exchanges)
+	}
+}
+
 // TestSplitChunksRefusesWhatTheHostCouldNotServe proves a chunk name that is
 // not a plain file name, and a key two exchanges share, are refused.
 func TestSplitChunksRefusesWhatTheHostCouldNotServe(t *testing.T) {

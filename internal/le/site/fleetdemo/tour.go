@@ -46,8 +46,8 @@ const (
 	chunkExchangesMax = 2_000
 	// chunkBytesMax bounds one chunk file, which the host page fetches whole
 	// the first time the frame needs it. 16 MiB is the most a visitor should
-	// wait for on opening an object; the estate's is the largest, its devices
-	// table some 77 kB an answer over about 60 views.
+	// wait for on opening an object. The chunk of the estate's devices table is
+	// the largest: 54 views of about 230 kB of markup each on 2027-01-01.
 	chunkBytesMax = 16 << 20
 	// totalBytesMax bounds the frame and every chunk together. Measured on
 	// 2026-11-19 at 87.6 MB, most of it the device tabs (959 partial pages of
