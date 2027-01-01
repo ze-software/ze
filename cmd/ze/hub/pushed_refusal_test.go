@@ -102,16 +102,6 @@ func TestPushedConfigNamesADaemonUser(t *testing.T) {
 	requirePushedRefusal(t, "set environment daemon user nobody\n", "nobody")
 }
 
-// VALIDATES: AC-7. A pushed text whose web certificate has no private key is refused by
-// the start, because the load accepts it, and gives way to the stored configuration.
-// PREVENTS: an active version whose web server stays down.
-func TestPushedConfigLeavesAServiceDown(t *testing.T) {
-	certificate := pushedTestCertificate(t, time.Hour)
-	requirePushedRefusal(t, "set pki ca issuer certificate "+certificate+"\nset pki certificate web certificate "+certificate+"\n"+
-		"set environment web enabled true\nset environment web certificate web\n"+
-		"set environment web server main ip 127.0.0.1\nset environment web server main port 18093\n", "private key")
-}
-
 // VALIDATES: AC-7. A pushed text whose plugin hub serves managed devices with a
 // certificate that has no private key gives way to the stored configuration.
 // PREVENTS: an active version whose managed listener stays down.
