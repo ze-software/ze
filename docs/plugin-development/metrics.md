@@ -24,6 +24,35 @@ Each plugin follows the same three-step pattern used by bgp-rib and bgp-gr:
 <!-- source: internal/component/bgp/plugins/rib/register.go -- ConfigureMetrics callback -->
 <!-- source: internal/component/bgp/plugins/rib/rib.go -- ribMetrics struct, metricsPtr, SetMetricsRegistry -->
 
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| An object that exists has every metric of its kind, always. The value changes, and never the set of series. Each situation has a value of its own, "not configured", "missing" and "could not be read" among them. A series goes only when its object leaves the configuration or the system. The wording is the main session's | A series that appears or goes with the state of its object or with a feature that the object does not use; an absent series that stands for a situation; one value for two situations; a label whose value changes while the object exists | plan/records/ruling-metric-series-always-present.md | 2027-01-01 |
+
+## A Series Is Always Present
+
+Somebody who watches a metric has to see it change. So give each object all its
+series when it enters the configuration, before anything is known about it, and
+take them away only when the object goes. An interface that does not use DHCP
+has the DHCP metrics too, and they say that DHCP is not configured.
+
+Show a state as one series for each state that is possible. All of them are
+present: 1 for the one that holds, 0 for the others.
+
+```
+ze_example_address_state{interface="wan0",state="not-configured"} 0
+ze_example_address_state{interface="wan0",state="present"} 0
+ze_example_address_state{interface="wan0",state="missing"} 1
+ze_example_address_state{interface="wan0",state="unreadable"} 0
+```
+
+Never put the state in a label of a single series. When the state changes, that
+series stops and another one starts, and an alert on the first one never fires.
+Never write 0 for something that could not be read.
+
+Metrics written before 1 January 2027 do not all follow this.
+
 ## Naming Policy
 
 Every metric name is built from four parts in fixed order:
