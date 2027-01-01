@@ -5,6 +5,7 @@ package ospf
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"math/bits"
 	"net/netip"
 	"slices"
@@ -296,7 +297,6 @@ type bgplsArea struct {
 	nodes             map[bgplsNodeKey]int
 	links             map[bgplsLinkKey]int
 	prefixes          map[bgplsPrefixKey]int
-	v2Routers         map[types.RouterID]*packet.RouterLSA
 	v2Networks        map[types.LinkStateID]*ospflsdb.NativeLSAView
 	v2Reverse         map[[8]byte][][4]byte
 	v2TE              map[*ospflsdb.NativeLSAView]packet.TELSA
@@ -318,13 +318,28 @@ func newBGPLSArea(protocol linkstateevents.Protocol, instance uint64, area uint3
 
 func bgplsASWide(t types.LSType) bool { return t.ASWide() || t == types.LSTypeOpaqueAS }
 
-// indexV2 decodes each Router-LSA once per replacement, rather than scanning
+// errRouterLSAIdentity refuses a Router-LSA whose Link State ID names another
+// router than its Advertising Router.
+var errRouterLSAIdentity = errors.New("ospf: the Link State ID of a Router-LSA is not its Advertising Router")
+
+// bgplsRouterLSA decodes a Router-LSA. It refuses one that is malformed or names
+// another router: a neighbor chose its Link State ID and its body.
+//
+// RFC 2328 Section 12.1.4, for a Router-LSA: "The originating router's Router
+// ID" is its Link State ID.
+func bgplsRouterLSA(v *ospflsdb.NativeLSAView) (packet.RouterLSA, error) {
+	if v.LinkStateID != types.LinkStateID(v.AdvertisingRouter) {
+		return packet.RouterLSA{}, errRouterLSAIdentity
+	}
+	return packet.DecodeRouterLSA(v.Body)
+}
+
+// indexV2 reads each Router-LSA once per replacement, rather than scanning
 // and decoding the entire LSDB for every point-to-point adjacency.
 func (a *bgplsArea) indexV2(views []ospflsdb.NativeLSAView) {
-	if a.v2Routers != nil {
+	if a.v2Networks != nil {
 		return
 	}
-	a.v2Routers = make(map[types.RouterID]*packet.RouterLSA)
 	a.v2Networks = make(map[types.LinkStateID]*ospflsdb.NativeLSAView)
 	a.v2Reverse = make(map[[8]byte][][4]byte)
 	a.v2TE = make(map[*ospflsdb.NativeLSAView]packet.TELSA)
@@ -395,11 +410,10 @@ func (a *bgplsArea) indexV2(views []ospflsdb.NativeLSAView) {
 		//exhaustive:ignore
 		switch v.Type {
 		case types.LSTypeRouter:
-			router, err := packet.DecodeRouterLSA(v.Body)
+			router, err := bgplsRouterLSA(v)
 			if err != nil {
 				continue
 			}
-			a.v2Routers[v.AdvertisingRouter] = &router
 			for _, link := range router.Links {
 				if link.Type != packet.RouterLinkTypeP2P {
 					continue
@@ -534,8 +548,10 @@ func (a *bgplsArea) v2(v *ospflsdb.NativeLSAView, views []ospflsdb.NativeLSAView
 	id := a.nodeID(v.AdvertisingRouter, nil, !bgplsASWide(v.Type))
 	switch v.Type {
 	case types.LSTypeRouter:
-		router := a.v2Routers[v.AdvertisingRouter]
-		if router == nil {
+		// The links and the body below are those of one LSA. A decode of any
+		// other LSA of this router would index past the body.
+		router, err := bgplsRouterLSA(v)
+		if err != nil {
 			return
 		}
 		a.routerFlags(id, router.Flags)
