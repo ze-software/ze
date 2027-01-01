@@ -230,25 +230,31 @@ network {
 }
 EOF_BLOCK_STATIC
 
+# An instance does have an import block. It holds `from`, with no table around it.
 stdin=block-import:refused=config-parse:terminator=EOF_BLOCK_IMPORT
 network {
 	instance red {
 		table 1001;
 		import {
+			table default {
+			}
 		}
 	}
 }
 EOF_BLOCK_IMPORT
 
-stdin=leaf-rd:refused=config-parse:terminator=EOF_LEAF_RD
+# An unknown future block directly on instance is still refused naming table and interface.
+stdin=block-evpn:refused=config-parse:terminator=EOF_BLOCK_EVPN
 network {
 	instance red {
 		table 1001;
-		route-distinguisher 65000:1;
+		evpn {
+		}
 	}
 }
-EOF_LEAF_RD
+EOF_BLOCK_EVPN
 
+# An instance has container route-target (not a scalar leaf).
 stdin=leaf-rt:refused=config-parse:terminator=EOF_LEAF_RT
 network {
 	instance red {
@@ -385,18 +391,16 @@ expect=stdout:pattern=(?s)line 5: unknown field in static: table\b.*\broute\b
 
 cmd=foreground:seq=18:exec=ze config validate -:stdin=block-import
 expect=exit:code=1
-expect=stdout:pattern=(?s)line 4: unknown field in instance: import\b.*\btable\b
-expect=stdout:pattern=(?s)line 4: unknown field in instance: import\b.*\binterface\b
+expect=stdout:pattern=(?s)line 5: unknown field in import: table\b.*\bfrom\b
 
-cmd=foreground:seq=19:exec=ze config validate -:stdin=leaf-rd
+cmd=foreground:seq=19:exec=ze config validate -:stdin=block-evpn
 expect=exit:code=1
-expect=stdout:pattern=(?s)line 4: unknown field in instance: route-distinguisher\b.*\btable\b
-expect=stdout:pattern=(?s)line 4: unknown field in instance: route-distinguisher\b.*\binterface\b
+expect=stdout:pattern=(?s)line 4: unknown field in instance: evpn\b.*\btable\b
+expect=stdout:pattern=(?s)line 4: unknown field in instance: evpn\b.*\binterface\b
 
 cmd=foreground:seq=20:exec=ze config validate -:stdin=leaf-rt
 expect=exit:code=1
-expect=stdout:pattern=(?s)line 4: unknown field in instance: route-target\b.*\btable\b
-expect=stdout:pattern=(?s)line 4: unknown field in instance: route-target\b.*\binterface\b
+expect=stdout:contains=line 4: network/instance/red/route-target: expected '{' after route-target, got
 
 # Permitted
 

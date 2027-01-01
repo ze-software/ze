@@ -6,7 +6,7 @@
 
 option=timeout:value=20s
 
-stdin=one-missing:terminator=EOF_OM
+stdin=one-missing:refused=config-plugin-verify:terminator=EOF_OM
 system {
 	authentication {
 		user admin {

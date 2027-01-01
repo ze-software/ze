@@ -45,7 +45,7 @@ environment {
 }
 EOF_GOOD
 
-tmpfs=pushed.conf:refused=config-parse:terminator=EOF_PUSHED
+tmpfs=pushed.conf:refused=config-yang-range:terminator=EOF_PUSHED
 bus {
 	endpoint acme {
 		external {

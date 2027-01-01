@@ -103,7 +103,7 @@ firewall {
 }
 EOF_SEED
 
-tmpfs=three-written.conf:terminator=EOF_THREE
+tmpfs=three-written.conf:refused=config-plugin-verify:terminator=EOF_THREE
 system {
 	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
 	rir {

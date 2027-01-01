@@ -20,7 +20,7 @@ option=env:var=ze.ssh.username:value=admin
 option=env:var=ze.ssh.password:value=testpass
 option=env:var=ze.ssh.port:value=$PORT
 
-tmpfs=running.conf:terminator=EOF_CONF
+tmpfs=running.conf:refused=config-plugin-verify:terminator=EOF_CONF
 system {
 	authentication {
 		# bcrypt cost-4 hash of "testpass".

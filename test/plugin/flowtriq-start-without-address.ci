@@ -28,7 +28,7 @@ testpass
 $PORT
 EOF_INIT
 
-tmpfs=no-address.conf:terminator=EOF_CONF
+tmpfs=no-address.conf:refused=config-plugin-verify:terminator=EOF_CONF
 system {
 	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
 }

@@ -6,7 +6,7 @@
 
 option=timeout:value=20s
 
-stdin=none-usable:terminator=EOF_NU
+stdin=none-usable:refused=config-plugin-verify:terminator=EOF_NU
 system {
 	name-server 198.51.100.53 {
 	}

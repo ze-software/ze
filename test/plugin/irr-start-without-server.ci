@@ -58,7 +58,7 @@ bgp {
 }
 EOF_SEED
 
-tmpfs=no-server.conf:terminator=EOF_NO_SRV
+tmpfs=no-server.conf:refused=config-plugin-verify:terminator=EOF_NO_SRV
 system {
 	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
 }

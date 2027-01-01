@@ -54,7 +54,7 @@ bgp {
 }
 EOF_SEED
 
-tmpfs=no-pdb.conf:terminator=EOF_NO_PDB
+tmpfs=no-pdb.conf:refused=config-plugin-verify:terminator=EOF_NO_PDB
 system {
 	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
 	irr {

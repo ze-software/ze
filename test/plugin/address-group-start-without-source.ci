@@ -9,7 +9,7 @@
 option=needs-linux:caps=net-admin
 option=timeout:value=20s
 
-stdin=no-source:terminator=EOF_NO_SOURCE
+stdin=no-source:refused=config-plugin-verify:terminator=EOF_NO_SOURCE
 policy {
 	address-group feed {
 		url "http://127.0.0.1:$PORT2/drop.txt";

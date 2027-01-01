@@ -33,6 +33,7 @@ action=type:key=value:key=value:...
 <!-- source: test/managed -- managed hub-client functional .ci test suite -->
 <!-- source: test/ipsec -- IPsec functional .ci test suite -->
 <!-- source: test/vpp -- VPP functional .ci test suite -->
+<!-- source: test/container -- container functional .ci test suite -->
 <!-- source: test/editor/completion -- editor completion functional .et test suite -->
 <!-- source: test/editor/commands -- editor command functional .et test suite -->
 <!-- source: test/draft/plugin -- draft plugin functional .ci tests -->

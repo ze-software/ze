@@ -190,7 +190,7 @@ vpn {
 EOF_CONF
 
 # In a config directory of its own, so the start below finds no earlier configuration in a store.
-tmpfs=empty-store/bad-any.conf:refused=config-yang-type:terminator=EOF_ANY
+tmpfs=empty-store/bad-any.conf:refused=config-yang-enum:terminator=EOF_ANY
 vpn {
 	ipsec {
 		esp-group esp-default {

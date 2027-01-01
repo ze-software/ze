@@ -101,7 +101,7 @@ firewall {
 }
 EOF_SEED
 
-tmpfs=changed-country.conf:terminator=EOF_COUNTRY
+tmpfs=changed-country.conf:refused=config-plugin-verify:terminator=EOF_COUNTRY
 system {
 	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
 }
@@ -128,7 +128,7 @@ firewall {
 }
 EOF_COUNTRY
 
-tmpfs=changed-one-written.conf:terminator=EOF_ONE_WRITTEN
+tmpfs=changed-one-written.conf:refused=config-plugin-verify:terminator=EOF_ONE_WRITTEN
 system {
 	authentication { user admin { password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"; } }
 	rir {
