@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-24 |
+| Updated | 2027-01-01 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -33,7 +33,28 @@ cannot do, instead of accepting it and leaving the link down.
 | 2 | Keep autonegotiation on but advertise one rate only, which 1000BASE-T and faster copper need (IEEE 802.3 clause 40 makes autonegotiation mandatory for 1000BASE-T) | speed 1000, autonegotiation on |
 | 3 | Force 10 or 100 Mbit/s, half or full duplex, for old copper equipment | speed 100, duplex full, autonegotiation off |
 | 4 | Return to the NIC default when the config is removed | delete the link settings |
-| 5 | See the configured and the negotiated values side by side | `show interface eth0` |
+| 5 | See the configured and the negotiated values side by side | `show interface \| limit name uplink \| extensive` |
+| 6 | See the current link speed beside an interface name even when the operator left negotiation to the card | `show interface` |
+
+### Link speed in the interface list
+
+While planning the Ze CLI short on 2027-01-01, Thomas pointed out that a
+name such as `uplink` tells the operator what a port does but gives no clue
+to its speed. He asked for speed to be mandatory in the interface data.
+
+Every interface row in the default, summary, status and expanded views must
+account for link speed. Show the current rate with units beside the name and
+state. For example, if a 10 Gbit/s card links at 1 Gbit/s, the operator sees
+`uplink  up  1 Gbit/s`. The configured rate, the card's maximum rate and the
+traffic rate each answer a different question. Never use them to fill a
+missing reading. The read must work with no configured link settings (AC-11).
+
+Proposed data contract for design review. Use the existing host inventory
+spelling `link-speed-mbps`. Return a positive number in Mbit/s when known
+and an explicit null otherwise. Explain a null in the row and in the text
+view. Distinguish a link with no carrier, an unavailable reading and an
+interface with no physical link rate. A failed read must keep the row and
+must never turn into a measured zero. Keep the name stable when speed changes.
 
 Thomas (2026-11-08): a spec for every interface feature Ze lacks that VyOS has,
 all after the first release, except speed and duplex, which he wants before the
@@ -58,6 +79,7 @@ first release.
 **Source files read:**
 - [ ] `internal/component/iface/yang/ze-iface-conf.yang` - `list ethernet` uses `interface-l2` (mac, offload) and `interface-unit`. No speed, duplex or autonegotiation leaf exists in the module
 - [ ] `internal/component/iface/backend.go` - `Backend.LinkSpeedDuplex` is read-only, documented as best-effort enrichment. No setter exists
+- [ ] `internal/component/iface/show_interface.go` - `ShowInterfaceQuery.Answer` builds the default and expanded envelopes from `InterfaceInfo` and projects summary and status separately. All omit speed. The default column list lives in `internal/component/iface/cmd/show_interface.go`.
 - [ ] `internal/plugins/iface/netlink/show_linux.go` - `LinkSpeedDuplex` reads `/sys/class/net/<dev>/speed` and `duplex`; `parseLinkSpeedDuplex` maps a non-positive or garbage speed to 0. Consumers: flow export and OSPF auto-cost
 - [ ] `internal/plugins/iface/vpp/query.go` - `LinkSpeedDuplex` answers `(0, "")`, because a VPP interface has no sysfs entry
 - [ ] `internal/component/iface/offload_linux.go` - `applyOffloads` opens one AF_INET socket and makes one `SIOCETHTOOL` call per configured leaf. A failure is only logged as a warning, and the commit succeeds
@@ -109,7 +131,7 @@ first release.
 
 | Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
 |------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
-| `show interface` JSON | writer | the iface show handler (to locate at design) | to read at design | adds fields, keeps existing keys |
+| `show interface` JSON | writer | `internal/component/iface/show_interface.go`, `ShowInterfaceQuery.Answer` | `showInterfaceEnvelope`, `showInterfaceSummary`, `showInterfaceStatus` | Add speed once to the shared answer for both local and daemon routes. Preserve existing keys and the separate errors and counters views. |
 
 ### Integration Points
 - The Phase 2 entry loop in `config_apply.go`, beside `applyOffloads`.
@@ -170,10 +192,12 @@ first release.
 | AC-10 | Entry bound by `mac match` whose NIC is absent at commit | Commit succeeds. When the NIC appears the settings apply on it. A mode it cannot do raises `show warnings` naming the leaf and the supported modes | No refusal at commit, because no NIC was readable |
 | AC-11 | Entry with no link leaves | No `ETHTOOL_SLINKSETTINGS` call | None |
 | AC-12 | Re-commit with unchanged settings | No write, so the link does not renegotiate | None |
-| AC-13 | `show interface eth0` | Shows configured speed, duplex and autonegotiation, and the negotiated values | None |
+| AC-13 | `show interface \| limit name uplink \| extensive` | Shows configured speed, duplex and autonegotiation alongside the actual link settings. Labels distinguish the two sets of values. | None |
 | AC-14 | Forced mode, no carrier past the doctor threshold | `ze doctor` warns, naming the forced mode as a likely mismatch and the command that returns it to auto | None |
 | AC-15 | Driver reports no link modes (A-4) and a forced mode is set | Verify refuses, saying the driver cannot change link settings | None |
 | AC-16 | The kernel refuses the write at apply | The apply fails for that entry with the device, the values and the kernel error; it is never only a log line | None |
+| AC-17 | List interfaces with no link settings. A port named `uplink` negotiates first 10000, then 1000 Mbit/s. | The next listing shows the new speed under the same name. The table includes units and JSON keeps the numeric value in Mbit/s. Default, summary, status, expanded and name-filtered views agree. | No settings write or name change |
+| AC-18 | Check a disconnected port, an unreadable speed, a backend with no speed reading and a loopback. | Each row carries the speed field and explains why no rate is available. A healthy neighbor keeps its own reading. | No stale value, fabricated zero, missing row or lookup of an unrelated device with the same name |
 
 ## End-to-End User Stories
 
@@ -181,6 +205,7 @@ first release.
 |---|-----------|--------------------|-----------------------|
 | 1 | Forces an SFP port to 1000 full, autonegotiation off | config, verify, Phase 2 loop, ioctl | `test/plugin/iface-ethernet-speed-duplex-apply.ci` |
 | 2 | Asks for a mode the NIC cannot do | config, verify refusal | `test/plugin/iface-ethernet-speed-unsupported.ci` |
+| 3 | Checks the speed of a named uplink before configuring it | Bound device → backend reading → shared interface answer → table and JSON | Compare local and daemon output for the same device against an independent link reading. Exercise the speed change and unavailable cases with controlled backend data. |
 
 ## 🧪 TDD Test Plan
 
@@ -190,6 +215,7 @@ first release.
 | `TestLinkModeSupportedAcrossFamilies` | `internal/component/iface/linksettings_linux_test.go` | AC-3, A-1 | |
 | `TestLinkSettingsStructuralVerify` | `internal/component/iface/linksettings_test.go` | AC-5, AC-6, AC-7, AC-15 | |
 | `TestLinkSettingsNoWriteWhenEqual` | same | AC-11, AC-12 | |
+| Interface speed across views and routes | `internal/component/iface/cmd/show_interface_test.go` and local command tests | AC-13, AC-17, AC-18. Use different logical and device names. Check field presence separately from a null value. | |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -223,11 +249,11 @@ N-A: no protocol peer. Link negotiation is IEEE 802.3 and is proven against the 
 | YANG schema (new RPCs/config) | Yes | `ze-iface-conf.yang` |
 | YANG validation constraints | Yes | enumerations for speed and duplex |
 | YANG custom validators | Yes | the supported-mode check needs the NIC |
-| CLI commands/flags | No | config only |
+| CLI commands/flags | Existing command | Update the `show interface` answer, column registration and `ze-iface-interface-cmd.yang` description. |
 | CLI grammar (keyword before value) | N-A | no command |
 | Editor autocomplete | Yes | automatic for enumerations |
 | Functional test for new RPC/API | N-A | no RPC |
-| Pipe completeness | N-A | no command |
+| Pipe completeness | Yes | Check name and type limits, summary, status, extensive, recursive and JSON. |
 | Env var registration | N-A | none |
 | Doctor check for runtime dependencies | Yes | AC-14 |
 | Prometheus counters/metrics | No | `ze_host_nic_link_speed_mbps` exists |
@@ -238,7 +264,8 @@ N-A: no protocol peer. Link negotiation is IEEE 802.3 and is proven against the 
 |---|----------|----------|---------------|
 | 1 | New user-facing feature? | Yes | `features/<id>.md` |
 | 2 | Config syntax changed? | Yes | `docs/guide/configuration.md` |
-| 3-17 | Remaining rows | to answer at design | |
+| 3 | Interface output and speed units | Yes | `docs/features/interfaces.md` and the command examples that show these rows |
+| 4-17 | Remaining rows | to answer at design | |
 
 ## Implementation Steps
 
