@@ -4,8 +4,8 @@
 //
 // Ze recognizes its own IPsec rules, in a VPP that outlived it, by their numbers. Five rows
 // of docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md ("Facts", 2027-01-01) say how VPP
-// treats such a number, and what it does with an interface that is made again. They were
-// read and not run. These checks ask a real VPP through its binary API. They use numbers
+// treats such a number, and what it does with an interface that is made again. These
+// checks ask a real VPP through its binary API, and passed on that day. They use numbers
 // that ze does not use (internal/component/ike/dataplane/vpp_numbers.go).
 package testdeployment
 

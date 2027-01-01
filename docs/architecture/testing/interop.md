@@ -1037,7 +1037,7 @@ and require the packet proof to pass before claiming closure.
 
 ## Real VPP label pop, ECMP, stale-sweep and route-table proofs (`mpls-label-pop`, `fib-ecmp`, `fib-stale-sweep`, `fib-vrf-table`)
 
-`./le test deployment vpp` runs thirteen scenarios in order against one VPP
+`./le test deployment vpp` runs its scenarios in order against one VPP
 container, or a chosen subset in declaration order when repeatable
 `scenario <name>` arguments are passed. VPP userspace proofs (`vpp`,
 `vpp-iface`, `vpp-srv6-service-route`) declare `KernelCapabilitiesNone` and
@@ -1196,9 +1196,9 @@ VPP's `IpsecSpdInterfaceDump` as well as `vppctl show ipsec all`.
 
 `ze` recognizes its own IPsec rules in VPP by their numbers. Five rows of
 [the IPsec Facts](../ike/ipsec-8-ikev2-child-xfrm.md#facts) (2027-01-01) say how VPP treats
-such a number. They were read and not run. The scenario first asks VPP through its binary
+such a number. A real VPP gave these answers on 2027-01-01. The scenario first asks VPP through its binary
 API, before the two probes above start. It needs nothing of `ze`, uses numbers outside the
-range of `ze`, and leaves no SPD and no SA. No run has reached it yet.
+range of `ze`, and leaves no SPD and no SA.
 
 | Check | What VPP is expected to answer |
 |-------|--------------------------------|
