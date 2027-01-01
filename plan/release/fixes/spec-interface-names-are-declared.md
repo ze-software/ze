@@ -8,7 +8,7 @@
 | Subsystem | forwarding |
 | Release reason | It changes configuration that people will have written, and until it is done a protocol can run on the wrong port after a restart. Before the first release the old form can go without a migration |
 | RFC gaps | - |
-| Depends | plan/release/fixes/spec-iface-apply-on-device-appear.md |
+| Depends | plan/release/fixes/spec-iface-apply-on-device-appear.md, plan/release/fixes/spec-iface-resolution-across-the-plugin-boundary.md |
 | Phase | - |
 | Handoff | - |
 | Updated | 2027-01-01 |
@@ -42,6 +42,10 @@ The design has to settle:
 - A server on which Linux manages the network and Ze runs a protocol alone. Its cards need an entry each. An entry with a `mac match` and no unit has to leave the addresses and the routes of the card as they are. The page says so for the addresses, and says that the entry claims the administrative state.
 - What a start does with a stored configuration that breaks the rule. Ze always starts (`docs/architecture/core-design.md`), and a later row there makes the routing protocols hold the start, so the two have to be read together.
 - `iface.EnsureBackend`, which loads a backend for a configuration with no `interface` block. Part of its callers lose their reason.
+- Places that take the configured name and pass it on as it is, so that the name of a card with a `mac match` does not work there. By reading, on 2027-01-01:
+  - The firewall, its NAT rules and its IRR plugin: `input-interface uplink` matches no packet. This is the work of `plan/release/fixes/spec-iface-resolution-across-the-plugin-boundary.md` (gap 2). It has to land before this spec and before the phase of `spec-iface-apply-on-device-appear.md` that refuses an entry with a name alone. Otherwise no rule can name a real card.
+  - `show interface` and `show interface rate`, when given a name (`ShowInterfaceQuery.matchedByName`, `rateAnswer`).
+  - The zone of a link-local address, such as `fe80::1%uplink`, which the kernel reads as its own name for the card.
 - The message of the existing check. It says `set interface ethernet <name>` with no `mac match`, which `spec-iface-apply-on-device-appear.md` makes a refused entry for a real card.
 
 Every configuration of the repository that uses the old form is converted in the same work: the tests, the interoperability labs, the examples and the documentation.
