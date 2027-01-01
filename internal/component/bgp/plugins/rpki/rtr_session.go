@@ -665,6 +665,18 @@ func (s *RTRSession) connectAndSync() error {
 	return s.readLoop(conn)
 }
 
+// What one load of a cache may take. The group asks no other cache while a load
+// runs, and keeps each record it reads until the End of Data, so a cache that sends
+// records or Serial Notifies for ever would hold both. The whole RPKI has under a
+// million records.
+const (
+	rtrLoadMax     = 15 * time.Minute
+	rtrLoadPDUsMax = 5_000_000
+)
+
+// errRtrLoadTooLong ends a load with more than rtrLoadPDUsMax PDUs.
+var errRtrLoadTooLong = errors.New("rtr: the cache sent 5000000 PDUs and no End of Data")
+
 // readLoop reads PDUs from the connection until End of Data or error.
 //
 // It is the RTR session's network-input task, so its panic boundary sits here,
@@ -686,10 +698,19 @@ func (s *RTRSession) readLoop(conn net.Conn) (readErr error) {
 
 	headerBuf := make([]byte, pduHeaderLen)
 
-	for {
+	ends := time.Now().Add(rtrLoadMax)
+	for received := 0; ; received++ {
+		if received >= rtrLoadPDUsMax {
+			return errRtrLoadTooLong
+		}
 		// Bound an idle read separately from the published data's lease. A
-		// received PDU may extend this deadline, never the payload lifetime.
-		if err := conn.SetReadDeadline(time.Now().Add(s.expireInterval)); err != nil {
+		// received PDU may extend this deadline, never the payload lifetime, and
+		// never the time the whole load has.
+		deadline := time.Now().Add(s.expireInterval)
+		if deadline.After(ends) {
+			deadline = ends
+		}
+		if err := conn.SetReadDeadline(deadline); err != nil {
 			return fmt.Errorf("set deadline: %w", err)
 		}
 
