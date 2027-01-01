@@ -201,11 +201,17 @@ func TestRFC7011UDPExporterSendsNoTemplateWithdrawal(t *testing.T) {
 // RFC requirement: RFC7011-8-3 negative -- a reload drives the exporter toward
 // withdrawing its Templates, and still none is sent over UDP: a reload that
 // moves the collector to another Observation Domain replaces every running
-// Template (the replacing exporter starts, then the old one stops, the order
-// configure uses), and a reload that removes the collector stops the exporter;
-// the Template Records that reach the collector across both carry a Field
-// Count above zero, and after the removal nothing reaches it, not even when
-// a straggling worker feeds the stopped exporter.
+// Template (the replacing exporter takes a counter snapshot and a flow batch
+// and sends its own Templates, then the old one stops), and a reload that
+// removes the collector stops the exporter; the Template Records that reach the
+// collector across both carry a Field Count above zero, and after the removal
+// nothing reaches it, not even when a straggling worker feeds the stopped
+// exporter.
+//
+// The daemon replaces an exporter in exporterRun.activate: it makes the new one
+// active, stops the old one, then starts the new flow workers. So a counter
+// snapshot can reach the new exporter before the old one stops, as here, and a
+// flow batch reaches it only after that stop.
 func TestRFC7011UDPExporterReloadSendsNoTemplateWithdrawal(t *testing.T) {
 	pc, port := udpCollector(t)
 	first, err := flowexport.NewWiredExporter(ipfixCollectorConfig(port, 1))
@@ -220,6 +226,9 @@ func TestRFC7011UDPExporterReloadSendsNoTemplateWithdrawal(t *testing.T) {
 
 	running := ipfixTemplateRecords{templateOK: map[uint16]bool{}}
 	drain(t, pc, &running)
+	if running.nonIPFIX != 0 || running.malformed != 0 {
+		t.Fatalf("running: %d non-IPFIX and %d malformed datagrams, so a Template Withdrawal could be hidden", running.nonIPFIX, running.malformed)
+	}
 	if running.defined == 0 || len(running.withdrawn) != 0 {
 		t.Fatalf("before the reload: %d Templates defined, withdrawals %v", running.defined, running.withdrawn)
 	}
@@ -237,6 +246,9 @@ func TestRFC7011UDPExporterReloadSendsNoTemplateWithdrawal(t *testing.T) {
 
 	reloaded := ipfixTemplateRecords{templateOK: map[uint16]bool{}}
 	drain(t, pc, &reloaded)
+	if reloaded.nonIPFIX != 0 || reloaded.malformed != 0 {
+		t.Fatalf("reloaded: %d non-IPFIX and %d malformed datagrams, so a Template Withdrawal could be hidden", reloaded.nonIPFIX, reloaded.malformed)
+	}
 	if len(reloaded.withdrawn) != 0 {
 		t.Fatalf("a reload that dropped the running Templates sent a Template Withdrawal (Field Count 0) for %v", reloaded.withdrawn)
 	}

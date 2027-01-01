@@ -1,17 +1,6 @@
 [
   {
     "rid": "RFC8522-3.3-1",
-    "polarity": "negative",
-    "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands",
-    "unit-sha": "03daf01b6f44c2c9",
-    "claim-sha": "478d99440c170a5b",
-    "route": "mutant",
-    "producer": "internal/component/lg/handler_rfc8522.go::handleRFC8522",
-    "producer-sha": "64fe0355a82bc924",
-    "break": "line 260: \"case relLower == \\\"cmd\\\":\" -\u003e \"case strings.HasPrefix(relLower, \\\"cmd\\\"):\""
-  },
-  {
-    "rid": "RFC8522-3.3-1",
     "polarity": "positive",
     "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands",
     "unit-sha": "03daf01b6f44c2c9",
@@ -20,5 +9,16 @@
     "producer": "internal/component/lg/handler_rfc8522.go::handleRFC8522",
     "producer-sha": "64fe0355a82bc924",
     "break": "line 260: \"case relLower == \\\"cmd\\\":\" -\u003e \"case relLower == \\\"cmd\\\" \u0026\u0026 false:\""
+  },
+  {
+    "rid": "RFC8522-3.3-1",
+    "polarity": "negative",
+    "unit": "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands",
+    "unit-sha": "03daf01b6f44c2c9",
+    "claim-sha": "7fd3a1607f1c03ea",
+    "route": "mutant",
+    "producer": "internal/component/lg/handler_rfc8522.go::handleRFC8522",
+    "producer-sha": "64fe0355a82bc924",
+    "break": "line 260: \"case relLower == \\\"cmd\\\":\" -\u003e \"case strings.HasPrefix(relLower, \\\"cmd\\\"):\""
   }
 ]

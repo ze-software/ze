@@ -1,25 +1,13 @@
 {
-  "code": {
-    "internal/component/bgp/plugins/rpki/rpki.go::rPKIPlugin.validateOriginForPolicy": "9a95264d48115775",
-    "internal/component/bgp/reactor/egress_inject_filter.go::Peer.captureOriginatedFacts": "528a6f140940b779",
-    "internal/component/bgp/reactor/filter_library.go::Reactor.runPostEgressRPKIValidation": "b5a43a5829b2745c",
-    "internal/component/bgp/reactor/filter_ordered.go::Reactor.runEgressPolicyChainASN4ForPeer": "6c44b1a394a63759",
-    "internal/component/bgp/reactor/policy_dryrun_library.go::Reactor.traceLibraryChain": "ca36032f4ef90a03",
-    "internal/component/bgp/reactor/policy_dryrun_library.go::Reactor.traceLibraryChainWithGroups": "bbdf2f1eaefd8bb0",
-    "internal/component/bgp/reactor/stale_readvertise_chain.go::Reactor.runStaleChain": "d0e667f3cab878b9",
-    "internal/component/bgp/reactor/stale_readvertise_chain.go::Reactor.runStaleChainWithMeta": "e202fc1f9aa20017"
-  },
-  "note": "Independent re-audit against RFC 8893 Section 1 ('A validating BGP speaker MUST apply Route Origin Validation policy semantics (see Section 2 of [RFC6811] and Section 4 of [RFC8481]) after applying any egress configuration and policy') after stale batch split handling (settleStaleLoss) and filterAllowance plumbing landed in filter_ordered.go, filter_library.go, and stale_readvertise_chain.go. All three tagged tests are unchanged with verified mutant discrimination records; runEgressPolicyChainASN4ForPeer and runStaleChainWithMeta still skip RPKI validation during Pass 1 and invoke runPostEgressRPKIValidation strictly after non-validating egress policy and final judges, and validateOriginForPolicy, captureOriginatedFacts, traceLibraryChain, and traceLibraryChainWithGroups are unchanged.",
+  "note": "Re-judged 2027-01-01 by reading, no break run by the auditor. RFC 8893 Section 1: 'A validating BGP speaker MUST apply Route Origin Validation policy semantics ... after applying any egress configuration and policy.' Proven by the two reactor tests, in both directions (Invalid becomes Valid, Valid becomes Invalid): runEgressPolicyChainASN4ForPeer, a live forward with as-override whose sent origin AS is now read from the socket, runStaleChain and traceLibraryChain. The bgp-rpki seam test lost its tag correctly: it runs no export policy, and the RFC 6811 rows prove the states. Not proven: runPostEgressRPKIValidation has four callers and the tagged tests drive three. The fourth is evaluateStaleForwardWholeChain (reactor/stale_readvertise_chain.go), the rail that re-advertises a received route when it is stale or its export policy changed. It skips the validation members in its first pass and runs them in its own last block. Removing that block re-advertises an Invalid route, and both tagged tests stay green. No test of that rail installs an origin validator.",
   "requirement_sha": "fd66d767fd60e8ac",
   "tests": {
-    "internal/component/bgp/plugins/rpki/rfc8893_policy_seam_test.go::TestRPKIPluginPublishesOriginValidatorSeam": "8ceb85cfe200ee3f",
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy": "0349f0cf05925bf6",
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationRejectsRouteInvalidAfterEgressConfigAndPolicy": "0349f0cf05925bf6"
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy": "518ca2af2c13dfdc",
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationRejectsRouteInvalidAfterEgressConfigAndPolicy": "518ca2af2c13dfdc"
   },
   "units": {
-    "internal/component/bgp/plugins/rpki/rfc8893_policy_seam_test.go::TestRPKIPluginPublishesOriginValidatorSeam": "766e8cb729fddf6f",
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy": "d2f305741558852e",
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy": "3fe4ff9d78356e63",
     "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationRejectsRouteInvalidAfterEgressConfigAndPolicy": "110bae49c71c6c48"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

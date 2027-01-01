@@ -66,7 +66,14 @@ func TestNetflow9HeaderOffset(t *testing.T) {
 	}
 }
 
-// RFC requirement: RFC3954-x-1 positive -- WriteExportPacket with needTemplate=true packs the Template FlowSet before the Data FlowSet in one packet (encoder.go:36-56); count==2 (1 template + 1 data record) confirms the template precedes the data it describes.
+// TestWriteExportPacketWithTemplate checks the Packet Header and the size of one
+// packet that holds a Template and a data record.
+//
+// VALIDATES: writeExportPacket with needTemplate=true writes version 9 and a
+// Count of one Template Record and one data record, and the packet is longer
+// than its header and Template.
+// The order of the two is TestRFC3954TemplateFlowSetPrecedesItsDataInOnePacket.
+// PREVENTS: a Template or a data record left out of the packet or of its Count.
 func TestWriteExportPacketWithTemplate(t *testing.T) {
 	buf := make([]byte, 1400)
 	tmpl := BuildCounterTemplate()

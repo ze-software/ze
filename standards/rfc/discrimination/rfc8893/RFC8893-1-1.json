@@ -2,19 +2,8 @@
   {
     "rid": "RFC8893-1-1",
     "polarity": "positive",
-    "unit": "internal/component/bgp/plugins/rpki/rfc8893_policy_seam_test.go::TestRPKIPluginPublishesOriginValidatorSeam",
-    "unit-sha": "f4161c449870758d",
-    "claim-sha": "62aee896f7b13b47",
-    "route": "mutant",
-    "producer": "internal/component/bgp/plugins/rpki/rpki.go::validateOriginForPolicy",
-    "producer-sha": "454cacd9006916c4",
-    "break": "line 528: \"rp.cache.Validate(prefix.String(), originAS)\" -\u003e \"min(rp.cache.Validate(prefix.String(), originAS), ValidationNotFound)\""
-  },
-  {
-    "rid": "RFC8893-1-1",
-    "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy",
-    "unit-sha": "ec5b8f566b662de8",
+    "unit-sha": "5fedc256f7ec77e0",
     "claim-sha": "420d9024aec1753a",
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/filter_library.go::runPostEgressRPKIValidation",

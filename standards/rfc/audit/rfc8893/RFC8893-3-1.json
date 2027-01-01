@@ -11,8 +11,8 @@
   "note": "Independent re-audit against RFC 8893 Section 3 ('BGP implementations supporting RPKI-based origin validation MUST provide the same policy configuration primitives for decisions based on the validation state available for use in ingress, redistribution, and egress policies') after table-scoped local origin AS replaced global SetLocalOriginAS with PublishLocalOriginAS and LocalOriginAS in internal/core/rib/policy/rpki.go and threaded Table through redistRoute, applyBatchOriginAS, and rfc8893_redistribute_validation_test.go. All four tagged tests carry verified mutant discrimination records and prove the identical rpki-validation-state statement primitive evaluates and fails closed identically across BGP import, redistribute import (both BGP per-entry origin AS and non-BGP static routes via table-scoped PublishLocalOriginAS), and BGP export.",
   "requirement_sha": "0e0937b7f269de82",
   "tests": {
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress": "0349f0cf05925bf6",
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893ValidationStatePrimitiveRefusesInvalidConfigAndInactiveValidator": "0349f0cf05925bf6",
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress": "518ca2af2c13dfdc",
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893ValidationStatePrimitiveRefusesInvalidConfigAndInactiveValidator": "518ca2af2c13dfdc",
     "internal/plugins/redistribute/rfc8893_redistribute_validation_test.go::TestRFC8893RedistributeInactiveValidatorRefusesValidMatch": "f11dc0d8d3111ca0",
     "internal/plugins/redistribute/rfc8893_redistribute_validation_test.go::TestRFC8893RedistributePolicyFiltersByRPKIValidationState": "f11dc0d8d3111ca0"
   },

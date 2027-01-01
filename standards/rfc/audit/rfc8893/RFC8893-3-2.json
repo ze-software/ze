@@ -8,8 +8,8 @@
   "note": "Independent re-audit against RFC 8893 Section 3 ('When applied to egress policy, validation state MUST be determined using the effective origin AS of the route as it will (or would) be announced to the peer') after filterAllowance plumbing in filter_ordered.go and VRF NetworkInstance propagation in Peer.buildForwardFacts. Both tagged tests are unchanged with verified mutant discrimination records; View.EffectiveOriginAS and runPostEgressRPKIValidation preserve post-egress effective origin AS evaluation, confirming exact match between the live wire rightmost AS (and 2-octet AS_PATH + AS4_PATH 4-octet reconstruction) and the validator's queried origin AS, rejection when only stale received origin AS is authorized without ever querying the stale origin, and unblocked withdrawal pass-through.",
   "requirement_sha": "21fb31a734b2d704",
   "tests": {
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationDoesNotUseStaleReceivedOriginAS": "0349f0cf05925bf6",
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationUsesEffectiveAnnouncedOriginAS": "0349f0cf05925bf6"
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationDoesNotUseStaleReceivedOriginAS": "518ca2af2c13dfdc",
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationUsesEffectiveAnnouncedOriginAS": "518ca2af2c13dfdc"
   },
   "units": {
     "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationDoesNotUseStaleReceivedOriginAS": "1ee7fbdedac42a9a",

@@ -252,6 +252,15 @@ func TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy(t *testing.T) 
 
 		bodies := aigpSocketBodies(t, f.conn)
 		require.Len(t, bodies, 1, "as-override changing effective origin 65002 -> 65000 (Valid) must be advertised")
+		sent, err := message.UnpackUpdate(bodies[0])
+		require.NoError(t, err)
+		_, _, rawAS, found := attribute.AttrFind(sent.PathAttributes, attribute.AttrASPath)
+		require.True(t, found)
+		sentPath, err := attribute.ParseASPath(rawAS, true)
+		require.NoError(t, err)
+		sentASNs := flatASNs(sentPath)
+		require.NotEmpty(t, sentASNs)
+		require.Equal(t, uint32(65000), sentASNs[len(sentASNs)-1], "the origin AS sent must be the one as-override wrote")
 	})
 
 	t.Run("multi-prefix UPDATE drops only Invalid prefix after egress policy", func(t *testing.T) {

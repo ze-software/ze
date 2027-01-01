@@ -723,7 +723,7 @@ func TestRFC8522JSendEnvelopeAndTiming(t *testing.T) {
 // RFC requirement: RFC8522-3.2.1-1 positive -- GET /.well-known/looking-glass/v1/show/route/{addr} returns JSend success with route data.output for found IPv4/IPv6 CIDR and bare IP lookups, and JSend fail when absent.
 // RFC requirement: RFC8522-3.2.1-1 negative -- show route rejects malformed addresses and protocol-family mismatches with HTTP 400 JSend error.
 // RFC requirement: RFC8522-3.3-1 positive -- all three organizational commands (routers, routers/0, cmd with command/href/arguments/description entries) return HTTP 200 JSend success.
-// RFC requirement: RFC8522-3.3-1 negative -- unknown organizational subpaths (/v1/routers/9, /v1/cmd/extra) are rejected with HTTP 400 JSend error.
+// RFC requirement: RFC8522-3.3-1 negative -- unknown organizational subpaths (/v1/routers/1, /v1/routers/abc, /v1/routers/0/extra, /v1/cmd/extra) are rejected with HTTP 400 JSend error.
 // RFC requirement: RFC8522-3.3.2-1 positive -- GET /.well-known/looking-glass/v1/routers/0 returns the router hostname ("name") and router index ("id").
 // RFC requirement: RFC8522-3.3.2-1 negative -- out-of-range (/v1/routers/1), non-numeric (/v1/routers/abc), and extra-segment (/v1/routers/0/extra) router-detail paths return HTTP 400 JSend error.
 func TestRFC8522MandatoryCommands(t *testing.T) {

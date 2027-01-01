@@ -4,7 +4,7 @@
   "tests": {
     "internal/plugins/flowexport/netflow9/rfc3954_adapter_test.go::TestNetflow9SeqNumNotAdvancedOnSendError": "1146b4d143b043cc",
     "internal/plugins/flowexport/netflow9/rfc3954_flow_adapter_test.go::TestNetflow9FlowSeqNumPerPacket": "88ebacc41c0d4298",
-    "internal/plugins/flowexport/netflow9/rfc3954_test.go::TestRFC3954SequenceCountsEveryExportPacket": "6f1d1ac6cc9c72ac"
+    "internal/plugins/flowexport/netflow9/rfc3954_test.go::TestRFC3954SequenceCountsEveryExportPacket": "41b2d1e3a578874e"
   },
   "units": {
     "internal/plugins/flowexport/netflow9/rfc3954_adapter_test.go::TestNetflow9SeqNumNotAdvancedOnSendError": "605a92ac5727eccb",

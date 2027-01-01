@@ -1,3 +1,5 @@
+// RFC naming: untagged -- the layout of one built Template. That a Template ID stays constant (RFC3954-x-9) is tagged in rfc3954_test.go.
+
 package netflow9
 
 import (
@@ -5,7 +7,11 @@ import (
 	"testing"
 )
 
-// RFC requirement: RFC3954-x-9 positive -- the per-flow Template FlowSet carries Template ID 257, the compile-time constant FlowTemplateID (flow_template.go:10) that is never reassigned for the life of the process.
+// TestNetflow9FlowTemplate checks the layout of the IPv4 flow Template FlowSet.
+//
+// VALIDATES: BuildFlowTemplate writes FlowSet ID 0, Template ID 257, 11 fields,
+// IPV4_SRC_ADDR first and PROTOCOL fifth.
+// PREVENTS: a Template that does not describe the flow records Ze sends.
 func TestNetflow9FlowTemplate(t *testing.T) {
 	tmpl := BuildFlowTemplate()
 

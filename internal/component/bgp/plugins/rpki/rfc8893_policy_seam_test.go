@@ -1,5 +1,8 @@
 // Design: docs/architecture/rib/unified-locrib.md -- bgp-rpki publishes its ROACache to the shared policy seam
 // Related: rpki.go -- validateOriginForPolicy, startSessions
+// Related: ../../reactor/rfc8893_egress_validation_test.go -- export policy asking the seam
+//
+// RFC naming: untagged -- the seam's answers alone: no export policy runs here. The RFC8893-1-1 tags are in reactor/rfc8893_egress_validation_test.go.
 
 package rpki
 
@@ -13,11 +16,15 @@ import (
 	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 )
 
-// RFC requirement: RFC8893-1-1 positive -- bgp-rpki publishes its live ROACache
-// through validateOriginForPolicy to the shared ribpolicy origin-validator seam,
-// enforcing RFC 6811 Section 2 semantics (Valid, Invalid, NotFound, maxLength,
-// AS 0 VRP, and OriginNone for AS_SET) when active and failing closed to
-// ValidationNotValidated when inactive.
+// TestRPKIPluginPublishesOriginValidatorSeam proves what the seam answers, not
+// that export policy asks it.
+//
+// VALIDATES: the shared ribpolicy origin-validator seam, set to
+// validateOriginForPolicy over a live ROACache, answers RFC 6811 Section 2
+// states (Valid, Invalid, NotFound, maxLength, AS 0 VRP, and OriginNone for
+// AS_SET) when the plugin is active and ValidationNotValidated when it is not.
+// PREVENTS: a policy member reading a wrong state, or a state from a plugin
+// that no longer validates.
 func TestRPKIPluginPublishesOriginValidatorSeam(t *testing.T) {
 	t.Cleanup(func() { ribpolicy.SetOriginValidator(nil) })
 

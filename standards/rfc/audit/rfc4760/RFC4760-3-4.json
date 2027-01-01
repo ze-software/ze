@@ -1,17 +1,17 @@
 {
-  "note": "Re-judged after comment-only symbol-citation updates in internal/component/bgp/message/rfc4760_mp_reach_test.go (assertions unchanged). RFC 4760 Section 3 requires an iBGP UPDATE carrying MP_REACH_NLRI to also carry LOCAL_PREF. TestRFC4760IBGPMPReachCarriesLocalPref provides the polarity pair on UpdateBuilder.BuildUnicast and UpdateBuilder.appendLocalPref: positive asserts both MP_REACH_NLRI and LOCAL_PREF on iBGP, negative asserts MP_REACH_NLRI without LOCAL_PREF on the identical eBGP route, with distinct verified mutant breaks on appendLocalPref. TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref additionally confirms LOCAL_PREF emission on iBGP when no LOCAL_PREF is configured (its two RFC4760-3-4 tags both leave HasLocalPreference false; the genuine polarity pair is TestRFC4760IBGPMPReachCarriesLocalPref).",
+  "note": "Re-judged 2027-01-01 by reading, no break run by the auditor. RFC 4760 Section 3: 'Moreover, in IBGP exchanges such a message MUST also carry the LOCAL_PREF attribute.' Proven: UpdateBuilder.BuildUnicast (appendLocalPref) sends LOCAL_PREF 250 when the route states it and 100 when it states none on iBGP, and none on eBGP. Not proven: the two rails of an established session. planBatchAttrs (reactor/reactor_api_batch.go) adds LOCAL_PREF to an announced route with its own plan.add, and applyFactsLocalPref (reactor/forward_local_pref.go) adds it to a route relayed from an external to an internal peer. Removing either addition sends iBGP an MP_REACH_NLRI UPDATE without LOCAL_PREF, and all four tagged entries stay green, because each calls BuildUnicast. TestRFC4271ForwardAddsLocalPrefTowardInternalPeer sees the relay rails for an IPv4 route in the body NLRI and carries RFC4271-5.1.5-1, not this row.",
   "requirement_sha": "8c68c072463e59b6",
   "tests": {
-    "internal/component/bgp/message/rfc4760_mp_reach_mandatory_send_test.go::TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref": "41df0097ff7ea03d",
-    "internal/component/bgp/message/rfc4760_mp_reach_mandatory_send_test.go::TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref#2": "41df0097ff7ea03d",
+    "internal/component/bgp/message/rfc4760_mp_reach_mandatory_send_test.go::TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref": "c1e4ee9ea7ec8810",
+    "internal/component/bgp/message/rfc4760_mp_reach_mandatory_send_test.go::TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref#2": "c1e4ee9ea7ec8810",
     "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760IBGPMPReachCarriesLocalPref": "2197ef7782124199",
     "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760IBGPMPReachCarriesLocalPref#2": "2197ef7782124199"
   },
   "units": {
-    "internal/component/bgp/message/rfc4760_mp_reach_mandatory_send_test.go::TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref": "ff7224da854ba9c2",
-    "internal/component/bgp/message/rfc4760_mp_reach_mandatory_send_test.go::TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref#2": "ff7224da854ba9c2",
+    "internal/component/bgp/message/rfc4760_mp_reach_mandatory_send_test.go::TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref": "e5a117b62215570d",
+    "internal/component/bgp/message/rfc4760_mp_reach_mandatory_send_test.go::TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref#2": "e5a117b62215570d",
     "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760IBGPMPReachCarriesLocalPref": "889f4c860da61469",
     "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760IBGPMPReachCarriesLocalPref#2": "889f4c860da61469"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

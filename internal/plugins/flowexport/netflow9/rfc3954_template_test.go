@@ -1,3 +1,5 @@
+// RFC naming: untagged -- the layout of one built Template. That a Template ID stays constant (RFC3954-x-9) is tagged in rfc3954_test.go.
+
 package netflow9
 
 import (
@@ -5,7 +7,11 @@ import (
 	"testing"
 )
 
-// RFC requirement: RFC3954-x-9 positive -- the counter Template FlowSet carries Template ID 256, the compile-time constant CounterTemplateID (template.go:8) that is never reassigned for the life of the process.
+// TestNetflow9Template checks the layout of the counter Template FlowSet.
+//
+// VALIDATES: BuildCounterTemplate writes FlowSet ID 0, its own length, Template
+// ID 256, the field count and every field type and length of counterFields.
+// PREVENTS: a Template that does not describe the counter records Ze sends.
 func TestNetflow9Template(t *testing.T) {
 	tmpl := BuildCounterTemplate()
 

@@ -7,9 +7,9 @@
     "internal/plugins/flowexport/netflow9/rfc3954_byteorder_test.go::TestRFC3954IPv6FlowDataFlowSetBigEndian": "b04d9191f3710e02",
     "internal/plugins/flowexport/netflow9/rfc3954_byteorder_test.go::TestRFC3954IPv6TemplateFlowSetBigEndian": "b04d9191f3710e02",
     "internal/plugins/flowexport/netflow9/rfc3954_data_test.go::TestNetflow9DataFlowSet": "db3160a7f234cc64",
-    "internal/plugins/flowexport/netflow9/rfc3954_encoder_test.go::TestNetflow9Header": "969513badc07322a",
-    "internal/plugins/flowexport/netflow9/rfc3954_test.go::TestRFC3954FlowDataFlowSetBigEndian": "6f1d1ac6cc9c72ac",
-    "internal/plugins/flowexport/netflow9/rfc3954_test.go::TestRFC3954TemplateFlowSetBigEndian": "6f1d1ac6cc9c72ac"
+    "internal/plugins/flowexport/netflow9/rfc3954_encoder_test.go::TestNetflow9Header": "9b24e1c281d98031",
+    "internal/plugins/flowexport/netflow9/rfc3954_test.go::TestRFC3954FlowDataFlowSetBigEndian": "41b2d1e3a578874e",
+    "internal/plugins/flowexport/netflow9/rfc3954_test.go::TestRFC3954TemplateFlowSetBigEndian": "41b2d1e3a578874e"
   },
   "units": {
     "internal/plugins/flowexport/netflow9/rfc3954_byteorder_test.go::TestRFC3954CounterTemplateFlowSetBigEndian": "b7385e79676660d1",

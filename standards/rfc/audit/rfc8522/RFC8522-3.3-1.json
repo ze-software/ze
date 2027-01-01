@@ -1,13 +1,13 @@
 {
-  "note": "Re-audited against RFC 8522 Section 3.3 ('The following organizational commands must be included in the implementation.') and handler_rfc8522.go (handleRFC8522Routers, handleRFC8522RouterDetails, handleRFC8522Commands) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84 (updated mock for optional show bgp neighbors command in the same test). TestRFC8522MandatoryCommands proves both polarities: positive routers, routers/0, and cmd (verifying command, href, description, arguments on every entry plus mandatory ping and show route) return HTTP 200 JSend success; negative /v1/routers/1, /v1/routers/abc, /v1/routers/0/extra, and /v1/cmd/extra return HTTP 400 JSend error.",
+  "note": "Re-judged 2027-01-01; only the negative claim changed. RFC 8522 Section 3.3: 'The following organizational commands must be included in the implementation.' TestRFC8522MandatoryCommands drives the full server handler: routers, routers/0 and cmd each answer 200 with JSend success and their own content (the host name in the list, name and index, and command, href, description and arguments on every entry), so removing any one goes red. Negative: /v1/routers/1, /v1/routers/abc, /v1/routers/0/extra and /v1/cmd/extra answer 400 with JSend error. The claim now names exactly those four; the path it named before, /v1/routers/9, was never requested.",
   "requirement_sha": "1d598576bade34cf",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "cf324c26cc73c13c",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "cf324c26cc73c13c"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "a88f83a90e606d82",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "a88f83a90e606d82"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "1033e31a1f787118",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "1033e31a1f787118"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "dac2f9d1e33f8c38",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "dac2f9d1e33f8c38"
   },
   "verdict": "enforced"
 }

@@ -7,8 +7,8 @@
   "note": "Independent re-audit against RFC 8893 Section 1 ('Any AS_PATH modifications resulting in effective origin AS change MUST be taken into account.'), standards/rfc/short/rfc8893.md, both tagged units in internal/component/bgp/reactor/rfc8893_egress_validation_test.go, and the three cited producers (View.EffectiveOriginAS, Peer.buildForwardFacts, PeerSettings.SessionFacts). Peer.buildForwardFacts changed only its unrelated rsRelaySendName field (ffa1e7aa58) and peer_settings.go changed only busgraph type qualifiers (c8bc62b2ec); ASOverride and RFC 7705 SecondaryAS propagation into PeerFilterInfo and EffectiveOriginAS is unchanged. TestRFC8893ASPathModificationsChangingEffectiveOriginAS (positive) proves egress RPKI validation reflects all five effective-origin-changing mechanisms (remove-private-as strip to empty -> LocalAS, remove-private-as peer-as replacement -> PeerAS, live-forwarded as-override -> LocalAS, RFC 7705 SecondaryAS on empty AS_PATH, and external raw AS_PATH rewrite), while TestRFC8893ASPathModificationToUnauthorizedOriginIsRejected (negative) proves modifications yielding an unauthorized origin AS are rejected and transit-only as-override preserves a Valid origin.",
   "requirement_sha": "3032a3a8b3da9688",
   "tests": {
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893ASPathModificationToUnauthorizedOriginIsRejected": "0349f0cf05925bf6",
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893ASPathModificationsChangingEffectiveOriginAS": "0349f0cf05925bf6"
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893ASPathModificationToUnauthorizedOriginIsRejected": "518ca2af2c13dfdc",
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893ASPathModificationsChangingEffectiveOriginAS": "518ca2af2c13dfdc"
   },
   "units": {
     "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893ASPathModificationToUnauthorizedOriginIsRejected": "b31e78c8dd32d5f8",

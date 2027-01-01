@@ -1,13 +1,13 @@
 {
-  "note": "Re-audited against RFC 8522 Section 3.1.1 ('Implementation of the ping command is mandatory.') and handler_rfc8522.go (handleRFC8522Ping) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84 (mock update for unrelated BGP neighbor command). TestRFC8522MandatoryCommands proves both polarities: positive pingCases executes IPv4, IPv6 (protocol=2,1), and DNS hostname targets asserting HTTP 200, jsendSuccess, exact min/avg/max, rate 100, and non-empty output; negative badPing rejects protocol mismatch and invalid host with HTTP 400 JSend error.",
+  "note": "Re-judged 2027-01-01; the function body is unchanged. RFC 8522 Section 3.1.1: 'Implementation of the ping command is mandatory.' The handler is driven through the server for an IPv4, an IPv6 (protocol=2,1) and a host name target: 200, JSend success, exact min, avg and max, rate 100 and output. A removed route or a handler that dispatches another command goes red. Negative: a protocol that does not match the address and an invalid host answer 400. Limit: the engine's answer to show ping is scripted in the test with the keys ping/cmd/ping.go writes, so a renamed engine command would not show here.",
   "requirement_sha": "82a78e98d1a60496",
   "tests": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "cf324c26cc73c13c",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "cf324c26cc73c13c"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "a88f83a90e606d82",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "a88f83a90e606d82"
   },
   "units": {
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "1033e31a1f787118",
-    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "1033e31a1f787118"
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands": "dac2f9d1e33f8c38",
+    "internal/component/lg/rfc8522_handler_test.go::TestRFC8522MandatoryCommands#2": "dac2f9d1e33f8c38"
   },
   "verdict": "enforced"
 }

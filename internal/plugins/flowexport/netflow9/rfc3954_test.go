@@ -79,8 +79,8 @@ func TestRFC3954SequenceCountsEveryExportPacket(t *testing.T) {
 
 // RFC requirement: RFC3954-x-9 positive -- over two send rounds the counter
 // Template and the IPv4 and IPv6 flow Templates are resent with the same
-// Template IDs, 256, 257 and 258, and each Data FlowSet names the ID its
-// Template carried.
+// Template IDs, 256, 257 and 258, and the counter and the IPv4 flow Data
+// FlowSets of each round name 256 and 257. The test sends no IPv6 flow.
 func TestRFC3954TemplateIDsConstantAcrossRefresh(t *testing.T) {
 	pc, s := newLoopbackEncoderTarget(t)
 	defer func() { _ = pc.Close() }()
@@ -185,10 +185,13 @@ func flowSetIDs(t *testing.T, pkt []byte) (defined, data []uint16) {
 }
 
 // RFC requirement: RFC3954-x-1 positive -- freshly started counter and flow
-// encoders, driven in the exporter's order (Templates, then data), send every
-// Data FlowSet (counter 256, IPv4 flow 257, IPv6 flow 258) only after a packet
-// whose Template FlowSet defines that same Template ID. Ze emits no Options Data,
-// so no Options Template is required before it.
+// encoders, which this test calls for their Templates first, define the Template
+// IDs their data uses: each Data FlowSet (counter 256, IPv4 flow 257, IPv6 flow
+// 258) follows a packet whose Template FlowSet defines that same Template ID. Ze
+// emits no Options Data, so no Options Template is required before it.
+//
+// The test picks the call order, so it does not prove the order of the exporter.
+// TestExporterTemplateFailureRetriesBeforeData does.
 func TestRFC3954RestartedEncodersSendTemplateBeforeData(t *testing.T) {
 	pc, s := newLoopbackEncoderTarget(t)
 	defer func() { _ = pc.Close() }()

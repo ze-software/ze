@@ -1,15 +1,11 @@
 {
-  "note": "Single-polarity row. TestRFC3954TemplateIDsConstantAcrossRefresh sends two full rounds and requires Templates 256, 257, 258 unchanged in round two and the Data FlowSets to name 256 and 257, so a refresh that reassigns an ID goes red (recorded, BuildFlowTemplate6). The IPv6 Template 258 is now asserted.",
+  "note": "Re-judged 2027-01-01 after the tags left TestNetflow9Template and TestNetflow9FlowTemplate, which read one built Template and no constancy. RFC 3954 Section 7: 'The Template IDs must remain constant for the life of the NetFlow process on the Exporter.' TestRFC3954TemplateIDsConstantAcrossRefresh sends two full rounds over UDP and requires the literal IDs 256, 257 and 258 in the Templates of both and 256 and 257 in the Data FlowSets of both, so an ID that changes at a refresh goes red. The claim now says that no IPv6 flow is sent there. The single-polarity reason holds: the three IDs are constants and no code assigns one, so no input can ask for a change. Limit: a reload that builds a new exporter in the same process is not driven; it reads the same constants.",
   "requirement_sha": "14e790065b81cd48",
   "tests": {
-    "internal/plugins/flowexport/netflow9/rfc3954_flow_template_test.go::TestNetflow9FlowTemplate": "21633af1362424a6",
-    "internal/plugins/flowexport/netflow9/rfc3954_template_test.go::TestNetflow9Template": "0081b80a2c9f5a4d",
-    "internal/plugins/flowexport/netflow9/rfc3954_test.go::TestRFC3954TemplateIDsConstantAcrossRefresh": "6f1d1ac6cc9c72ac"
+    "internal/plugins/flowexport/netflow9/rfc3954_test.go::TestRFC3954TemplateIDsConstantAcrossRefresh": "41b2d1e3a578874e"
   },
   "units": {
-    "internal/plugins/flowexport/netflow9/rfc3954_flow_template_test.go::TestNetflow9FlowTemplate": "231bf739d29fa46f",
-    "internal/plugins/flowexport/netflow9/rfc3954_template_test.go::TestNetflow9Template": "b2a9999aaa04cad0",
-    "internal/plugins/flowexport/netflow9/rfc3954_test.go::TestRFC3954TemplateIDsConstantAcrossRefresh": "11abca04fecba78b"
+    "internal/plugins/flowexport/netflow9/rfc3954_test.go::TestRFC3954TemplateIDsConstantAcrossRefresh": "c4e6d80471ef9039"
   },
   "verdict": "enforced"
 }
