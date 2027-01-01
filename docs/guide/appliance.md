@@ -985,6 +985,7 @@ artifact:
 # Provision the resulting image over the network when needed.
 # Supply the two iPXE boot files in ./ipxe-boot.
 # A target disk that holds other data is refused; --reformat accept erases it.
+# eth0 is the Linux name of the card on the provisioning host.
 ZE_IMAGE='/absolute/path/from-image-ready/ze-YYYYMMDD-HHMMSS.img'
 sudo ./bin/ze-host install remote \
   --interface eth0 \

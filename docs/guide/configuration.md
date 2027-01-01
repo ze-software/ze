@@ -674,6 +674,9 @@ selected routes through the shared Loc-RIB -> sysrib -> fibkernel path.
 <!-- source: internal/plugins/ospf/lsdb/flooding.go -- ReceiveUpdate, ReceiveAck -->
 <!-- source: internal/plugins/ospf/yang/ze-ospf-conf.yang -- module ze-ospf-conf -->
 
+Declare each interface that a protocol example on this page names under `interface`, with the
+[card to bind](#binding-by-hardware-mac-macmatch).
+
 ```ze
 ospf {
     router-id 10.0.0.1
@@ -687,7 +690,7 @@ ospf {
     }
 
     interfaces {
-        interface eth0 {
+        interface core {
             area 0.0.0.0
             network-type point-to-point
             hello-interval 10
@@ -830,10 +833,10 @@ ospf {
         }
     }
     interfaces {
-        interface eth0 {
+        interface core {
             area 0.0.0.0
         }
-        interface eth1 {
+        interface branch {
             area 0.0.0.9
         }
     }
@@ -854,11 +857,11 @@ ospf {
             }
         }
         interfaces {
-            interface eth0 {
+            interface core {
                 area 0.0.0.0
                 network-type point-to-point
             }
-            interface eth1 {
+            interface branch {
                 area 0.0.0.9
                 network-type point-to-point
             }
@@ -902,7 +905,7 @@ ospf {
         }
     }
     interfaces {
-        interface eth0 {
+        interface core {
             area 0.0.0.0
             authentication {
                 mode inherit
@@ -976,7 +979,7 @@ ospf {
         }
     }
     interfaces {
-        interface eth0 {
+        interface core {
             area 0.0.0.0
         }
     }
@@ -2226,6 +2229,9 @@ system {
 }
 ```
 
+`irq-affinity` and `ethtool` take the name that Linux gives the card, here `eth0`.
+<!-- source: internal/component/config/system/yang/ze-system-conf.yang -- device-interface -->
+
 | Path | Description |
 |------|-------------|
 | `tuning/cpu/governor` | CPU scaling governor: `performance`, `powersave`, `ondemand`, `conservative`, `schedutil` |
@@ -3361,7 +3367,8 @@ Enable MPLS label processing on an interface (Linux LSR). This sets
 the `net.mpls.platform_labels` sysctl.
 
 ```ze
-interface ethernet eth0 {
+interface ethernet core {
+    mac { match 00:00:5e:00:53:01; }
     unit 0 {
         mpls { enabled true }
     }
@@ -3435,7 +3442,7 @@ isis {
     lsp-lifetime 1200
     hostname r1
     interfaces {
-        interface eth0 {
+        interface core {
             circuit-type point-to-point
             metric 10
             hello-interval 10
@@ -3443,7 +3450,7 @@ isis {
             priority 64
             address-family ipv4-unicast { }
         }
-        interface eth1 {
+        interface branch {
             passive true
         }
     }
@@ -3480,7 +3487,7 @@ isis {
         key-chain area-key      # L1 LSP/CSNP/PSNP
     }
     interfaces {
-        interface eth0 {
+        interface core {
             level-1 {
                 key-chain iih-key    # L1 Hellos on this circuit
             }
@@ -4114,18 +4121,18 @@ on VPP (`backend vpp`) work too.
 
 ```ze
 interface {
-    ethernet eth0 {
+    ethernet uplink-a {
         mac {
             match 02:00:5e:10:00:01;
         }
     }
-    ethernet eth1 {
+    ethernet uplink-b {
         mac {
             match 02:00:5e:10:00:02;
         }
     }
     bond bond0 {
-        member [ eth0 eth1 ];
+        member [ uplink-a uplink-b ];
         mode 802.3ad;
         hash-policy layer2+3;
         min-links 1;
@@ -4241,7 +4248,7 @@ any interface kind (an `ethernet` entry for a physical port), the peer end of a
 veth, or a VLAN unit written `<interface>.<vlan-id>`. `ze config validate`, boot,
 reload and commit refuse any other name, and name the command that declares it:
 `set interface ethernet <name>`, or for a VLAN unit
-`set interface ethernet <parent> unit <vlan-id> vlan-id <vlan-id>`. A bare `ethernet eth2 { }` entry is enough: with no unit and no
+`set interface ethernet <parent> unit <vlan-id> vlan-id <vlan-id>`. An `ethernet fiber { mac { match 00:00:5e:00:53:01; } }` entry is enough: with no unit and no
 `mtu`, Ze sets the port administratively up and leaves its addresses and MTU
 alone.
 <!-- source: internal/component/iface/interface_reference.go -- configuredInterfaceReference, checkConfiguredInterface -->
@@ -4305,10 +4312,11 @@ client restarts it.
 
 ```ze
 interface {
-    ethernet eth2 {
+    ethernet fiber {
+        mac { match 00:00:5e:00:53:01; }
     }
     pppoe-client pppoe0 {
-        source-interface eth2;
+        source-interface fiber;
         authentication { username user; password secret; }
         lcp {
             restart-timer 500;
@@ -4555,7 +4563,8 @@ afterwards writes the previous maps back.
 
 ```ze
 interface {
-    ethernet eth0 {
+    ethernet access {
+        mac { match 00:00:5e:00:53:01; }
         unit v100 {
             vlan-id 100;
             ingress-qos-map 6 {
@@ -4573,7 +4582,7 @@ interface {
 ```
 
 This mirrors a BNG-style CoS setup: traffic classified to internal priority 6
-(for example by a tc class matching DSCP CS6) leaves `eth0.100` with PCP 6 in
+(for example by a tc class matching DSCP CS6) leaves VLAN 100 of `access` with PCP 6 in
 the 802.1Q header, and tagged frames arriving with PCP 6 are classified to
 internal priority 6 for upstream scheduling. The configured maps are visible
 in `show interface` output as `ingress-qos-map` / `egress-qos-map`.
@@ -4621,7 +4630,8 @@ class-of-service {
 }
 
 interface {
-    ethernet eth0 {
+    ethernet access {
+        mac { match 00:00:5e:00:53:01; }
         class-of-service residential;
         unit v100 { vlan-id 100; }
         unit v200 { vlan-id 200; class-of-service none; }
@@ -4657,8 +4667,9 @@ Reverse Path Forwarding verification. Three modes are available:
 
 ```ze
 interface {
-    ethernet eth0 {
+    ethernet uplink {
         mac {
+            match 00:00:5e:00:53:01;
             address 02:00:00:00:00:01;
         }
         unit default {
@@ -4729,7 +4740,8 @@ it at config verify with `feature not supported by backend "vpp"`.
 ```ze
 interface {
     backend kernel;
-    ethernet eth0 {
+    ethernet lan {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv6 {
                 address [ 2001:db8:1::1/64 ];
@@ -4854,7 +4866,8 @@ own. It runs on Linux with the `kernel` backend, and on `vpp` (`ze_vpp`):
 
 ```ze
 interface {
-    ethernet eth1 {
+    ethernet site-a {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv4 {
                 address [ 192.0.2.1/24 ]
@@ -4865,7 +4878,7 @@ interface {
 network {
     instance red {
         table 1001
-        interface [ eth1 ]
+        interface [ site-a ]
     }
 }
 ```
@@ -5143,7 +5156,7 @@ then to the plugin default, then to the value the kernel had before Ze wrote it.
 Once that last value is back, Ze no longer manages the key: a value you set by hand
 later stays when Ze stops. A commit writes only the keys whose value changes.
 
-A setting can name an interface that is not there, for example
+A setting uses the Linux name of an interface, and can name one that is not there, for example
 `net.ipv4.conf.eth5.rp_filter` with no `eth5`. The commit is accepted, the router boots, and
 every other setting is applied. Ze logs one warning that names the key, and `ze doctor`
 reports `doctor-sysctl-not-applied` for as long as the setting waits. Ze writes the value when
@@ -5215,7 +5228,8 @@ Apply profiles to an interface unit:
 
 ```ze
 interface {
-    ethernet eth0 {
+    ethernet uplink {
+        mac { match 00:00:5e:00:53:01; }
         unit default {
             sysctl-profile [ dsr hardened ]
         }
@@ -5351,7 +5365,7 @@ flow-export {
         observation-domain 1;
     }
     sampling {
-        interface eth0 {
+        interface uplink {
             rate 1024;         # 1-in-N packets
             trunc-size 128;    # header bytes, default 128
             group 1;           # psample group, default 1
@@ -5390,7 +5404,7 @@ traffic {
     usage {
         enabled true
         interfaces {             # Use the interface names configured in Ze.
-            interface eth0 {
+            interface lan {
             }
             interface wan {
                 track-ip false   # per-interface override of the global default
@@ -5764,7 +5778,8 @@ in the instance `mgmt`, on the same port:
 ```ze
 interface {
     backend kernel
-    ethernet eth0 {
+    ethernet management {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv4 {
                 address [ 192.0.2.1/24 ]
@@ -5775,7 +5790,7 @@ interface {
 network {
     instance mgmt {
         table 1000
-        interface [ eth0 ]
+        interface [ management ]
     }
 }
 environment {
@@ -5829,11 +5844,11 @@ addresses of the interfaces in the instance of that entry:
 | Only an interface of another instance has the address | Ze refuses the entry. The refusal names the interface and its instance. For a service that can listen there, the fix is the `network-instance` that has the address. For a service that listens in the main router only, the fix takes the interface out of the named instance |
 | No interface in the configuration has the address | Ze accepts it, because the address can come from DHCP |
 
-For example, `eth0` belongs to the instance `mgmt` and has `192.0.2.1`. The SSH entry `oob` is
+For example, `management` belongs to the instance `mgmt` and has `192.0.2.1`. The SSH entry `oob` is
 in the main router and listens on `192.0.2.1`. Ze refuses it:
 
 ```
-environment ssh server oob ip: address 192.0.2.1 is only on interface "eth0", which belongs to network instance mgmt
+environment ssh server oob ip: address 192.0.2.1 is only on interface "management", which belongs to network instance mgmt
 ```
 
 To correct it, enter `set environment ssh server oob network-instance mgmt`.
@@ -6523,7 +6538,7 @@ architecture from option 93, and responds with the appropriate bootfile.
 service {
     dhcp-server {
         enabled true;
-        listen-interface eth0;
+        listen-interface provisioning;
         pxe {
             enabled true;
             tftp-server 192.168.1.1;
@@ -6568,7 +6583,7 @@ The TFTP server serves files read-only, for PXE boot and for
 service {
     tftp-server {
         enabled true;
-        listen-interface eth0;
+        listen-interface provisioning;
         root-directory /var/lib/tftp;
         max-transfers 10;
         max-windowsize 64;
@@ -6735,12 +6750,13 @@ of a veth, or a VLAN unit written `<interface>.<vlan-id>`. `ze config validate`,
 boot, reload and commit refuse any other name, and name the command that
 declares it: `set interface ethernet <name>`, or for a VLAN unit
 `set interface ethernet <parent> unit <vlan-id> vlan-id <vlan-id>`. Below,
-`eth0` is an `ethernet` entry and `eth0.100` is its VLAN 100 unit.
+`access` is an `ethernet` entry and `access.100` is its VLAN 100 unit.
 <!-- source: internal/component/iface/interface_reference.go -- configuredInterfaceReference, checkConfiguredInterface -->
 
 ```ze
 interface {
-    ethernet eth0 {
+    ethernet access {
+        mac { match 00:00:5e:00:53:01; }
         unit 100 {
             vlan-id 100;
         }
@@ -6755,9 +6771,9 @@ pppoe {
     max-sessions 65535;
     max-sessions-per-mac 8;
     padi-rate-limit 100;
-    interface eth0 {
+    interface access {
     }
-    interface eth0.100 {
+    interface access.100 {
         service-name "vlan100-service";
         max-sessions 1000;
         max-sessions-per-mac 2;

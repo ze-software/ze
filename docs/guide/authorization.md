@@ -230,9 +230,9 @@ selector twice is refused before authorization too.
 
 Some commands show a value between their words that is not a selector, and an entry
 is written with the value in that place. `create interface name <name> address <prefix>`
-is covered by `match "create interface name eth0"` for one interface. The `dummy name`,
+is covered by `match "create interface name uplink"` for one interface. The `dummy name`,
 `bridge name` and `veth name` forms are other commands, with entries of their own,
-such as `match "create interface dummy name eth0"`.
+such as `match "create interface dummy name anycast"`.
 
 Such a value can also be typed after the command, and Ze writes a mandatory one in its
 place before it compares an entry: `update fleet divergence name adopt edge-01

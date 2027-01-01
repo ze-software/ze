@@ -1106,12 +1106,12 @@ With `flow-export conntrack` enabled and `response-level enforce`, the fallback
 still needs `traffic usage`. When `blackhole-fallback` is true and `traffic
 usage` names no victim, `ze doctor` reports
 `doctor-ddos-flowspec-fallback-no-victim`. The rules built from flow data are
-announced, and the fallback rule never is. When `eth0` is listed under `traffic
+announced, and the fallback rule never is. When `uplink` is listed under `traffic
 usage interfaces`, these commands fix it:
 
 ```ze
 set traffic usage enabled true
-set traffic usage interfaces interface eth0 track-ip true
+set traffic usage interfaces interface uplink track-ip true
 ```
 
 With no interface listed, the fix is `ze show interface`, which shows the names

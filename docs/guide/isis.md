@@ -10,7 +10,8 @@ user-facing behaviour; the wire format is documented in
 > `uplink` names the logical interface in Ze. By default
 > the logical name equals the kernel device, but an interface configured with an
 > `os-name` selector binds a logical name to a different kernel device; IS-IS resolves
-> the name to its kernel device through the shared iface resolver. See
+> the name to its kernel device through the shared iface resolver. Declare each interface
+> that an example names under `interface`. See
 > [Logical Name and the `os-name` Selector](configuration.md#logical-name-and-the-os-name-selector).
 
 <!-- source: internal/plugins/isis/circuits.go -- interfaceIPv4/interfaceIPv6LinkLocal via iface.Addresses -->
@@ -33,7 +34,8 @@ Configure IS-IS inside a named network instance by placing an `isis` block under
 
 ```ze
 interface {
-  ethernet eth1 {
+  ethernet customer {
+    mac { match 00:00:5e:00:53:01; }
     unit 0 {
       ipv4 { address [ 192.0.2.1/30 ] }
       ipv6 { address [ 2001:db8:1::1/64 ] }
@@ -51,7 +53,7 @@ policy {
 network {
   instance red {
     table 1001
-    interface [ eth1 ]
+    interface [ customer ]
     static {
       route 198.51.100.0/24 { blackhole { } }
     }
@@ -59,7 +61,7 @@ network {
       net [ 49.0001.0000.0000.0001.00 ]
       level l1-l2
       interfaces {
-        interface eth1 {
+        interface customer {
           circuit-type point-to-point
           address-family ipv6-unicast { }
         }
@@ -191,7 +193,7 @@ isis {
   net 49.0001.0000.0000.0001.00
   metric-style narrow
   interfaces {
-    interface eth0 {
+    interface uplink {
       metric 20
     }
   }
@@ -207,8 +209,8 @@ Under `narrow` and `transition` a circuit `metric`, or a `level-1` / `level-2`
 carry it:
 
 ```
-isis: interface "eth0" metric 100 does not fit metric-style narrow, whose narrow
-metric is 1 to 63 (RFC 3787 section 5): set "isis interfaces interface eth0 metric 63"
+isis: interface "uplink" metric 100 does not fit metric-style narrow, whose narrow
+metric is 1 to 63 (RFC 3787 section 5): set "isis interfaces interface uplink metric 63"
 or lower, or set "isis metric-style wide" once every router in the domain supports wide metrics
 ```
 
@@ -338,7 +340,7 @@ DIS:
 ```ze
 isis {
   interfaces {
-    interface eth0 {
+    interface office {
       circuit-type broadcast
       priority 100        # prefer this router as the LAN DIS
     }
@@ -416,7 +418,7 @@ isis {
     key-chain domain-key     # L2 LSP/CSNP/PSNP
   }
   interfaces {
-    interface eth0 {
+    interface uplink {
       level-1 {
         key-chain iih-key    # L1 Hellos on this circuit
       }
@@ -706,7 +708,7 @@ isis {
   net 49.0001.0000.0000.0001.00
   level l1-l2
   interfaces {
-    interface eth0 {
+    interface uplink {
       address-family ipv4-unicast { }
       address-family ipv6-unicast { }   # enable IPv6 on this circuit
     }
@@ -784,8 +786,8 @@ the same result.
 ```text
 show isis neighbor 0001.0002.000a
 show isis neighbor | limit system-id 0001.0002.000a
-show isis interface eth0
-show isis interface | limit name eth0
+show isis interface uplink
+show isis interface | limit name uplink
 show isis database 0001.0002.000a.00-01
 show isis database | limit lsp-id 0001.0002.000a.00-01
 ```

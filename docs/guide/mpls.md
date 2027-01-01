@@ -26,7 +26,8 @@ accept labeled packets:
 
 ```ze
 interface {
-    ethernet eth0 {
+    ethernet core {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             mpls {
                 enabled true
@@ -36,7 +37,7 @@ interface {
 }
 ```
 
-This sets `net.mpls.conf.eth0.input=1`. The global label-table size is the
+This sets `net.mpls.conf.<device>.input=1`, where `<device>` is the Linux name of the card. The global label-table size is the
 `net.mpls.platform_labels` sysctl. It defaults to 0, which disables MPLS
 entirely, so ze writes the full 20-bit space (1048575) once, immediately before
 it programs its first label. An operator value set in the `sysctl {}` block is
@@ -191,15 +192,15 @@ Two label-distribution protocols are available (both experimental):
 ldp {
     lsr-id 10.0.0.1
     transport-address 10.0.0.1
-    interfaces eth0
-    interfaces eth1
+    interfaces core
+    interfaces branch
 }
 ```
 
 - `lsr-id` -- this router's LSR identifier (IPv4 address format).
 - `transport-address` -- address advertised for the LDP TCP session.
 - `interfaces` -- a list entry per interface on which LDP Hello discovery runs
-  (repeat the leaf for each interface).
+  (repeat the leaf for each interface, which you declare under `interface`).
 - `hello-interval` / `hello-hold-time` / `keepalive-time` -- optional soft-state
   timers (defaults 5s / 15s / 60s).
 - `hop-count-max` -- the largest Hop Count TLV value a Label Mapping can carry

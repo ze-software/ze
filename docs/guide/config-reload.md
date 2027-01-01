@@ -391,7 +391,7 @@ Ze refuses a commit that takes an address off its interface while BGP names that
 address. The running configuration and the sessions stay as they are:
 
 ```
-bgp peer customer-a connection local ip: this commit removes 192.0.2.1 from interface eth0, and no other interface has it
+bgp peer customer-a connection local ip: this commit removes 192.0.2.1 from interface uplink, and no other interface has it
 the BGP session of customer-a uses this address and could not come back without it
 fix: keep the address on an interface, or change the peer in the same commit: "set bgp peer customer-a connection local ip <address>" or "delete bgp peer customer-a"
 ```

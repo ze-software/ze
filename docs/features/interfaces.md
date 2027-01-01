@@ -76,7 +76,7 @@ addresses, or report-bus warnings.
 | | DHCPv4 lease registered as leased, so a commit keeps it; `iface-dhcp` refuses to run as an external plugin, because the registry is a same-process call | have | <!-- source: internal/plugins/iface/dhcp/register.go -- runDHCPPlugin --> |
 | | Bus events (acquired/renewed/expired) | have | |
 | | Config-driven (`dhcp { enabled true }`) | have | |
-| | DHCPv4 and DHCPv6 on a VLAN unit: the client, the leased address and the default route are on the VLAN (`eth0.100`), not on its parent | have | <!-- source: internal/component/iface/register.go -- reconcileDHCP --> |
+| | DHCPv4 and DHCPv6 on a VLAN unit: the client, the leased address and the default route are on the VLAN (`uplink.100`), not on its parent | have | <!-- source: internal/component/iface/register.go -- reconcileDHCP --> |
 | | Default route from DHCP Router option; a failed install is retried while the lease is held (5 s, doubling to 60 s), and a renewal naming another router, or none, removes the old route | have | <!-- source: internal/plugins/iface/dhcp/dhcp_v4_linux.go -- applyV4Route, installV4Route --> |
 | | Route priority per unit (`route-priority`) | have | |
 | | Link-down route deprioritization (metric + 1024) | have | |
@@ -417,10 +417,10 @@ and never prevents `ze start`.
 ### Restoring the original MTU
 
 Deleting `mtu`, or the entry that carries it, puts back the MTU the device had
-before Ze first changed it. For example, an `ethernet eth0` that came up at 1500:
+before Ze first changed it. For example, an `ethernet uplink` that came up at 1500:
 
-| Commit | `eth0` | VLAN `eth0.100` |
-|--------|--------|-----------------|
+| Commit | `uplink` | VLAN `uplink.100` |
+|--------|----------|-------------------|
 | `mtu 9000` | 9000 | 9000 |
 | `mtu 4000` | 4000 | 4000 |
 | `mtu` deleted | 1500 | 1500 |
@@ -452,7 +452,7 @@ subnet of its own (Cisco `ip unnumbered`, Junos `unnumbered-address`):
 ```ze
 interface {
 	loopback { unit 0 { ipv4 { address [ 192.0.2.1/32 ]; } } }
-	ethernet eth0 { unit 0 { ipv4 { unnumbered loopback; } } }
+	ethernet uplink { mac { match 00:00:5e:00:53:01; } unit 0 { ipv4 { unnumbered loopback; } } }
 }
 ```
 
@@ -1582,7 +1582,8 @@ router:
 ```ze
 interface {
     backend kernel;
-    ethernet eth0 {
+    ethernet lan {
+        mac { match 00:00:5e:00:53:02; }
         unit 0 {
             ipv6 {
                 address [ 2001:db8:1::1/64 ];

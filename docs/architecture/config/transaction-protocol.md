@@ -1197,11 +1197,11 @@ and the error propagates -- the plugin emits `(config, apply-failed)`.
 ### Example: Interface plugin
 
 1. Journal created on `(config, apply-iface)`
-2. Create interface eth0: `Record(createEth0, deleteEth0)`
+2. Create bridge office: `Record(createOffice, deleteOffice)`
 3. Assign IP 10.0.0.1: `Record(addAddr, removeAddr)`
 4. Emit `(config, apply-ok)`
-5a. `(config, committed)` arrives: journal discarded, eth0 + IP are permanent
-5b. `(config, rollback)` arrives: journal replays `removeAddr` then `deleteEth0`
+5a. `(config, committed)` arrives: journal discarded, office + IP are permanent
+5b. `(config, rollback)` arrives: journal replays `removeAddr` then `deleteOffice`
 
 ---
 
@@ -1600,7 +1600,7 @@ An operation is a typed, self-describing value (`ConfigOperation` in
 
 | Field | Purpose |
 |-------|---------|
-| `ID` | Unique within a transaction (e.g., `interface-add-address-eth0-10.0.0.1_24`) |
+| `ID` | Unique within a transaction (e.g., `interface-add-address-office-10.0.0.1_24`) |
 | `Root` | Config root that owns this operation (`interface`, `bgp`, ...) |
 | `Owner` | Plugin name responsible for apply/rollback |
 | `Type` | The emitting component's own label for the operation. Free text: no engine package compares it |
@@ -1615,7 +1615,7 @@ Those two are the whole ordering vocabulary:
 
 | Verb | Meaning | Example |
 |------|---------|---------|
-| `create` | The target resource does not exist yet and will after this operation | Assign 10.0.0.1/24 to eth0 |
+| `create` | The target resource does not exist yet and will after this operation | Assign 10.0.0.1/24 to office |
 | `destroy` | The target resource exists and will not after this operation | Stop BGP peer "upstream" |
 | `modify` | The target resource exists on both sides and changes in place | Update a peer's settings |
 
@@ -1864,7 +1864,7 @@ The owner's requirement is `docs/architecture/config/apply-ordering.md`, and
 the solver implements it: the addresses a commit disturbs are removed with the
 binder stopped and added again before it starts.
 
-Address operations formed cycles until 2026-09-11. An IP swap (eth0 and eth1
+Address operations formed cycles until 2026-09-11. An IP swap (office and lab
 trade 10.0.0.1 and 10.0.0.2) drew two rule edges for each address, one from the
 uniqueness rule and one from a make-before-break rule that held the new address
 on an interface until the old one left, and the four closed a cycle. The solver

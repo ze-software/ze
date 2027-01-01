@@ -255,7 +255,7 @@ format in words, a closest match when one is close, and a last line that is
 the file line to write:
 
 ```text
-line 11: ospf interfaces interface eth0 cost: "0" is outside the accepted range
+line 11: ospf interfaces interface uplink cost: "0" is outside the accepted range
 cost accepts a value in 1..65535
 fix: cost <1..65535>;
 ```
@@ -2607,8 +2607,8 @@ ze show traffic control            # Summary of all interfaces with qdiscs
 ze show traffic control '|' limit name <ifname>  # Detail for one interface (with stats and classes)
 ```
 
-One word after the command is the interface: `ze show traffic control eth0`
-runs as `ze show traffic control '|' limit name eth0`. A name the backend cannot
+One word after the command is the interface: `ze show traffic control uplink`
+runs as `ze show traffic control '|' limit name uplink`. A name the backend cannot
 read is refused, listing the interfaces traffic control holds. Under
 `backend vpp`, the same refusal answers a name no applied traffic control config covers.
 
@@ -2757,7 +2757,7 @@ ze show traffic usage                 # All monitored interfaces
 ze show traffic usage '|' limit name <interface>  # One interface by name
 ```
 
-One word after the command is the interface (`ze show traffic usage eth0`). An
+One word after the command is the interface (`ze show traffic usage lan`). An
 interface traffic usage does not monitor is refused, listing the
 monitored ones.
 
@@ -3124,8 +3124,8 @@ floods the LSA to its neighbors, so use these commands in a lab.
 `hex` and `tlv` can repeat, and the body grows in the order typed. Without
 `type`, Ze uses a Private-Use type. `scope area` uses the backbone area.
 `scope link`, and a link-scope LS Type on OSPFv3, use the first OSPF interface in
-name order that is up and neither passive nor a loopback: with `eth0` down, that
-is `eth1`. With no such interface, Ze refuses the injection.
+name order that is up and neither passive nor a loopback: with `core-a` down, that
+is `core-b`. With no such interface, Ze refuses the injection.
 
 To withdraw an LSA, repeat its `scope`, `id` and `type`, then add `withdraw`. Ze
 finds a link-scope LSA on whichever link it was injected, also when that link is
@@ -3668,13 +3668,13 @@ Runs with CAP_NET_RAW, or without it when the daemon's group is inside
 ### show capture interface
 
 ```
-ze show capture interface eth0                                    # Capture 100 packets, pcap output
-ze show capture interface eth0 '|' first 10                       # Capture 10 packets
-ze show capture interface eth0 duration 5s                        # Capture for 5 seconds
-ze show capture interface eth0 tcp port 179 '|' first 10          # BPF filter: TCP port 179
-ze show capture interface eth0 format text                        # Human-readable one-line-per-packet
-ze show capture interface eth0 snap-len 128 format text           # Truncate packets to 128 bytes
-ze show capture interface eth0 format text udp port 53 '|' first 5  # DNS traffic, text output
+ze show capture interface uplink                                  # Capture 100 packets, pcap output
+ze show capture interface uplink '|' first 10                     # Capture 10 packets
+ze show capture interface uplink duration 5s                      # Capture for 5 seconds
+ze show capture interface uplink tcp port 179 '|' first 10        # BPF filter: TCP port 179
+ze show capture interface uplink format text                      # Human-readable one-line-per-packet
+ze show capture interface uplink snap-len 128 format text         # Truncate packets to 128 bytes
+ze show capture interface uplink format text udp port 53 '|' first 5  # DNS traffic, text output
 ```
 
 Live packet capture using AF_PACKET raw sockets with BPF filters. Replaces
@@ -4917,6 +4917,7 @@ ze install local --dry-run           # preview what would be done
 sudo ze install systemd              # write and enable ze.service
 sudo ze install systemd --start      # install, enable, and start
 ze install systemd --dry-run         # print the unit file, no writes
+# eth0 is the Linux name of the card on the provisioning host
 sudo ./bin/ze-host install remote --interface eth0 --network 10.0.0.0/24 \
   --image /path/to/gokrazy.img \
   --ipxe-dir ./ipxe-boot \

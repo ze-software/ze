@@ -28,14 +28,16 @@ your own connection to the router.
 ```ze
 interface {
     backend kernel
-    ethernet eth1 {
+    ethernet site-a {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv4 {
                 address [ 192.0.2.1/24 ]
             }
         }
     }
-    ethernet eth2 {
+    ethernet site-b {
+        mac { match 00:00:5e:00:53:02; }
         unit 0 {
             ipv4 {
                 address [ 198.51.100.1/24 ]
@@ -46,11 +48,11 @@ interface {
 network {
     instance red {
         table 1001
-        interface [ eth1 ]
+        interface [ site-a ]
     }
     instance blue {
         table 1002
-        interface [ eth2 ]
+        interface [ site-b ]
     }
 }
 ```
@@ -59,7 +61,7 @@ network {
 |---------|---------------|
 | the name, `red` | 1 to 15 characters. Not `default`, `all`, `lo` or the name of an interface, because Ze makes a Linux device with this name |
 | `table` | A number from 1000 to 1999 that no other instance uses. It is the Linux routing table of the instance |
-| `interface` | Interfaces of this configuration. Write a VLAN unit as `eth1.100`. An interface can be in one instance only. `eth1` does not include its VLAN units: list each unit that has to be in the instance |
+| `interface` | Interfaces of this configuration. Write a VLAN unit as `site-a.100`. An interface can be in one instance only. `site-a` does not include its VLAN units: list each unit that has to be in the instance |
 | `static` | The [static routes](static-routes.md#routes-in-a-network-instance) of the instance |
 | `isis` | [IS-IS](isis.md#is-is-in-a-network-instance) (Level 1 and Level 2, IPv4 and IPv6) inside the instance |
 | `ospf` | [OSPF](ospf.md#ospf-in-a-network-instance) (OSPFv2 and OSPFv3, including single-hop BFD) inside the instance |
@@ -69,8 +71,8 @@ network {
 | `redistribute` | The [redistribution rules](redistribution.md#rules-in-a-network-instance) of the instance, such as `destination bgp { import static; }`, `destination ospf { import kernel; }`, or `destination isis { import static; }` |
 | `import` | Cross-instance [route leaking](#cross-instance-route-leaking), such as `from default { ipv4 { filters [ ALLOW ]; final deny; } }` |
 
-After the commit, a host on `eth1` reaches `192.0.2.1`, and cannot reach the network on
-`eth2`. A packet to a network that `red` has no route for gets the answer "unreachable". It
+After the commit, a host on `site-a` reaches `192.0.2.1`, and cannot reach the network on
+`site-b`. A packet to a network that `red` has no route for gets the answer "unreachable". It
 never takes a route of the default instance.
 
 If the card of an interface is missing, the commit succeeds, and the interface joins its
@@ -93,14 +95,16 @@ without crossing routes.
 ```ze
 interface {
     backend kernel;
-    ethernet eth1 {
+    ethernet site-a {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv4 {
                 address [ 192.0.2.1/24 ];
             }
         }
     }
-    ethernet eth2 {
+    ethernet site-b {
+        mac { match 00:00:5e:00:53:02; }
         unit 0 {
             ipv4 {
                 address [ 192.0.2.1/24 ];
@@ -111,7 +115,7 @@ interface {
 network {
     instance red {
         table 1001;
-        interface [ eth1 ];
+        interface [ site-a ];
         static {
             route 203.0.113.0/24 {
                 blackhole { }
@@ -151,7 +155,7 @@ network {
     }
     instance blue {
         table 1002;
-        interface [ eth2 ];
+        interface [ site-b ];
         bgp {
             router-id 192.0.2.1;
             session {
@@ -236,7 +240,8 @@ underlay routes) in `default`.
 ```ze
 interface {
     backend kernel
-    ethernet eth0 {
+    ethernet core {
+        mac { match 00:00:5e:00:53:03; }
         unit 0 {
             mpls {
                 enabled true
@@ -246,7 +251,8 @@ interface {
             }
         }
     }
-    ethernet eth1 {
+    ethernet site-a {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv4 {
                 address [ 10.10.0.1/24 ]
@@ -260,7 +266,7 @@ interface {
 ldp {
     lsr-id 192.0.2.1
     transport-address 192.0.2.1
-    interfaces eth0
+    interfaces core
 }
 bgp {
     router-id 192.0.2.1
@@ -294,7 +300,7 @@ bgp {
 network {
     instance cust-a {
         table 1001
-        interface [ eth1 ]
+        interface [ site-a ]
         route-distinguisher 65000:10
         route-target {
             both [ 65000:10 ]
@@ -579,20 +585,20 @@ SSH, the web interface, another listener first, or the local console). Ze then g
 to the old configuration by itself if you do not accept the new one in time:
 
 ```ze
-set interface ethernet eth0
+set interface ethernet management mac match 00:00:5e:00:53:04
 set network instance red table 1001
-set network instance red interface eth0
+set network instance red interface management
 ```
 
 ```text
 commit confirmed 120
 ```
 
-1. Your session through `eth0` ends.
+1. Your session through `management` ends.
 2. Within 120 seconds, log in as the same user by the other way.
 3. Check the result with `show network instance`, then type `commit accept`.
 
-If you do nothing, Ze restores the old configuration at the deadline. `eth0` is then back in
+If you do nothing, Ze restores the old configuration at the deadline. `management` is then back in
 the default instance with its addresses, and you can log in through it as before. See
 [Commit Confirmed](config-editor.md#commit-confirmed).
 

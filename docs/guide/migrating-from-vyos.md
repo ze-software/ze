@@ -520,7 +520,7 @@ The Ze side is the configuration in `test/parse/vyos-guide-example.ci` with
 these differences: each secret holds its placeholder, the user has
 `plaintext-password "<<SECRET:user-admin-password>>"` in place of the bcrypt
 `password`, and the gRPC `tls-cert` and `tls-key` paths name files the owner
-installs. The blocks below are an excerpt. They omit other rules of that file,
+installs. The Ze side keeps the VyOS names of the interfaces. The blocks below are an excerpt. They omit other rules of that file,
 such as `eth0 { mac { match 02:00:5e:10:00:01; } }`, which carries the `hw-id`
 line of `eth0`:
 

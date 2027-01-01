@@ -356,7 +356,7 @@ Inside an interactive `ze cli` SSH session with AI forwarding active:
 
 ```text
 request ai prompt explain why BGP peer 198.51.100.1 is not established
-request ai prompt stage an interface description "uplink to core" on eth0
+request ai prompt stage an interface description "uplink to core" on uplink
 ```
 
 `request ai prompt` accepts a free-text prompt of `1..16384` bytes via

@@ -84,7 +84,8 @@ inside the instance. There is no `table` around them, because the instance has o
 
 ```ze
 interface {
-    ethernet eth1 {
+    ethernet customer {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv4 {
                 address [ 192.0.2.1/24 ]
@@ -95,7 +96,7 @@ interface {
 network {
     instance red {
         table 1001
-        interface [ eth1 ]
+        interface [ customer ]
         static {
             route 0.0.0.0/0 {
                 next hop 192.0.2.254
@@ -105,7 +106,7 @@ network {
 }
 ```
 
-Packets that arrive on `eth1` now have a default route. Ze looks up the next hop in
+Packets that arrive on `customer` now have a default route. Ze looks up the next hop in
 the instance too, so it must be on a network of the instance. You do not need a
 top-level `static` block. A next-hop `bfd` block opens a single-hop BFD session
 in the route's own network instance, using a profile from the top-level `bfd`
@@ -441,7 +442,7 @@ routing {
 ### IPv6
 
 IPv6 routes work the same way. For link-local next-hops, specify the
-outgoing interface:
+outgoing interface, which you declare under `interface`:
 
 ```ze
 static {
@@ -452,7 +453,7 @@ static {
         route 2001:db8:1::/48 {
             next {
                 hop fe80::1 {
-                    interface eth0
+                    interface uplink
                 }
             }
         }

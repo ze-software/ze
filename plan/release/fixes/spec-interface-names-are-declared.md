@@ -45,7 +45,14 @@ The design has to settle:
 - Places that take the configured name and pass it on as it is, so that the name of a card with a `mac match` does not work there. By reading, on 2027-01-01:
   - The firewall, its NAT rules and its IRR plugin: `input-interface uplink` matches no packet. This is the work of `plan/release/fixes/spec-iface-resolution-across-the-plugin-boundary.md` (gap 2). It has to land before this spec and before the phase of `spec-iface-apply-on-device-appear.md` that refuses an entry with a name alone. Otherwise no rule can name a real card.
   - `show interface` and `show interface rate`, when given a name (`ShowInterfaceQuery.matchedByName`, `rateAnswer`).
-  - The zone of a link-local address, such as `fe80::1%uplink`, which the kernel reads as its own name for the card.
+  - `show traffic stat` and `monitor interface rate`, by the same reading.
+  - RSVP-TE: its package has no call to the resolver.
+  - `traffic control` with the VPP backend, which looks the name up in VPP's own list.
+  - `irq-affinity` and the `ethtool` settings, whose schema asks for the kernel name.
+  - sFlow and BFD output, which shows the name of the device.
+  - The zone of a link-local address, such as `fe80::1%uplink`, which the kernel reads as its own name for the card. BGP does so. RPKI and BMP were not traced.
+  - The pages that show an operating system name for these reasons change with the fix of each: `docs/guide/` (`firewall`, `configuration`, `production-diagnostics`, `rsvp-te`, `traffic-control`, `bgp-peering`, `rpki`, `bmp`, `cli`, `command-reference`, `flow-export`, `bfd`) and `docs/architecture/` (`api/commands`, `cli/`, `api/birdwatcher-compat`, `diagnostics/active-probes`, `config/yang-config-design`).
+  - The help texts of the schema that still show such a name: `container`, `policyroute`, `ospf`, `isis`, `ping`, `sysctl`, `iface`, `firewall` with its IRR plugin, and `pppoe`.
 - The message of the existing check. It says `set interface ethernet <name>` with no `mac match`, which `spec-iface-apply-on-device-appear.md` makes a refused entry for a real card.
 
 Every configuration of the repository that uses the old form is converted in the same work: the tests, the interoperability labs, the examples and the documentation.

@@ -197,10 +197,12 @@ configuring `flow-export sampling` under `interface backend vpp` is refused at
 | `trunc-size` | 128 | Bytes of each sampled packet header to capture (64-1500) |
 | `group` | 1 | psample group ID (1-2147483647). Use one group per interface to count its drops |
 
+Here `uplink` is an interface that you declare under `interface`:
+
 ```ze
 flow-export {
     sampling {
-        interface eth0 {
+        interface uplink {
             rate 1024;
             trunc-size 128;
             group 1;

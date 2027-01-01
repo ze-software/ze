@@ -875,7 +875,7 @@ them. See [SSH credentials](#ssh-credentials).
 <!-- source: internal/install/disk/system.go -- injectDB -->
 
 This runs DHCP (with PXE options and iPXE chainloading), TFTP (bootloaders),
-and the HTTP image server on `eth0`. It serves the image at
+and the HTTP image server on `eth0`, the Linux name of the card on this host. It serves the image at
 `/install/image/<filename>`, a dynamically generated iPXE boot script at
 `/install/boot/boot.ipxe`, and a credential `database.zefs` (generated from
 `--ssh-*`, password stored hashed) at `/install/database.zefs`.
@@ -1098,7 +1098,7 @@ sudo ./bin/ze-host install remote \
 ```
 <!-- source: internal/plugins/provision/main.go -- parseFlags, Run -->
 
-Enter the [bootstrap password](#ssh-credentials) at the prompt. Ze then starts three servers on `eth0`.
+Enter the [bootstrap password](#ssh-credentials) at the prompt. Ze then starts three servers on `eth0`, the Linux name of the card on the provisioning host.
 <!-- source: internal/plugins/provision/main.go -- Run, generateConfig -->
 
 | Protocol | Port | Purpose |
@@ -1255,14 +1255,14 @@ manually and running `ze start <config-file>`.
 
 Each of the three services must name the interfaces it listens on when it is
 enabled. Name one interface, or repeat `listen-interface` for each network. This
-image server serves two install networks:
+image server serves two install networks. Declare both interfaces under `interface`:
 
 ```ze
 service {
     image-server {
         enabled true
-        listen-interface eth1
-        listen-interface eth2
+        listen-interface install-a
+        listen-interface install-b
         image-directory /srv/images
     }
 }
@@ -1278,7 +1278,7 @@ the image server stopped. The log and `ze doctor` then give the command to run,
 with the name of the interface to serve:
 
 ```ze
-set service image-server listen-interface eth1
+set service image-server listen-interface install-a
 ```
 
 `ze doctor` also warns, under `doctor-image-listen`, about a named interface

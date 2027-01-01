@@ -1074,7 +1074,7 @@ characters, within a third of its length beyond. A range, a length and a
 pattern read the same way (`test/parse/range-length-pattern-refusal.ci`):
 
 ```text
-line 11: ospf interfaces interface eth0 cost: "0" is outside the accepted range
+line 11: ospf interfaces interface uplink cost: "0" is outside the accepted range
 cost accepts a value in 1..65535
 fix: cost <1..65535>;
 ```
@@ -1105,7 +1105,7 @@ the correction:
 | Surface | Head of the first line | Fix line |
 |---------|------------------------|----------|
 | `ze config validate` of a hierarchical file | `line N: ` | the file line, `route-refresh require;`; a refused list key `redistribute <connected\|static\|kernel\|bgp\|isis> { ... }` |
-| `ze config validate` of a set-format file | `line N: ` | the line with the value replaced, `set ospf interfaces interface eth0 cost <1..65535>` |
+| `ze config validate` of a set-format file | `line N: ` | the line with the value replaced, `set ospf interfaces interface uplink cost <1..65535>` |
 | `ze start` and a reload of a file | `error: load config: parse config: line N: `, `reload error: reload: parse config: line N: ` | the file line |
 | SSH editor and web terminal `set`, `insert`, `rename`, `copy`; commit, `commit verify`, `commit confirmed` | none | `FrameFix`: the command as typed, corrected, at the position it was typed at; `set <full path> ...` from the root; `top set <full path> ...` inside an `edit` context |
 | Web forms, the add form, the commit modal | none | `set <full path> ...` from the root |

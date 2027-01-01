@@ -192,16 +192,19 @@ with no IPv4 address at all opens no OSPF interface.
 
 The cost an interface advertises in its Router-LSA link is the `cost` leaf when the interface sets one. An interface that sets none is priced by the auto-cost convention: `reference-bandwidth` divided by the speed of the link, both in Mbit/s. Under the default reference bandwidth of 100000 a 10 Gbit/s link costs 10, a 1 Gbit/s link costs 100 and a 100 Mbit/s link costs 1000, so a faster path wins with no per-interface configuration. Raise `reference-bandwidth` to spread the costs of a fast network further apart; lower it to compress them.
 
+Declare each interface that an example on this page names under `interface`, with the
+[card to bind](configuration.md#binding-by-hardware-mac-macmatch).
+
 ```ze
 ospf {
     router-id 10.0.0.1
     reference-bandwidth 400000
     areas { area 0.0.0.0 { area-type normal; } }
     interfaces {
-        interface eth0 {
+        interface core {
             area 0.0.0.0
         }
-        interface eth1 {
+        interface branch {
             area 0.0.0.0
             cost 5
         }
@@ -432,8 +435,8 @@ A virtual link (RFC 2328 §15 for IPv4, RFC 5340 §4.2 for IPv6) is a logical un
 ospf {
     router-id 10.0.0.1
     interfaces {
-        interface eth0 { area 0.0.0.0; }
-        interface eth1 { area 0.0.0.1; }
+        interface core { area 0.0.0.0; }
+        interface branch { area 0.0.0.1; }
     }
     areas {
         area 0.0.0.0 { area-type normal; }
@@ -500,7 +503,7 @@ ospf {
     router-address 10.0.0.1
     areas { area 0.0.0.0 { area-type normal; } }
     interfaces {
-        interface eth0 {
+        interface core {
             area 0.0.0.0
             network-type point-to-point
             cost 10
@@ -527,7 +530,7 @@ ospf {
     router-address 10.0.0.1
     areas { area 0.0.0.0 { area-type normal; } }
     interfaces {
-        interface eth0 {
+        interface peering {
             area 0.0.0.0
             network-type point-to-point
             cost 10
@@ -762,7 +765,7 @@ ospf {
 	router-id 10.0.0.1
 	areas { area 0.0.0.0 { area-type normal; } }
 	interfaces {
-		interface eth0 {
+		interface core {
 			area 0.0.0.0
 			instance-id 0
 			instance-id 5
@@ -842,7 +845,7 @@ ospf {
         ipv6 {
             areas { area 0.0.0.0 { area-type normal; } }
             interfaces {
-                interface eth1 {
+                interface core {
                     area 0.0.0.0
                     ipsec {
                         protocol ah
@@ -957,9 +960,9 @@ a router ID, and the short form of `show ospf interface` takes a name.
 ```text
 show ospf neighbor 192.0.2.1
 show ospf neighbor | limit router-id 192.0.2.1
-show ospf neighbor | limit interface eth0
-show ospf interface eth0
-show ospf interface | limit name eth0
+show ospf neighbor | limit interface core
+show ospf interface core
+show ospf interface | limit name core
 ```
 
 On OSPFv3 the short form still selects an address family. The router ID
@@ -968,8 +971,8 @@ either order to inspect one family on a link.
 
 ```text
 show ospf ipv6 neighbor | limit router-id 192.0.2.1
-show ospf ipv6 neighbor | limit interface eth0 | limit address-family ipv6-unicast
-show ospf ipv6 interface | limit address-family ipv6-unicast | limit name eth0
+show ospf ipv6 neighbor | limit interface core | limit address-family ipv6-unicast
+show ospf ipv6 interface | limit address-family ipv6-unicast | limit name core
 ```
 <!-- source: internal/plugins/ospf/cmd_pipes.go -- pipeDecls -->
 
@@ -1026,7 +1029,8 @@ bfd {
 }
 interface {
     backend kernel;
-    ethernet eth1 {
+    ethernet branch {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv4 {
                 address [ 192.0.2.1/24 ];
@@ -1040,7 +1044,7 @@ interface {
 network {
     instance red {
         table 1001;
-        interface [ eth1 ];
+        interface [ branch ];
         static {
             route 198.51.100.0/24 {
                 blackhole { }
@@ -1051,7 +1055,7 @@ network {
                 area 0.0.0.0 { }
             }
             interfaces {
-                interface eth1 {
+                interface branch {
                     area 0.0.0.0;
                     network-type point-to-point;
                     bfd {
@@ -1065,7 +1069,7 @@ network {
                         area 0.0.0.0 { }
                     }
                     interfaces {
-                        interface eth1 {
+                        interface branch {
                             area 0.0.0.0;
                             network-type point-to-point;
                             bfd {

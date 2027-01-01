@@ -180,11 +180,11 @@ system {
 }
 ```
 
-`received-interface [ eth1 ]` narrows `received` to the leases learned on the
+`received-interface [ uplink ]` narrows `received` to the leases learned on the
 named interfaces, in the order listed, then by origin, then by unit. An
 interface that holds no lease yet is accepted, because it may learn one
 later. A unit with a `vlan-id` learns its servers on its VLAN, by DHCP and by
-Router Advertisement alike, so name the VLAN: `received-interface [ eth1.100 ]`.
+Router Advertisement alike, so name the VLAN: `received-interface [ uplink.100 ]`.
 <!-- source: internal/component/iface/ra_rdnss.go -- raTarget.key -->
 <!-- source: internal/component/iface/learned_state.go -- configuredDHCP -->
 
@@ -291,7 +291,7 @@ registers an origin with a rank, and its records appear inside `received`.
 Each consumer declares the classes it cannot use, with the reason and the
 fix it prints: the router refuses `self` and `radius`. A refusal of a list
 that sits under a keyed node names that instance, its keys filled in, so its
-fix command runs as printed: `delete interface ethernet eth0 unit 0 ipv6
+fix command runs as printed: `delete interface ethernet lan unit 0 ipv6
 router-advertisement rdnss dns-source source radius`, `service dhcp-server
 shared-network LAN subnet 192.168.1.0/24 dns-source`, `l2tp pool named-pool
 gold dns-source`. A consumer's built-in

@@ -1752,7 +1752,7 @@ configuration.
 <!-- source: internal/component/config/confirm/confirm.go -- defaultRevertRetry, deadlineRevert -->
 
 An interface or an address can be on the router before a commit names it, for
-example the management address that the installer gave `eth0`. When the
+example the management address that the installer gave the management card. When the
 configuration reverts, Ze leaves that interface and that address in place, so your
 connection stays. Ze removes what the unconfirmed commits added, and gives back the
 addresses and the routes of the system that they removed. This is also so when Ze

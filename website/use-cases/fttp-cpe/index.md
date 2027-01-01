@@ -12,16 +12,16 @@ Use Ze as a single-box Linux CPE on a PPPoE fiber circuit: terminate PPPoE on th
 ```text
 ISP / BNG (accel-ppp)
        │ PPPoE + IPv6CP + DHCPv6-PD (/56 or /60)
-       ▼ eth1 -> pppoe0 (MTU 1492)
+       ▼ fiber -> pppoe0 (MTU 1492)
    Ze CPE (Linux, kernel backend)
-       │ eth2 -> br0 (192.168.50.1/24 + delegated /64)
+       │ office -> br0 (192.168.50.1/24 + delegated /64)
        ▼
   LAN hosts (DHCPv4 + IPv6 SLAAC + local caching DNS)
 ```
 
 ## Ze configuration
 
-This is one complete configuration. `eth1` faces the fiber terminal, and `eth2` is the LAN port in the bridge `br0`. Replace the interface names, the PPPoE account and the addresses with your own. It is based on `test/interop-topology/cpe/ze-cpe.conf`, `test/interop-topology/scenarios/pppoe-dhcpv6-pd-ze-client/ze-cpe.conf` and `test/pppoe/dns-resolver-forward-ppp-lease.ci`.
+This is one complete configuration. `fiber` faces the fiber terminal, and `office` is the LAN port in the bridge `br0`. Replace the two `mac match` addresses, the PPPoE account and the addresses with your own. It is based on `test/interop-topology/cpe/ze-cpe.conf`, `test/interop-topology/scenarios/pppoe-dhcpv6-pd-ze-client/ze-cpe.conf` and `test/pppoe/dns-resolver-forward-ppp-lease.ci`.
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- pppoe-client, delegated-prefix and router-advertisement -->
 <!-- source: internal/plugins/dhcpserver/yang/ze-dhcp-server-conf.yang -- dhcp-server; internal/plugins/dnsresolver/yang/ze-dns-resolver-conf.yang -- dns-resolver -->
 
@@ -31,12 +31,14 @@ The `cpe-filter` table drops what the Internet sends to the router or to the LAN
 
 ```ze
 interface {
-    ethernet eth1 {
+    ethernet fiber {
+        mac { match 00:00:5e:00:53:01; }
     }
-    ethernet eth2 {
+    ethernet office {
+        mac { match 00:00:5e:00:53:02; }
     }
     bridge br0 {
-        member [ eth2 ];
+        member [ office ];
         unit 0 {
             ipv4 {
                 address [ 192.168.50.1/24 ];
@@ -56,7 +58,7 @@ interface {
         }
     }
     pppoe-client pppoe0 {
-        source-interface eth1;
+        source-interface fiber;
         mtu 1492;
         service-name internet;
         authentication {
@@ -235,7 +237,7 @@ The `wan-mss` table lowers the TCP segment size so that packets fit the 1492-byt
 
 ## Access concentrator configuration (accel-ppp)
 
-Tested against accel-ppp 1.14.0 (`test/interop-topology/scenarios/pppoe-dhcpv6-pd-ze-client/accel-ppp.conf`):
+Tested against accel-ppp 1.14.0 (`test/interop-topology/scenarios/pppoe-dhcpv6-pd-ze-client/accel-ppp.conf`). `eth1` is the Linux name of the card on the access concentrator:
 
 ```ini
 [modules]

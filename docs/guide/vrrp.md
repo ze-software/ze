@@ -81,7 +81,8 @@ addresses it backs:
 ```ze
 interface {
     backend kernel;
-    ethernet eth0 {
+    ethernet lan {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv4 {
                 address [ 192.0.2.251/24 ];
@@ -128,8 +129,9 @@ fails, rather than only when VRRP itself stops.
 ```ze
 interface {
     backend kernel;
-    ethernet eth1 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
-    ethernet eth0 {
+    ethernet wan { mac { match 00:00:5e:00:53:02; } unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+    ethernet lan {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv4 {
                 address [ 192.0.2.251/24 ];
@@ -139,7 +141,7 @@ interface {
                         virtual-address [ 192.0.2.1 ];
                         priority 200;
                         track {
-                            interface eth1 {
+                            interface wan {
                                 priority-decrement 150;
                             }
                         }
@@ -151,8 +153,8 @@ interface {
 }
 ```
 
-While `eth1` is down this router advertises 50 instead of 200, so a Backup
-configured at 100 takes the gateway. When `eth1` returns, the router advertises
+While `wan` is down this router advertises 50 instead of 200, so a Backup
+configured at 100 takes the gateway. When `wan` returns, the router advertises
 200 again and takes it back (subject to `preempt`).
 
 The decrement changes preference, not eligibility. Ze remains Active until it
@@ -201,7 +203,8 @@ set them to version 3. Beside such a router, set version 3 on it, or set
 ```ze
 interface {
     backend kernel;
-    ethernet eth0 {
+    ethernet lan {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv4 {
                 address [ 192.0.2.251/24 ];
@@ -247,7 +250,8 @@ them:
 ```ze
 interface {
     backend kernel;
-    ethernet eth0 {
+    ethernet lan {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv4 {
                 address [ 192.0.2.251/24 ];
@@ -278,7 +282,8 @@ RFC 9568 Section 5.2.9 makes the first address the advert's source identity:
 ```ze
 interface {
     backend kernel;
-    ethernet eth0 {
+    ethernet lan {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv6 {
                 address [ 2001:db8::2/64 ];
@@ -369,7 +374,7 @@ Ze also refuses the same keys ending in `proxy_arp_pvlan`.
 Ze checks the configured interface name and the kernel device name when it
 can resolve the device. An Ethernet interface can select the device by
 `os-name` or by hardware address, for example `mac { match 00:11:22:33:44:55; }`.
-For a VLAN, Ze checks both `eth0.100` and the sysctl spelling `eth0/100`.
+For a VLAN, Ze checks both `lan.100` and the sysctl spelling `lan/100`.
 Turn off proxy ARP there, or run the group on an interface without it.
 <!-- source: internal/plugins/vrrp/proxyarp.go -- validateNoProxyARP -->
 <!-- source: internal/component/iface/yang/ze-iface-conf.yang -- interface-l2 mac match -->
@@ -485,7 +490,7 @@ A few consequences of this mechanism are worth knowing:
 | Command | Shows |
 |---------|-------|
 | `show vrrp` | Every group: state, priority, vrid, virtual addresses. |
-| `show vrrp \| limit name eth0` | Only the groups on one interface. `show vrrp eth0` is the same command. An interface that hosts no group is refused, and the refusal lists the interfaces that do. |
+| `show vrrp \| limit name lan` | Only the groups on one interface. `show vrrp lan` is the same command. An interface that hosts no group is refused, and the refusal lists the interfaces that do. |
 | `show vrrp \| statistics` | Per-group counters, including rejected packets and why. |
 | `clear vrrp statistics all` | Resets every group's counters. `clear vrrp statistics` alone is refused. |
 

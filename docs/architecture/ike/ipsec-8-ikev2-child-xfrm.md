@@ -1938,7 +1938,7 @@ tunnel source (`ip6_dst_lookup_tail` looks the route up with the source set);
 when the kernel picks the source it keeps the route found with none, and the
 An nftables drop stops it. A packet routed into the interface meets postrouting a second
 time in `xfrm6_output`, on its way into the Child SA, with the bundle's outer
-device (`eth0`) as its output device; the transform term passes it, because it
+device (Linux name `eth0`) as its output device; the transform term passes it, because it
 leaves encrypted. Without that term the drop took every IPv6 packet from the
 tunnel address into the tunnel: `vti0` counted a transmit error with no carrier
 error and the outbound SA encrypted nothing. A guard address that is also a peer's IKE local address is

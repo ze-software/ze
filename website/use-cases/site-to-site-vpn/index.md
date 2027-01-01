@@ -21,6 +21,9 @@ Route-based IPsec binds an IKEv2 peer to an `xfrm` interface (`if-id 42`) and ro
 
 ```ze
 interface {
+    ethernet uplink {
+        mac { match 00:00:5e:00:53:01; }
+    }
     xfrm vpn-xfrm {
         if-id 42;
         mtu 1400;
@@ -39,7 +42,7 @@ static {
 
 vpn {
     ipsec {
-        interface eth0;
+        interface uplink;
         ike-group IKE-PSK {
             key-exchange ikev2;
             lifetime 28800;

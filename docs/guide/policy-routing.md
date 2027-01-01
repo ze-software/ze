@@ -185,17 +185,17 @@ OR: the policy matches a packet that arrives on any one of the named
 interfaces. A trailing `*` enables wildcard matching (e.g., `ppp*`
 matches every PPP session interface, which is how the kernel names Ze's
 L2TP LNS sessions), and each entry keeps its own wildcard state, so one
-list mixes `eth1` and `ppp*`. A VyOS `l2tp*` match converts to `ppp*`.
+list mixes `office` and `ppp*`. A VyOS `l2tp*` match converts to `ppp*`.
 
-Write the name that the interface has in your configuration. If `ethernet wan` has `os-name
-eth0` or a `mac match`, a policy on `wan` takes the packets of that device, and a policy on
+Write the name that the interface has in your configuration. If `ethernet wan` has a
+`mac match` or an `os-name`, a policy on `wan` takes the packets of that device, and a policy on
 `wan.100` those of its VLAN 100. `ze show policy routes` answers `wan`.
 
 If no card fits the selector yet, the policy takes no packet of that interface. It starts to
 work within 5 seconds after the card comes, with no commit.
 
 A pattern is different: the kernel compares it with the names of its own devices. `eth*`
-matches `eth0` even if you call it `wan`, and `wan*` does not.
+matches a card that Linux calls `eth0` even if you call it `wan`, and `wan*` does not.
 <!-- source: internal/plugins/policyroute/device.go -- bindDevices, policyState.rebind -->
 <!-- test: internal/plugins/policyroute/device_test.go TestPolicyMatchesTheDeviceOfItsInterface, TestPolicyFollowsItsInterfaceToAnotherDevice -->
 
@@ -210,11 +210,13 @@ firewall ruleset from being applied.
 <!-- source: internal/plugins/policyroute/config.go -- parseIfaceSpec -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerIfaceMatch -->
 
+Here `office` is a card that you declare under `interface`:
+
 ```ze
 policy {
     route example {
         interface "ppp*";
-        interface eth1;
+        interface office;
         rule bypass-dns {
             when {
                 protocol udp;
@@ -273,7 +275,7 @@ rule with `table`, `next-hop`, or `network-instance`:
   pattern such as `eth*` that matches an interface or the device of an instance. Delete
   the pattern, then set each interface by its name.
 - Neither a pattern nor a name may match the device that `os-name` gives an interface of the
-  instance. If interface `wan` has `os-name eth0`, set `wan` and not `eth0`. The same holds
+  instance. If interface `wan` selects the card that Linux calls `eth0`, set `wan` and not `eth0`. The same holds
   for the device that `mac match` finds.
 - The policy must not name the device of the instance, which has the name of the instance.
   Every packet of the instance passes that device.
@@ -306,7 +308,7 @@ installs the policy, Ze drops the packets of that interface that a `table`, `nex
 `network-instance` rule matches. The policy would send them by the wrong routes. An interface that you move by hand
 after that gets no drop. `ze show doctor` reports `doctor-policy-route-held` with the
 interface, the policy, both instances and what to do, for example
-`ip link set dev eth1 nomaster`. The drop ends by itself within 5 seconds once the interface
+`ip link set dev eth1 nomaster`. There, `eth1` is the Linux name of the card. The drop ends by itself within 5 seconds once the interface
 is in its place, with no commit. If a commit did not end, Ze looks again 10 minutes after it
 began. The next commit of a policy route can end the drop sooner.
 <!-- source: internal/plugins/policyroute/register_doctor_codes.go -- policyState.checkHeld -->
@@ -518,7 +520,7 @@ evaluation for it:
 ```ze
 policy {
     route example {
-        interface eth1;
+        interface office;
         rule keep-host {
             when { destination-address 192.0.2.10; }
             then { accept; }

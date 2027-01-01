@@ -58,7 +58,7 @@ angle brackets with your own. If you need help, [prepare a report](#get-help).
 | [Latency or reachability](#18-latency-and-reachability) | `monitor ping <destination>` |
 | [Process killed](#9-process-killed-oom-signal) | Check the service log and `journalctl -k -b` on a systemd host |
 | [Route, link, or address changes](#2-bgp-session-flapping) | `monitor system netlink all` |
-| [Packet-level debugging](#live-packet-capture) | `show capture interface eth0 format text tcp port 179 \| first 10` |
+| [Packet-level debugging](#live-packet-capture) | `show capture interface uplink format text tcp port 179 \| first 10` |
 | [Config commits but does nothing](#13a-config-accepted-but-the-feature-does-nothing) | `ze doctor '\|' json` (look for `doctor-config-root-unclaimed`) |
 
 <!-- source: internal/component/bgp/plugins/cmd/policy/handler.go -- handleShowPolicyChain -->
@@ -214,15 +214,15 @@ unavailable, the start command reports why it could not start the capture.
 
 #### Live packet capture
 
-Replace `eth0` and `179` with the interface and TCP port used by the peer.
+Replace `uplink` and `179` with the interface and TCP port used by the peer.
 Choose the text summary for a quick look or a timed capture for later analysis.
 Capture filters accept IPv4/IPv6 addresses, CIDR prefixes, port names (such as
 `bgp`), and hardware addresses, and refuse hostnames before BPF compilation so
 live capture never performs a DNS lookup.
 
 ```
-show capture interface eth0 format text tcp port 179 | first 20
-show capture interface eth0 duration 10s format pcap tcp port 179
+show capture interface uplink format text tcp port 179 | first 20
+show capture interface uplink duration 10s format pcap tcp port 179
 ```
 <!-- source: internal/plugins/diag/cmd/capture_interface_linux.go -- handleCaptureInterface, compileBPF -->
 

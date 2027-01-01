@@ -1021,7 +1021,8 @@ role radvd fills on other systems. The container is Linux and kernel backend onl
 ```
 interface {
     backend kernel;
-    ethernet eth0 {
+    ethernet lan {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv6 {
                 address [ 2001:db8:1::1/64 ];

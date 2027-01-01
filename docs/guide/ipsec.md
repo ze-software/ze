@@ -155,7 +155,7 @@ pki {
 
 vpn {
     ipsec {
-        interface eth0;
+        interface uplink;   # declared under the top-level interface block
 
         ike-group site-b-ike {
             key-exchange ikev2;
@@ -401,7 +401,7 @@ whichever order the two complete, so one tunnel remains.
 ```ze-security-psk
 vpn {
     ipsec {
-        interface eth0;
+        interface uplink;
         ike-group IKE-PSK {
             key-exchange ikev2;
             proposal 1 { encryption aes256gcm; hash sha256; dh-group 14; }

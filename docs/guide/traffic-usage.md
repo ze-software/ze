@@ -63,7 +63,7 @@ traffic {
     usage {
         enabled true
         interfaces {
-            interface eth0 {
+            interface lan {
             }
             interface wan {           # a ze interface name (resolved to its OS device)
                 track-ip false        # override the global track-ip just for wan
@@ -71,7 +71,7 @@ traffic {
             }
         }
         interval 1000
-        track-ip true                 # global default, inherited by eth0
+        track-ip true                 # global default, inherited by lan
         stale-timeout 300000
         max-entries 10240
     }
@@ -110,7 +110,7 @@ interface's `track-ip` or `max-entries` rebuilds and re-attaches its eBPF progra
 
 `show traffic usage` reports the accounted byte totals. With nothing after it,
 it lists every monitored interface; `show traffic usage | limit name <interface>`,
-or the interface alone after the command (`show traffic usage eth0`), returns
+or the interface alone after the command (`show traffic usage lan`), returns
 one interface. An interface traffic usage does not monitor is refused, listing
 the monitored ones. Output is structured per interface: `ingress-ports`,
 `egress-ports`, and (only when `track-ip` is enabled) `ingress-ips` and
@@ -118,7 +118,7 @@ the monitored ones. Output is structured per interface: `ingress-ports`,
 
 ```
 ze cli -c 'show traffic usage'
-ze cli -c 'show traffic usage | limit name eth0'
+ze cli -c 'show traffic usage | limit name lan'
 ```
 
 The command answers structured data, which `ze cli -c` renders in the format

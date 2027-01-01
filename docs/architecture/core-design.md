@@ -3175,7 +3175,7 @@ a pluggable backend architecture. It is cross-cutting infrastructure, not BGP-sp
 | **Dispatch layer** | `dispatch.go`: package-level functions delegating to active backend |
 | **Events** | `interface/created`, `interface/deleted`, `interface/up`, `interface/down`, `interface/addr/*`, `interface/dhcp/*` |
 | **Unit model** | JunOS-style two-layer: physical interface + logical units (VLANs) |
-| **VLAN mapping** | VLAN units create Linux VLAN subinterfaces (`eth0.100`); non-VLAN units share parent |
+| **VLAN mapping** | VLAN units create Linux VLAN subinterfaces (unit 100 of `uplink` is `uplink.100`); non-VLAN units share parent |
 | **Plugin-owned address registry** | `RegisterOwnedAddresses`/`UnregisterOwnedAddresses` in `address_owner.go`: an in-process plugin (e.g. as112) declares addresses it owns on an interface; `desiredState()` merges them with YANG-declared addresses so reconciliation adds/removes them without duplicated operator config. Mutations fire a reconcile-trigger so the change lands in the same operation, not a later commit |
 | **Plugin-owned bridges and links** | `MustGrantOwnedDeviceNames` in `device_owner.go` grants an in-tree plugin device-name prefixes from `init()`, and `ReplaceOwnedBridges`, `CreateOwnedLink`, `RemoveOwnedLink`, and `WithdrawOwnedDevices` in `owned_bridge_link.go` serve both internal and forked plugins through engine operations using the `ze:owned:<owner>` link alias (`docs/architecture/api/process-protocol.md`, "Owned interface devices and firewall table contribution") |
 
