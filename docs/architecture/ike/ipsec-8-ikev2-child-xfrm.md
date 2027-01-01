@@ -32,6 +32,10 @@ VPP.
 | In upstream VPP v26.06, `tunnel_encap_fixup_4o4_w_chksum` (`src/vnet/tunnel/tunnel_dp.h`) passes `outer->tos` instead of `outer->flags_and_fragment_offset` to `ip_csum_update` when copying DF. That leaves the outer IPv4 header checksum invalid on inner DF=1 packets under `df-bit copy`. Linux `ip_rcv_core` drops every encrypted packet under `/proc/net/snmp` `Ip: InHdrErrors`. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/tunnel/tunnel_dp.h tunnel_encap_fixup_4o4_w_chksum, third_party/vpp-patches-v26.06/0110-tunnel-fix-encap-copy-df-ip4-checksum.patch, internal/le/test/deployment/vppevidenceipsec_tunnel.go runIPsecVPPTunnel, 82e662d8e2 | verified: measured live on `ze-vpp-deployment` (`./le test deployment vpp scenario ipsec-vpp-tunnel`). Before patch `0110`, ping got 0/5 replies and peer `Ip: InHdrErrors` reached 5. After patch `0110` at `82e662d8e2`, 5/5 encrypted ICMP echoes passed (VPP out 5pkts/520B, in 5pkts/600B, Linux XFRM 5pkts/420B each way, 0 failures). | 2026-12-27 |
 | On Linux v7.3, `verify_replay` (`net/xfrm/xfrm_user.c`) requires `XFRMA_REPLAY_ESN_VAL` with `p->replay_window == 0` whenever `XFRM_STATE_ESN` is set. For `XFRM_SA_DIR_OUT`, `verify_replay` requires `rs->replay_window == 0`, `rs->bmp_len == 0`, `rs->seq == 0`, and `rs->seq_hi == 0`. `xfrm_init_replay` (`net/xfrm/xfrm_replay.c`) refuses `replay_window == 0` only when `!x->dir \|\| x->dir == XFRM_SA_DIR_IN` and accepts `XFRM_SA_DIR_OUT` with `XFRM_REPLAY_MODE_ESN`. | https://github.com/torvalds/linux v7.3 net/xfrm/xfrm_user.c verify_replay, https://github.com/torvalds/linux v7.3 net/xfrm/xfrm_replay.c xfrm_init_replay, vendor/github.com/vishvananda/netlink/xfrm_state_linux.go writeReplayEsn xfrmStateAddOrUpdate xfrmStateApplyESN, internal/le/vendorpatch/patches/netlink-xfrm-11-state-esn-outbound-zero-window.patch, internal/component/ike/dataplane/xfrm_esn_integration_linux_test.go TestXFRMESNInstallAndReadback, f56d05c11b, e653d1443c | verified: measured live on Linux `7.3.0-ze` netns (`TestXFRMESNInstallAndReadback` PASS, `./le test unit pkg vendor-patches` PASS) and across all 5 strongSwan 6.1.0 ESN interop scenarios (`esn-extended-only-refused`, `esn-both-offered`, `esn-required-strongswan`, `esn-optional-fallback`, `esn-optional-prefer-strongswan` all PASS with bidirectional ESP traffic at `e653d1443c`). | 2026-12-27 |
 | In VPP v26.06, `ipsec_sa_flags_decode` and `ipsec_sad_flags_encode` (`src/vnet/ipsec/ipsec_types_api.c`) map `IPSEC_API_SAD_FLAG_USE_ESN` (`0x01`) directly to `IPSEC_SA_FLAG_USE_ESN`. `ipsec_sa_add_and_lock` (`src/vnet/ipsec/ipsec_sa.c`) selects `m->esn_alg` when `USE_ESN` is set and does not require `USE_ANTI_REPLAY`. `ipsec_sa_init_runtime` sets `irt->use_esn` on inbound and `ort->cached.use_esn` and `ort->cached.integ_add_seq_hi` on outbound. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_sa.c ipsec_sa_add_and_lock ipsec_sa_init_runtime, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_types_api.c ipsec_sa_flags_decode ipsec_sad_flags_encode, vendor/go.fd.io/govpp/binapi/ipsec_types/ipsec_types.ba.go, internal/component/ike/dataplane/vpp_real_integration_test.go realVPPESNInstallAndReadback, f56d05c11b, e653d1443c | verified: measured live on patched VPP v26.06 (`./le test deployment vpp scenario ipsec` PASS at `e653d1443c`, including `realVPPESNInstallAndReadback` installing inbound+outbound `USE_ESN` SAs with `ReplayWin: 64` / `0` and reading back `SAInfo.ESN == true` via `ipsec_sa_v5_dump`). | 2026-12-27 |
+| VPP v26.06 ends no IPsec SA by time. An SA goes when its last reference goes: the one of its creator, and one for each SPD entry or tunnel protection that names it. An outbound SA at its last sequence number drops its packets and stays. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_sa.h ipsec_sa_t, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_sa.c ipsec_sa_del ipsec_sa_unlock_id ipsec_sa_last_lock_gone, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_types.api ipsec_sad_entry_v4, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/esp.h esp_seq_advance | verified: read at pinned VPP v26.06 commit `c3200b88dc46bd380f00a49ca3392a102cc1980b`. `ipsec_sa_t` and the add message hold no lifetime. A search of `src/vnet/ipsec` for `lifetime`, `expir`, `timer`, `vlib_time_now` and `VLIB_NODE_TYPE_PROCESS` finds nothing, while `VLIB_INIT_FUNCTION` in the same search is found. The `ikev2` plugin of VPP has a process node of its own for the SAs that it negotiated. Not run | 2027-01-01 |
+| VPP v26.06 gives an IPsec SPD and an IPsec SA no name, tag or owner. Each has the number that its creator chose, and no message that adds or dumps one carries a text. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_spd.h ipsec_spd_t, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_sa.h ipsec_sa_t, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec.api ipsec_spd_add_del ipsec_spds_details ipsec_sa_v5_details, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_types.api ipsec_sad_entry_v4 | verified: read at pinned VPP v26.06 commit `c3200b88dc46bd380f00a49ca3392a102cc1980b`, these structures and messages whole. The one `name` field of `ipsec.api` is that of a crypto backend (`ipsec_backend_details`). Not run | 2027-01-01 |
+| In VPP v26.06, `ipsec_add_del_policy` puts a new SPD entry ahead of the entries of its type with the same priority, so of two outbound entries of one priority the one added last is tried first. Inbound, with Ze patches `0106` and `0109`, DISCARD wins at equal priority. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_spd_policy.c ipsec_add_del_policy, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec.c fp_spd_ipv4_out_is_enabled, third_party/vpp-patches-v26.06/0106-ipsec-judge-unprotected-inbound-traffic.patch, third_party/vpp-patches-v26.06/README.md | verified: read at pinned VPP v26.06 commit `c3200b88dc46bd380f00a49ca3392a102cc1980b`, for the lookup without the fast path, which VPP leaves off by default. The inbound rule is the one the two Ze patches state. Not run | 2027-01-01 |
+| In VPP v26.06 the IPv4 outbound lookup (`ipsec_output_policy_match_n`) reads the SPD entries in groups of four, in priority order. In each group it tries only the first entry whose addresses match. When the protocol or the ports of that entry do not match, it goes to the next group, and the other entries of the group are not tried. The IPv6 outbound lookup tries every entry. | https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_output.h ipsec_output_policy_match_n ipsec6_output_policy_match, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_spd_policy.h ipsec_spd_ip4_range_match_slot, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vppinfra/vec_bootstrap.h vec_foreach_index | verified: read at pinned VPP v26.06 commit `c3200b88dc46bd380f00a49ca3392a102cc1980b`, for the lookup without the fast path. The grouped lookup came with VPP commit `9d92e18dfc` (2026-03-31), and no Ze patch changes the file. Not run | 2027-01-01 |
 
 ## Redistribution source identity
 
@@ -1059,7 +1063,8 @@ entries on VPP until it exists. Implemented under `spec-ipsec-vpp-policy-interfa
 operator selection via `vpn ipsec backend vpp` (under `ze_vpp`,
 with `ze.test.ike.dataplane` retained as a private test override) landed in
 `spec-ipsec-dataplane-selector`.
-<!-- source: internal/component/ike/dataplane/vpp_policy.go -- SetPolicyInterface, vppPolicyInterface -->
+<!-- source: internal/component/ike/dataplane/vpp_policy.go -- SetPolicyInterface, BindPolicyInterface, vppPolicyInterface -->
+<!-- test: internal/component/ike/dataplane/vpp_final_entry_bind_test.go TestVPPFinalEntryPrecedesTheBind, TestVPPRefusedFinalEntryAtCommitAndAtStart, TestVPPUndoKeepsTheFinalEntriesWhileBound, TestVPPFinalEntryIsNotAddedTwice, TestVPPReplayInstallsTheFinalEntryFirst -->
 <!-- source: internal/component/ike/engine/config_verify_commit.go -- verifyPolicyInterface -->
 <!-- source: internal/component/ike/engine/apply.go -- applyPolicyInterface -->
 
@@ -1147,12 +1152,11 @@ interface meets the DISCARD catch-all. A reload still refuses a catch-all it can
 `installXFRMInterfaceEntries`), and a start with no dataplane loaded is still
 refused, because nothing can hold any entry.
 
-On Linux XFRM the refusal of a start does not last until a restart: the address
+The refusal of a start does not last until a restart: the address
 worker tries the node-wide catch-all and each refused interface's own again every
 10 seconds, until the kernel takes them (decided 2026-12-29). The discard of the
 node-wide catch-all is held back while an operator entry of the running
-configuration is missing. On VPP no timer runs, and an address event, a commit that
-changes `vpn ipsec` or a restart installs the catch-all. The timer, the hold and
+configuration is missing. On VPP an address event installs it too. The timer, the hold and
 the records are in
 [ipsec-7](ipsec-7-ikev2-engine.md#the-timer-for-a-refused-final-spd-entry).
 <!-- source: internal/component/ike/engine/final_entry_retry.go -- finalEntryRetryDue, retryRefusedFinalEntries, missingRunningEntry -->
@@ -1636,8 +1640,19 @@ operator policy parsing. It also asserts `BUG` for an unnamed internal action
 rather than choosing a VPP disposition.
 
 On VPP, Ze binds its one SPD to the WAN interface named by `vpn ipsec interface`
-(`SetPolicyInterface`, `vppPolicyInterface`). It installs explicit IKE UDP 500
-and 4500 BYPASS entries before it binds the interface (`ensureIKEBypass`). Each
+(`BindPolicyInterface`, `vppPolicyInterface`). It installs explicit IKE UDP 500
+and 4500 BYPASS entries (`ensureIKEBypass`) and the final entry of each family and
+direction before it binds the interface. An SPD without them passes an inbound packet
+that matches nothing. So each path that binds fills the SPD first: a start, a commit, a
+move to another interface, a late interface and the replay after a restart of VPP. A
+policy that would bind with no final entry known is refused (`ensureSPD`). A commit
+whose final entry VPP refuses binds nothing. A start binds with the entries that VPP
+took, so that tunnels come up, and the timer tries the others again. An undo unbinds
+before it takes a final entry away, and keeps them all when VPP refuses the unbind
+(`undoSPDInstall`).
+VPP answers a dump with its own guess of each address family, so Ze compares an entry in
+the form of the dump (`vppSPDEntryMatchesDump`). Otherwise `::/0` looks absent and goes
+in again with each commit. Each
 outbound tunnel `PROTECT` entry also installs one refcounted, outbound-only
 `(local/32 -> remote/32, proto=ESP/AH)` BYPASS entry (`ensureTunnelEncapBypass`,
 `PolicyRoleTunnelEncapBypass`). Outer packets from `esp4/6-encrypt` then pass
@@ -1708,9 +1723,13 @@ When `runEngine` loads or switches the dataplane at runtime (never during Stage
   `onDataplaneRestored` closes the old channel, opens a fresh channel, clears all
   VPP-side handle maps (`sadIDs`, `nextSadID`, `spdID`, `spdBound`,
   `spdEntries`, `policySwIfIndex`, `wanIKEAddrs`, `ikeBypass`, `protectLocal`,
-  `encapBypass`, `protectEncap`, `spdOrigin`, `spdMeta`), and replays
-  `desiredPolicyIface`, `desiredSAs` in installation order, and `desiredPolicies`
-  in installation order (`reconcileDesiredStateLocked`).
+  `encapBypass`, `protectEncap`, `spdOrigin`, `spdMeta`), and replays into a new SPD:
+  the IKE bypasses, `desiredSAs` in installation order, the final entries, the other
+  `desiredPolicies` in installation order, and the bind of `desiredPolicyIface` last
+  (`reconcileDesiredStateLocked`). When VPP refuses a final entry, the bind still
+  follows. The engine learns it after `b.mu` is released
+  (`RegisterVPPRecoveryCatchAllSink`), reports `doctor-ipsec-spd-catch-all-missing`, and
+  its timer tries again.
 - **Form (1) adoption (`vpp/adopted`):** when `incarnation.Tracker.Same` proves
   the same VPP process, `reconcileAdoptedLocked` opens a fresh channel on the
   active connector to replace the fenced channel and idempotently reconciles

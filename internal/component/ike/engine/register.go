@@ -652,6 +652,7 @@ func runEngine(conn net.Conn) int {
 			state.loadedBackend = ""
 		}
 		transport.RegisterNATKeepaliveSink(nil)
+		dataplane.RegisterVPPRecoveryCatchAllSink(nil)
 		dataplane.RegisterXFRMRollbackFailed(nil)
 		if issues != nil {
 			ikeIssueQueue.CompareAndSwap(issues, nil)
@@ -689,6 +690,7 @@ func runEngine(conn net.Conn) int {
 		// Wire non-blocking dataplane and transport report sinks onto issues;
 		// deferred teardown unregisters them after peers stop and before issues.Stop().
 		dataplane.RegisterXFRMRollbackFailed(xfrmRollbackFailedSink(issues, log))
+		dataplane.RegisterVPPRecoveryCatchAllSink(state.vppRecovered)
 		transport.RegisterNATKeepaliveSink(newNATKeepaliveSink(issues, log))
 
 		// The dual-form receiver's reader stops reach the daemon's report bus through this

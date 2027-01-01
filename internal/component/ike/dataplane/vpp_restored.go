@@ -7,9 +7,11 @@
 package dataplane
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"slices"
 
 	"go.fd.io/govpp/api"
@@ -89,10 +91,19 @@ func (b *vppBackend) sameProcessLocked() bool {
 }
 
 func (b *vppBackend) onDataplaneRestored() {
+	notify, catchAllErr := b.onDataplaneRestoredLocked()
+	// Notify strictly after b.mu.Unlock() returns so the engine sink can wake
+	// addressWorker without risking b.mu -> applyMu lock inversion.
+	if notify {
+		notifyVPPRecoveryCatchAll(VPPRecoveryCatchAllEvent{Err: catchAllErr})
+	}
+}
+
+func (b *vppBackend) onDataplaneRestoredLocked() (notify bool, catchAllErr error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
-		return
+		return false, nil
 	}
 
 	var curGen uint64
@@ -107,7 +118,7 @@ func (b *vppBackend) onDataplaneRestored() {
 			if b.hasRecordedGen {
 				if curGen == b.recordedGen {
 					if b.ch != nil {
-						return
+						return false, nil
 					}
 				}
 			}
@@ -115,8 +126,7 @@ func (b *vppBackend) onDataplaneRestored() {
 	}
 
 	if b.sameProcessLocked() {
-		b.reconcileAdoptedLocked(curGen, hasGen)
-		return
+		return b.reconcileAdoptedLocked(curGen, hasGen)
 	}
 
 	if b.conn != nil {
@@ -134,22 +144,22 @@ func (b *vppBackend) onDataplaneRestored() {
 	if err := b.reopenChannelLocked(); err != nil {
 		b.logger().Warn("vpp: could not open channel after VPP restart; IPsec state awaits next reconnect",
 			"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix, "error", err)
-		return
+		return false, nil
 	}
-	b.reconcileDesiredStateLocked("reconnect")
+	return b.reconcileDesiredStateLocked("reconnect")
 }
 
-func (b *vppBackend) reconcileAdoptedLocked(curGen uint64, hasGen bool) {
+func (b *vppBackend) reconcileAdoptedLocked(curGen uint64, hasGen bool) (bool, error) {
 	if err := b.reopenChannelLocked(); err != nil {
 		b.logger().Warn("vpp: could not open channel after VPP adoption; IPsec reconciliation skipped",
 			"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix, "error", err)
-		return
+		return false, nil
 	}
 	if hasGen {
 		b.recordedGen = curGen
 		b.hasRecordedGen = true
 	}
-	b.reconcileDesiredStateLocked("adoption")
+	return b.reconcileDesiredStateLocked("adoption")
 }
 
 func (b *vppBackend) resetVPPHandlesLocked() {
@@ -173,21 +183,78 @@ func (b *vppBackend) resetVPPHandlesLocked() {
 	}
 }
 
-func (b *vppBackend) reconcileDesiredStateLocked(phase string) {
-	if b.desiredPolicyIface != "" {
-		if err := b.setPolicyInterfaceLocked(b.desiredPolicyIface); err != nil {
-			b.logger().Warn("vpp: failed to reapply IPsec WAN policy interface",
+func (b *vppBackend) reconcileDesiredStateLocked(phase string) (bool, error) {
+	if b.desiredPolicyIface == "" {
+		if b.policySwIfIndex != 0 {
+			if err := b.clearPolicyInterfaceLocked(); err != nil {
+				b.logger().Warn("vpp: failed to clear IPsec WAN policy interface",
+					"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix,
+					"phase", phase, "error", err)
+			}
+		}
+		return false, nil
+	}
+
+	swIfIndex, wantAddrs, err := b.resolveWANBind(b.desiredPolicyIface)
+	if err != nil {
+		b.logger().Warn("vpp: failed to reapply IPsec WAN policy interface",
+			"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix,
+			"phase", phase, "interface", b.desiredPolicyIface, "error", err)
+		return true, err
+	}
+
+	// Same VPP process already bound to swIfIndex: keep the binding intact,
+	// refresh WAN IKE bypasses, and idempotently replay missing SAs/policies.
+	if b.policySwIfIndex == swIfIndex && b.spdID != 0 && b.spdBound[swIfIndex] {
+		b.policyIface = b.desiredPolicyIface
+		if err := b.syncWANIKEBypass(wantAddrs); err != nil {
+			b.logger().Warn("vpp: failed to refresh IPsec WAN IKE bypass entries",
 				"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix,
 				"phase", phase, "interface", b.desiredPolicyIface, "error", err)
 		}
-	} else if b.policySwIfIndex != 0 {
-		if err := b.clearPolicyInterfaceLocked(); err != nil {
-			b.logger().Warn("vpp: failed to clear IPsec WAN policy interface",
-				"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix,
-				"phase", phase, "error", err)
-		}
+		b.replayDesiredSAsLocked(phase)
+		catchAllErr := b.replayDesiredPoliciesLocked(phase, false)
+		return true, catchAllErr
 	}
 
+	// Unbound / restarted VPP: create SPD, install WAN IKE bypasses, install
+	// SAs, install PolicyRoleCatchAll final entries, install remaining policies,
+	// and call bindSPDToInterface LAST (still binding under C-1 Option A if a
+	// final entry failed so tunnels recover while doctor reports and retries).
+	b.policyIface = b.desiredPolicyIface
+	if _, err := b.ensureSPDCreated(); err != nil {
+		b.logger().Warn("vpp: failed to recreate IPsec SPD",
+			"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix,
+			"phase", phase, "interface", b.desiredPolicyIface, "error", err)
+		return true, err
+	}
+	if _, err := b.addWANIKEBypass(wantAddrs); err != nil {
+		b.logger().Warn("vpp: failed to reapply IPsec WAN IKE bypass entries",
+			"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix,
+			"phase", phase, "interface", b.desiredPolicyIface, "error", err)
+	}
+	b.replayDesiredSAsLocked(phase)
+	catchAllErr := b.replayDesiredPoliciesLocked(phase, true)
+
+	if !b.spdBound[swIfIndex] {
+		if err := b.bindSPDToInterface(b.desiredPolicyIface, swIfIndex); err != nil {
+			b.logger().Warn("vpp: failed to bind replayed IPsec SPD to WAN interface",
+				"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix,
+				"phase", phase, "interface", b.desiredPolicyIface, "error", err)
+			return true, errors.Join(catchAllErr, err)
+		}
+	}
+	b.policySwIfIndex = swIfIndex
+	for _, local := range wantAddrs {
+		if b.wanIKEAddrs == nil {
+			b.wanIKEAddrs = make(map[netip.Addr]bool)
+		}
+		b.wanIKEAddrs[local] = true
+	}
+	return true, catchAllErr
+}
+
+func (b *vppBackend) replayDesiredSAsLocked(phase string) {
 	for _, id := range b.desiredSAOrder {
 		sa := b.desiredSAs[id]
 		if _, err := b.installSALocked(&sa); err != nil {
@@ -196,9 +263,66 @@ func (b *vppBackend) reconcileDesiredStateLocked(phase string) {
 				"phase", phase, "spi", sa.SPI, "dst", sa.Dst, "proto", sa.Proto, "error", err)
 		}
 	}
+}
 
+func (b *vppBackend) replayDesiredPoliciesLocked(phase string, unbound bool) error {
+	var catchAllErrs []error
+	hasCatchAllSlot := func(p SPParams) bool {
+		for i := range b.desiredPolicies {
+			dp := b.desiredPolicies[i].params
+			if dp.Role == PolicyRoleCatchAll && dp.Dir == p.Dir && sameSPDFamily(dp.Src, p.Src) {
+				return true
+			}
+		}
+		return false
+	}
+	installReplay := func(p *SPParams) (ipsec_types.IpsecSpdEntryV2, bool, error) {
+		if unbound {
+			return b.installPolicyIntoUnboundSPDLocked(p)
+		}
+		return b.installPolicyLocked(p)
+	}
+
+	// Pass 1: PolicyRoleCatchAll final entries before any non-final rule or bind.
 	for i := range b.desiredPolicies {
-		entry, installed, err := b.installPolicyLocked(&b.desiredPolicies[i].params)
+		if b.desiredPolicies[i].params.Role != PolicyRoleCatchAll {
+			continue
+		}
+		entry, installed, err := installReplay(&b.desiredPolicies[i].params)
+		if installed {
+			b.desiredPolicies[i].hasEntry = true
+			b.desiredPolicies[i].entry = entry
+		}
+		if err != nil {
+			catchAllErrs = append(catchAllErrs, err)
+			b.logger().Warn("vpp: failed to reapply IPsec catch-all SPD policy",
+				"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix,
+				"phase", phase, "dir", b.desiredPolicies[i].params.Dir, "error", err)
+		}
+	}
+	for i := range b.desiredFinals {
+		f := b.desiredFinals[i]
+		if hasCatchAllSlot(f) {
+			continue
+		}
+		entry, installed, err := installReplay(&f)
+		if installed {
+			b.recordDesiredPolicyLocked(entry, &f)
+		}
+		if err != nil {
+			catchAllErrs = append(catchAllErrs, err)
+			b.logger().Warn("vpp: failed to reapply desired IPsec catch-all SPD policy",
+				"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix,
+				"phase", phase, "dir", f.Dir, "error", err)
+		}
+	}
+
+	// Pass 2: remaining non-final policies (operator rules and Child SA PROTECT).
+	for i := range b.desiredPolicies {
+		if b.desiredPolicies[i].params.Role == PolicyRoleCatchAll {
+			continue
+		}
+		entry, installed, err := installReplay(&b.desiredPolicies[i].params)
 		if installed {
 			b.desiredPolicies[i].hasEntry = true
 			b.desiredPolicies[i].entry = entry
@@ -208,6 +332,49 @@ func (b *vppBackend) reconcileDesiredStateLocked(phase string) {
 				"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix,
 				"phase", phase, "role", b.desiredPolicies[i].params.Role,
 				"owner", b.desiredPolicies[i].params.Owner, "error", err)
+		}
+	}
+	return errors.Join(catchAllErrs...)
+}
+
+func sameSPDFamily(a, b *net.IPNet) bool {
+	if a == nil {
+		return b == nil
+	}
+	if b == nil {
+		return false
+	}
+	return (a.IP.To4() != nil) == (b.IP.To4() != nil)
+}
+
+func cloneSPParamsSlice(src []SPParams) []SPParams {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]SPParams, len(src))
+	for i := range src {
+		out[i] = cloneSPParams(&src[i])
+	}
+	return out
+}
+
+func (b *vppBackend) recordDesiredFinalLocked(p SPParams) {
+	for i := range b.desiredFinals {
+		cur := b.desiredFinals[i]
+		if cur.Dir == p.Dir && sameSPDFamily(cur.Src, p.Src) {
+			b.desiredFinals[i] = cloneSPParams(&p)
+			return
+		}
+	}
+	b.desiredFinals = append(b.desiredFinals, cloneSPParams(&p))
+}
+
+func (b *vppBackend) forgetDesiredFinalLocked(p SPParams) {
+	for i := range b.desiredFinals {
+		cur := b.desiredFinals[i]
+		if cur.Dir == p.Dir && sameSPDFamily(cur.Src, p.Src) {
+			b.desiredFinals = slices.Delete(b.desiredFinals, i, i+1)
+			return
 		}
 	}
 }
@@ -264,6 +431,7 @@ func (b *vppBackend) forgetDesiredPolicyLocked(entry ipsec_types.IpsecSpdEntryV2
 
 func (b *vppBackend) clearDesiredStateLocked() {
 	b.desiredPolicyIface = ""
+	b.desiredFinals = nil
 	for id := range b.desiredSAs {
 		sa := b.desiredSAs[id]
 		clearSAParamsKeys(&sa)

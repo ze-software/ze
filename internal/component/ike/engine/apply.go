@@ -255,6 +255,11 @@ type ikeEngineState struct {
 	espFormFastPath atomic.Pointer[espFormFastPathRecord]
 }
 
+// vppRecovered follows a VPP that came back. The backend replayed its entries, and the
+// address worker asks it again (retryPolicyInterface), so a final entry that VPP refused is
+// recorded there as at any other time. It takes no lock. Safe for concurrent use.
+func (s *ikeEngineState) vppRecovered(dataplane.VPPRecoveryCatchAllEvent) { s.kickAddressWorker() }
+
 // openPair binds whichever socket of l is absent and starts its receive loop. The IKE
 // listener follows host. The NAT-T listener follows host too, unless it is mobile, when
 // the pair takes the engine's one wildcard socket. Closing existing listeners is a
@@ -568,7 +573,8 @@ func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPh
 	// running tunnels; at startup it logs at Error and records a doctor finding
 	// without blocking ze start (dynamic_wan.go retries when the interface appears).
 	dp, dpName := dataplane.GetNamed()
-	if err := s.applyPolicyInterface(dp, dpName, cfg, phase); err != nil {
+	catchAllInForce, err := s.applyPolicyInterface(dp, dpName, cfg, phase)
+	if err != nil {
 		return err
 	}
 
@@ -674,7 +680,6 @@ func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPh
 	}
 	emptyPolicyInterface := dp != nil && dp.RequiresPolicyInterface() && isEmptyIPsecConfig(cfg)
 	firstApply := !s.spdApplied
-	var catchAllInForce bool
 	var discardInForce bool
 	if emptyPolicyInterface {
 		// An empty `vpn ipsec {}` on a per-interface SPD backend (VPP) installs no
@@ -683,10 +688,11 @@ func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPh
 		s.discardInForce.Store(false)
 	} else {
 		s.spdApplied = true
-		var unmatchedErr error
-		catchAllInForce, unmatchedErr = s.assertUnmatched(dp, cfg.Unmatched, phase)
-		if unmatchedErr != nil {
-			return unmatchedErr
+		if !catchAllInForce {
+			catchAllInForce, err = s.assertUnmatched(dp, cfg.Unmatched, phase)
+			if err != nil {
+				return err
+			}
 		}
 		// The refusal of an implicit discard on the next commit judges the SPD as it is: a
 		// catch-all the start could not install whole is no discard in force.
@@ -817,54 +823,118 @@ func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPh
 	return nil
 }
 
+// preBindSetter answers dp when it takes the final entries with the bind and cfg has an
+// interface to bind.
+func preBindSetter(dp dataplane.Dataplane, cfg *ipsec.IPsecConfig) (dataplane.PreBindPolicyInterfaceSetter, bool) {
+	preBinder, ok := dp.(dataplane.PreBindPolicyInterfaceSetter)
+	if !ok {
+		return nil, false
+	}
+	if cfg == nil {
+		return nil, false
+	}
+	if cfg.Interface == "" {
+		return nil, false
+	}
+	if isEmptyIPsecConfig(cfg) {
+		return nil, false
+	}
+	return preBinder, true
+}
+
+// bindPolicyInterface binds the SPD of dp to the interface of cfg. A backend that takes the
+// final entries with the bind (PreBindPolicyInterfaceSetter, VPP) gets those of action, and
+// withFinals says so. finalsErr is its refusal of one of them: with bestEffort it bound
+// without that entry, and else it changed nothing. The caller holds applyMu.
+func bindPolicyInterface(dp dataplane.Dataplane, cfg *ipsec.IPsecConfig, action dataplane.SPAction, bestEffort bool) (withFinals bool, bindErr, finalsErr error) {
+	preBinder, ok := preBindSetter(dp, cfg)
+	if !ok {
+		return false, dp.SetPolicyInterface(cfg.Interface), nil
+	}
+	finals, err := preBindFinalEntries(dp, action)
+	if err != nil {
+		return true, err, nil
+	}
+	bindErr, finalsErr = preBinder.BindPolicyInterface(cfg.Interface, finals, bestEffort)
+	return true, bindErr, finalsErr
+}
+
 // applyPolicyInterface hands cfg.Interface to the active dataplane so a backend
 // with a per-interface SPD binds its SPD to the configured WAN interface (and
-// unbinds any previous interface on reload). A node-wide backend ignores the call
-// and returns nil.
+// unbinds any previous interface on reload). A node-wide backend ignores the call.
 //
-// On reload, any refusal returns an error so the commit rolls back cleanly. At
-// startup, the refusal is logged at Error and recorded for the ipsec-spd-install
-// doctor check so `ze start` never exits over an absent or pre-bound WAN
-// interface; followAddress retries the bind on interface events.
-// The caller holds applyMu.
-func (s *ikeEngineState) applyPolicyInterface(dp dataplane.Dataplane, dpName string, cfg *ipsec.IPsecConfig, phase applyPhase) error {
+// inForce says that the final entries of cfg went in with the bind of the first apply, so
+// nothing else has to install them. When the SPD was bound already, the bind carries the running disposition,
+// so that a move never meets an SPD without a final entry, and reconcileSPDPolicies comes
+// before a change from bypass to discard.
+//
+// On reload, each refusal returns an error and the interface stays as it was. At startup a
+// refused interface is logged at Error and recorded for the ipsec-spd-install doctor check,
+// so `ze start` never exits over an absent interface. A final entry refused at startup
+// leaves the interface bound, so that tunnels come up (owner ruling 5c), and the caller's
+// assertUnmatched tries it once more and records it. The caller holds applyMu.
+func (s *ikeEngineState) applyPolicyInterface(dp dataplane.Dataplane, dpName string, cfg *ipsec.IPsecConfig, phase applyPhase) (inForce bool, err error) {
 	if dp == nil {
-		return nil
+		return false, nil
 	}
-	if dp.RequiresPolicyInterface() {
-		if cfg.Interface == "" {
-			if !isEmptyIPsecConfig(cfg) {
-				err := verifyPolicyInterfaceNamed(dpName, cfg)
-				if phase == applyReload {
-					return err
-				}
-				refusal, code := policyInterfaceRefusal(cfg.Interface, err)
-				s.logPolicyInterfaceRefusal(refusal, code)
-				s.policyInterfaceRefused = refusal
-				s.policyInterfaceRefusalCode = code
-				return nil
-			}
-		}
-	}
-	if err := dp.SetPolicyInterface(cfg.Interface); err != nil {
+	if dp.RequiresPolicyInterface() && cfg.Interface == "" && !isEmptyIPsecConfig(cfg) {
+		err := verifyPolicyInterfaceNamed(dpName, cfg)
 		if phase == applyReload {
-			return err
+			return false, err
 		}
-		refusal, code := policyInterfaceRefusal(cfg.Interface, err)
-		s.logPolicyInterfaceRefusal(refusal, code)
-		s.policyInterfaceRefused = refusal
-		s.policyInterfaceRefusalCode = code
-		return nil
+		s.recordPolicyInterfaceRefusal(cfg.Interface, err)
+		return false, nil
+	}
+	action := cfg.Unmatched
+	alreadyBound := s.spdApplied && s.policyInterfaceRefused == nil
+	if alreadyBound && s.unmatchedAction != 0 {
+		action = s.unmatchedAction
+	}
+	withFinals, bindErr, finalsErr := bindPolicyInterface(dp, cfg, action, phase == applyStartup)
+	if phase == applyReload {
+		if err := errors.Join(bindErr, finalsErr); err != nil {
+			return false, err
+		}
+	}
+	if bindErr != nil {
+		s.recordPolicyInterfaceRefusal(cfg.Interface, bindErr)
+		return false, nil
 	}
 	s.policyInterfaceRefused = nil
 	s.policyInterfaceRefusalCode = ""
-	return nil
+	if !withFinals {
+		return false, nil
+	}
+	if finalsErr != nil {
+		return false, nil //nolint:nilerr // The caller's assertUnmatched tries it once more, and records it.
+	}
+	if s.spdApplied {
+		// The backend can be bound although a later refusal is recorded, and then the bind
+		// takes no final entry with it. So only the first apply relies on the bind.
+		return false, nil
+	}
+	s.unmatchedAction = action
+	s.unmatchedRefused = nil
+	return true, nil
+}
+
+// recordPolicyInterfaceRefusal records why the SPD is not bound to ifaceName, and logs it
+// at Error when it differs from the refusal already recorded. The caller holds applyMu.
+func (s *ikeEngineState) recordPolicyInterfaceRefusal(ifaceName string, cause error) {
+	refusal, code := policyInterfaceRefusal(ifaceName, cause)
+	changed := s.policyInterfaceRefused == nil || s.policyInterfaceRefused.Error() != refusal.Error()
+	s.policyInterfaceRefused = refusal
+	s.policyInterfaceRefusalCode = code
+	if changed {
+		s.logPolicyInterfaceRefusal(refusal, code)
+	}
 }
 
 // retryPolicyInterface retries a WAN SPD bind (or refreshes WAN IKE bypass
 // entries after an address change) from the dynamic WAN worker. Logs a refused bind or
 // catch-all only when the refusal changes, so unrelated interface events stay quiet.
-// The caller holds applyMu.
+// It also finds a final entry that went missing since the last call, as after a restart of
+// VPP. The caller holds applyMu.
 func (s *ikeEngineState) retryPolicyInterface(dp dataplane.Dataplane, ifaceName string) {
 	if dp == nil {
 		return
@@ -875,35 +945,36 @@ func (s *ikeEngineState) retryPolicyInterface(dp dataplane.Dataplane, ifaceName 
 	if ifaceName == "" {
 		return
 	}
-	if err := dp.SetPolicyInterface(ifaceName); err != nil {
-		refusal, code := policyInterfaceRefusal(ifaceName, err)
-		changed := s.policyInterfaceRefused == nil || s.policyInterfaceRefused.Error() != refusal.Error()
-		s.policyInterfaceRefused = refusal
-		s.policyInterfaceRefusalCode = code
-		if changed {
-			s.logPolicyInterfaceRefusal(refusal, code)
-		}
+	_, bindErr, finalsErr := bindPolicyInterface(dp, s.applied, s.applied.Unmatched, true)
+	if bindErr != nil {
+		// VPP may have come back without the SPD, so no discard is known to be in force.
+		s.discardInForce.Store(false)
+		s.recordPolicyInterfaceRefusal(ifaceName, bindErr)
 		return
 	}
-	if s.policyInterfaceRefused != nil || s.unmatchedRefused != nil {
-		if s.policyInterfaceRefused != nil {
-			s.log.Info("ike: IPsec WAN policy interface bound", "interface", ifaceName)
-		}
-		s.policyInterfaceRefused = nil
-		s.policyInterfaceRefusalCode = ""
-		// RFC 4301 Section 4.4.1: re-assert the final catch-all BEFORE retrying
-		// deferred operator SPD entries so the final entry sits in force first.
-		if s.applied != nil {
-			catchAllInForce, err := s.assertUnmatched(dp, s.applied.Unmatched, applyStartup)
-			if err != nil {
-				s.log.Error("ike: could not install the SPD catch-all after WAN interface bound",
-					"interface", ifaceName, "error", err, "code", codeDoctorIPsecSPDCatchAllMissing)
-			} else {
-				s.discardInForce.Store(catchAllInForce && s.applied.Unmatched == dataplane.SPActionDiscard)
-			}
-		}
-		s.retryRefusedSPDPolicies(dp)
+	if s.policyInterfaceRefused == nil && s.unmatchedRefused == nil && finalsErr == nil {
+		return
 	}
+	if s.policyInterfaceRefused != nil {
+		s.log.Info("ike: IPsec WAN policy interface bound", "interface", ifaceName)
+	}
+	s.policyInterfaceRefused = nil
+	s.policyInterfaceRefusalCode = ""
+	// RFC 4301 Section 4.4.1: re-assert the final catch-all BEFORE retrying
+	// deferred operator SPD entries so the final entry sits in force first. Each refusal is
+	// recorded by assertUnmatched, so one cause has one text whoever meets it.
+	wasRefused := s.unmatchedRefused != nil
+	catchAllInForce, err := s.assertUnmatched(dp, s.applied.Unmatched, applyStartup)
+	if err != nil {
+		s.log.Error("ike: could not install the SPD catch-all after WAN interface bound",
+			"interface", ifaceName, "error", err, "code", codeDoctorIPsecSPDCatchAllMissing)
+		return
+	}
+	s.discardInForce.Store(catchAllInForce && s.applied.Unmatched == dataplane.SPActionDiscard)
+	if catchAllInForce && wasRefused {
+		s.log.Info("ike: the SPD catch-all is now installed, `vpn ipsec unmatched " + unmatchedActionName(s.applied.Unmatched) + "` is in force")
+	}
+	s.retryRefusedSPDPolicies(dp)
 }
 
 // retryRefusedSPDPolicies tries once more each operator entry of the running configuration
@@ -1002,11 +1073,6 @@ func (s *ikeEngineState) assertUnmatched(dp dataplane.Dataplane, action dataplan
 		return false, err
 	}
 	s.unmatchedAction = action
-	if dp.RequiresPolicyInterface() {
-		// No timer runs on this backend (finalEntryRetryDue), so the text promises none.
-		s.recordUnmatchedRefusal(unmatchedBoundInterfaceRefusal(action, err))
-		return false, nil
-	}
 	s.recordUnmatchedRefusal(unmatchedStartRefusal(action, err))
 	return false, nil
 }

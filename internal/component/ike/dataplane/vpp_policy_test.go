@@ -518,8 +518,8 @@ func TestVPPOperatorEntryLandsInTheWANSPD(t *testing.T) {
 			},
 		)
 
-		if err := b.SetPolicyInterface("wan-late"); !errors.Is(err, ErrPolicyInterfaceUnresolvable) {
-			t.Fatalf("initial SetPolicyInterface(wan-late) = %v, want ErrPolicyInterfaceUnresolvable", err)
+		if bindErr, finalsErr := b.BindPolicyInterface("wan-late", testFinals(t, SPActionDiscard), true); !errors.Is(bindErr, ErrPolicyInterfaceUnresolvable) || finalsErr != nil {
+			t.Fatalf("initial BindPolicyInterface(wan-late) = %v and %v, want ErrPolicyInterfaceUnresolvable alone", bindErr, finalsErr)
 		}
 
 		entry := SPParams{
@@ -537,7 +537,7 @@ func TestVPPOperatorEntryLandsInTheWANSPD(t *testing.T) {
 			t.Fatalf("sent %d messages while wan-late absent, want 0", len(ch.sent))
 		}
 
-		// Interface appears: InstallPolicy binds lazily (SPD add + 4 WAN IKE bypasses + bind + entry add).
+		// Interface appears: InstallPolicy binds lazily (SPD add + 4 WAN IKE bypasses + 4 final entries + bind + entry add).
 		present = true
 		if err := b.InstallPolicy(entry); err != nil {
 			t.Fatalf("InstallPolicy after wan-late appeared: %v", err)
@@ -548,12 +548,15 @@ func TestVPPOperatorEntryLandsInTheWANSPD(t *testing.T) {
 		if len(b.ikeBypass[wanIP]) != 4 {
 			t.Errorf("WAN IKE bypass entries after lazy bind = %d, want 4", len(b.ikeBypass[wanIP]))
 		}
-		if len(ch.sent) != 7 {
-			t.Fatalf("lazy bind sent %d messages, want 7 (spd add, 4 WAN IKE bypasses, bind, discard entry)", len(ch.sent))
+		if len(ch.sent) != 11 {
+			t.Fatalf("lazy bind sent %d messages, want 11 (spd add, 4 WAN IKE bypasses, 4 final entries, bind, discard entry)", len(ch.sent))
 		}
-		bind, ok := ch.sent[5].(*ipsec.IpsecInterfaceAddDelSpd)
+		bind, ok := ch.sent[9].(*ipsec.IpsecInterfaceAddDelSpd)
 		if !ok || !bind.IsAdd || bind.SwIfIndex != 5 {
-			t.Fatalf("msg[5] = %#v, want bind to SwIfIndex 5 after IKE bypasses", ch.sent[5])
+			t.Fatalf("msg[9] = %#v, want bind to SwIfIndex 5 after IKE bypasses and final entries", ch.sent[9])
+		}
+		if atBind, _ := finalsAtEachBind(ch.sent); len(atBind) != 1 || atBind[0] != 4 {
+			t.Errorf("final entries at each bind %v, want [4]", atBind)
 		}
 	})
 

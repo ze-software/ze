@@ -943,12 +943,11 @@ the node-wide catch-all, the own final entry of each bound XFRM interface, and
 each operator entry the start could not install. The timer is one more case of the select in `addressWorker.run`, so
 no second goroutine writes the SPD, and a retry never runs beside an apply.
 
-The timer runs on the Linux kernel backend only. A backend that binds its SPD to
-one interface (`RequiresPolicyInterface`, VPP) never arms it: a final entry that
-goes in there deletes any other entry with its selector, the PROTECT entries of a
-tunnel that negotiated the wildcard included. On VPP the refused catch-all waits
-for an address event (`retryPolicyInterface`), a commit that changes `vpn ipsec`,
-or a restart.
+The timer serves each backend. On VPP a final entry replaces only an entry of its own
+role (`vppSameSPDScope`), so a retry leaves the PROTECT entries of a tunnel that
+negotiated the wildcard alone. While the bind of the WAN interface is refused there, the
+pass tries that bind (`retryPolicyInterface`) and nothing else: the bind takes the final
+entries with it, and the operator entries follow.
 
 | State | Event | Next state |
 |-------|-------|------------|
@@ -994,10 +993,7 @@ stops no interface's own entry.
 (the operator entries) arm the timer, feed the `ipsec-spd-install` doctor check,
 and hold the last refusal, so one cause makes one Error line over any number of
 retries and address events. A half of an operator entry that went in and could not
-be taken back is in `spdDiverged`, and its Error line follows the same rule. On
-VPP no timer tries an operator entry: it waits for a commit that changes
-`vpn ipsec` or a restart, or for the address event that binds the WAN interface or
-installs the refused catch-all. An
+be taken back is in `spdDiverged`, and its Error line follows the same rule. An
 interface leaves its record when its whole final entry is in, or when an adopted
 configuration no longer binds it. An interface that cannot be read keeps its
 record, and its Warn line comes once for each cause (`interfaceReadFailed`). When
@@ -1013,6 +1009,6 @@ warns again. A backend switch clears every record with the SPD it releases.
 <!-- source: internal/component/ike/engine/apply.go -- applyConfigLocked, retryPolicyInterface, retryRefusedSPDPolicies, recordUnmatchedRefusal -->
 <!-- source: internal/component/ike/engine/unmatched_xfrm_interface.go -- followXFRMInterfaces, placeXFRMInterfaceFinalEntries, forgetUnboundXFRMInterfaces, recordInterfaceCatchAllRefusals, readBoundXFRMInterface -->
 <!-- test: internal/component/ike/engine/final_entry_retry_test.go TestFinalEntryRetriedAfterStart -->
-<!-- test: internal/component/ike/engine/final_entry_retry_node_test.go TestFinalEntryRefusalLoggedOncePerCause, TestFinalEntryRetryWaitsForTheApplyAndTheStop, TestNoTimedRetryOnABoundInterfaceBackend, TestOperatorEntriesFollowTheNodeWideEntry, TestRetryHoldsTheDiscardWhileARunningEntryIsMissing, TestAddressEventsDoNotHoldTheRetryOff -->
+<!-- test: internal/component/ike/engine/final_entry_retry_node_test.go TestFinalEntryRefusalLoggedOncePerCause, TestFinalEntryRetryWaitsForTheApplyAndTheStop, TestVPPFinalEntryRetriedKeepsTheTunnelEntries, TestOperatorEntriesFollowTheNodeWideEntry, TestRetryHoldsTheDiscardWhileARunningEntryIsMissing, TestAddressEventsDoNotHoldTheRetryOff -->
 <!-- test: internal/component/ike/engine/final_entry_retry_interface_test.go TestInterfaceFinalEntryRetriedAfterStart, TestInterfaceRetriedWhateverTheNodeWideEntryMeets, TestUnreadInterfaceKeepsItsFinalEntryFinding -->
 <!-- test: internal/component/ike/engine/final_entry_retry_kernel_linux_test.go TestFinalEntryRetryInstallsAgainstTheKernel -->

@@ -117,7 +117,7 @@ func (w *finalEntryWorker) operatorEntryRecovers(t *testing.T, dp *refusingSPDDP
 // in and could not be taken back, whose own Error line follows the same rule, and for an
 // entry whose selector a peer holds, whose text and fix do not change. A retry that replaced
 // a policy of another entry in place puts that policy back. A backend that binds one
-// interface has no retry, and its text names none.
+// interface, as VPP does, is served in the same way.
 // METHOD: refuse the inbound half of the entry, count the tries inside the fake dataplane,
 // fire the timer by hand, and read the log, the doctor check and the dataplane.
 // PREVENTS: an operator locked out until a restart, because the bypass that lets him in was
@@ -260,24 +260,26 @@ func TestRefusedOperatorEntryRetriedUnderTheDiscard(t *testing.T) {
 		dp := &policyIfaceDP{requireIface: true, installErr: operator.answer}
 		w := startFinalEntryWorker(t, dp)
 		w.start(t, finalEntryConfig(t, dataplane.SPActionDiscard, failClosedBypassEntry(t, "let-in", "192.0.2.0/24")))
-		w.settle(t)
-		if got := len(w.armed); got != 0 {
-			t.Fatalf("the timer was armed %d times on a backend that binds one interface, want 0", got)
+		w.waitArmed(t)
+		want := operator.tries.Load()
+		w.refusedPass(t)
+		if got := operator.tries.Load(); got != want+1 {
+			t.Fatalf("a timed pass tried the operator entry %d times, want 1", got-want)
 		}
-		message := wantOperatorFinding(t, w.state, spdInstallFixRestart())
-		if !strings.Contains(message, "Remove the cause the dataplane names, then retry") || strings.Contains(message, "tries again") {
-			t.Fatalf("the finding promises a retry nothing makes: %q", message)
+		if message := wantOperatorFinding(t, w.state, spdInstallFixRestart()); !strings.Contains(message, operatorRetryClause) {
+			t.Fatalf("the finding does not name the retry: %q", message)
 		}
 
 		w.state.worker.Stop()
 		w.state.worker = nil
 		operator.accept()
-		want := operator.tries.Load()
 		w.state.retryRefusedFinalEntries()
-		if got := operator.tries.Load(); got != want {
-			t.Fatalf("a timed pass tried the operator entry %d times on a backend that binds one interface", got-want)
+		if findings := answerSPDInstall(w.state); len(findings) != 0 {
+			t.Fatalf("the timed pass left %+v", findings)
 		}
-		wantOperatorFinding(t, w.state, spdInstallFixRestart())
+		if got := linesWith(w.logged.String(), "level=INFO", "operator SPD policy let-in is now installed"); got != 1 {
+			t.Fatalf("%d Info lines say the entry is installed, want 1", got)
+		}
 	})
 }
 

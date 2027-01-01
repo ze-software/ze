@@ -280,6 +280,27 @@ func vppSPDBindError(name string, swIfIndex, spdID uint32, retval int32, err err
 	)
 }
 
+// BindPolicyInterface resolves name to its VPP sw_if_index, creates Ze's SPD,
+// installs WAN IKE UDP 500/4500 BYPASS entries, installs finals
+// (PolicyRoleCatchAll) BEFORE binding the SPD to the interface, and unbinds any
+// previously bound WAN interface.
+//
+// When bestEffort is false (reload), any final-entry refusal rolls back newly
+// added finals, bypasses, and SPD before IpsecInterfaceAddDelSpd is sent. When
+// bestEffort is true (start or retry), accepted finals stay, the interface still
+// binds so tunnels recover (owner ruling 5c / C-1 Option A), and finalsErr returns
+// the joined final-entry errors while bindErr stays nil.
+func (b *vppBackend) BindPolicyInterface(name string, finals []SPParams, bestEffort bool) (bindErr, finalsErr error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	bindErr, finalsErr = b.bindPolicyInterfaceLocked(name, finals, bestEffort)
+	if bindErr == nil && (bestEffort || finalsErr == nil) {
+		b.desiredPolicyIface = name
+	}
+	return bindErr, finalsErr
+}
+
 // SetPolicyInterface resolves the logical WAN interface name from `vpn ipsec
 // interface` to its VPP sw_if_index (never parsing the name as an integer),
 // ensures Ze's one SPD exists with IKE UDP 500/4500 BYPASS entries for the WAN
@@ -296,16 +317,21 @@ func (b *vppBackend) SetPolicyInterface(name string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	if err := b.setPolicyInterfaceLocked(name); err != nil {
+	bindErr, finalsErr := b.bindPolicyInterfaceLocked(name, nil, false)
+	if err := errors.Join(bindErr, finalsErr); err != nil {
 		return err
 	}
 	b.desiredPolicyIface = name
 	return nil
 }
 
-func (b *vppBackend) setPolicyInterfaceLocked(name string) error {
+func (b *vppBackend) bindPolicyInterfaceLocked(name string, finals []SPParams, bestEffort bool) (bindErr, finalsErr error) {
 	if name == "" {
-		return b.clearPolicyInterfaceLocked()
+		b.desiredFinals = nil
+		return b.clearPolicyInterfaceLocked(), nil
+	}
+	if len(finals) > 0 {
+		b.desiredFinals = cloneSPParamsSlice(finals)
 	}
 	// Remember the configured WAN interface name when nothing is bound yet so a
 	// late interface that appears before the next apply can bind lazily on the
@@ -315,27 +341,24 @@ func (b *vppBackend) setPolicyInterfaceLocked(name string) error {
 		b.policyIface = name
 	}
 
-	swIfIndex, err := b.resolveIndex(name)
+	swIfIndex, wantAddrs, err := b.resolveWANBind(name)
 	if err != nil {
-		return vppPolicyInterfaceResolveError(name, err)
+		return err, nil
 	}
-	if swIfIndex == 0 {
-		return vppPolicyInterfaceResolveError(name, errors.New("resolved VPP sw_if_index 0 is local0 and cannot hold an IPsec SPD"))
-	}
-
-	rawAddrs, err := b.resolveAddrs(name)
-	if err != nil {
-		return vppPolicyInterfaceAddrError(name, err)
-	}
-	wantAddrs := canonicalWANIKEAddrs(rawAddrs)
 
 	// Already bound to this exact VPP interface: refresh WAN IKE bypass entries
-	// for any address change without re-binding.
+	// for any address change without re-binding, and on best-effort retries ensure
+	// missing catch-all final entries go in cleanly.
 	if b.policySwIfIndex == swIfIndex {
 		if b.spdID != 0 {
 			if b.spdBound[swIfIndex] {
 				b.policyIface = name
-				return b.syncWANIKEBypass(wantAddrs)
+				syncErr := b.syncWANIKEBypass(wantAddrs)
+				if bestEffort && len(finals) > 0 {
+					_, fErr := b.installPreBindFinalsLocked(finals, true)
+					return syncErr, fErr
+				}
+				return syncErr, nil
 			}
 		}
 	}
@@ -343,7 +366,7 @@ func (b *vppBackend) setPolicyInterfaceLocked(name string) error {
 	oldSwIfIndex := b.policySwIfIndex
 	madeSPD, err := b.ensureSPDCreated()
 	if err != nil {
-		return err
+		return err, nil
 	}
 
 	// RFC 4301 Section 5.2: install explicit IKE UDP 500/4500 BYPASS entries
@@ -358,23 +381,54 @@ func (b *vppBackend) setPolicyInterfaceLocked(name string) error {
 			}
 		}
 		if rollbackErr != nil {
-			return errors.Join(err, rollbackErr)
+			return errors.Join(err, rollbackErr), nil
 		}
-		return err
+		return err, nil
 	}
 
-	if !b.spdBound[swIfIndex] {
-		if err := b.bindSPDToInterface(name, swIfIndex); err != nil {
-			rollbackErr := b.rollbackWANIKEBypass(addedBypass)
+	// Populate PolicyRoleCatchAll final entries into the SPD BEFORE binding the
+	// interface so no inbound cleartext window exists once IpsecInterfaceAddDelSpd
+	// activates IPsec features on the interface.
+	toInstall := finals
+	if len(toInstall) == 0 {
+		toInstall = b.desiredFinals
+	}
+	var addedFinals []ipsec_types.IpsecSpdEntryV2
+	var fErr error
+	if len(toInstall) > 0 {
+		addedFinals, fErr = b.installPreBindFinalsLocked(toInstall, bestEffort)
+		if fErr != nil && !bestEffort {
+			rollbackErr := errors.Join(
+				b.rollbackPreBindFinalsLocked(addedFinals),
+				b.rollbackWANIKEBypass(addedBypass),
+			)
 			if madeSPD {
 				if len(b.spdBound) == 0 {
 					rollbackErr = errors.Join(rollbackErr, b.deleteSPD())
 				}
 			}
 			if rollbackErr != nil {
-				return errors.Join(err, rollbackErr)
+				return nil, errors.Join(fErr, rollbackErr)
 			}
-			return err
+			return nil, fErr
+		}
+	}
+
+	if !b.spdBound[swIfIndex] {
+		if err := b.bindSPDToInterface(name, swIfIndex); err != nil {
+			rollbackErr := errors.Join(
+				b.rollbackPreBindFinalsLocked(addedFinals),
+				b.rollbackWANIKEBypass(addedBypass),
+			)
+			if madeSPD {
+				if len(b.spdBound) == 0 {
+					rollbackErr = errors.Join(rollbackErr, b.deleteSPD())
+				}
+			}
+			if rollbackErr != nil {
+				return errors.Join(err, rollbackErr), nil
+			}
+			return err, nil
 		}
 	}
 
@@ -394,7 +448,55 @@ func (b *vppBackend) setPolicyInterfaceLocked(name string) error {
 	if err := b.syncWANIKEBypass(wantAddrs); err != nil {
 		postErr = errors.Join(postErr, err)
 	}
-	return postErr
+	return postErr, fErr
+}
+
+func (b *vppBackend) resolveWANBind(name string) (uint32, []netip.Addr, error) {
+	swIfIndex, err := b.resolveIndex(name)
+	if err != nil {
+		return 0, nil, vppPolicyInterfaceResolveError(name, err)
+	}
+	if swIfIndex == 0 {
+		return 0, nil, vppPolicyInterfaceResolveError(name, errors.New("resolved VPP sw_if_index 0 is local0 and cannot hold an IPsec SPD"))
+	}
+	rawAddrs, err := b.resolveAddrs(name)
+	if err != nil {
+		return 0, nil, vppPolicyInterfaceAddrError(name, err)
+	}
+	return swIfIndex, canonicalWANIKEAddrs(rawAddrs), nil
+}
+
+func (b *vppBackend) installPreBindFinalsLocked(finals []SPParams, bestEffort bool) ([]ipsec_types.IpsecSpdEntryV2, error) {
+	added := make([]ipsec_types.IpsecSpdEntryV2, 0, len(finals))
+	var errs []error
+	for i := range finals {
+		p := finals[i]
+		entry, addedEntry, installed, err := b.installSPDEntryIntoSPDLocked(&p)
+		if addedEntry {
+			added = append(added, entry)
+		}
+		if installed {
+			b.recordDesiredPolicyLocked(entry, &p)
+			b.recordDesiredFinalLocked(p)
+		}
+		if err != nil {
+			if !bestEffort {
+				return added, err
+			}
+			errs = append(errs, err)
+		}
+	}
+	return added, errors.Join(errs...)
+}
+
+func (b *vppBackend) rollbackPreBindFinalsLocked(entries []ipsec_types.IpsecSpdEntryV2) error {
+	var errs []error
+	for _, entry := range slices.Backward(entries) {
+		if _, err := b.removeRecordedSPDEntry(entry); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (b *vppBackend) clearPolicyInterfaceLocked() error {
@@ -573,6 +675,9 @@ func (b *vppBackend) InstallPolicy(p SPParams) error {
 	entry, installed, err := b.installPolicyLocked(&p)
 	if installed {
 		b.recordDesiredPolicyLocked(entry, &p)
+		if p.Role == PolicyRoleCatchAll {
+			b.recordDesiredFinalLocked(p)
+		}
 	}
 	return err
 }
@@ -617,6 +722,136 @@ func (b *vppBackend) installPolicyLocked(p *SPParams) (ipsec_types.IpsecSpdEntry
 	return b.installProtectEntry(swIfIndex, wantAddrs, entry, local, encapKey, hasEncap, identity, meta)
 }
 
+// installSPDEntryIntoSPDLocked sends one non-PROTECT policy directly into an
+// existing b.spdID without calling ensureSPD or binding an unbound interface.
+// Used by installPreBindFinalsLocked and VPP recovery replay so final entries
+// populate unbound b.spdID ahead of bindSPDToInterface. b.mu is held.
+func (b *vppBackend) installSPDEntryIntoSPDLocked(p *SPParams) (entry ipsec_types.IpsecSpdEntryV2, addedEntry, installed bool, err error) {
+	entry, _, err = b.spdEntry(*p)
+	if err != nil {
+		return entry, false, false, err
+	}
+	entry.SpdID = b.spdID
+	meta := vppSPDEntryMetaFor(*p)
+	addedEntry, installed, err = b.sendAndRecordTemplateFreeLocked(entry, meta)
+	return entry, addedEntry, installed, err
+}
+
+func (b *vppBackend) sendAndRecordTemplateFreeLocked(entry ipsec_types.IpsecSpdEntryV2, meta vppSPDEntryMeta) (addedEntry, installed bool, err error) {
+	needAdd := true
+	alreadyHeld := slices.Contains(b.spdEntries, entry)
+	if alreadyHeld {
+		present, dumpErr := b.spdEntryPresent(entry)
+		if dumpErr != nil {
+			return false, false, dumpErr
+		}
+		needAdd = !present
+	}
+	if needAdd {
+		if err := b.sendSPDEntry(true, entry); err != nil {
+			return false, false, err
+		}
+		addedEntry = true
+	}
+	if !alreadyHeld {
+		b.spdEntries = append(b.spdEntries, entry)
+	}
+	if b.spdMeta == nil {
+		b.spdMeta = make(map[ipsec_types.IpsecSpdEntryV2]vppSPDEntryMeta)
+	}
+	b.spdMeta[entry] = meta
+	return addedEntry, true, b.deleteSupersededSPDEntries(entry, meta)
+}
+
+// installPolicyIntoUnboundSPDLocked replays a policy directly into an unbound
+// b.spdID (after b.ensureSPDCreated and WAN IKE bypasses, before
+// bindSPDToInterface). b.mu is held.
+func (b *vppBackend) installPolicyIntoUnboundSPDLocked(p *SPParams) (ipsec_types.IpsecSpdEntryV2, bool, error) {
+	entry, identity, err := b.spdEntry(*p)
+	if err != nil {
+		return entry, false, err
+	}
+	entry.SpdID = b.spdID
+	meta := vppSPDEntryMetaFor(*p)
+	if entry.Policy != ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
+		_, installed, err := b.sendAndRecordTemplateFreeLocked(entry, meta)
+		return entry, installed, err
+	}
+
+	local, err := vppIKEEndpoint(*p)
+	if err != nil {
+		return entry, false, err
+	}
+	var encapKey vppTunnelEncapKey
+	var hasEncap bool
+	if entry.IsOutbound {
+		encapKey, err = vppTunnelEncapBypassKey(*p, local)
+		if err != nil {
+			return entry, false, err
+		}
+		hasEncap = true
+	}
+	bypassed, err := b.ensureIKEBypass(local)
+	if err != nil {
+		if rbErr := b.releaseIKEBypass(local, bypassed); rbErr != nil {
+			return entry, false, errors.Join(err, rbErr)
+		}
+		return entry, false, err
+	}
+	addedEncap := false
+	if hasEncap {
+		addedEncap, err = b.ensureTunnelEncapBypass(encapKey)
+		if err != nil {
+			rbErr := b.releaseIKEBypass(local, bypassed)
+			return entry, false, errors.Join(err, rbErr)
+		}
+	}
+	rollbackEncap := func() error {
+		if !addedEncap {
+			return nil
+		}
+		return b.releaseTunnelEncapBypass(encapKey)
+	}
+	needAdd := true
+	alreadyHeld := slices.Contains(b.spdEntries, entry)
+	if alreadyHeld {
+		present, dumpErr := b.spdEntryPresent(entry)
+		if dumpErr != nil {
+			rbErr := errors.Join(rollbackEncap(), b.releaseIKEBypass(local, bypassed))
+			return entry, false, errors.Join(dumpErr, rbErr)
+		}
+		needAdd = !present
+	}
+	if needAdd {
+		if err := b.sendSPDEntry(true, entry); err != nil {
+			rbErr := errors.Join(rollbackEncap(), b.releaseIKEBypass(local, bypassed))
+			return entry, false, errors.Join(err, rbErr)
+		}
+	}
+	if !alreadyHeld {
+		b.spdEntries = append(b.spdEntries, entry)
+	}
+	if b.protectLocal == nil {
+		b.protectLocal = make(map[ipsec_types.IpsecSpdEntryV2]netip.Addr)
+	}
+	b.protectLocal[entry] = local
+	if hasEncap {
+		if b.protectEncap == nil {
+			b.protectEncap = make(map[ipsec_types.IpsecSpdEntryV2]vppTunnelEncapKey)
+		}
+		b.protectEncap[entry] = encapKey
+	}
+	if b.spdOrigin == nil {
+		b.spdOrigin = make(map[ipsec_types.IpsecSpdEntryV2]saIdentity)
+	}
+	b.spdOrigin[entry] = identity
+	if b.spdMeta == nil {
+		b.spdMeta = make(map[ipsec_types.IpsecSpdEntryV2]vppSPDEntryMeta)
+	}
+	b.spdMeta[entry] = meta
+	return entry, true, b.deleteSupersededSPDEntries(entry, meta)
+}
+
 // vppSPDEntryMetaFor captures Ze's installation metadata for one SPD entry
 // using the same ownedEntry ownership rule as XFRM's policyOwners ledger.
 func vppSPDEntryMetaFor(p SPParams) vppSPDEntryMeta {
@@ -631,50 +866,50 @@ func vppSPDEntryMetaFor(p SPParams) vppSPDEntryMeta {
 	return meta
 }
 
-// installSPDEntry creates and binds the SPD when needed, installs one
-// template-free (BYPASS or DISCARD) entry using add-before-delete upsert within
-// its role scope, records it without duplicating identical entries, and deletes
-// any superseded entries in that scope. b.mu is held.
+// installSPDEntry creates and ensures the SPD holds final entries before
+// binding when needed, installs one template-free (BYPASS or DISCARD) entry
+// using add-before-delete upsert within its role scope, and binds if the
+// incoming PolicyRoleCatchAll entry triggered an initial lazy bind. b.mu is held.
 func (b *vppBackend) installSPDEntry(swIfIndex uint32, wantAddrs []netip.Addr, entry ipsec_types.IpsecSpdEntryV2, meta vppSPDEntryMeta) (ipsec_types.IpsecSpdEntryV2, bool, error) {
-	spdID, made, addedWANBypass, err := b.ensureSPD(swIfIndex, wantAddrs)
+	isCatchAll := meta.role == PolicyRoleCatchAll
+	spdID, made, addedWANBypass, addedFinals, err := b.ensureSPD(swIfIndex, wantAddrs, isCatchAll)
 	if err != nil {
 		return entry, false, err
 	}
 	entry.SpdID = spdID
 
-	needAdd := true
-	alreadyHeld := slices.Contains(b.spdEntries, entry)
-	if alreadyHeld {
-		present, dumpErr := b.spdEntryPresent(entry)
-		if dumpErr != nil {
-			rollbackErr := errors.Join(b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
-			if rollbackErr != nil {
-				return entry, false, errors.Join(dumpErr, rollbackErr)
-			}
-			return entry, false, dumpErr
+	addedEntry, installed, err := b.sendAndRecordTemplateFreeLocked(entry, meta)
+	if !installed {
+		rollbackErr := b.undoSPDInstall(swIfIndex, made, netip.Addr{}, nil, addedFinals, addedWANBypass)
+		if rollbackErr != nil {
+			return entry, false, errors.Join(err, rollbackErr)
 		}
-		needAdd = !present
+		return entry, false, err
 	}
-	if needAdd {
-		if err := b.sendSPDEntry(true, entry); err != nil {
-			rollbackErr := errors.Join(b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
+
+	// When a PolicyRoleCatchAll triggered unbound lazy SPD creation, bind AFTER
+	// the catch-all entry is inside VPP's SPD.
+	if !b.spdBound[swIfIndex] {
+		if err := b.bindSPDToInterface(b.policyIface, swIfIndex); err != nil {
+			var rollbackAdded error
+			if addedEntry {
+				_, rollbackAdded = b.removeRecordedSPDEntry(entry)
+			}
+			rollbackErr := errors.Join(
+				rollbackAdded,
+				b.rollbackPreBindFinalsLocked(addedFinals),
+				b.rollbackWANIKEBypass(addedWANBypass),
+				b.undoSPD(swIfIndex, made),
+			)
 			if rollbackErr != nil {
 				return entry, false, errors.Join(err, rollbackErr)
 			}
 			return entry, false, err
 		}
 	}
+
 	b.commitBoundWANSPD(swIfIndex, wantAddrs)
-	// VPP matches an SPD entry by its whole content, so the entry that was sent IS
-	// the handle Close sends back (removeInstalled, vpp.go).
-	if !alreadyHeld {
-		b.spdEntries = append(b.spdEntries, entry)
-	}
-	if b.spdMeta == nil {
-		b.spdMeta = make(map[ipsec_types.IpsecSpdEntryV2]vppSPDEntryMeta)
-	}
-	b.spdMeta[entry] = meta
-	return entry, true, b.deleteSupersededSPDEntries(entry, meta)
+	return entry, true, err
 }
 
 // installProtectEntry is installSPDEntry for a PROTECT entry: the IKE BYPASS
@@ -697,7 +932,7 @@ func (b *vppBackend) installProtectEntry(
 	identity saIdentity,
 	meta vppSPDEntryMeta,
 ) (ipsec_types.IpsecSpdEntryV2, bool, error) {
-	spdID, made, addedWANBypass, err := b.ensureSPD(swIfIndex, wantAddrs)
+	spdID, made, addedWANBypass, addedFinals, err := b.ensureSPD(swIfIndex, wantAddrs, false)
 	if err != nil {
 		return entry, false, err
 	}
@@ -706,7 +941,7 @@ func (b *vppBackend) installProtectEntry(
 	// RFC 4301 Section 5.2
 	bypassed, err := b.ensureIKEBypass(local)
 	if err != nil {
-		rollbackErr := errors.Join(b.releaseIKEBypass(local, bypassed), b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
+		rollbackErr := b.undoSPDInstall(swIfIndex, made, local, bypassed, addedFinals, addedWANBypass)
 		if rollbackErr != nil {
 			return entry, false, errors.Join(err, rollbackErr)
 		}
@@ -716,7 +951,7 @@ func (b *vppBackend) installProtectEntry(
 	if hasEncap {
 		addedEncap, err = b.ensureTunnelEncapBypass(encapKey)
 		if err != nil {
-			rollbackErr := errors.Join(b.releaseIKEBypass(local, bypassed), b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
+			rollbackErr := b.undoSPDInstall(swIfIndex, made, local, bypassed, addedFinals, addedWANBypass)
 			if rollbackErr != nil {
 				return entry, false, errors.Join(err, rollbackErr)
 			}
@@ -734,7 +969,7 @@ func (b *vppBackend) installProtectEntry(
 	if alreadyHeld {
 		present, dumpErr := b.spdEntryPresent(entry)
 		if dumpErr != nil {
-			rollbackErr := errors.Join(rollbackEncap(), b.releaseIKEBypass(local, bypassed), b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
+			rollbackErr := errors.Join(rollbackEncap(), b.undoSPDInstall(swIfIndex, made, local, bypassed, addedFinals, addedWANBypass))
 			if rollbackErr != nil {
 				return entry, false, errors.Join(dumpErr, rollbackErr)
 			}
@@ -744,7 +979,7 @@ func (b *vppBackend) installProtectEntry(
 	}
 	if needAdd {
 		if err := b.sendSPDEntry(true, entry); err != nil {
-			rollbackErr := errors.Join(rollbackEncap(), b.releaseIKEBypass(local, bypassed), b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
+			rollbackErr := errors.Join(rollbackEncap(), b.undoSPDInstall(swIfIndex, made, local, bypassed, addedFinals, addedWANBypass))
 			if rollbackErr != nil {
 				return entry, false, errors.Join(err, rollbackErr)
 			}
@@ -774,6 +1009,32 @@ func (b *vppBackend) installProtectEntry(
 	}
 	b.spdMeta[entry] = meta
 	return entry, true, b.deleteSupersededSPDEntries(entry, meta)
+}
+
+// undoSPDInstall takes back what one failed install created: the binding first, then the
+// entries, then the SPD. The final entries MUST stay while the interface is bound, because
+// an SPD without them passes inbound packets that match nothing. So a refused unbind keeps
+// them, and keeps the SPD. b.mu is held.
+func (b *vppBackend) undoSPDInstall(
+	swIfIndex uint32,
+	made spdCreated,
+	local netip.Addr,
+	bypassed []ipsec_types.IpsecSpdEntryV2,
+	addedFinals []ipsec_types.IpsecSpdEntryV2,
+	addedWANBypass map[netip.Addr][]ipsec_types.IpsecSpdEntryV2,
+) error {
+	if made.bind {
+		if err := b.unbindSPD(swIfIndex); err != nil {
+			return errors.Join(err, b.releaseIKEBypass(local, bypassed))
+		}
+		made.bind = false
+	}
+	return errors.Join(
+		b.releaseIKEBypass(local, bypassed),
+		b.rollbackPreBindFinalsLocked(addedFinals),
+		b.rollbackWANIKEBypass(addedWANBypass),
+		b.undoSPD(swIfIndex, made),
+	)
 }
 
 // vppSameSPDScope reports whether held and a candidate/probe entry belong to
@@ -1286,7 +1547,9 @@ func vppSameSPDSelector(a, b ipsec_types.IpsecSpdEntryV2) bool {
 }
 
 // vppSPDEntryMatchesDump reports whether a VPP ipsec_spd_details entry matches
-// a recorded IpsecSpdEntryV2 on every field VPP compares for deletion.
+// a recorded IpsecSpdEntryV2 on every field VPP compares for deletion. VPP guesses the
+// family of a dumped address from its bytes, so both are compared in the dumped form:
+// otherwise the ::/0 entry of Ze looks absent, and each apply adds it once more.
 func vppSPDEntryMatchesDump(want ipsec_types.IpsecSpdEntryV2, got ipsec_types.IpsecSpdEntry) bool {
 	if want.Priority != got.Priority {
 		return false
@@ -1299,7 +1562,7 @@ func vppSPDEntryMatchesDump(want ipsec_types.IpsecSpdEntryV2, got ipsec_types.Ip
 			return false
 		}
 	}
-	return vppSameSPDSelector(want, ipsec_types.IpsecSpdEntryV2(got))
+	return vppSameSPDSelector(vppSPDEntryAsDumped(want), vppSPDEntryAsDumped(ipsec_types.IpsecSpdEntryV2(got)))
 }
 
 // spdEntryPresent reports whether VPP's SPD still holds entry, read back via
@@ -1472,6 +1735,9 @@ func (b *vppBackend) RemovePolicyParams(p SPParams) error {
 	}
 
 	_, err = b.removeRecordedSPDEntry(entry)
+	if err == nil && p.Role == PolicyRoleCatchAll {
+		b.forgetDesiredFinalLocked(p)
+	}
 	return err
 }
 
@@ -1771,11 +2037,20 @@ func (b *vppBackend) ensureSPDCreated() (bool, error) {
 	return true, nil
 }
 
-func (b *vppBackend) ensureSPD(swIfIndex uint32, wantAddrs []netip.Addr) (uint32, spdCreated, map[netip.Addr][]ipsec_types.IpsecSpdEntryV2, error) {
+func (b *vppBackend) ensureSPD(swIfIndex uint32, wantAddrs []netip.Addr, isCatchAll bool) (uint32, spdCreated, map[netip.Addr][]ipsec_types.IpsecSpdEntryV2, []ipsec_types.IpsecSpdEntryV2, error) {
 	var made spdCreated
+	if !b.spdBound[swIfIndex] && !isCatchAll && len(b.desiredFinals) == 0 {
+		return 0, made, nil, nil, opererr.Wrap(
+			ErrPolicyInterfaceUnresolvable,
+			"vpp: Ze puts no IPsec rule in force on "+strconv.Quote(b.policyIface)+", because the rule for all other traffic is not known yet",
+			"without `vpn ipsec unmatched` in VPP, inbound packets that match no rule would pass in the clear",
+			"set vpn ipsec interface <name>",
+		)
+	}
+
 	created, err := b.ensureSPDCreated()
 	if err != nil {
-		return 0, made, nil, err
+		return 0, made, nil, nil, err
 	}
 	made.spd = created
 
@@ -1787,23 +2062,45 @@ func (b *vppBackend) ensureSPD(swIfIndex uint32, wantAddrs []netip.Addr) (uint32
 		if err != nil {
 			rollbackErr := errors.Join(b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
 			if rollbackErr != nil {
-				return 0, made, nil, errors.Join(err, rollbackErr)
+				return 0, made, nil, nil, errors.Join(err, rollbackErr)
 			}
-			return 0, made, nil, err
+			return 0, made, nil, nil, err
 		}
 	}
 
+	var addedFinals []ipsec_types.IpsecSpdEntryV2
 	if !b.spdBound[swIfIndex] {
-		if err := b.bindSPDToInterface(b.policyIface, swIfIndex); err != nil {
-			rollbackErr := errors.Join(b.rollbackWANIKEBypass(addedWANBypass), b.undoSPD(swIfIndex, made))
+		if isCatchAll {
+			// Let installSPDEntry add this catch-all into unbound b.spdID first,
+			// then bindSPDToInterface right after.
+			return b.spdID, made, addedWANBypass, nil, nil
+		}
+		addedFinals, err = b.installPreBindFinalsLocked(b.desiredFinals, false)
+		if err != nil {
+			rollbackErr := errors.Join(
+				b.rollbackPreBindFinalsLocked(addedFinals),
+				b.rollbackWANIKEBypass(addedWANBypass),
+				b.undoSPD(swIfIndex, made),
+			)
 			if rollbackErr != nil {
-				return 0, made, nil, errors.Join(err, rollbackErr)
+				return 0, made, nil, nil, errors.Join(err, rollbackErr)
 			}
-			return 0, made, nil, err
+			return 0, made, nil, nil, err
+		}
+		if err := b.bindSPDToInterface(b.policyIface, swIfIndex); err != nil {
+			rollbackErr := errors.Join(
+				b.rollbackPreBindFinalsLocked(addedFinals),
+				b.rollbackWANIKEBypass(addedWANBypass),
+				b.undoSPD(swIfIndex, made),
+			)
+			if rollbackErr != nil {
+				return 0, made, nil, nil, errors.Join(err, rollbackErr)
+			}
+			return 0, made, nil, nil, err
 		}
 		made.bind = true
 	}
-	return b.spdID, made, addedWANBypass, nil
+	return b.spdID, made, addedWANBypass, addedFinals, nil
 }
 
 // spdIDs reads the SPD ids VPP holds.

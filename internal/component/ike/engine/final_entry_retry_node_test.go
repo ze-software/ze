@@ -29,9 +29,6 @@ const noOverlapWait = 100 * time.Millisecond
 // retryClause is what a refusal says on a backend the timer serves.
 const retryClause = "Ze tries again every 10 seconds, and installs the catch-all once the cause is gone"
 
-// restartClause is what a refusal says on a backend that binds one interface.
-const restartClause = "Once it is gone, a restart of Ze installs the catch-all"
-
 // finalEntryRefusal is the switch of a dataplane that refuses the inbound node-wide final
 // entries: it answers the stored error, and accepts them while none is stored.
 type finalEntryRefusal struct {
@@ -476,48 +473,68 @@ func TestNoFinalEntryRetryWhenNothingIsRefused(t *testing.T) {
 	})
 }
 
-// VALIDATES: AC-8. On a backend that binds its SPD to one interface, a refused final entry
-// arms no timer and no timed pass installs it. The log line and the finding name the
-// restart and promise no retry, and address events with the same refusal add no line. The
-// next address event after the cause is gone installs the entry and clears the finding.
+// VALIDATES: on a backend that binds its SPD to one interface, as VPP does, the timer runs
+// too. A refused final entry goes in once the cause is gone, with no address event, and the
+// engine asks for the removal of no Child SA entry of a running peer. That the backend
+// deletes none by itself is TestVPPWildcardOperatorAndProtectCoexistWithFinal.
 // METHOD: start over a fake that requires a policy interface and refuses the inbound final
-// entry; serve address events; stop the worker, lift the refusal, call the timed pass and
-// then followAddress.
-// PREVENTS: a timed final entry deleting a running tunnel's PROTECT entries on VPP, and a
-// text that promises a retry nothing makes.
-func TestNoTimedRetryOnABoundInterfaceBackend(t *testing.T) {
+// entry; add a peer; run a refused pass, lift the refusal and run another.
+// PREVENTS: a VPP router that passes unmatched traffic in the clear until a person restarts
+// it, and a retry that takes the entries of a running tunnel out.
+func TestVPPFinalEntryRetriedKeepsTheTunnelEntries(t *testing.T) {
 	var refusal finalEntryRefusal
 	refusal.refuse(errSPDRefusedByTest)
 	dp := &policyIfaceDP{requireIface: true, installErr: refusal.answer}
 	w := startFinalEntryWorker(t, dp)
 	w.start(t, finalEntryConfig(t, dataplane.SPActionDiscard, failClosedBypassEntry(t, "keep", "192.0.2.0/24")))
-	w.settle(t)
-	if got := len(w.armed); got != 0 {
-		t.Fatalf("the timer was armed %d times on a backend that binds one interface, want 0", got)
+	w.waitArmed(t)
+	if message := oneFinding(t, w.state); !strings.Contains(message, retryClause) {
+		t.Fatalf("the finding does not say that Ze tries again: %q", message)
 	}
-	message := oneFinding(t, w.state)
-	if !strings.Contains(message, restartClause) || strings.Contains(message, "tries again") {
-		t.Fatalf("the finding does not name the restart alone: %q", message)
-	}
-	if got := linesWith(w.logged.String(), "level=ERROR", "NOT in force"); got != 1 {
-		t.Fatalf("one cause made %d Error lines over address events, want 1:\n%s", got, w.logged.String())
-	}
-
-	w.state.worker.Stop()
-	w.state.worker = nil
+	var child *ChildSA
+	w.locked(func() { child = lifecyclePeer(t, w.state, dp) })
+	w.refusedPass(t)
 	refusal.accept()
-	writes := len(dp.installed)
-	w.state.retryRefusedFinalEntries()
-	if len(dp.installed) != writes {
-		t.Fatalf("a timed pass installed %d entries on a backend that binds one interface", len(dp.installed)-writes)
+	w.fireTimer(t)
+	waitFinalEntryInstalled(t, w.state, w.armed)
+	w.locked(func() {
+		if !w.state.discardInForce.Load() {
+			t.Error("the engine records no discard in force after the retry installed it")
+		}
+		for key := range childKeys(child) {
+			if _, held := dp.live[key]; !held {
+				t.Errorf("the retry took the peer's entry %+v out", key)
+			}
+		}
+	})
+}
+
+// VALIDATES: while the WAN interface is absent, the timed pass tries the bind itself, and
+// the interface, the final entry and the finding are settled by it alone.
+// METHOD: start with a bind that is refused, let the interface appear, run one timed pass.
+// PREVENTS: a timed pass that installs entries while the bind is still recorded as refused.
+func TestTimedRetryBindsTheLateInterface(t *testing.T) {
+	absent := true
+	dp := &policyIfaceDP{requireIface: true}
+	dp.setErr = func(string) error {
+		if absent {
+			return errSPDRefusedByTest
+		}
+		return nil
 	}
-	oneFinding(t, w.state)
-	w.state.followAddress()
+	w := startFinalEntryWorker(t, dp)
+	w.start(t, finalEntryConfig(t, dataplane.SPActionDiscard))
+	w.waitArmed(t)
+	w.locked(func() {
+		if w.state.policyInterfaceRefused == nil {
+			t.Error("the refused bind is not recorded")
+		}
+		absent = false
+	})
+	w.fireTimer(t)
+	waitFinalEntryInstalled(t, w.state, w.armed)
 	if findings := answerSPDInstall(w.state); len(findings) != 0 {
-		t.Fatalf("the address event left the finding: %+v", findings)
-	}
-	if !w.state.discardInForce.Load() {
-		t.Error("the engine records no discard in force after the address event installed it")
+		t.Errorf("the timed pass left %+v", findings)
 	}
 }
 
@@ -778,13 +795,11 @@ func TestAddressEventsDoNotHoldTheRetryOff(t *testing.T) {
 }
 
 // VALIDATES: the text of the node-wide start refusal, for both dispositions, and of both
-// refusals of a bound XFRM interface's final entry. Where the timer runs each says that Ze
-// tries again every 10 seconds. On a backend that binds one interface the node-wide one
-// names the restart and no retry. The fix is the restart on each. Only the refusal the
-// start met is dated to the start.
+// refusals of a bound XFRM interface's final entry. Each says that Ze tries again every 10
+// seconds. The fix is the restart on each. Only the refusal the start met is dated to the
+// start.
 // METHOD: build each refusal over a cause that asks for nothing but a retry.
-// PREVENTS: an operator sent to restart a router that repairs itself, or told to wait for a
-// retry nothing makes.
+// PREVENTS: an operator sent to restart a router that repairs itself.
 func TestFinalEntryRefusalSaysZeTriesAgain(t *testing.T) {
 	for _, action := range []dataplane.SPAction{dataplane.SPActionDiscard, dataplane.SPActionBypass} {
 		t.Run(unmatchedActionName(action), func(t *testing.T) {
@@ -792,14 +807,8 @@ func TestFinalEntryRefusalSaysZeTriesAgain(t *testing.T) {
 			if !strings.HasSuffix(timed.Why(), retryClause) || strings.Contains(timed.Why(), "a restart of Ze installs") {
 				t.Errorf("the refusal does not end in the retry: %q", timed.Why())
 			}
-			bound := unmatchedBoundInterfaceRefusal(action, errSPDRefusedByTest)
-			if !strings.HasSuffix(bound.Why(), restartClause) || strings.Contains(bound.Why(), "tries again") {
-				t.Errorf("the refusal of a backend with no timer does not end in the restart: %q", bound.Why())
-			}
-			for _, fix := range []string{timed.Fix(), bound.Fix()} {
-				if fix != spdInstallFixRestart() {
-					t.Errorf("fix = %q, want %q", fix, spdInstallFixRestart())
-				}
+			if timed.Fix() != spdInstallFixRestart() {
+				t.Errorf("fix = %q, want %q", timed.Fix(), spdInstallFixRestart())
 			}
 		})
 	}

@@ -1551,11 +1551,10 @@ otherwise `ze signal stop` and a start the way ze was started, because
 `ze signal restart` exits without starting a new process). It reports the same way
 each bound XFRM interface whose own final entry a start, an address event or a
 timed retry could not install. The reload whose catch-all goes in clears the
-finding. On Linux XFRM a timed retry clears it too: the address worker tries each
+finding. A timed retry clears it too: the address worker tries each
 refused entry again every 10 seconds, and the message says so
 (`finalEntryRetryClause`). An address event also clears it, for an interface's
-entry on Linux XFRM and for the catch-all on VPP. VPP has no timer, so there the
-finding stays until such an event, a commit that changes `vpn ipsec` or a restart.
+entry on Linux XFRM and for the catch-all on VPP.
 While the timed retry holds the discard back, because a refused commit left an
 operator entry of the running configuration missing, the finding names that entry
 and keeps the restart as its fix (`unmatchedHeldRefusal`).
@@ -1608,7 +1607,7 @@ of an explicit candidate configuration still reports occupied endpoints.
 <!-- source: internal/component/ike/engine/doctor_child_install.go -- childInstallCheckDecl, recordChildRefused -->
 <!-- source: internal/component/ike/engine/doctor_spd_install.go -- spdInstallCheckDecl, answerSPDInstall, recordSPDReconcile -->
 <!-- source: internal/component/ike/engine/final_entry_retry.go -- retryRefusedFinalEntries, finalEntryRetryClause, unmatchedHeldRefusal -->
-<!-- test: internal/component/ike/engine/final_entry_retry_node_test.go TestFinalEntryRefusalSaysZeTriesAgain, TestNoTimedRetryOnABoundInterfaceBackend, TestRetryHoldsTheDiscardWhileARunningEntryIsMissing -->
+<!-- test: internal/component/ike/engine/final_entry_retry_node_test.go TestFinalEntryRefusalSaysZeTriesAgain, TestVPPFinalEntryRetriedKeepsTheTunnelEntries, TestRetryHoldsTheDiscardWhileARunningEntryIsMissing -->
 <!-- source: internal/component/ike/engine/doctor_source_guard.go -- sourceGuardCheckDecl, answerSourceGuard, sourceGuards.findings -->
 <!-- source: internal/component/ike/engine/spd_policy.go -- installSPDPoliciesAtStart, reconcileSPDPolicies, spdReconcile, undoSPDInstall, removeReplacedSPDPolicies -->
 <!-- source: internal/component/ike/engine/doctor_ike_socket_bypass.go -- ikeSocketBypassCheckDecl, answerIKESocketBypass, checkIKESocketBypass -->

@@ -173,6 +173,31 @@ func installUnmatchedAtStart(dp dataplane.Dataplane, action dataplane.SPAction, 
 	return installUnmatchedEntries(dp, action, applyStartup, log)
 }
 
+// preBindFinalEntries builds the IN/OUT IPv4/IPv6 PolicyRoleCatchAll final
+// entries for dp before binding its WAN policy interface. A backend that omits
+// SADirFwd (VPP) receives IN and OUT per family only.
+func preBindFinalEntries(dp dataplane.Dataplane, action dataplane.SPAction) ([]dataplane.SPParams, error) {
+	if dp == nil {
+		return nil, errUnmatchedNoDataplane
+	}
+	_, usesDefault := forwardDefaultInstaller(dp)
+	omitFwd := omitsCatchAllForward(dp, usesDefault)
+	out := make([]dataplane.SPParams, 0, len(spdFamilies)*len(unmatchedDirections))
+	for _, family := range spdFamilies {
+		policies, err := unmatchedPolicies(family, action)
+		if err != nil {
+			return nil, fmt.Errorf("build SPD catch-all entry: %w", err)
+		}
+		for i := range policies {
+			if omitFwd && policies[i].Dir == dataplane.SADirFwd {
+				continue
+			}
+			out = append(out, policies[i])
+		}
+	}
+	return out, nil
+}
+
 // installUnmatchedEntries is the one install of the catch-all. phase decides what a
 // refused entry does: a reload stops there and takes the namespace FWD claim back, and
 // the start tries every other entry and keeps what went in.
@@ -270,27 +295,13 @@ func catchAllInstallHint(cause error, phase applyPhase) string {
 // carry it, under codeDoctorIPsecSPDCatchAllMissing. cause is what
 // installUnmatchedAtStart answered.
 //
-// It is the refusal on a backend the address worker's timer serves, so it says that Ze
-// tries again by itself (retryRefusedFinalEntries). The fix is chosen by the kernel's
+// The address worker's timer serves every backend, so it says that Ze tries again by
+// itself (retryRefusedFinalEntries). The fix is chosen by the kernel's
 // answer (xfrmRequest.fix) and still ends in a restart, because a missing capability or
 // kernel feature reaches the running process no other way. cause joins every refused
 // entry, and errors.Is reads each, so a missing capability is named when any entry was
 // refused for it.
 func unmatchedStartRefusal(action dataplane.SPAction, cause error) *opererr.Error {
-	return unmatchedNotInForce(action, cause, finalEntryRetryClause())
-}
-
-// unmatchedBoundInterfaceRefusal is unmatchedStartRefusal on a backend that binds its SPD
-// to one interface (RequiresPolicyInterface, VPP), which the timer does not serve. There a
-// restart installs the catch-all, and so does an address event (retryPolicyInterface) or a
-// commit that changes `vpn ipsec`.
-func unmatchedBoundInterfaceRefusal(action dataplane.SPAction, cause error) *opererr.Error {
-	return unmatchedNotInForce(action, cause, "Once it is gone, a restart of Ze installs the catch-all")
-}
-
-// unmatchedNotInForce builds both refusals above. recovery is the sentence that says how
-// the catch-all goes in later.
-func unmatchedNotInForce(action dataplane.SPAction, cause error, recovery string) *opererr.Error {
 	name := unmatchedActionName(action)
 	problem := "The SPD catch-all `vpn ipsec unmatched " + name + "` is NOT in force: Ze could not install it when the daemon started"
 	why := "Traffic that no SPD entry matches meets no final entry, so the kernel passes it in the clear"
@@ -301,7 +312,7 @@ func unmatchedNotInForce(action dataplane.SPAction, cause error, recovery string
 			"traffic), the packet MUST be discarded.\" The final discard entry that ensures it is a SHOULD (Section 4.4.1)"
 	}
 	why += ". A start never refuses the IPsec block, so Ze installed the rest of the configuration and every catch-all entry the dataplane accepted. " +
-		"The cause: " + xfrmRequest.cause(cause) + ". " + recovery
+		"The cause: " + xfrmRequest.cause(cause) + ". " + finalEntryRetryClause()
 	return opererr.Wrap(cause, problem, why, xfrmRequest.fix(cause, ""))
 }
 

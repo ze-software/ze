@@ -1814,10 +1814,10 @@ configuration the daemon starts with is never refused: an entry the kernel
 refuses at start is left out, logged at Error, and reported by `ze doctor`
 (`ipsec-spd-install`, code `doctor-ipsec-spd-install-refused`) with
 a restart of Ze (`sudo systemctl restart ze` under ze.service, otherwise `ze signal stop`, then start ze again the way it was started) as the retry; any commit that changes `vpn ipsec` retries it
-too. On the Linux kernel backend Ze also tries the entry again by itself, every 10
+too. Ze also tries the entry again by itself, every 10
 seconds while the catch-all is installed ([When the entry is not
 there](#when-the-entry-is-not-there)). Ze logs one cause once, and one line when
-the entry is in. On the VPP backend no timer runs. When the kernel also refuses a step that puts things back (the old form of
+the entry is in. When the kernel also refuses a step that puts things back (the old form of
 an entry after a refused commit, or a half written before the refusal), or a
 commit cannot remove the old form of an entry it changed or removed, the kernel
 is left holding something the running configuration does not: `ze doctor`
@@ -2173,9 +2173,8 @@ those, the fix `ze doctor` names is needed. It restarts Ze: with
 `sudo systemctl restart ze` under ze.service, otherwise with `ze signal stop`,
 then a start of ze the way it was started.
 
-On the VPP backend Ze does not try again on a timer. There an address change on
-an interface, a commit that changes `vpn ipsec` or a restart of Ze installs the
-catch-all.
+On the VPP backend Ze tries again in the same way. While `vpn ipsec interface` names
+an interface that VPP does not have yet, each try looks for that interface first.
 
 **When Ze holds the discard back.** A commit can be refused at the catch-all
 while Ze still tries to install the one from the start. That commit has already
@@ -2189,8 +2188,8 @@ kernel still passes unmatched traffic in the clear. There are two ways out:
 - Commit a change to `vpn ipsec`. When the kernel accepts it, the `policy`
   entries and the catch-all of the new configuration are in.
 
-Ze never holds back a `bypass` catch-all, because it drops nothing. The hold
-exists on the Linux kernel backend only, because it belongs to the timer.
+Ze never holds back a `bypass` catch-all, because it drops nothing. On the VPP backend
+an address change on an interface ends the hold, because it installs the catch-all.
 
 What happens in each situation:
 
@@ -2229,7 +2228,7 @@ configuration.
 <!-- source: internal/component/ike/engine/apply.go -- applyConfigLocked, assertUnmatched, retryPolicyInterface -->
 <!-- source: internal/component/ike/engine/spd_policy.go -- reconcileSPDPolicies, installSPDPoliciesAtStart -->
 <!-- test: internal/component/ike/engine/final_entry_retry_test.go TestFinalEntryRetriedAfterStart -->
-<!-- test: internal/component/ike/engine/final_entry_retry_node_test.go TestOperatorEntriesFollowTheNodeWideEntry, TestRetryHoldsTheDiscardWhileARunningEntryIsMissing, TestNoTimedRetryOnABoundInterfaceBackend -->
+<!-- test: internal/component/ike/engine/final_entry_retry_node_test.go TestOperatorEntriesFollowTheNodeWideEntry, TestRetryHoldsTheDiscardWhileARunningEntryIsMissing, TestVPPFinalEntryRetriedKeepsTheTunnelEntries -->
 <!-- test: internal/component/ike/engine/final_entry_retry_kernel_linux_test.go TestFinalEntryRetryInstallsAgainstTheKernel -->
 
 #### Route-based tunnels under `discard`

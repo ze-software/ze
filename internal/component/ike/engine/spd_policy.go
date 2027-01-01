@@ -615,7 +615,7 @@ func installEachSPDPolicy(dp dataplane.Dataplane, next map[string]ipsec.SPDPolic
 				written = append(written, entries[i])
 				continue
 			}
-			refusal = spdInstallRefusal(name, next[name], &entries[i], err, spdStartRetryClause(dp), spdInstallFixRestart())
+			refusal = spdInstallRefusal(name, next[name], &entries[i], err, operatorEntryRetryClause(), spdInstallFixRestart())
 			break
 		}
 		if refusal == nil {
@@ -650,16 +650,6 @@ func sameSPDRefusalCause(held, refusal *opererr.Error) bool {
 
 // spdInstallRetryByHand ends the refusal of an entry Ze does not try again by itself.
 const spdInstallRetryByHand = "Remove the cause the dataplane names, then retry"
-
-// spdStartRetryClause answers how the refusal of an entry the start or a retry could not
-// install ends. The address worker's timer serves no backend that binds its SPD to one
-// interface (finalEntryRetryDue), so the text promises no retry there.
-func spdStartRetryClause(dp dataplane.Dataplane) string {
-	if dp.RequiresPolicyInterface() {
-		return spdInstallRetryByHand
-	}
-	return operatorEntryRetryClause()
-}
 
 // spdInstallRefusal is the operator error for one entry the dataplane refused: the
 // entry, the half of it that failed, the dataplane's own answer as the cause, how the

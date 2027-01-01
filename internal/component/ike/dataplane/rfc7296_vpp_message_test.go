@@ -339,7 +339,8 @@ func installedPolicyBackend(t *testing.T) (*vppBackend, *capturingChannel) {
 // installedLazyPolicyBackend installs testSAParams and records the WAN leaf
 // ("wan0" -> sw_if_index 3) without creating or binding the SPD yet, for tests
 // that assert SPD creation, rollback, or no-SPD refusal on InstallPolicy or
-// RemovePolicyParams.
+// RemovePolicyParams. The final entries are known, as after the engine's first bind,
+// because the backend binds no SPD without them.
 func installedLazyPolicyBackend(t *testing.T) (*vppBackend, *capturingChannel) {
 	t.Helper()
 	b, ch := newCapturingBackend()
@@ -347,6 +348,7 @@ func installedLazyPolicyBackend(t *testing.T) (*vppBackend, *capturingChannel) {
 		t.Fatalf("InstallSA: %v", err)
 	}
 	configureTestWAN(b)
+	b.desiredFinals = testFinals(t, SPActionDiscard)
 	ch.sent = nil
 	ch.dumps = nil
 	return b, ch
@@ -381,6 +383,9 @@ func sentSPD(t *testing.T, ch *capturingChannel) *ipsec.IpsecSpdEntryAddDelV2 {
 			continue
 		}
 		if req.Entry.Priority == vppIKEBypassPriority {
+			continue
+		}
+		if isTestFinal(&req.Entry) {
 			continue
 		}
 		if found != nil {
@@ -987,13 +992,19 @@ func TestVPPInstallPolicyCreatesAndBindsSPD(t *testing.T) {
 	if err := b.InstallPolicy(p); err != nil {
 		t.Fatalf("InstallPolicy: %v", err)
 	}
-	// The four IKE BYPASS entries of the policy's local endpoint plus the outbound
-	// tunnel ESP encap BYPASS travel between the bind and the PROTECT entry.
-	if len(ch.sent) != 8 {
-		t.Fatalf("sent %d messages, want 8 (spd add, interface bind, four IKE bypass entries, outbound encap bypass, entry add)", len(ch.sent))
+	// The four final entries go in before the bind. The four IKE BYPASS entries of the
+	// policy's local endpoint plus the outbound tunnel ESP encap BYPASS travel between the
+	// bind and the PROTECT entry.
+	if len(ch.sent) != 12 {
+		t.Fatalf("sent %d messages, want 12 (spd add, four final entries, interface bind, four IKE bypass entries, outbound encap bypass, entry add)", len(ch.sent))
 	}
-	if last, ok := ch.sent[7].(*ipsec.IpsecSpdEntryAddDelV2); !ok || last.Entry.Policy != ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
-		t.Fatalf("the last message is %T, want the PROTECT entry add", ch.sent[7])
+	if last, ok := ch.sent[11].(*ipsec.IpsecSpdEntryAddDelV2); !ok || last.Entry.Policy != ipsec_types.IPSEC_API_SPD_ACTION_PROTECT {
+		t.Fatalf("the last message is %T, want the PROTECT entry add", ch.sent[11])
+	}
+	for i, msg := range ch.sent[1:5] {
+		if final, ok := msg.(*ipsec.IpsecSpdEntryAddDelV2); !ok || !final.IsAdd || !isTestFinal(&final.Entry) || final.Entry.SpdID != 3 {
+			t.Errorf("message %d is %+v, want the add of a final entry to SPD 3", i+1, msg)
+		}
 	}
 
 	add, ok := ch.sent[0].(*ipsec.IpsecSpdAddDel)
@@ -1005,9 +1016,9 @@ func TestVPPInstallPolicyCreatesAndBindsSPD(t *testing.T) {
 		t.Errorf("spd add = {IsAdd:%v SpdID:%d}, want {true 3}", add.IsAdd, add.SpdID)
 	}
 
-	bind, ok := ch.sent[1].(*ipsec.IpsecInterfaceAddDelSpd)
+	bind, ok := ch.sent[5].(*ipsec.IpsecInterfaceAddDelSpd)
 	if !ok {
-		t.Fatalf("second message is %T, want *ipsec.IpsecInterfaceAddDelSpd", ch.sent[1])
+		t.Fatalf("message 5 is %T, want *ipsec.IpsecInterfaceAddDelSpd", ch.sent[5])
 	}
 	requireResolvable(t, bind)
 	if !bind.IsAdd || bind.SpdID != add.SpdID || bind.SwIfIndex != 3 {
@@ -1027,8 +1038,8 @@ func TestVPPInstallPolicyCreatesAndBindsSPD(t *testing.T) {
 	if len(ch.sent) != 0 {
 		t.Fatalf("identical policy sent %d messages, want 0 (idempotent no-op)", len(ch.sent))
 	}
-	if len(b.spdEntries) != 1 {
-		t.Fatalf("recorded entries = %d after identical install, want 1", len(b.spdEntries))
+	if len(b.spdEntries) != 5 {
+		t.Fatalf("recorded entries = %d after identical install, want 5 (four final ones and the policy)", len(b.spdEntries))
 	}
 
 	// A SECOND distinct policy on the same interface reuses both the SPD and binding.
@@ -1412,7 +1423,10 @@ func TestVPPInstallSARefusedReinstallKeepsTheEarlierID(t *testing.T) {
 // and a refused entry used to leave it bound with nothing in it.
 func TestVPPInstallPolicyEntryRefusedRemovesTheSPDItCreated(t *testing.T) {
 	b, ch := installedLazyPolicyBackend(t)
-	ch.refuse = map[string]int32{(&ipsec.IpsecSpdEntryAddDelV2{}).GetMessageName(): -1}
+	ch.refuseIf = func(msg api.Message) bool {
+		req, ok := msg.(*ipsec.IpsecSpdEntryAddDelV2)
+		return ok && !isTestFinal(&req.Entry)
+	}
 
 	if err := b.InstallPolicy(testSPParams()); err == nil {
 		t.Fatal("InstallPolicy reported success for an entry VPP refused")
@@ -1424,12 +1438,16 @@ func TestVPPInstallPolicyEntryRefusedRemovesTheSPDItCreated(t *testing.T) {
 		t.Errorf("the backend still holds %d interface bindings, want 0", len(b.spdBound))
 	}
 
-	// spd add, interface bind, entry add, interface unbind, spd del. The refused entry
-	// add is the first one sent, an IKE BYPASS entry of the policy's local endpoint;
-	// TestVPPProtectRefusedTakesItsIKEBypassBack refuses the PROTECT entry alone.
-	unbind, ok := ch.sent[len(ch.sent)-2].(*ipsec.IpsecInterfaceAddDelSpd)
+	// spd add, four final entries, interface bind, entry add, interface unbind, the four
+	// final entries, spd del. The refused entry add is the first one after the bind, an IKE
+	// BYPASS entry of the policy's local endpoint; TestVPPProtectRefusedTakesItsIKEBypassBack
+	// refuses the PROTECT entry alone.
+	unbind, ok := ch.sent[len(ch.sent)-6].(*ipsec.IpsecInterfaceAddDelSpd)
 	if !ok {
-		t.Fatalf("the fourth message is %T, want *ipsec.IpsecInterfaceAddDelSpd", ch.sent[len(ch.sent)-2])
+		t.Fatalf("the message after the refused entry is %T, want *ipsec.IpsecInterfaceAddDelSpd", ch.sent[len(ch.sent)-6])
+	}
+	if len(ch.spdEntries) != 0 {
+		t.Errorf("VPP still holds %d entries", len(ch.spdEntries))
 	}
 	requireResolvable(t, unbind)
 	if unbind.IsAdd || unbind.SwIfIndex != 3 {

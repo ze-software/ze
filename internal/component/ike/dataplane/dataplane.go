@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ze-software/ze/pkg/ze"
@@ -975,6 +976,52 @@ type Dataplane interface {
 	ListPolicies() ([]PolicyInfo, error)
 
 	Close() error
+}
+
+// PreBindPolicyInterfaceSetter is optionally implemented by a dataplane backend
+// whose SPD must hold its final catch-all entries BEFORE the WAN interface bind
+// (IpsecInterfaceAddDelSpd) takes effect.
+//
+// When bestEffort is false (reload), any error in finals aborts and rolls back
+// before the interface bind is committed. When bestEffort is true (startup or
+// retry), accepted final entries stay installed, the interface still binds so
+// tunnels recover, and the joined final-entry refusal is returned in finalsErr
+// while bindErr stays nil.
+type PreBindPolicyInterfaceSetter interface {
+	BindPolicyInterface(name string, finals []SPParams, bestEffort bool) (bindErr error, finalsErr error)
+}
+
+// VPPRecoveryCatchAllEvent carries the outcome of the VPP recovery replay's
+// PolicyRoleCatchAll installation pass after `vpp/reconnected` or `vpp/adopted`.
+// Err is nil when every PolicyRoleCatchAll final entry installed cleanly, and
+// non-nil when one or more final entries were refused during recovery.
+type VPPRecoveryCatchAllEvent struct {
+	Err error
+}
+
+// VPPRecoveryCatchAllSink receives the recovery catch-all status strictly after
+// the VPP backend lock has been released. The registered callback must not
+// synchronously invoke methods that re-enter the backend or acquire engine locks;
+// the IKE engine registers a lock-free atomic store plus addressWorker wakeup.
+type VPPRecoveryCatchAllSink func(VPPRecoveryCatchAllEvent)
+
+var vppRecoveryCatchAllSink atomic.Pointer[VPPRecoveryCatchAllSink]
+
+// RegisterVPPRecoveryCatchAllSink registers sink to receive VPP catch-all
+// replay outcomes outside the backend lock; nil clears the sink. Safe for
+// concurrent use.
+func RegisterVPPRecoveryCatchAllSink(sink VPPRecoveryCatchAllSink) {
+	if sink == nil {
+		vppRecoveryCatchAllSink.Store(nil)
+		return
+	}
+	vppRecoveryCatchAllSink.Store(&sink)
+}
+
+func notifyVPPRecoveryCatchAll(ev VPPRecoveryCatchAllEvent) {
+	if sink := vppRecoveryCatchAllSink.Load(); sink != nil && *sink != nil {
+		(*sink)(ev)
+	}
 }
 
 // Factory constructs a Dataplane backend instance on Load.

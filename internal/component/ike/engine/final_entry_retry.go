@@ -83,9 +83,8 @@ func (s *ikeEngineState) wantsFinalEntryRetry() bool {
 // An operator entry alone keeps the timer armed, because a bypass refused under a DISCARD
 // in force can be the one that lets the operator in.
 //
-// It also answers false on a backend that binds its SPD to one interface
-// (RequiresPolicyInterface, VPP): there the final entry waits for the WAN interface, and
-// an address event installs it (retryPolicyInterface). The caller holds applyMu.
+// VPP binds its SPD to one interface and is served too: a final entry there replaces no
+// entry of another role (vppSameSPDScope). The caller holds applyMu.
 func (s *ikeEngineState) finalEntryRetryDue() bool {
 	if s.applied == nil {
 		return false
@@ -94,11 +93,11 @@ func (s *ikeEngineState) finalEntryRetryDue() bool {
 	if dp == nil {
 		return false
 	}
-	if dp.RequiresPolicyInterface() {
-		return false
-	}
 	if len(s.spdRefused) > 0 {
 		return true
+	}
+	if s.policyInterfaceRefused != nil && s.applied.Interface != "" {
+		return true // The final entry waits for this bind, as after a restart of VPP.
 	}
 	return s.unmatchedRefused != nil || len(s.interfaceCatchAllRefused) > 0
 }
@@ -123,6 +122,12 @@ func (s *ikeEngineState) retryRefusedFinalEntries() {
 		return
 	}
 	dp := dataplane.Get()
+	if s.policyInterfaceRefused != nil {
+		// VPP has no interface to judge yet. The bind brings the final entry, and after it
+		// the operator entries.
+		s.retryPolicyInterface(dp, s.applied.Interface)
+		return
+	}
 	recovered := s.retryNodeWideFinalEntry(dp)
 	if s.unmatchedRefused == nil {
 		s.retryRefusedSPDPolicies(dp)

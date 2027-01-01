@@ -154,6 +154,7 @@ type vppBackend struct {
 
 	// Desired IPsec state tracked across VPP restarts and form (1) adoptions.
 	desiredPolicyIface string
+	desiredFinals      []SPParams
 	desiredSAOrder     []saIdentity
 	desiredSAs         map[saIdentity]SAParams
 	desiredPolicies    []vppDesiredPolicy
