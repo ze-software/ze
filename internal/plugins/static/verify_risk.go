@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	staticevents "github.com/ze-software/ze/internal/plugins/static/events"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -24,31 +25,25 @@ type staticRouteKey struct {
 }
 
 // checkStaticRiskWarnings checks whether removing or changing a static route
-// threatens the committing session's route prefix when RouteProtocol is
-// "static". Unrelated static route edits emit zero warnings.
+// threatens the committing session's route prefix when a static route carries the
+// session, or when nobody can tell what does. Unrelated static route edits emit
+// zero warnings.
 func checkStaticRiskWarnings(running, candidate []staticRoute, origin *rpc.VerifyOrigin) []rpc.VerifyWarning {
-	if origin == nil {
-		return nil
-	}
-	if origin.LocalVerified {
-		return nil
-	}
-	if origin.SessionRoute == nil {
-		return nil
-	}
-	if !strings.EqualFold(strings.TrimSpace(origin.SessionRoute.RouteProtocol), "static") {
+	route, judged := origin.SessionRouteFor(staticevents.Namespace)
+	// refuse-by-default: guards registerStaticCallbacksWithInit -- another protocol owns the route, so no static route carries the session
+	if !judged {
 		return nil
 	}
 	if len(running) == 0 {
 		return nil
 	}
 
-	routePrefix, _ := netip.ParsePrefix(strings.TrimSpace(origin.SessionRoute.RoutePrefix))
+	routePrefix, _ := netip.ParsePrefix(strings.TrimSpace(route.RoutePrefix))
 	remoteAddr := parseOriginAddr(origin.RemoteAddr)
 	if !routePrefix.IsValid() && !remoteAddr.IsValid() {
 		return nil
 	}
-	vrf := strings.TrimSpace(origin.SessionRoute.VRF)
+	vrf := strings.TrimSpace(route.VRF)
 
 	candByKey := make(map[staticRouteKey]staticRoute, len(candidate))
 	for i := range candidate {

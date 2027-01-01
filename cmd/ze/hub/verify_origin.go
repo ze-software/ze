@@ -14,7 +14,9 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-type sessionRouteResolverFunc func(netip.Addr) rpc.SessionRoute
+// sessionRouteResolverFunc answers the route to remote in a network instance, which is
+// empty for the default one.
+type sessionRouteResolverFunc func(instance string, remote netip.Addr) rpc.SessionRoute
 
 var defaultSessionRouteResolver sessionRouteResolverFunc = iface.ResolveSessionRoute
 
@@ -34,7 +36,7 @@ func resolveVerifyOrigin(origin sourceaccess.CommitOrigin) *rpc.VerifyOrigin {
 
 func resolveVerifyOriginWith(origin sourceaccess.CommitOrigin, resolver sessionRouteResolverFunc) *rpc.VerifyOrigin {
 	if !origin.LocalVerified && origin.RemoteAddr.IsValid() && origin.SessionRoute == nil && resolver != nil {
-		route := resolver(origin.RemoteAddr)
+		route := resolver(origin.NetworkInstance, origin.RemoteAddr)
 		if hasSessionRouteFields(route) {
 			origin = origin.WithSessionRoute(&route)
 		}

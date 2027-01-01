@@ -9,6 +9,28 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
+// VALIDATES: the route of a commit is resolved in the network instance of the listener
+// that accepted the session, and in the default one for a listener of no instance.
+// PREVENTS: an operator in a management instance judged by the default table.
+func TestHubResolvesRouteInSessionInstance(t *testing.T) {
+	for _, instance := range []string{"", "mgmt"} {
+		asked := "not asked"
+		resolver := func(in string, _ netip.Addr) rpc.SessionRoute {
+			asked = in
+			return rpc.SessionRoute{VRF: in, EgressInterface: "uplink"}
+		}
+		origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.10:54321", false, true).
+			WithNetworkInstance(instance)
+		resolved := resolveVerifyOriginWith(origin, resolver)
+		if asked != instance {
+			t.Errorf("resolved in instance %q, want %q", asked, instance)
+		}
+		if resolved.SessionRoute == nil || resolved.SessionRoute.VRF != instance {
+			t.Errorf("session route = %+v, want the one of instance %q", resolved.SessionRoute, instance)
+		}
+	}
+}
+
 // TestHubSessionRouteBestEffort validates best-effort SessionRoute resolution
 // in the hub.
 //
@@ -20,7 +42,7 @@ import (
 func TestHubSessionRouteBestEffort(t *testing.T) {
 	t.Run("remote origin resolves route once", func(t *testing.T) {
 		calls := 0
-		resolver := func(addr netip.Addr) rpc.SessionRoute {
+		resolver := func(_ string, addr netip.Addr) rpc.SessionRoute {
 			calls++
 			if addr.String() != "198.51.100.10" {
 				t.Fatalf("unexpected addr %s", addr)
@@ -58,7 +80,7 @@ func TestHubSessionRouteBestEffort(t *testing.T) {
 	})
 
 	t.Run("unresolvable route degrades cleanly", func(t *testing.T) {
-		resolver := func(netip.Addr) rpc.SessionRoute {
+		resolver := func(string, netip.Addr) rpc.SessionRoute {
 			return rpc.SessionRoute{}
 		}
 		origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "203.0.113.5:2222", false, true)
@@ -73,7 +95,7 @@ func TestHubSessionRouteBestEffort(t *testing.T) {
 
 	t.Run("local verified origin skips lookup", func(t *testing.T) {
 		calls := 0
-		resolver := func(netip.Addr) rpc.SessionRoute {
+		resolver := func(string, netip.Addr) rpc.SessionRoute {
 			calls++
 			return rpc.SessionRoute{EgressInterface: "eth0"}
 		}

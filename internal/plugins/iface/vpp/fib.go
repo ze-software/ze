@@ -16,6 +16,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/rtproto"
 )
 
 // familyIPv4 / familyIPv6 are the canonical family strings emitted in
@@ -168,10 +169,15 @@ func (b *vppBackendImpl) RouteLookup(instance networkinstance.Ref, dest netip.Ad
 		return nil, fmt.Errorf("ifacevpp: route lookup for %s: malformed reply", dest)
 	}
 
+	protocol, err := b.routeMark(&reply.Route, entry.Protocol)
+	if err != nil {
+		return nil, err
+	}
+
 	result := map[string]any{
 		"destination": dest.String(),
 		"prefix":      entry.Destination,
-		"protocol":    entry.Protocol,
+		"protocol":    protocol,
 		"metric":      entry.Metric,
 		"table":       int(reply.Route.TableID),
 	}
@@ -182,6 +188,24 @@ func (b *vppBackendImpl) RouteLookup(instance networkinstance.Ref, dest netip.Ad
 		result["interface"] = entry.Device
 	}
 	return result, nil
+}
+
+// routeMark answers the owner of route as `show route lookup` names it. fallback
+// is the name of a well-known source. VPP numbers the source of fib-vpp when it is
+// registered, so that source is found by its name, and it gets the name the kernel
+// backend gives to the routes of fib-kernel: both are routes the system RIB
+// selected, and a reader asks one question for the two data planes.
+func (b *vppBackendImpl) routeMark(route *ip.IPRouteV2, fallback string) (string, error) {
+	id, found, err := b.findFIBSource(vppFIBSourceName)
+	if err != nil {
+		return "", err
+	}
+	if found && route.Src == id {
+		if mark, named := rtproto.Name(rtproto.FIBKernel); named {
+			return mark, nil
+		}
+	}
+	return fallback, nil
 }
 
 // hostPrefix builds a full-length (/32 or /128) VPP prefix for a single address,

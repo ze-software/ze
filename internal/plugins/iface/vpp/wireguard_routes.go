@@ -329,7 +329,7 @@ func (b *vppBackendImpl) readWireguardRoutesLocked() error {
 	if state.read {
 		return nil
 	}
-	id, found, err := b.findWireguardSource()
+	id, found, err := b.findFIBSource(wireguardSourceName)
 	if err != nil {
 		return err
 	}
@@ -353,8 +353,9 @@ func (b *vppBackendImpl) readWireguardRoutesLocked() error {
 	return nil
 }
 
-// findWireguardSource looks the FIB source up by its name.
-func (b *vppBackendImpl) findWireguardSource() (id uint8, found bool, err error) {
+// findFIBSource looks the FIB source called name up: VPP gives a registered source
+// its number, so the name is what identifies it.
+func (b *vppBackendImpl) findFIBSource(name string) (id uint8, found bool, err error) {
 	dump := b.ch.SendMultiRequest(&fib.FibSourceDump{})
 	// Bounded by VPP: the dump ends with its last-reply marker.
 	for {
@@ -366,7 +367,7 @@ func (b *vppBackendImpl) findWireguardSource() (id uint8, found bool, err error)
 		if last {
 			return id, found, nil
 		}
-		if trimCString(details.Src.Name) == wireguardSourceName {
+		if trimCString(details.Src.Name) == name {
 			id, found = details.Src.ID, true
 		}
 	}

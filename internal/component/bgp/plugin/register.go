@@ -923,7 +923,7 @@ func runBGPEngine(conn net.Conn) (result int) {
 						return nil, wrapBGPVerifyErr(err)
 					}
 				}
-				warnings = append(warnings, checkBGPRiskWarnings(runningTree, bgpTree, origin)...)
+				warnings = append(warnings, checkBGPInstanceRiskWarnings("", runningTree, bgpTree, origin)...)
 				nextPendingTree = bgpTree
 			case instanceRootBGP:
 				bgpTree, err := parseInstanceBGPSection(s)
@@ -940,6 +940,10 @@ func runBGPEngine(conn net.Conn) (result int) {
 						}
 					}
 				}
+				activeTreeMu.RLock()
+				runningInstance := activeInstances[s.NetworkInstance].tree
+				activeTreeMu.RUnlock()
+				warnings = append(warnings, checkBGPInstanceRiskWarnings(s.NetworkInstance, runningInstance, bgpTree, origin)...)
 				if nextPendingInstances == nil {
 					nextPendingInstances = make(map[string]pendingInstanceBGP)
 				}

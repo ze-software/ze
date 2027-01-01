@@ -2802,12 +2802,18 @@ its prefix `prefix`, its gateway `next-hop` and its egress interface
 `interface`, the field names `show route lookup` uses, beside
 `protocol`, `metric` and `family` (`ipv4` or `ipv6`). It renders the
 `protocol` field by name for well-known values (kernel, static, bgp, ra,
-dhcp, zebra, ze for RTPROT_ZE=250, plus ospf/isis/rip/eigrp/babel) and as a
-decimal string otherwise. A connected route carries no `next-hop`; the
-`source` field carries the preferred-source IP when the kernel reports one.
+dhcp, zebra, `ze-fib` for RTPROT_ZE=250, plus ospf/isis/rip/eigrp/babel) and as a
+decimal string otherwise. `ze-fib` marks a route that Ze selected, whatever protocol
+it came from: `show rib <cidr>` names that protocol. A connected route carries no
+`next-hop`; the `source` field carries the preferred-source IP when the kernel reports one.
 `show route lookup <ip>` answers the route a lookup of that address selects,
 with the same `prefix`, `next-hop` and `interface`, and `destination` for the
-address it was asked about.
+address it was asked about. `prefix`, `protocol` and `metric` are those of the route
+that matches, such as `0.0.0.0/0` for the default route. On the `vpp` backend a route
+that Ze selected has the protocol `ze-fib` too.
+<!-- source: internal/plugins/iface/netlink/route_linux.go -- RouteLookup, describeMatch -->
+<!-- source: internal/plugins/iface/vpp/fib.go -- RouteLookup, routeMark -->
+<!-- test: internal/plugins/iface/netlink/route_match_linux_test.go TestLookupAnswersMatchedRouteNetNS -->
 
 Without an instance both commands answer for the default one. In a
 [network instance](network-instances.md) they read the table of that instance alone,

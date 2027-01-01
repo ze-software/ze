@@ -5,12 +5,17 @@
 package iface
 
 import (
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
 
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/redistevents"
+	"github.com/ze-software/ze/internal/core/rib/locrib"
+	"github.com/ze-software/ze/internal/core/rtproto"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -24,16 +29,130 @@ const (
 	ifaceRiskFix = "run commit confirmed <seconds> to apply with automatic rollback, or commit now force to override risk warnings"
 )
 
+// routeOwnerKernel is the owner of a route the operating system made itself, as
+// the data planes name it.
+const routeOwnerKernel = "kernel"
+
 // ResolveSessionRoute resolves the egress route snapshot for remote on a
-// best-effort basis. Unresolvable fields remain empty and errors never block
-// local or remote commits.
+// best-effort basis, in the network instance of the listener that accepted the
+// session. An empty instance is the default one. Unresolvable fields remain empty
+// and errors never block local or remote commits.
+//
+// RouteProtocol is the protocol that owns the route. The data plane cannot tell
+// it for a route the system RIB selected, whose mark is that of the FIB writer
+// whatever protocol produced it, so the Loc-RIB answers then. It stays empty when
+// nobody can tell.
 //
 // Safe for concurrent use.
-func ResolveSessionRoute(remote netip.Addr) rpc.SessionRoute {
-	lookup := func(dest netip.Addr) (map[string]any, error) {
-		return RouteLookup(networkinstance.Ref{}, dest)
+func ResolveSessionRoute(instance string, remote netip.Addr) rpc.SessionRoute {
+	return resolveInstanceSessionRouteWith(instance, remote, lookupSessionRoute, ListInterfaces)
+}
+
+// resolveInstanceSessionRouteWith resolves the route in one network instance. VRF
+// names a named instance even when the lookup fails, so that no check judges the
+// configuration of the default one. An instance that the running configuration does
+// not have is a failed lookup: its route is unknown, never that of another table.
+func resolveInstanceSessionRouteWith(
+	instance string,
+	remote netip.Addr,
+	lookup func(networkinstance.Ref, netip.Addr) (map[string]any, error),
+	list func() ([]InterfaceInfo, error),
+) rpc.SessionRoute {
+	ref, unknown := networkinstance.GetRegistry().Ref(instance)
+	inInstance := func(dest netip.Addr) (map[string]any, error) {
+		if unknown != nil {
+			return nil, unknown
+		}
+		return lookup(ref, dest)
 	}
-	return resolveSessionRouteWith(remote, lookup, ListInterfaces)
+	if unknown == nil && ref.IsDefault() {
+		return resolveSessionRouteWith(remote, inInstance, list)
+	}
+	// The search by interface asks the default instance (sessionDevice).
+	route := resolveSessionRouteWith(remote, inInstance, nil)
+	route.VRF = instance
+	return route
+}
+
+// lookupSessionRoute asks the data plane for the route to dest in instance. A config
+// with no interface block loaded no backend, and its router still has routes, so the
+// default backend is loaded then. The table of the default instance is
+// networkinstance.DefaultTableID in the answer, whatever number the data plane
+// gives it.
+func lookupSessionRoute(instance networkinstance.Ref, dest netip.Addr) (map[string]any, error) {
+	if err := EnsureBackend(); err != nil {
+		return nil, err
+	}
+	backend, err := backendOrErr()
+	if err != nil {
+		return nil, err
+	}
+	route, err := backend.RouteLookup(instance, dest)
+	if err != nil {
+		return nil, err
+	}
+	numbered, ok := backend.(interface{ MainTableID() uint32 })
+	// refuse-by-default: guards ResolveSessionRoute -- a backend with no table number of its own already answers DefaultTableID
+	if !ok {
+		return route, nil
+	}
+	if table, known := routeTableID(route["table"]); known && table == numbered.MainTableID() {
+		route = maps.Clone(route)
+		route["table"] = networkinstance.DefaultTableID
+	}
+	return route, nil
+}
+
+// routeOwner answers the protocol that owns the route a data plane looked up, or
+// "" when nobody can tell. mark is the owner as the data plane names it.
+func routeOwner(mark string, table uint32, prefix string) string {
+	mark = strings.ToLower(strings.TrimSpace(mark))
+	selected, _ := rtproto.Name(rtproto.FIBKernel)
+	switch mark {
+	case selected:
+		return selectedRouteOwner(table, prefix)
+	case "unspec":
+		return ""
+	default:
+		return normalizeRouteProtocol(mark)
+	}
+}
+
+// selectedRouteOwner answers the protocol whose route the Loc-RIB of table
+// selected for prefix. It answers "" for a prefix the Loc-RIB does not hold, such
+// as a route an earlier run of Ze left in the data plane, and for a route leaked
+// from another network instance, which no protocol of this instance produced.
+func selectedRouteOwner(table uint32, prefix string) string {
+	tables := locrib.DefaultTables()
+	if tables == nil {
+		return ""
+	}
+	if table == 0 {
+		table = networkinstance.DefaultTableID
+	}
+	rib, held := tables.Lookup(table)
+	// refuse-by-default: guards ResolveSessionRoute -- an empty owner is unknown, and every risk check judges it as its own
+	if !held {
+		return ""
+	}
+	destination, err := netip.ParsePrefix(prefix)
+	if err != nil {
+		return ""
+	}
+	unicast := family.IPv6Unicast
+	if destination.Addr().Is4() {
+		unicast = family.IPv4Unicast
+	}
+	best, selected := rib.Best(unicast, destination.Masked())
+	// refuse-by-default: guards ResolveSessionRoute -- an empty owner is unknown, and every risk check judges it as its own
+	if !selected {
+		return ""
+	}
+	owner := redistevents.ProtocolName(best.Source)
+	if owner == redistevents.VRFLeakProtocolName {
+		return ""
+	}
+	return owner
 }
 
 func resolveSessionRouteWith(
@@ -65,13 +184,19 @@ func resolveSessionRouteWith(
 			if nh, _ := route["next-hop"].(string); nh != "" {
 				out.NextHop = nh
 			}
-			if proto, _ := route["protocol"].(string); proto != "" {
-				out.RouteProtocol = normalizeRouteProtocol(proto)
-			}
-			if table, ok := routeTableID(route["table"]); ok && table != 0 && table != networkinstance.DefaultTableID {
+			table, ok := routeTableID(route["table"])
+			if ok && table != 0 && table != networkinstance.DefaultTableID {
 				out.VRF = resolveVRFName(table)
 			}
+			if mark, _ := route["protocol"].(string); mark != "" {
+				out.RouteProtocol = routeOwner(mark, table, out.RoutePrefix)
+			}
 		}
+	}
+	// No protocol gives a route to a loopback address, so a lookup that failed
+	// leaves no doubt about its owner.
+	if out.RouteProtocol == "" && remote.IsLoopback() {
+		out.RouteProtocol = routeOwnerKernel
 	}
 
 	if out.EgressInterface == "" && list != nil {

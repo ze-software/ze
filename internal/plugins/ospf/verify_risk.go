@@ -5,10 +5,12 @@ package ospf
 
 import (
 	"slices"
-	"strings"
 	"sync"
 
+	"github.com/ze-software/ze/internal/component/iface"
+	"github.com/ze-software/ze/internal/core/redistevents"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	ospfspf "github.com/ze-software/ze/internal/plugins/ospf/spf"
 	"github.com/ze-software/ze/internal/plugins/ospf/types"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -34,13 +36,8 @@ func verifyOSPFWithContext(
 	if err := tx.Verify(sections); err != nil {
 		return nil, err
 	}
-	if origin == nil {
-		return nil, nil
-	}
-	if origin.LocalVerified {
-		return nil, nil
-	}
-	if origin.SessionRoute == nil {
+	// refuse-by-default: guards runOSPFEngine -- another protocol owns the route, so OSPF does not carry the session
+	if _, judged := ospfSessionRoute(origin); !judged {
 		return nil, nil
 	}
 	cand, present, err := parseOSPFTransactionSections(sections)
@@ -52,26 +49,47 @@ func verifyOSPFWithContext(
 		return nil, nil
 	}
 	cfgMu.Lock()
-	prev := active.cfg
+	running := *active
 	cfgMu.Unlock()
-	return ospfRiskWarnings(&prev, &cand.cfg, origin), nil
+	return ospfSessionRiskWarnings(&running, &cand, origin), nil
+}
+
+// ospfSessionRiskWarnings judges the OSPF config of the network instance whose table
+// holds the route of the committing session.
+func ospfSessionRiskWarnings(running, candidate *ospfTransactionConfig, origin *rpc.VerifyOrigin) []rpc.VerifyWarning {
+	route, judged := ospfSessionRoute(origin)
+	// refuse-by-default: guards verifyOSPFWithContext -- another protocol owns the route, so OSPF does not carry the session
+	if !judged {
+		return nil
+	}
+	prev, next := running.instanceConfig(route.VRF), candidate.instanceConfig(route.VRF)
+	return ospfRiskWarnings(&prev, &next, origin)
+}
+
+// instanceConfig answers the OSPF config of a network instance, the default one for an
+// empty name. An instance without an `ospf` block has the config that runs nothing.
+func (c *ospfTransactionConfig) instanceConfig(instance string) ospfConfig {
+	if instance == "" {
+		return c.cfg
+	}
+	return c.instances[instance].cfg
+}
+
+// ospfSessionRoute answers the route of the committing session, and whether OSPF
+// must judge it, under the name OSPF gives its routes in the Loc-RIB.
+func ospfSessionRoute(origin *rpc.VerifyOrigin) (rpc.SessionRoute, bool) {
+	return origin.SessionRouteFor(redistevents.ProtocolName(ospfspf.ProtocolID()))
 }
 
 // ospfRiskWarnings returns structured "risk" warnings when the candidate OSPF
 // configuration disrupts the area, egress interface, or process carrying the
-// committing session's OSPF route. Warning text never includes authentication
-// secrets or key material.
+// committing session's route, when OSPF owns that route or nobody can tell what
+// does. When nobody can tell the egress interface either, it judges each interface
+// and each area. Warning text never includes authentication secrets or key material.
 func ospfRiskWarnings(active, candidate *ospfConfig, origin *rpc.VerifyOrigin) []rpc.VerifyWarning {
-	if origin == nil {
-		return nil
-	}
-	if origin.LocalVerified {
-		return nil
-	}
-	if origin.SessionRoute == nil {
-		return nil
-	}
-	if !strings.EqualFold(origin.SessionRoute.RouteProtocol, "ospf") {
+	sessionRoute, judged := ospfSessionRoute(origin)
+	// refuse-by-default: guards ospfSessionRiskWarnings -- another protocol owns the route, so OSPF does not carry the session
+	if !judged {
 		return nil
 	}
 	if active == nil {
@@ -81,7 +99,7 @@ func ospfRiskWarnings(active, candidate *ospfConfig, origin *rpc.VerifyOrigin) [
 		return nil
 	}
 
-	route := origin.SessionRoute
+	route := &sessionRoute
 	var warnings []rpc.VerifyWarning
 
 	warnings = appendOSPFFamilyRiskWarnings(warnings, "ospfv2", active, candidate, route)
@@ -142,14 +160,44 @@ func appendOSPFFamilyRiskWarnings(
 		})
 	}
 
-	if route.EgressInterface != "" {
-		return appendOSPFInterfaceRiskWarnings(warnings, afLabel, active, candidate, route)
+	if route.EgressInterface == "" {
+		return appendOSPFPossibleEgressRiskWarnings(warnings, afLabel, active, candidate, route)
 	}
-
-	return appendOSPFAreaOnlyRiskWarnings(warnings, afLabel, active, candidate, route)
+	return appendOSPFEgressRiskWarnings(warnings, afLabel, active, candidate, route)
 }
 
-func appendOSPFInterfaceRiskWarnings(
+// ospfRiskText holds the message of each change whose words depend on whether the
+// egress interface of the session is known.
+type ospfRiskText struct {
+	removed     string
+	passive     string
+	moved       string
+	parameters  string
+	areaRemoved string
+}
+
+// ospfEgressRiskText is for the interface by which the session leaves, and its area.
+var ospfEgressRiskText = ospfRiskText{
+	removed:     "removing or disabling OSPF on the session egress interface may drop the committing session route",
+	passive:     "marking the session egress interface passive tears down its OSPF adjacency",
+	moved:       "moving the session egress interface to a different OSPF area resets its adjacency",
+	parameters:  "changing OSPF adjacency parameters on the session egress interface may reset its adjacency",
+	areaRemoved: "removing an OSPF area carrying the committing session route may drop connectivity",
+}
+
+// ospfPossibleEgressRiskText is for an interface, or an area, when nobody can tell by
+// which interface the session leaves. The subject of the warning names it.
+var ospfPossibleEgressRiskText = ospfRiskText{
+	removed:     "removing or disabling OSPF on this interface, which may carry the committing session, may cut the session off",
+	passive:     "marking this interface passive tears down its OSPF adjacency, and the interface may carry the committing session",
+	moved:       "moving this interface to a different OSPF area resets its adjacency, and the interface may carry the committing session",
+	parameters:  "changing OSPF adjacency parameters on this interface may reset its adjacency, and the interface may carry the committing session",
+	areaRemoved: "removing an OSPF area that may carry the committing session route may drop connectivity",
+}
+
+// appendOSPFEgressRiskWarnings judges the interface by which the session leaves. Its
+// area is judged only when the interface itself keeps its adjacency.
+func appendOSPFEgressRiskWarnings(
 	warnings []rpc.VerifyWarning,
 	afLabel string,
 	active, candidate *ospfConfig,
@@ -165,70 +213,91 @@ func appendOSPFInterfaceRiskWarnings(
 	if prevIf.Passive {
 		return warnings
 	}
-
-	nextIf, stillExists := findOSPFInterface(candidate, route.EgressInterface)
-	if !stillExists {
-		return append(warnings, rpc.VerifyWarning{
-			Code:     ospfWarnInterface,
-			Severity: rpc.VerifyWarningSeverityRisk,
-			Subject:  ospfSubject(afLabel, "interface", route.EgressInterface),
-			Message:  ospfRouteMessage("removing or disabling OSPF on the session egress interface may drop the committing session route", route),
-			Fix:      ospfWarnFix,
-		})
+	// An interface that the candidate lacks is the zero value, which is not enabled.
+	nextIf, _ := findOSPFInterface(candidate, route.EgressInterface)
+	judged := appendOSPFInterfaceRiskWarning(warnings, afLabel, route.EgressInterface, &prevIf, &nextIf, &ospfEgressRiskText, route)
+	if len(judged) > len(warnings) {
+		return judged
 	}
-	if !nextIf.Enabled {
-		return append(warnings, rpc.VerifyWarning{
-			Code:     ospfWarnInterface,
-			Severity: rpc.VerifyWarningSeverityRisk,
-			Subject:  ospfSubject(afLabel, "interface", route.EgressInterface),
-			Message:  ospfRouteMessage("removing or disabling OSPF on the session egress interface may drop the committing session route", route),
-			Fix:      ospfWarnFix,
-		})
-	}
-
-	if nextIf.Passive {
-		return append(warnings, rpc.VerifyWarning{
-			Code:     ospfWarnInterface,
-			Severity: rpc.VerifyWarningSeverityRisk,
-			Subject:  ospfSubject(afLabel, "interface", route.EgressInterface),
-			Message:  ospfRouteMessage("marking the session egress interface passive tears down its OSPF adjacency", route),
-			Fix:      ospfWarnFix,
-		})
-	}
-
-	if prevIf.AreaID != nextIf.AreaID {
-		return append(warnings, rpc.VerifyWarning{
-			Code:     ospfWarnArea,
-			Severity: rpc.VerifyWarningSeverityRisk,
-			Subject:  ospfSubject(afLabel, "interface", route.EgressInterface),
-			Message:  ospfRouteMessage("moving the session egress interface to a different OSPF area resets its adjacency", route),
-			Fix:      ospfWarnFix,
-		})
-	}
-
-	if ospfInterfaceAdjacencyChanged(prevIf, nextIf) {
-		return append(warnings, rpc.VerifyWarning{
-			Code:     ospfWarnInterface,
-			Severity: rpc.VerifyWarningSeverityRisk,
-			Subject:  ospfSubject(afLabel, "interface", route.EgressInterface),
-			Message:  ospfRouteMessage("changing OSPF adjacency parameters on the session egress interface may reset its adjacency", route),
-			Fix:      ospfWarnFix,
-		})
-	}
-
-	return appendOSPFAreaChangeWarning(warnings, afLabel, active, candidate, prevIf.AreaID, route)
+	return appendOSPFAreaChangeWarning(warnings, afLabel, active, candidate, prevIf.AreaID, &ospfEgressRiskText, route)
 }
 
-func appendOSPFAreaOnlyRiskWarnings(
+// appendOSPFPossibleEgressRiskWarnings judges each interface and each area, because
+// any of them can carry the session when the hub could not resolve the egress
+// interface. An area gives one warning, however many interfaces it has.
+func appendOSPFPossibleEgressRiskWarnings(
 	warnings []rpc.VerifyWarning,
 	afLabel string,
 	active, candidate *ospfConfig,
 	route *rpc.SessionRoute,
 ) []rpc.VerifyWarning {
+	nextByName := make(map[string]*interfaceConfig, len(candidate.Interfaces))
+	for i := range candidate.Interfaces {
+		nextByName[candidate.Interfaces[i].Name] = &candidate.Interfaces[i]
+	}
+	for i := range active.Interfaces {
+		prevIf := &active.Interfaces[i]
+		if ospfAreaRemoved(active, candidate, prevIf.AreaID) {
+			// The warning about the area covers what happens to its interfaces.
+			continue
+		}
+		nextIf, kept := nextByName[prevIf.Name]
+		if !kept {
+			nextIf = &interfaceConfig{}
+		}
+		warnings = appendOSPFInterfaceRiskWarning(warnings, afLabel, prevIf.Name, prevIf, nextIf, &ospfPossibleEgressRiskText, route)
+	}
 	for i := range active.Areas {
-		warnings = appendOSPFAreaChangeWarning(warnings, afLabel, active, candidate, active.Areas[i].AreaID, route)
+		warnings = appendOSPFAreaChangeWarning(warnings, afLabel, active, candidate, active.Areas[i].AreaID, &ospfPossibleEgressRiskText, route)
 	}
 	return warnings
+}
+
+// ospfAreaRemoved reports whether the candidate lacks an area that active declares.
+func ospfAreaRemoved(active, candidate *ospfConfig, id types.AreaID) bool {
+	_, declared := findOSPFArea(active, id)
+	_, kept := findOSPFArea(candidate, id)
+	return declared && !kept
+}
+
+// appendOSPFInterfaceRiskWarning appends at most one warning, for the first change
+// from prevIf to nextIf that resets the adjacency. An interface that is disabled or
+// passive now has no adjacency to lose. nextIf is the zero value when the candidate
+// lacks the interface.
+func appendOSPFInterfaceRiskWarning(
+	warnings []rpc.VerifyWarning,
+	afLabel, name string,
+	prevIf, nextIf *interfaceConfig,
+	text *ospfRiskText,
+	route *rpc.SessionRoute,
+) []rpc.VerifyWarning {
+	if !prevIf.Enabled {
+		return warnings
+	}
+	if prevIf.Passive {
+		return warnings
+	}
+
+	var code, message string
+	switch {
+	case !nextIf.Enabled:
+		code, message = ospfWarnInterface, text.removed
+	case nextIf.Passive:
+		code, message = ospfWarnInterface, text.passive
+	case prevIf.AreaID != nextIf.AreaID:
+		code, message = ospfWarnArea, text.moved
+	case ospfInterfaceAdjacencyChanged(prevIf, nextIf):
+		code, message = ospfWarnInterface, text.parameters
+	default:
+		return warnings
+	}
+	return append(warnings, rpc.VerifyWarning{
+		Code:     code,
+		Severity: rpc.VerifyWarningSeverityRisk,
+		Subject:  ospfSubject(afLabel, "interface", name),
+		Message:  ospfRouteMessage(message, route),
+		Fix:      ospfWarnFix,
+	})
 }
 
 func appendOSPFAreaChangeWarning(
@@ -236,6 +305,7 @@ func appendOSPFAreaChangeWarning(
 	afLabel string,
 	active, candidate *ospfConfig,
 	areaID types.AreaID,
+	text *ospfRiskText,
 	route *rpc.SessionRoute,
 ) []rpc.VerifyWarning {
 	prevArea, found := findOSPFArea(active, areaID)
@@ -249,7 +319,7 @@ func appendOSPFAreaChangeWarning(
 			Code:     ospfWarnArea,
 			Severity: rpc.VerifyWarningSeverityRisk,
 			Subject:  ospfSubject(afLabel, "area", areaStr),
-			Message:  ospfRouteMessage("removing an OSPF area carrying the committing session route may drop connectivity", route),
+			Message:  ospfRouteMessage(text.areaRemoved, route),
 			Fix:      ospfWarnFix,
 		})
 	}
@@ -274,7 +344,7 @@ func appendOSPFAreaChangeWarning(
 	return warnings
 }
 
-func ospfInterfaceAdjacencyChanged(prev, next interfaceConfig) bool {
+func ospfInterfaceAdjacencyChanged(prev, next *interfaceConfig) bool {
 	if prev.NetworkType != next.NetworkType {
 		return true
 	}
@@ -293,9 +363,16 @@ func ospfInterfaceAdjacencyChanged(prev, next interfaceConfig) bool {
 	return false
 }
 
-func findOSPFInterface(cfg *ospfConfig, name string) (interfaceConfig, bool) {
+// findOSPFInterface finds the interface of cfg that is the given device. The
+// config names an interface by its logical name, and the session route names the
+// device, so the name is resolved when the two differ. A name that resolves to no
+// device carries no session.
+func findOSPFInterface(cfg *ospfConfig, device string) (interfaceConfig, bool) {
 	for i := range cfg.Interfaces {
-		if cfg.Interfaces[i].Name == name {
+		if cfg.Interfaces[i].Name == device {
+			return cfg.Interfaces[i], true
+		}
+		if resolved, err := iface.ResolveDevice(cfg.Interfaces[i].Name); err == nil && resolved == device {
 			return cfg.Interfaces[i], true
 		}
 	}

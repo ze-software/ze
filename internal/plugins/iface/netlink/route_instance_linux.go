@@ -73,6 +73,36 @@ func routesTo(instance networkinstance.Ref, dest netip.Addr) ([]netlink.Route, e
 	return slices.DeleteFunc(routes, func(route netlink.Route) bool { return route.Table != table }), nil
 }
 
+// matchedRoute asks the kernel for the route that the longest-prefix match of dest
+// selects in instance (RTM_F_FIB_MATCH), where routesTo asks for the path a packet
+// takes. It does not answer the path: a route can have several, and the kernel can
+// leave their interfaces out (askAttachment).
+func matchedRoute(instance networkinstance.Ref, dest netip.Addr) (netlink.Route, error) {
+	options := &netlink.RouteGetOptions{FIBMatch: true}
+	if !instance.IsDefault() {
+		options.Oif = instance.Device()
+	}
+	routes, err := netlink.RouteGetWithOptions(net.IP(dest.AsSlice()), options)
+	if err != nil {
+		return netlink.Route{}, err
+	}
+	if !instance.IsDefault() {
+		table, err := instanceTable(instance.TableID())
+		if err != nil {
+			return netlink.Route{}, err
+		}
+		routes = slices.DeleteFunc(routes, func(route netlink.Route) bool { return route.Table != table })
+	}
+	if len(routes) == 0 {
+		return netlink.Route{}, errNoMatchedRoute
+	}
+	return routes[0], nil
+}
+
+// errNoMatchedRoute is the answer for an address whose matched route the kernel did
+// not give.
+var errNoMatchedRoute = errors.New("the kernel named no matched route")
+
 // isUnreachable reports whether the kernel said that no route leads to the address:
 // EHOSTUNREACH from an unreachable route, ENETUNREACH from no route at all.
 func isUnreachable(err error) bool {

@@ -109,6 +109,7 @@ No root Go package; all runner, mock, fixture, and test-plugin packages live in 
 - `rfcgap` — Helper allowing Go tests to record demonstrated RFC gaps.
 - `runner` — Core `.ci` functional test runner (discovery, scheduling, background commands, `await=` fences, and reporting).
 - `sessionpath` — Resolves per-AI-session build and test artifact paths.
+- `sessionroute` — Gives a test of a management-path risk check the session route that the daemon resolves: the data plane names the FIB writer, and the Loc-RIB names the protocol.
 - `sim` — Fake clock and network interface implementations for deterministic simulation tests.
 - `syslog` — UDP syslog capture server (`package testsyslog`) for functional tests.
 - `templcheck` — Static verification of generated `.templ` component packages.

@@ -418,9 +418,17 @@ outside the appliance.
 `show route lookup <dest>` returns the kernel's longest-prefix answer:
 `destination` (the address asked about), the matching `prefix`, its
 `next-hop`, `interface`, `protocol`, `metric` and `table`. These are the
-`prefix`, `next-hop` and `interface` keys a `show route` row carries. It calls
-`RouteGet` from `vishvananda/netlink` on Linux and returns "not available"
-through a build-tag stub elsewhere. `show route`, which filters on an exact
+`prefix`, `next-hop` and `interface` keys a `show route` row carries.
+
+On Linux it asks the kernel twice, through `vishvananda/netlink`. The plain lookup
+gives the path the packet takes: the next hop and the interface. It does not give the
+matching route: its prefix covers `<dest>` alone, and for IPv4 it has no protocol. So a
+second lookup with `RTM_F_FIB_MATCH` gives the prefix, the protocol and the metric. When
+the second one fails, Ze logs it and answers the first alone. Elsewhere a build-tag stub
+returns "not available".
+<!-- source: internal/plugins/iface/netlink/route_linux.go -- RouteLookup, describeMatch -->
+<!-- source: internal/plugins/iface/netlink/route_instance_linux.go -- routesTo, matchedRoute -->
+ `show route`, which filters on an exact
 prefix (`| limit prefix <cidr>`), lists the table rather than looking one
 address up. Both answer for one network instance after `show network instance <name>`
 ([management](../iface/management.md#a-read-of-the-routes-names-its-instance)).

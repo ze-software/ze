@@ -144,6 +144,10 @@ func (b *netlinkBackend) ListKernelRoutes(instance networkinstance.Ref, filterPr
 
 // RouteLookup performs a longest-prefix-match lookup for the given
 // destination IP in a network instance using netlink RouteGet.
+//
+// The next hop and the interface are those of the path the kernel picked for
+// dest. The prefix, the protocol and the metric are those of the route it matched
+// (describeMatch), because the answer about a path does not carry them.
 func (b *netlinkBackend) RouteLookup(instance networkinstance.Ref, dest netip.Addr) (map[string]any, error) {
 	routes, err := routesTo(instance, dest)
 	if err != nil {
@@ -155,7 +159,8 @@ func (b *netlinkBackend) RouteLookup(instance networkinstance.Ref, dest netip.Ad
 		}
 		return nil, fmt.Errorf("route lookup: no route to %s", dest)
 	}
-	r := routes[0]
+	r := &routes[0]
+	describeMatch(r, instance, dest)
 
 	result := map[string]any{
 		"destination": dest.String(),
@@ -163,6 +168,10 @@ func (b *netlinkBackend) RouteLookup(instance networkinstance.Ref, dest netip.Ad
 	if r.Dst != nil {
 		prefix, ok := netip.AddrFromSlice(r.Dst.IP)
 		if ok {
+			// netlink writes the IPv4 default route with a 16-byte address.
+			if dest.Is4() {
+				prefix = prefix.Unmap()
+			}
 			ones, _ := r.Dst.Mask.Size()
 			result["prefix"] = netip.PrefixFrom(prefix, ones).String()
 		}
@@ -190,6 +199,26 @@ func (b *netlinkBackend) RouteLookup(instance networkinstance.Ref, dest netip.Ad
 	result["table"] = r.Table
 
 	return result, nil
+}
+
+// describeMatch gives path, the path the kernel picked for dest, the prefix, the
+// protocol and the metric of the route it belongs to. The kernel answers a plain
+// lookup with the path alone: a prefix that covers dest and nothing else, and for
+// IPv4 no protocol (RTPROT_UNSPEC, rt_fill_info in net/ipv4/route.c).
+//
+// A kernel that cannot name the matched route leaves path as it is, and its
+// protocol then reads "unspec" for IPv4: a reader is told that the owner is not
+// known, never a wrong one.
+func describeMatch(path *netlink.Route, instance networkinstance.Ref, dest netip.Addr) {
+	matched, err := matchedRoute(instance, dest)
+	if err != nil {
+		logger().Warn("iface: the kernel did not name the route that matches an address; the lookup answers its path alone",
+			"address", dest.String(), "network-instance", instance.Name(), "err", err, "code", iface.CodeDoctorIfaceStateUnread)
+		return
+	}
+	path.Dst = matched.Dst
+	path.Protocol = matched.Protocol
+	path.Priority = matched.Priority
 }
 
 // AddressIsLocal reports whether dest is an address this box terminates. The

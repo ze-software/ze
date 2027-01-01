@@ -35,25 +35,38 @@ var bgpSecretKeys = map[string]bool{
 	"ao":             true,
 }
 
+// checkBGPInstanceRiskWarnings judges the BGP config of one network instance, empty for
+// the default one, when the table of that instance holds the committing session's route.
+func checkBGPInstanceRiskWarnings(instance string, runningTree, candidateTree map[string]any, origin *rpc.VerifyOrigin) []rpc.VerifyWarning {
+	route, judged := origin.SessionRouteFor(configRootBGP)
+	// refuse-by-default: guards runBGPEngine -- another protocol owns the route, so BGP does not carry the session
+	if !judged {
+		return nil
+	}
+	if strings.TrimSpace(route.VRF) != instance {
+		return nil
+	}
+	return checkBGPRiskWarnings(runningTree, candidateTree, origin)
+}
+
+// checkBGPRiskWarnings warns of a change to what carries the committing session's
+// route, when BGP owns that route or nobody can tell what does.
+//
+// The peer whose address is the next hop of the route gave it. When no peer has
+// that address, as for a NEXT_HOP that another route reaches, any peer can have
+// given it, so each of them is judged.
 func checkBGPRiskWarnings(runningTree, candidateTree map[string]any, origin *rpc.VerifyOrigin) []rpc.VerifyWarning {
-	if origin == nil {
-		return nil
-	}
-	if origin.LocalVerified {
-		return nil
-	}
-	if origin.SessionRoute == nil {
-		return nil
-	}
-	if !strings.EqualFold(strings.TrimSpace(origin.SessionRoute.RouteProtocol), "bgp") {
+	route, judged := origin.SessionRouteFor(configRootBGP)
+	// refuse-by-default: guards checkBGPInstanceRiskWarnings -- another protocol owns the route, so BGP does not carry the session
+	if !judged {
 		return nil
 	}
 	if len(runningTree) == 0 {
 		return nil
 	}
 
-	routePrefix := strings.TrimSpace(origin.SessionRoute.RoutePrefix)
-	nextHop, _ := netip.ParseAddr(strings.TrimSpace(origin.SessionRoute.NextHop))
+	routePrefix := strings.TrimSpace(route.RoutePrefix)
+	nextHop, _ := netip.ParseAddr(strings.TrimSpace(route.NextHop))
 	if nextHop.IsValid() {
 		nextHop = nextHop.Unmap()
 	}
@@ -92,6 +105,9 @@ func checkBGPRiskWarnings(runningTree, candidateTree map[string]any, origin *rpc
 
 	affectedGroups := make(map[string]bool)
 	peerNames := sortedMapKeys(runPeers)
+	if !anyPeerAt(runPeers, nextHop) {
+		nextHop = netip.Addr{}
+	}
 	for _, peerName := range peerNames {
 		rp, ok := runPeers[peerName].(map[string]any)
 		if !ok {
@@ -171,6 +187,17 @@ func checkBGPRiskWarnings(runningTree, candidateTree map[string]any, origin *rpc
 	}
 
 	return warnings
+}
+
+// anyPeerAt reports whether one of peers has the address.
+func anyPeerAt(peers map[string]any, address netip.Addr) bool {
+	for _, entry := range peers {
+		peer, ok := entry.(map[string]any)
+		if ok && peerRemoteIP(peer) == address {
+			return true
+		}
+	}
+	return false
 }
 
 func peerRemoteIP(peer map[string]any) netip.Addr {
