@@ -110,6 +110,45 @@ func TestManagedFlagRefusedToAHub(t *testing.T) {
 	})
 }
 
+// VALIDATES: `delete data key` sent by the hub leaves each part of the local
+// administrator's login as it is, and says what to run on the device. A local user
+// still removes it, and the hub still writes it.
+// PREVENTS: a hub that takes away the only way into a device that lost its hub.
+//
+// MUTATION: drop the call of localLoginFromHubError from handleDataKeyDelete: the
+// hub removes the key.
+func TestLocalLoginRemovalRefusedToAHub(t *testing.T) {
+	const login = "kept"
+	for _, key := range []string{
+		zefs.KeyLocalAdminUsername.Pattern,
+		zefs.KeyLocalAdminPassword.Pattern,
+		zefs.KeyLocalAdminAuthorizedKeys.Pattern,
+	} {
+		t.Run(key, func(t *testing.T) {
+			store, _ := dataRPCStore(t, func(context.Context) error { return nil })
+			require.NoError(t, store.WriteKey(key, []byte(login)))
+
+			response, err := handleDataKeyDelete(&plugindispatch.CommandContext{Surface: managedhub.RelaySurface}, keyArgs(t, key))
+			require.NoError(t, err)
+			require.Equal(t, zePlugin.StatusError, response.Status)
+			assert.Contains(t, response.Error, pathDeleteDataKey+": a hub may not remove "+key+" from a device")
+			assert.Contains(t, response.Error, "fix: log in to the device, then run the same command there")
+			stored, err := store.ReadKey(key)
+			require.NoError(t, err)
+			assert.Equal(t, login, string(stored), "the hub removed the key")
+
+			response, err = handleDataKeyUpdate(&plugindispatch.CommandContext{Surface: managedhub.RelaySurface},
+				updateArgs(t, key, keywordContent, base64.StdEncoding.EncodeToString([]byte("new"))))
+			require.NoError(t, err)
+			require.Equal(t, zePlugin.StatusDone, response.Status, response.Error)
+
+			response, err = handleDataKeyDelete(&plugindispatch.CommandContext{Surface: "ssh"}, keyArgs(t, key))
+			require.NoError(t, err)
+			require.Equal(t, zePlugin.StatusDone, response.Status, response.Error)
+		})
+	}
+}
+
 // VALIDATES: AC-19 on the device: a hub restores no whole store, by the path of a
 // backup or from an artifact another command writes: nothing is staged, the
 // artifact is not read, and the daemon does not restart.

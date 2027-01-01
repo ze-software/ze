@@ -42,6 +42,28 @@ var hubLinkKeys = []string{
 	zefs.KeyInstanceAdminDisabled.Pattern,
 }
 
+// localLoginPrefix holds the login of the local administrator. A start with a part
+// of it missing has no local administrator, as if admin-disabled were set.
+const localLoginPrefix = "meta/auth/local/"
+
+// localLoginFromHubError refuses a hub that removes a part of the local
+// administrator's login, and answers nil for every other key and caller. A hub
+// whose grant allows it may still write the login, as docs/architecture/fleet-config.md
+// says ("What outlasts the grant").
+func localLoginFromHubError(ctx *plugindispatch.CommandContext, key string) *opererr.Error {
+	if !strings.HasPrefix(key, localLoginPrefix) {
+		return nil
+	}
+	if !sentByHub(ctx) {
+		return nil
+	}
+	return opererr.New(
+		pathDeleteDataKey+": a hub may not remove "+key+" from a device",
+		"the key is part of the local administrator's login, the way into the device when its hub is away. "+
+			"The key is unchanged",
+		hubLinkFix(key))
+}
+
 func isHubLinkKey(key string) bool {
 	if strings.HasPrefix(key, managedStatePrefix) {
 		return true

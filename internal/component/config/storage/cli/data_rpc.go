@@ -1,6 +1,6 @@
 // Design: docs/architecture/hub-architecture.md -- request data RPCs beside request reload.
 // Related: register_data_rpc.go -- registers the handlers.
-// Related: data_rpc_relayed.go -- hubLinkFromHubError, the refusal of a hub.
+// Related: data_rpc_relayed.go -- hubLinkFromHubError and localLoginFromHubError, the refusals of a hub.
 // Related: cmd/ze/hub/main.go -- the daemon installs the target, with the reload a SIGHUP runs (main_reload.go).
 
 package cli
@@ -445,6 +445,9 @@ func handleDataKeyDelete(ctx *plugindispatch.CommandContext, validated command.V
 		return zePlugin.OperatorErrorResponse(fleetAuditProtectedKeyError(pathDeleteDataKey, key)), nil
 	}
 	if refusal := hubLinkFromHubError(ctx, pathDeleteDataKey, key); refusal != nil {
+		return zePlugin.OperatorErrorResponse(refusal), nil
+	}
+	if refusal := localLoginFromHubError(ctx, key); refusal != nil {
 		return zePlugin.OperatorErrorResponse(refusal), nil
 	}
 	if refusal := runningOwnerError(pathDeleteDataKey, key); refusal != nil {

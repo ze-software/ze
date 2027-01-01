@@ -238,6 +238,15 @@ Operators override auto-fit with three explicit presentation pipes:
 <!-- source: internal/component/command/pipe_table.go -- tableStyle.renderRecord, tableStyle.renderList -->
 <!-- source: internal/component/command/pipe_table_layout.go -- tableStyle.renderTableMatrix, tableStyle.renderAutoFitMatrix, tableStyle.renderTransposedMatrix, tableStyle.renderVerticalBlocks, summarizeMap, summarizeSlice -->
 
+## A value never drives the terminal
+
+A peer or a fleet device chooses some of the text an answer holds, and JSON carries a
+control character escaped. `| text` and `| table` remove every control character of a
+value but newline and tab before they print it. The structured formats keep the value as
+it is.
+<!-- source: internal/component/command/pipe_table.go -- terminalText, cellFromString -->
+<!-- test: internal/component/command/pipe_table_control_test.go TestTableRemovesControlCharacters -->
+
 ## A cell shows the word the data holds
 
 A human rendering may combine several fields into one cell, but it does not

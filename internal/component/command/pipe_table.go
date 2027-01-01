@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -268,7 +269,7 @@ func (s tableStyle) renderValue(v any) string {
 		return s.renderPrimitiveList(val)
 	}
 	var tb textbuf.Buffer
-	return tb.Str(fmt.Sprint(formatNumber(v))).Byte('\n').String()
+	return tb.Str(terminalText(fmt.Sprint(formatNumber(v)))).Byte('\n').String()
 }
 
 // homogeneousMapOfMapsKeys returns the shared child keys if every value in m is a map
@@ -421,7 +422,7 @@ func (s tableStyle) renderRecord(m map[string]any) string {
 		if b.Len() > 0 {
 			b.Byte('\n')
 		}
-		b.WriteString(section.key)
+		b.WriteString(terminalText(section.key))
 		b.WriteString(":\n")
 		b.WriteString(nestedStyle.renderList(section.arr))
 	}
@@ -601,8 +602,26 @@ func (s tableStyle) cellFromValue(v any) tableCell {
 	return cellFromString(fmt.Sprint(formatNumber(v)))
 }
 
+// terminalText removes the control characters of a decoded value, all but newline
+// and tab. JSON carries them escaped and the decoder turns them into the characters
+// themselves. A peer or a fleet device can choose such a value, and a terminal would
+// obey it. Structured formats keep the value as it is.
+func terminalText(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n', r == '\t':
+			return r
+		case unicode.IsControl(r):
+			return -1
+		default: // every other character prints
+			return r
+		}
+	}, s)
+}
+
 // cellFromString wraps a string (possibly multi-line) into a tableCell.
 func cellFromString(s string) tableCell {
+	s = terminalText(s)
 	if s == "" {
 		return tableCell{lines: []string{""}, width: 0}
 	}

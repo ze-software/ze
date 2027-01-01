@@ -7,7 +7,9 @@ package monitor
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"sync"
+	"unicode"
 
 	bgpevents "github.com/ze-software/ze/internal/core/bgp/events"
 	"github.com/ze-software/ze/internal/core/family"
@@ -18,13 +20,29 @@ import (
 const maxDisplayPrefixes = 5
 
 // formatMonitorLine renders a JSON event into a visual one-liner for terminal display.
-// Returns the raw string unchanged if JSON parsing fails.
+// Returns the raw string unchanged if JSON parsing fails or the type has no rendering.
+// A rendered line carries no control character: the JSON decoder turns an escaped one
+// into the character itself, a relayed monitor shows what another device wrote, and a
+// terminal would obey it.
 func formatMonitorLine(raw string) string {
 	var ev monitorEvent
 	if err := json.Unmarshal([]byte(raw), &ev); err != nil {
 		return raw
 	}
+	line, rendered := renderMonitorEvent(ev)
+	if !rendered {
+		return raw
+	}
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, line)
+}
 
+// renderMonitorEvent answers the line of an event, and false for a type it does not know.
+func renderMonitorEvent(ev monitorEvent) (string, bool) {
 	dir := formatDirection(ev.BGP.Message.Direction)
 	peer := ev.BGP.Peer.Remote.Address
 	asn := "AS unknown"
@@ -34,37 +52,37 @@ func formatMonitorLine(raw string) string {
 
 	switch ev.BGP.Message.Type {
 	case bgpevents.EventUpdate:
-		return formatUpdate(dir, peer, asn, ev)
+		return formatUpdate(dir, peer, asn, ev), true
 	case bgpevents.EventState:
-		return formatState(peer, asn, ev)
+		return formatState(peer, asn, ev), true
 	case bgpevents.EventKeepalive:
 		var tb textbuf.Buffer
-		return tb.Str(dir).Str(" KALIVE ").Str(peer).Byte(' ').Str(asn).String()
+		return tb.Str(dir).Str(" KALIVE ").Str(peer).Byte(' ').Str(asn).String(), true
 	case bgpevents.EventEOR:
 		fam := ev.BGP.EOR.Family
 		var tb textbuf.Buffer
-		return tb.Str("---- EOR    ").Str(peer).Byte(' ').Str(asn).Byte(' ').Str(fam).String()
+		return tb.Str("---- EOR    ").Str(peer).Byte(' ').Str(asn).Byte(' ').Str(fam).String(), true
 	case bgpevents.EventOpen:
-		return formatOpen(dir, peer, asn, ev)
+		return formatOpen(dir, peer, asn, ev), true
 	case bgpevents.EventNotification:
-		return formatNotification(dir, peer, asn, ev)
+		return formatNotification(dir, peer, asn, ev), true
 	case bgpevents.EventRefresh:
 		var tb textbuf.Buffer
-		return tb.Str(dir).Str(" RFRSH  ").Str(peer).Byte(' ').Str(asn).String()
+		return tb.Str(dir).Str(" RFRSH  ").Str(peer).Byte(' ').Str(asn).String(), true
 	// The RFC 7313 Section 3.2 markers arrive on the refresh subscription, each
 	// under its own type.
 	case "borr":
 		var tb textbuf.Buffer
-		return tb.Str(dir).Str(" BORR   ").Str(peer).Byte(' ').Str(asn).String()
+		return tb.Str(dir).Str(" BORR   ").Str(peer).Byte(' ').Str(asn).String(), true
 	case "eorr":
 		var tb textbuf.Buffer
-		return tb.Str(dir).Str(" EORR   ").Str(peer).Byte(' ').Str(asn).String()
+		return tb.Str(dir).Str(" EORR   ").Str(peer).Byte(' ').Str(asn).String(), true
 	case bgpevents.EventNegotiated:
 		var tb textbuf.Buffer
-		return tb.Str("---- NEGOT  ").Str(peer).Byte(' ').Str(asn).String()
+		return tb.Str("---- NEGOT  ").Str(peer).Byte(' ').Str(asn).String(), true
 	}
 
-	return raw
+	return "", false
 }
 
 func formatDirection(dir string) string {
