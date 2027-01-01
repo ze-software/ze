@@ -840,7 +840,7 @@ files that are gone: to read it, use the files of the VPP bundle of the same ver
 
 | Where | What was shown |
 |-------|----------------|
-| A Debian 13 guest with systemd | After the installation from the package, `ze-vpp@<release>.service` starts VPP. A VPP runs on, with the same process, when the `ze` file that it came from is deleted. The unit of the next release starts VPP from the new `ze` |
+| A Debian 13 guest with systemd | After the installation from the package, `ze-vpp@<release>.service` starts VPP. A VPP runs on, with the same process, when the `ze` file that it came from is deleted. The unit of the next release starts VPP from the new `ze`. VPP stops with `systemctl stop ze`, starts again with `systemctl restart ze`, and runs on, as the same process, through `ze request restart` and when Ze is killed |
 | A container without systemd | The encryption engines are loaded. IPsec with AES-GCM and WireGuard carry packets both ways, and no protected packet is on the cable in the clear. Ze was killed under traffic: VPP answered every packet of both tunnels, as the same process. Ze refuses a VPP without its engines |
 
 These are not proven yet:
