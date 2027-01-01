@@ -6,7 +6,7 @@
 | Scope | protocol |
 | Priority | P2 |
 | Subsystem | evidence |
-| Release reason | Adds proof and changes no producer. A row is owed before the first release when the Use cases row of its RFC summary names a release profile. Phases 1 to 7 hold those rows: RFC 4760, 7947, 8893, 9687, 4271, 7296, 4301, 9190, 9915, 3954, 7011, 8522, 1661, 2865 and 1332. Phases 8 to 14 hold the others, which may wait |
+| Release reason | Adds proof, and fixes one defect that the proof found: an IKE response on an established SA can go to the wrong port (AC-13, phase 17), which an operator meets as a lost tunnel. A row is owed before the first release when the Use cases row of its RFC summary names a release profile. Phases 1 to 7 and 15 to 18 hold those rows: RFC 4760, 7947, 8893, 9687, 4271, 7296, 4301, 9190, 9915, 3954, 7011, 8522, 1661, 2865 and 1332. Phases 8 to 14 hold the others, which may wait |
 | RFC gaps | RFC2205-3-40, RFC1332-2.1-3, RFC1332-2.1-4, RFC5392-4-1, RFC5392-4-2, RFC5036-3.5.3-1, RFC5549-4-2, DRAFT-IETF-IDR-BGP-BFD-STRICT-MODE-10-1, RFC7950-8.1-2, RFC7950-8.3-1 |
 | Depends | - |
 | Phase | - |
@@ -21,7 +21,7 @@ Provenance: AC-11 of `spec-rfc-verdict-test-fix-pass` (closed 2026-11-14,
 `plan/learned/051-rfc-verdict-test-fix-pass.md`) needs every `weak` audit
 verdict named in an owning spec's acceptance criteria. Each row below has a
 guard that exists in the producer, but no tagged unit goes red when the guard
-is broken. This spec adds that proof. It changes no producer.
+is broken. This spec adds that proof. It changes one producer, for the defect of AC-13.
 
 The mechanism specs own the journal row and the producer. The proof is homed
 here because their edit gates refuse an edit today for gaps of their own:
@@ -218,7 +218,7 @@ this table and the tables above differ, this one is right.
 | DRAFT-WALTON 4-1 positive | Stands. `TestFQDNCapabilityDecidesNothing` shows the unused half inside the capability package only | Strengthen the reactor test: a twin session without code 73 reaches the same state, sends the same octets and negotiates the same values. The tag leaves `TestPeerShowCommandsDisplayFQDN` | 10 |
 | DRAFT BFD strict mode 10-1 positive | Stands, and the sibling does not cure it. The verdict is `weak`: every tagged test starts a bare `Session`, so a guard in `Peer.runOnce` that waits for BFD stays green | New test: `Peer.runOnce` with BFD Down leaves Idle and sends its OPEN. The tag moves to it from `TestSessionBFDStrictWithholdsKeepalive` | 10 |
 | DRAFT BFD strict mode 10-2 positive | Stands | Move the tag: `TestDraftBFDHoldDownDoesNotGateConnectionOrOPEN` already carries it and reads the connection and the OPEN. Its positive and its negative have one break today, the closed connection. The negative takes a new record that withholds the OPEN while the hold-down is unserved, so each polarity has its own | 10 |
-| RFC8893-1-1 positive | Stands | Move the tag: `TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy` already carries it. Its record of today swaps the payload that is validated, which is another part. So it takes a new record: `runPostEgressRPKIValidation` leaves the validation members skipped, and the case that must drop only the Invalid prefix goes red. The seam test stays, untagged | 1 |
+| RFC8893-1-1 positive | Stands | Move the tag: `TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy` already carries it. It also reads the origin AS of the sent route from the socket now, so its record is retaken. The break stays the one of the order: `runPostEgressRPKIValidation` validates the received payload and not the one the policy left. The seam test stays, untagged | 1 |
 | RFC5882-4.2.2.2-1 positive | Stands | Strengthen with a second peer whose BFD session stays Up: it stays Established while the first one ends | 10 |
 | RFC5882-4.4-1 positive, in the reactor | Stands: the service is a fake, so nothing shows one shared session | New test: the request the BGP peer builds and the same path asked for by another client, both given to a real BFD engine loop, which then holds one session with two references | 10 |
 | RFC7611-2.1-1 and 2.3-2 | Stands. Both tests call `LoopIngress`, which takes no `accept-own` setting and reads no Route Distinguisher or Route Target. `bgp-rib` alone reads the setting, for the preference step. The VRF import (`applyDefaultVPNBestSnapshot`) matches Route Targets and does not exclude the source VRF, so two checks before it keep an own route out: the ORIGINATOR_ID check of `LoopIngress`, and the next-hop-self exclusion of `bgp-rib` (`candidateAdmissionExclusion`), which covers the local address of each session. The session itself does not read the next hop of a VPN route (`invalidReceiveNextHop`) | New `.ci`, because only a running daemon carries both the setting and the VPN route. Two VRFs and one IBGP peer, which sends VPN-IPv4 routes with ACCEPT_OWN, the Route Distinguisher of the first VRF and Route Targets that match both. Two own routes exist, and each meets one check alone. The originator route has Ze's ORIGINATOR_ID and the next hop of another router, so it meets only `LoopIngress`. The next-hop route has Ze's session address as NEXT_HOP and no ORIGINATOR_ID, so it meets only `candidateAdmissionExclusion`. A file holds one record for each requirement and polarity, and a red file does not say which of its assertions failed. So there are four files, one for each requirement and check. The two of 2.1-1 run with `accept-own true`, and the own route is absent from the source VRF. The two of 2.3-2 run with the setting absent, and the own route is absent from the other VRF. In each file a route of another originator is imported, which is the fence. Each record takes route `mutant` and cites the line that asserts the absence. The break of the originator files: `LoopIngress` lets an ORIGINATOR_ID of Ze pass when ACCEPT_OWN is present. The break of the next-hop files: `candidateAdmissionExclusion` lets a next hop of Ze pass. The next-hop file of 2.1-1 also sends the route of A-8, which meets neither check and must stay out too. The two Go tests keep their tags and their `mutant` records, which prove the ingress loop check alone | 14 |
@@ -226,22 +226,160 @@ this table and the tables above differ, this one is right.
 | RFC8669-6-1 negative | The requirement has two halves: ignore, and do not advertise. The unit tests read only the action. `test/plugin/prefixsid-malformed-receive.ci` shows the second half for three forms. The `message` package cannot show it: the session applies the discard (`applyRFC7606`, reactor) | New reactor test: each malformed form of the unit tests goes through `Session.enforceRFC7606`, and the payload it publishes has no attribute 40 and the other attributes unchanged. The break: `applyRFC7606` applies no discard entry. The tests of `message` keep their tags, which claim the verdict alone | 9 |
 | RFC9494-4.2-3 | Stands | Strengthen in place: record the commands the GR plugin sends, and require a purge for both connections at the deadline and none one nanosecond before | 11 |
 | RFC7296-2.23-13 negative | Stands: `classifyInbound` answers "retransmit" for the forged packet, which returns before the integrity check | Strengthen in place: forge a request with the next expected Message ID. The counter of unauthenticated drops must rise by one | 3 |
-| RFC7296-2.11-2 negative | Stands | New test in a Linux file: the configured peer is 127.0.0.2 and the request comes from 127.0.0.1, with one port for both | 3 |
+| RFC7296-2.11-2 negative | Stands | New test in a Linux file: the configured peer is 127.0.0.2 and the request comes from 127.0.0.1, with one port for both. The older test is repaired too: its configured remote becomes the socket it listens on, which it was not | 3 |
 | RFC4301-6.2-3 positive | Stands: `newICMPReturnDecoder` stops the test first | Strengthen in place: compare the stored flag after the packets are observed, not before. Nothing is removed | 6 |
 | RFC9190-2.1.4-3 negative | Stands. The positive test reads two error fields of the peer, `tlsErr` and `indicationErr`, and the negative reads one | Strengthen in place: read both fields after the peer consumed the last server message, and do the same at the authenticator | 3 |
 | RFC9915-18.2.4-6 positive | Stands | Strengthen in place: require the option to be present before its value is read | 5 |
-| RFC9915-18.2.1-2, 18.2.2-3, 18.2.7-3 and 21.9-1 | Stands | Four new tests read the option in what the worker sends, and the four tags move to them. Solicit carries 18.2.1-2, Request 18.2.2-3 and Release 18.2.7-3. 21.9-1 covers every message. Its test reads Rebind, the one kind that no other row reads in what is sent: 18.2.4-6 reads Renew, 18.2.3-2 Confirm and 18.2.8-4 Decline. Its claim names Rebind alone. The break of each record drops the option in `runExchange` for its own kind alone. The builder tests stay, without those tags | 5 |
+| RFC9915-18.2.1-2, 18.2.2-3, 18.2.7-3 and 21.9-1 | Stands | Four new tests read the option in what the worker sends. Solicit carries 18.2.1-2, Request 18.2.2-3 and Release 18.2.7-3, and those three tags move. 21.9-1 covers every message. A judge refused to take its tag from `TestRFC9915Section217OptionRequestEveryMessage`, so the new test carries a second one. It reads Rebind, the one kind that no other row reads in what is sent: 18.2.4-6 reads Renew, 18.2.3-2 Confirm and 18.2.8-4 Decline. Its claim names Rebind alone. The break of each record drops the option in `runExchange` for its own kind alone. The builder tests stay, without the three tags that moved | 5 |
 | RFC9915-18-1 positive | Stands: both happen at 30 s | Strengthen in place: when the scripted server receives the second Solicit, the address is already removed | 5 |
-| RFC3954-x-1 and x-9 positive | Stands | Move the tags: three tests of `rfc3954_test.go` already carry them and see the order and the constant IDs | 1 |
+| RFC3954-x-1 and x-9 positive | Stands | Move the tags: three tests of `rfc3954_test.go` already carry them and see the order and the constant IDs. The claims of two of them were too wide. They are narrowed, and each takes a new record | 1 |
 | RFC1661-2-1 positive | Stands, and wider than stated: the PPPoE client has writers of its own. The kernel writes the IPv4 and IPv6 values, so Ze transmits neither | New test in each package: capture one frame of each protocol from its real writer and check the two octets. The claim names the protocols Ze writes: LCP, PAP, CHAP, IPCP and IPv6CP. The positive tag of `TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized` (`rfc1661_clauses_test.go`), which also claims IPv4 and IPv6, moves to the new test of `ppp`. That test keeps its negative tag and its assertions | 4 |
 | RFC7684-5-1 negative | Stands | Strengthen in place: seeds of one, two and three octets. The record breaks the error of a short header, so the "was accepted" arm is the one that goes red | 11 |
-| RFC2865-4.1-3 negative | Stands: `handle` starts `doRADIUS` in a goroutine | Strengthen in place, with two fences. First, when `handle` has returned, the test waits until the goroutine list of the process holds no `doRADIUS`. A goroutine is in that list from its `go` statement on, so none can start later. Then a CHAP login goes to the same server socket, and its request must be the first one the server receives. The break starts `doRADIUS` for a session without authentication and still accepts it. Alone it sends nothing, because `buildAuthAttrs` refuses a method without a credential. So the record pairs it with a break of that refusal, and the test asserts nothing on the `respond` callback, which the first break alone would call | 4 |
-| RFC2865-4.1-3 positive | Stands | Move the tag: `TestRFC2865SubscriberAccessRequestCarriesCredential` already carries it and reads the request | 4 |
+| RFC2865-4.1-3 negative | Stands: `handle` starts `doRADIUS` in a goroutine | Strengthen in place, with two fences. First, when `handle` has returned, the test waits until the goroutine list of the process holds no `doRADIUS`. A goroutine is in that list from its `go` statement on, so none can start later. Then a CHAP login goes to the same server socket, and its request must be the first one the server receives. The break starts `doRADIUS` for a session without authentication and still accepts it. Alone it sends nothing, because `buildAuthAttrs` refuses a method without a credential. So the record pairs it with a break of that refusal, and the test asserts nothing on the `respond` callback, which the first break alone would call. The case without authentication in `TestRFC2865SubscriberAccessRequestCarriesCredential` takes the same fences | 4 |
+| RFC2865-4.1-3 positive | Stands | Move the tag: `TestRFC2865SubscriberAccessRequestCarriesCredential` already carries it and reads the request. Its records are retaken, because the row above changes its body | 4 |
 | RFC7950-8.3-1 negative, web commit | Two rules refuse the plugin name, in each of three checks, so no single break lets the commit through | Strengthen in place: use a value that one `ze:validate` rule alone refuses. Breaking that rule then writes the commit | 13 |
 | AC-8, `RFC8522-3.3-1` negative | The test requests `/v1/routers/1`, `/v1/routers/abc` and `/v1/cmd/extra`. It never requests `/v1/routers/9` | Correct the claim | 1 |
 | AC-8, `RFC7011-8-3` negative | Half right. `activate` (`internal/plugins/flowexport/register.go`) makes the new exporter the active one, then stops the old one, then starts the new workers. A counter snapshot can so reach the new exporter before the old one stops | Correct the claim to that order | 1 |
 | AC-8, `RFC4271-6.7-1`, `RFC4271-6.7-4` and `RFC4486-4-1` | Stands, in three tests: `TestPrefixExceedTeardown`, and also `TestPrefixExceedDrop` and `TestPrefixWarningThreshold` | Name the function in place of the lines | 2 |
 | AC-8, `peerASAccepted`, `parseStopCCN` and `parseCDN` | Stands | Correct the comment: name `setMigrationAS`, and quote RFC 2661 as it is written, one AVP per line | 2, 4 |
+
+### Departures so far
+
+What the work of phases 1, 3, 4 and 5 changed against the plan. The tables above
+say the same.
+
+- **RFC9915-21.9-1.** The judge refused to take the tag from `TestRFC9915Section217OptionRequestEveryMessage`. It keeps the tag, and the Rebind test carries a second one.
+- **RFC8893-1-1.** The positive keeps the break of the order, retaken because its test changed, and the negative keeps its own record of the same break. The two observe opposite directions. The planned break, validation members left skipped, is not recorded.
+- **RFC3954-x-1 and x-9.** The claims of the two tests that keep the tags were too wide and are narrowed, so each takes a new record. The plan said that none was owed.
+- **RFC7296-2.11-2.** `TestRFC7296ReplyDoesNotGoToTheConfiguredEndpoint` could not see its own defect: the configured remote was not the socket it listened on. It is repaired and takes a new record, beside the new Linux test.
+- **RFC2865-4.1-3.** The case without authentication in `TestRFC2865SubscriberAccessRequestCarriesCredential` had the same blind spot as the negative row. It uses the same two fences, and both polarities of that test take a new record.
+
+### Eight verdicts lowered by two audits of 2027-01-01 (AC-12)
+
+The independent audit that followed phases 1, 3 and 4 moved six verdicts from
+`enforced` to `weak`. The audit that followed phase 2 moved two more, RFC7947-x-1 and
+RFC4271-6.7-1. Neither audit found a defect in Ze. The reading that followed the first
+found one, which AC-13 fixes. For each rule, Ze has more than one code path that does
+the job, and no test tagged for the rule reaches the other paths. The notes are in `standards/rfc/audit/`. The paths below were read
+in the code of 2027-01-01, and they are more than the notes name.
+
+The suggestions of the audits hold, with six corrections:
+
+- **The input must be one the entry point can carry.** `tryResponderSAInit` finds the peer by the source address, so an IKE_SA_INIT from another address than the configured one never reaches `handleResponderInbound`. A NAT that maps the port is the real case. So the IKE_SA_INIT cases differ by port. IKE_AUTH finds its SA by SPI, so it can differ by address too.
+- **Some breaks change nothing.** The last IKE_AUTH response is sent after `adoptAuthenticatedEndpoint` stored the source, so the stored endpoint and the source are equal there. The break is made where `handleResponderInbound` hands the source on.
+- **The two directions of RFC 8893 need two inputs.** `exportEffectiveOriginAS` counts `as-override` before it is applied, so with it the first pass already judges the origin that is sent. That is right for the negative, whose break leaves out the last block. The positive must see that the first pass judges nothing, so there a policy member rewrites the AS path, and the validation member stands before it in the chain.
+- **Each prepend gate of RFC 7947 has a second guard behind it.** On the rail for a changed policy, the next block replaces the prepend for every client of the route server. On the other rail, `buildBatchASPathAttr` asks for the client again. So each positive pairs two breaks, as `TestReactorForwardRSTransparent` does today.
+- **With an unchanged policy, Ze offers the route as it was sent.** Toward an ordinary peer it already starts with Ze's AS, so leaving the prepend out changes nothing there. That negative requires Ze's AS exactly once, and its break adds it twice.
+- **One test holds one record for a requirement and polarity.** The recorder replaces the older one, and a pair is refused when one of its breaks is red alone. So the OPEN test takes one break that reaches every refusal, in `logNotifyErr`. The unknown type takes a new test, because its test of today already rests on Cease in place of the right code, for RFC4271-6.1-1.
+
+Each row below is one test, or one tag on a test that exists, and one record.
+
+| Requirement and polarity | Path with no tagged test | Test that reaches it | Break that turns it red | Phase |
+|--------------------------|--------------------------|----------------------|-------------------------|-------|
+| RFC4760-3-3 positive | The builders of the other families: `BuildVPN`, `BuildLabeledUnicast`, `BuildEVPN` and `BuildPlugin` (`internal/component/bgp/message`) | New: `TestRFC4760FamilyBuildersCarryOriginAndASPath`. One route of each builder, with a stated ORIGIN and AS path, on eBGP and iBGP. It compares the values | `BuildVPN` leaves ORIGIN out | 15 |
+| RFC4760-3-4 positive | The same builders | New: `TestRFC4760FamilyBuildersCarryLocalPrefTowardInternalPeer`. The same routes with a stated LOCAL_PREF: present on iBGP, absent on eBGP | `BuildEVPN` does not add LOCAL_PREF | 15 |
+| RFC4760-3-3 negative | The named commit: `packAttributesWithASPath` (`internal/component/bgp/rib`) | New: `TestRFC4760CommitCarriesOriginAndASPath`. An IPv6 route with no attributes through `Commit`, on eBGP and iBGP | The line that writes ORIGIN writes another attribute of the same four octets. A write left out would end in the size check of the function, and not on the assertion | 15 |
+| RFC4760-3-4 negative | The same | New: `TestRFC4760CommitCarriesLocalPrefTowardInternalPeer`. The same route: LOCAL_PREF 100 on iBGP, none on eBGP | LOCAL_PREF is included only when the route states it | 15 |
+| RFC4760-3-3 negative | The announce rails of a session: `planBatchAttrs` (batch), `buildQueuedRoutesUpdate` (queued) and `writeAnnounceUpdate` (direct write), all in `internal/component/bgp/reactor` | New: `TestRFC4760AnnounceRailsCarryOriginAndASPath`. An IPv6 route with no attributes through each rail, on eBGP and iBGP | `planBatchAttrs` does not add ORIGIN | 16 |
+| RFC4760-3-4 negative | The same three rails | New: `TestRFC4760AnnounceRailsCarryLocalPrefTowardInternalPeer`. The same route: LOCAL_PREF 100 on iBGP, none on eBGP | `planBatchAttrs` does not add LOCAL_PREF | 16 |
+| RFC4760-3-4 positive | The relay rails, which all call `applyFactsLocalPref`: the general one, the route server one, and the stale re-advertisement | New: `TestRFC4760RelayCarriesLocalPrefTowardInternalPeer`. An IPv6 route learned on eBGP, without LOCAL_PREF, through each rail. The internal peer receives MP_REACH_NLRI with LOCAL_PREF 100, and the external one none. The stale case runs at stale level 0, as after a policy change, because a long-lived stale route owes LOCAL_PREF 0 to an internal peer without LLGR | `applyFactsLocalPref` does not add LOCAL_PREF | 16 |
+| RFC8893-1-1 negative | `evaluateStaleForwardWholeChain` (`stale_readvertise_chain.go`), which runs the validation members in a block of its own | New: `TestRFC8893StaleReadvertiseWithdrawsRouteTurnedInvalid`, on the fixture of the RFC 9494 suppress test, with an origin validator and `as-override` toward an external peer. The received origin is Valid and the one sent is Invalid: the answer is a withdrawal | The last block is left out | 16 |
+| RFC8893-1-1 positive | The same | New: `TestRFC8893StaleReadvertiseKeepsRouteTurnedValid`, without `as-override`. The chain drops Invalid routes first, then a plugin member rewrites the AS path, as the `runStaleChain` cases of `rfc8893_egress_validation_test.go` do. The received origin is Invalid and the one sent is Valid: the route is sent again, with the new origin in its AS path | The first pass does not skip the validation members | 16 |
+| RFC7296-2.11-2 positive | Every response before the SA is established (`responder.go`, `responder_eap.go`, `multiple_auth.go`), which takes the source of the datagram and not the stored endpoint | New: `TestRFC7296HandshakeResponsesReachTheRequestSource`. Each request comes from another port than the configured one, and its response is read there. The cases are the IKE_SA_INIT response, its repeat, a refusal, a COOKIE challenge through `tryResponderSAInit`, the IKE_AUTH response, its repeat, an authentication refusal, the first EAP request, a later EAP round, and the first of two authentication rounds | `handleResponderInbound` hands `handleSAInitRequest` the configured endpoint | 17 |
+| RFC7296-2.11-2 negative | The same, for the address | New, in the Linux file of phase 3: `TestRFC7296AuthResponseDoesNotReachTheConfiguredAddress`. The peer is configured at 127.0.0.2 and its IKE_AUTH comes from 127.0.0.1, with one port. The socket at the configured address reads a sentinel first | `handleResponderInbound` hands `handleAuthRequest` the configured endpoint | 17 |
+| RFC7296-2.11-2 positive | `sendRaw` (`established.go`) where the source of the request is not adopted: with MOBIKE, and on a held successor. It then takes `replyRemote`, and no test tagged for the rule reads that. The audit did not name it | New: `TestRFC7296UnadoptedSourceStillGetsTheResponse`. Three subtests, each from another port than the endpoint already stored: the repeat of a request with MOBIKE, a liveness probe on a held successor with MOBIKE, and one on a held successor while Ze is behind a NAT. Adoption is refused in all three, so the stored endpoint stays another address. Each response is read at its source. The held successor needs cases of its own, because `handleHeldSuccessorInbound` records the source itself. `TestMobikePathProbeRetainsTunnelEndpoint` takes no tag: its RFC4555-3.8-1 negative already rests on that response and on the same break | `sendRaw` sends the response to the stored endpoint and ignores `replyRemote` | 17 |
+| RFC1661-2-1 negative | The PPPoE client while LCP is Opened: `runIPCP` and `keepaliveLoop` | New: `TestRFC1661ClientRejectsNonCompliantProtocols`. An LCP Echo-Request under 0xC020, then under 0xC121, to each loop. Each draws one Protocol-Reject that names the value, and no Echo-Reply. The same packet under 0xC021 draws the Echo-Reply | `runIPCP` sets the low bit of the value it read, so 0xC020 becomes LCP | 18 |
+| RFC1661-2-1 negative | The PPPoE client where RFC 1661 asks for silence: LCP negotiation, `runClientAuth`, and `receiveStopping` | New: `TestRFC1661ClientIgnoresNonCompliantProtocols`. The packet each loop answers, under the two values that differ from its Protocol by one parity bit, draws nothing. Under the right value it is answered, which is the fence | `runClientAuth` clears the low bit of the high octet, so 0xC323 becomes CHAP | 18 |
+| RFC1661-2-1 negative | The server loops that compare the Protocol before `handleFrame` does: the PAP wait, `waitCHAPLike` and `serveFrameAwaitingDecision` (`internal/component/l2tp/ppp`) | New: `TestRFC1661ServerAuthenticationReadsNoNonCompliantProtocol`. A PAP request and a CHAP response under the two values that differ by one parity bit start no authentication. Under the right value they do. While a decision is awaited, such a value draws a Protocol-Reject, and the right value is dropped | `waitCHAPLike` clears the low bit of the high octet | 18 |
+| RFC2865-4.1-3 positive | `chapCredential`, for an admin login with `auth-method chap` | Tag on `TestRadiusAdminChapAttributes`, which reads the CHAP-Password. Its tag for RFC2865-4.1-4 rests on another assertion, the absent User-Password | `chapCredential` returns no CHAP-Password | 18 |
+| RFC2865-4.1-3 positive | `Client.checkServer`, the check of a server that is down | Tag on `TestServerCheckReturnsServerToUse`, which decodes the User-Password of each check | `checkServer` leaves the User-Password out | 18 |
+| RFC2865-4.1-3 positive | `radiusAdminReachable` (`internal/component/radius/doctor.go`), the request `ze doctor` sends. The audit did not name it | Tag on `TestRadiusAdminDoctorProbeStaysPap`, which reads the User-Password | `radiusAdminReachable` leaves the User-Password out | 18 |
+| RFC2865-4.1-3 positive | `udpServerReachable` (`internal/component/l2tp/plugins/authradius/doctor.go`), the same for the subscriber servers. The audit did not name it | New: `TestRFC2865DoctorProbeCarriesAUserPassword`. The test of today answers the request and does not read it | `udpServerReachable` leaves the User-Password out | 18 |
+| RFC7947-x-1 positive | `evaluateStaleForwardWholeChain`: a stale route offered again to a client of the route server, after its export policy changed | New: `TestRFC7947StaleOfferAfterPolicyChangeKeepsClientPath`. One received route at a stale level, through the replay offer (`AnnounceNLRIBatchResult`). The AS_PATH of the offered UPDATE is the received one | `!destFacts.rsClient` becomes `true`, paired with `destFacts.rsClient && communityPolicy != nil` becoming `false` | 16 |
+| RFC7947-x-1 negative | The same | New: `TestRFC7947StaleOfferAfterPolicyChangePrependsTowardOrdinaryPeer`. The same route, offered to an ordinary eBGP peer: Ze's AS, then the received path | `!destFacts.rsClient` becomes `false` | 16 |
+| RFC7947-x-1 positive | `planOriginatedReplay`, then `planBatchAttrs` and `prependApplies`: the same offer when the policy did not change | New: `TestRFC7947StaleOfferUnchangedPolicyKeepsClientPath`. The AS_PATH of the offered UPDATE is the received one | `prependApplies` drops `!rsClient`, paired with `buildBatchASPathAttr` dropping `rsClient` | 16 |
+| RFC7947-x-1 negative | The same | New: `TestRFC7947StaleOfferUnchangedPolicyKeepsOneLocalASTowardOrdinaryPeer`. The route as it was sent to an ordinary eBGP peer: Ze's AS once, then the received path | `buildBatchASPathAttr` does not ask `aspathLeadsWith` | 16 |
+| RFC4271-6.7-1 negative | The length check of the default read loop, `readAndProcessCoalesced` | Tag on `TestRFC4271MessageHeaderBadLengthIsReported`. Its records for RFC4271-6.1-1 and 6.1-3 break the check itself (`header.go`) | The NOTIFICATION of `readAndProcessCoalesced` says Cease | 16 |
+| RFC4271-6.7-1 negative | The same check in the plain read loop, `readFrame` | Tag on `TestRFC8654OverLengthUpdateFollowsRFC4271ErrorHandling`, which the audit did not name. Its record for RFC8654-5-4 breaks the Data field | The NOTIFICATION of `readFrame` says Cease | 16 |
+| RFC4271-6.7-1 negative | `handleUnknownType` | New: `TestRFC4271UnknownTypeInEstablishedDrawsNoCease`. A header of Type 99 on an Established session draws one NOTIFICATION with Error Code 1 | The NOTIFICATION of `handleUnknownType` says Cease | 16 |
+| RFC4271-6.7-1 negative | Every OPEN refusal but the version one: `validateOpenLocked` (hold time, required families), `rejectOpenPeerAS`, `validateOpenIdentifier`, `runOpenValidator`, `rejectOpenCapabilityError`, `validateCapabilityModes` and `validateAddPathFamilyModes` | Tag on `TestRFC4271AllOPENValidationClassesSendOpenMessageError`, which has a subtest for each. Its record for RFC4271-6.2-3 breaks the version refusal alone | `logNotifyErr` sends Cease for every code, so every subtest is red | 16 |
+| RFC4271-6.7-1 negative | An UPDATE for a family not negotiated: `processValidatedMessage` | Tag on `TestSessionNonNegotiatedMPFamilyNotification`, which has no tag and no record today | The NOTIFICATION for `ErrFamilyNotNegotiated` says Cease | 16 |
+| RFC4271-6.7-1 negative | `refuseRouteRefreshBadLength` | Tag on `TestRouteRefreshBadLengthWithoutCapability70`. Its tag for RFC7313-5-1 has no record today | `refuseRouteRefreshBadLength` passes Cease | 16 |
+
+Two tests that differ only in the requirement stay two tests, so that no two
+requirements rest on one observation.
+
+Paths of the same kind that owe no test here, so that the next audit need not
+look again:
+
+| Path | Why no test is owed |
+|------|---------------------|
+| `BuildFlowSpec` (`internal/component/bgp/message`) | Only the chaos tool calls it. Ze sends FlowSpec through `BuildPlugin` and the announce rails |
+| `BuildGroupedUnicastUnsent` | It puts IPv4 routes in the NLRI field, so its UPDATE carries no MP_REACH_NLRI |
+| Selected origin, direct origin, replay, aggregate and redistributed routes | They build through `planBatchAttrs`. Static routes build through the `message` builders |
+| `RelayStoredRoute` and its ORIGIN and AS_PATH | It rebuilds the received attributes and forwards them on the general rail. Receipt already refuses a route without them |
+| The three other callers of `runPostEgressRPKIValidation` | The two tests that carry RFC8893-1-1 today drive them |
+| `sendRaw` for a new, well-formed request on an established SA without MOBIKE, with Ze not behind a NAT (`internal/component/ike/engine`) | The source is adopted before the response, so the stored endpoint is the source. The tests of today drive that. Every other case is a defect, and AC-13 takes it |
+| `answerOutOfSA`, the INVALID_IKE_SPI answer | No SA and no configured peer is at hand, so there is no second address to send to |
+| `doRADIUS` and the admin PAP and EAP requests | Their tests carry RFC2865-4.1-3 today |
+| `applyPrefixSetSections`, the second count that can decide a prefix-limit teardown (RFC4271-6.7-4) | The rule starts after the decision, and both counts send through one message, which tagged tests break. `TestPrefixCountInstalledTeardownStillStopsTheSession` covers the decision, untagged |
+
+### A defect in Ze: where a response on an established SA goes (AC-13)
+
+The reading for AC-12 found that Ze breaks RFC 7296 Section 2.11, requirement
+`RFC7296-2.11-2`: "MUST respond to the address and port from which the request was
+received." The exception in Section 2.23 is about the address Ze stores for the SA.
+It does not say where a response goes. `handleOwnedInbound` records the source of a
+request for its response only when MOBIKE is in use. Otherwise `sendRaw` takes the
+stored endpoint, which is the wrong place in these cases, read on 2027-01-01:
+
+| Case | Where | What Ze does today |
+|------|-------|--------------------|
+| a. A repeated request from a new source | `handleOwnedInbound`, the `inboundRetransmit` arm | Sends the cached response to the stored endpoint, before any adoption |
+| b. A new request from a peer that moved, while Ze is behind a NAT | `adoptAuthenticatedEndpoint` refuses the new source, rightly | The response follows the stored endpoint |
+| c. A new request that authenticates and whose payloads do not parse | `handleOwnedInbound` calls `respondInnerParseError` before the source is recorded or adopted | The error goes to the stored endpoint. This holds with MOBIKE too |
+
+Two other paths answer before an adoption, and one sends nothing that the rule binds:
+
+| Path | Finding |
+|------|---------|
+| `replayCachedResponse`, for a repeat on a held successor and in the short time before the owner loop adopts a new SA | The address is right. But the repeat is not authenticated, so a forger can aim the cached response. It takes the guard of AC-13, and still answers a genuine repeat that does not parse, as it does today |
+| A malformed request on a held successor | Right: `handleHeldSuccessorInbound` records the source first |
+| The out-of-window arm | It sends INVALID_MESSAGE_ID, a new request of Ze's own. The rule binds responses, so the stored endpoint is right |
+
+**The rule.** Every response to a request on an established SA leaves for the address
+and port its request came from, and from the address and port it arrived on. The
+stored endpoint, and the Child SAs that follow it, change exactly as today.
+
+**The mechanism.** The transient reply tuple (`replyLocal`, `replyRemote`, `replyNATT`)
+that MOBIKE and the held successor use is recorded for every request on an
+established SA. Nothing new is added. A packet with no recorded source keeps the
+stored endpoint.
+
+**The guards.** The check for an Encrypted payload and the rate limit on a repeat
+stay, and come first. A repeat is answered today without being authenticated. Sent
+to the address it claims, that would let a forger aim a cached response at a victim.
+So a repeat from a source other than the stored endpoint is authenticated before it
+is answered. Only a repeat that `openProtected` drops draws nothing, and it counts as
+an unauthenticated drop. One that authenticates and does not parse is genuine, as the
+repeat of case c is. Every genuine one draws the cached response at its source, its
+request is not run again, and it moves no endpoint. A repeat from the stored endpoint
+is answered as today. The MOBIKE arm keeps its silence for a repeat that
+authenticates and does not parse, because without the payloads it cannot check
+NO_NATS_ALLOWED. AC-13 excepts that case. An attacker who replays a captured request
+from a false address still draws one cached response, which the rate limit bounds.
+
+One assertion of today changes with it. In
+`TestNattUnauthenticatedPacketDoesNotMoveTheEndpoint`, the forgery at the answered
+Message ID counts no drop, and must then count one. A judge approves that first, and
+the test takes a new record.
+
+| Requirement and polarity | Test, one subtest for each case | Break of the fixed code |
+|--------------------------|---------------------------------|-------------------------|
+| RFC7296-2.11-2 positive | `TestRFC7296EstablishedResponseFollowsTheRequest`. Cases a, b and c, c with MOBIKE, and the repeat of case c from a new source without MOBIKE. The response is read at the source of the request. Red on the code of today. One more subtest is green today and stays so: the repeat of case c on a held successor. Each request of case c that is repeated carries an unknown critical payload, because the other answer, INVALID_SYNTAX, ends the SA (`respondError`) | The source is recorded only when MOBIKE is in use |
+| RFC7296-2.11-2 negative | `TestRFC7296EstablishedResponseIsNotSentToTheStoredEndpoint`. The same red cases. The stored endpoint reads a sentinel first, and it is unchanged afterwards. Red on the code of today | The repeat arm sends to the stored endpoint |
+| RFC7296-2.11-3 positive | `TestRFC7296EstablishedResponseLeavesFromTheArrivalSocket`. The SA sends from port 4500, and the request arrives on the other socket. Red on the code of today | `sendRaw` keeps the socket of the SA for a response |
+| RFC7296-2.4-12 positive | `TestRFC7296ForgedRepeatFromAnotherSourceDrawsNothing`. An owned SA, a held successor, and an SA the owner loop has not adopted yet. A repeat with one wrong octet in its checksum, from another address, draws nothing there and nothing at the stored endpoint. The genuine repeat from the same address is answered, which is the fence | The repeat is answered without authentication |
 
 ## Required Reading
 
@@ -257,7 +395,7 @@ this table and the tables above differ, this one is right.
   → Constraint: a start leaves out a refused service block, and a reload refuses the whole configuration
 - [ ] `docs/architecture/config/yang-config-design.md`, "Where a validator actually runs" - the walk of AC-11
   → Constraint: a closed block that is refused stays in the running tree, so a start can run a configuration that breaks a constraint
-- [ ] `docs/architecture/testing/qemu-integration.md` - the guest runs of phases 3, 5, 6, 7, 12 and 14
+- [ ] `docs/architecture/testing/qemu-integration.md` - the guest runs of phases 3, 5, 6, 7, 12, 14 and 17
   → Constraint: a guest proof boots Ze's own kernel
 
 ### RFC Summaries (Scope: protocol)
@@ -271,9 +409,10 @@ this table and the tables above differ, this one is right.
   → Constraint: "always" in Section 8.1 covers the start path
 
 **Key insights:**
-- No producer changes. A stronger test that turns red on the code of today has found a defect, and that phase fixes the producer.
+- One producer changes: where an IKE response on an established SA goes (AC-13). A stronger test that turns red on the code of today has found another defect, and that phase fixes the producer.
 - AC-1, AC-5 and AC-10 are met and owe no work.
-- Phases 1 to 7 are owed before the first release. Phases 8 to 14 may wait.
+- A test that proves a rule on one code path says nothing on the other paths that do the same job. AC-12 lists those paths for eight rules.
+- Phases 1 to 7 and 15 to 18 are owed before the first release. Phases 8 to 14 may wait.
 
 ## Current Behavior (MANDATORY)
 
@@ -288,10 +427,18 @@ this table and the tables above differ, this one is right.
 - [ ] `internal/plugins/rsvpte/transport_linux.go` - `receivedIPv4Packet` reads the IP TTL at octet 8 of the IP header
 - [ ] `internal/component/config/loader.go` - `loadConfig` in start mode and in strict mode
 - [ ] `internal/component/config/service_blocks.go` - `excludeInvalidServiceBlocks` removes, keeps or refuses
+- [ ] `internal/component/bgp/reactor/reactor_api_batch.go` - `planBatchAttrs` adds ORIGIN, AS_PATH and LOCAL_PREF with code of its own
+- [ ] `internal/component/bgp/reactor/forward_local_pref.go` - `applyFactsLocalPref` adds LOCAL_PREF on the three relay rails
+- [ ] `internal/component/bgp/reactor/stale_readvertise_chain.go` - `evaluateStaleForwardWholeChain` skips the validation members in its first pass and runs them in its last block
+- [ ] `internal/component/ike/engine/responder.go` - `handleResponderInbound` hands the source of the datagram to each handler
+- [ ] `internal/component/ike/engine/established.go` - `sendRaw` sends a response to `replyRemote` when it is set, and to the stored endpoint otherwise
+- [ ] `internal/component/l2tp/pppoeclient/session.go` - `runIPCP` and `runClientAuth` each read the Protocol themselves
+- [ ] `internal/component/radius/chap.go` - `chapCredential` builds the two CHAP attributes
+- [ ] `internal/component/radius/silent_server.go` - `checkServer` builds an Access-Request of its own
 
-**Behavior to preserve:** every producer, unchanged.
+**Behavior to preserve:** every producer except the one below. There, the stored endpoint and the Child SAs change exactly as today, and both guards on a repeat stay.
 
-**Behavior to change:** none. This spec changes tests, claims, comments and records.
+**Behavior to change:** where Ze sends a response on an established IKE SA (AC-13). The rest of this spec changes tests, claims, comments and records.
 
 ## Existing Mechanisms (MANDATORY)
 
@@ -302,13 +449,13 @@ this table and the tables above differ, this one is right.
 | Independent judge of a test change | the `ze-test-judge` skill, `./le rfc approve` | Approves a changed or removed tag before the edit | Extends: one batch per phase |
 | Fixtures of each package | `fakeBFDService` and `rrForward` (reactor), `nttNATTLink` (IKE), `v6Rig` (DHCP), `setupCapturingAuth` (RADIUS), `sentByInterfaceBackend` (OSPF), `newRSVPWireLab` (RSVP), `webCommitManager` (hub) | Build the peer, the clock or the socket a test drives | Extends: each test uses the fixture its package has. No helper framework is added |
 | PPP over a kernel L2TP session | `internal/component/l2tp`, the integration tests beside `rfc1661_address_control_integration_linux_test.go` | Open `/dev/ppp` in a guest and read the datagrams of the far end | Extends: AC-3 and AC-4 read IP packets the same way |
-| Guest placement of a record | `unitNeedsGuest` (`internal/le/rfc/discriminate_guest.go`) | Runs a tagged Linux test in a guest on Ze's kernel | Extends: nothing new, phases 3, 5, 6, 7 and 12 use it |
+| Guest placement of a record | `unitNeedsGuest` (`internal/le/rfc/discriminate_guest.go`) | Runs a tagged Linux test in a guest on Ze's kernel | Extends: nothing new, phases 3, 5, 6, 7, 12 and 17 use it |
 
 ## Design documents
 
-The derived pages are many because the work touches tests in many packages. No
-producer changes, so most decisions hold for that one reason, which each row
-gives for its subject. The first rows are the ones the design relies on.
+The derived pages are many because the work touches tests in many packages. One
+producer changes, where an IKE response goes (AC-13), and no decision is about that.
+So most decisions hold because their subject does not change, which each row says. The first rows are the ones the design relies on.
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
@@ -533,6 +680,10 @@ gives for its subject. The first rows are the ones the design relies on.
 | `docs/plugin-development/metrics.md` | Design decisions | subsystems | "An object that exists" | agrees | No metric changes |
 | `docs/plugin-development/metrics.md` | Design decisions | subsystems | "Every metric of Ze's" | agrees | No metric changes |
 | `docs/plugin-development/metrics.md` | Design decisions | subsystems | "The Netdata-compatible metrics keep" | agrees | No metric changes |
+| `docs/plugin-development/metrics.md` | Design decisions | subsystems | "The first row above is narrowed" | agrees | No metric changes |
+| `docs/plugin-development/metrics.md` | Design decisions | subsystems | "The name from the configuration says" | agrees | No metric changes |
+| `docs/plugin-development/metrics.md` | Design decisions | subsystems | "A label holds only values" | agrees | No metric changes |
+| `docs/plugin-development/metrics.md` | Design decisions | subsystems | "Ze publishes no value" | agrees | No metric changes |
 | `docs/architecture/config/environment.md` | Design decisions | subsystems | "Whenever a setting has" | agrees | `ReadConfigForStart` publishes no environment setting, and AC-11 sets none |
 | `docs/architecture/config/environment.md` | Design decisions | subsystems | "settings remain in their" | agrees | No setting moves |
 | `docs/architecture/config/environment.md` | Design decisions | subsystems | "The precedence order in" | agrees | No precedence changes |
@@ -553,9 +704,9 @@ gives for its subject. The first rows are the ones the design relies on.
 | `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | subsystems | "MPLS) drift checks compare" | agrees | No drift check changes |
 | `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | subsystems | "Dataplane drift checks use" | agrees | No drift check changes |
 | `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | subsystems | "Drift is checked periodically," | agrees | No drift check changes |
-| `docs/architecture/testing/interop.md` | Design decisions | subsystems | "Each Docker interop suite" | agrees | No interop scenario changes |
-| `docs/architecture/testing/interop.md` | Design decisions | subsystems | "End the historical 4.2" | agrees | No interop scenario changes |
-| `docs/architecture/testing/interop.md` | Design decisions | subsystems | "Repair the scoped VPN" | agrees | No interop scenario changes |
+| `docs/architecture/testing/interop.md` | Design decisions | subsystems | "Each Docker interop suite" | agrees | The one scenario added, for IPsec, checks only the kernel capabilities its tunnel needs |
+| `docs/architecture/testing/interop.md` | Design decisions | subsystems | "End the historical 4.2" | agrees | No ExaBGP comparison changes |
+| `docs/architecture/testing/interop.md` | Design decisions | subsystems | "Repair the scoped VPN" | agrees | No ExaBGP fixture changes |
 | `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Design decisions | subsystems | "The IPsec engine (the" | agrees | The IKE tests run the engine in their own process, as the daemon does |
 | `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Design decisions | subsystems | "The traffic of a" | agrees | The RFC4301 test still fails when the error is seen in clear |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | subsystems | "Static policy groups hold" | agrees | No firewall code changes |
@@ -608,6 +759,13 @@ gives for its subject. The first rows are the ones the design relies on.
 | `docs/features/interfaces.md` | Design decisions | subsystems | "claims every discovered device" | agrees | No `ze init` code changes |
 | `docs/features/interfaces.md` | Design decisions | subsystems | "takes only an explicit" | agrees | No `ze init` code changes |
 | `docs/features/interfaces.md` | Design decisions | subsystems | "MTU, MAC address, and" | agrees | No interface command changes |
+| `docs/architecture/le-tooling.md` | Design decisions | subsystems | "Publish development documentation under" | agrees | No website code changes |
+| `docs/architecture/le-tooling.md` | Design decisions | subsystems | "Use the feature catalogue" | agrees | No website code changes |
+| `docs/architecture/le-tooling.md` | Design decisions | subsystems | "Validate rendered examples using" | agrees | No website code changes |
+| `docs/architecture/le-tooling.md` | Design decisions | subsystems | "For Codex CLI, use" | agrees | No hook changes |
+| `docs/architecture/le-tooling.md` | Design decisions | subsystems | "are separate programs, and" | agrees | The checker of the AC-13 scenario drives Ze in its container and links none of its code |
+| `docs/architecture/le-tooling.md` | Design decisions | subsystems | "hands the building of" | agrees | No image builder changes |
+| `docs/architecture/le-tooling.md` | Design decisions | subsystems | "When a child spec closes" | agrees | No closure rule changes |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -629,10 +787,24 @@ gives for its subject. The first rows are the ones the design relies on.
 
 ### Changed-Wire Census
 
-No wire changes. Every producer stays as it is, and the edits are in `_test.go`
-files, in four new `.ci` files, in comments, in claims, and in the record files that `./le rfc` writes.
-When a stronger test exposes a defect, the phase that fixes the producer writes
-the census of that wire here first.
+One wire changes: the destination and the source of an IKE response on an
+established SA (AC-13). Its octets stay the same. Every other producer stays as it
+is. When another test exposes a defect, the phase that fixes the producer writes the
+census of that wire here first.
+
+**Search evidence:** `internal/component/ike`, every non-test Go file, for
+`SendFrom(`, `.Send(`, `sendRaw(`, `sendReplyFrom(`, `replyRemote` and
+`FlagResponse`, on 2027-01-01. Control: the search finds the MOBIKE response in
+`mobike.go`, which already follows its request. Two writers stay outside the wire:
+`sendReplyFrom` before the SA, which AC-12 proves, and the requests of Ze's own,
+which `sendRaw` sends to the stored endpoint because they carry no Response flag.
+
+| Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
+|------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
+| IKE response on an established SA | writer | `internal/component/ike/engine/established.go`, `sendRaw`, called from `inbound.go`, `create_child.go`, `rekey.go`, `notify_error.go`, `mobike.go` and `held_successor.go` | Takes `replyRemote` when it is set, else the stored endpoint | Change: `replyRemote` is set for every request. The tests of AC-13 prove it |
+| IKE response on an established SA | writer | `internal/component/ike/engine/responder.go`, `replayCachedResponse` | Sends to the source of the datagram | Preserve the address. Authenticate the repeat first when its source is not the stored endpoint |
+| IKE response on an established SA | reader | `internal/component/ike/engine/inbound.go`, `handleOwnedInbound`, when the peer is another Ze | Matches the Message ID and the integrity check, and not the address | Preserve: it reads the same octets |
+| IKE response on an established SA | reader | The peer outside the repository, strongSwan in the lab | Waits behind its NAT at the port it sent from | Preserve: it gets the response it waits for, which the lab scenario proves |
 
 ### Integration Points
 - `./le rfc record` and `./le rfc check` read the tags and the records
@@ -643,7 +815,7 @@ the census of that wire here first.
 |-------|--------|----------|
 | No bypassed layers | Yes | Each new test enters through the session, the socket, the worker or the loader |
 | No unintended coupling | Yes | One test links the BFD engine, in a file that carries `ze_bfd` |
-| No duplicated functionality | Yes | Four rows move a tag to a test that exists |
+| No duplicated functionality | Yes | Four rows move a tag to a test that exists, and AC-12 adds a tag to eight more |
 | Zero-copy preserved | Yes | No encoding path changes |
 | Registration over hardcoding, outbound and inbound | Yes | Nothing is registered and no list is edited |
 
@@ -652,7 +824,7 @@ the census of that wire here first.
 ### Assumptions
 | ID | Assumption | Basis | If wrong | Validated by | Status |
 |----|------------|-------|----------|--------------|--------|
-| A-1 | Every stronger test is green on the producer of today | The producers read on 2027-01-01 obey their clauses | The test found a defect, and the phase fixes the producer | The clean run of `./le rfc record` | unvalidated |
+| A-1 | Every stronger test is green on the producer of today, except the tests of AC-13 that its section calls red | The producers read on 2027-01-01 obey their clauses, except the one AC-13 fixes | The test found a defect, and the phase fixes the producer | The clean run of `./le rfc record` | unvalidated |
 | A-2 | One break exists for each missing part | The guard was located for most rows. The break of each row is chosen in its phase | The record is refused. The phase names the two guards that overlap and records them as a pair | The red of `./le rfc record` | unvalidated |
 | A-3 | A TLS alert sent after the handshake reaches `tlsErr` or `indicationErr` of the peer | `peerAlertError` reads both for the positive test | A close alert is read as the end of the stream. The test then counts the records the server sends after its Finished | The red with the authenticator sending an alert on success | unvalidated |
 | A-4 | The kernel fragments a DF-clear IPv4 packet to the MTU Ze set on the PPP unit | Linux IP output obeys the device MTU. Nobody observed it on a PPP unit | AC-4 finds that Ze must do more than set the MTU | The guest run of phase 7 | unvalidated |
@@ -661,6 +833,8 @@ the census of that wire here first.
 | A-7 | The DHCPv6 worker tests run in the guest without root | The rig uses a fake backend and a fake clock | The tests carry the guest-root directive | The guest run of phase 5 | unvalidated |
 | A-8 | No own VPN route comes back with a next hop that is an address of Ze and the local end of no session | The next-hop-self set holds session addresses only. Which next hops Ze can put on a VPN route it originates was not traced | Such a route without ORIGINATOR_ID passes both checks and can enter its source VRF, and phase 14 fixes the producer | Phase 14 sends one more own route, with the address of another interface as NEXT_HOP | unvalidated |
 | A-9 | The Hello of a peer can be handed to the OSPF receive path for an interface whose transport never opened | The tests of `internal/plugins/ospf` hand it packets in memory | The test reads the neighbors after the Hello was offered on the ordinary interface, with the inter-AS interface index | The red of phase 11 | unvalidated |
+| A-10 | The fixture of the stale re-advertisement takes an external peer, with `as-override` or with a plugin member that rewrites the AS path. It takes no IPv6 route: its batch is IPv4, and `replayRawNextHop` refuses another family without `PrePolicy.MPNextHop`. So the stale case of RFC4760-3-4 builds its own IPv6 batch with that field | `newStaleChangeFixture`, `staleReadvertiseBatch` and `replayRawNextHop`, read on 2027-01-01 | The stale cases build their own source peer too, in the same file | The clean run of phase 16 | unvalidated |
+| A-11 | An Access-Request without a credential still leaves Ze, so a break shows on the assertion and not as a send error | `encodeRequest`, `oneCredentialType` and `prepareWirePacket` refuse no request for lack of a credential | The test reads the error too, and the record names which one was red | Reading, 2027-01-01 | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -668,15 +842,16 @@ the census of that wire here first.
 | R-1 | Removing a tag loses proof that no other test carries | The judge refuses, or `./le rfc check` reports a polarity without a test | The tag stays and the test is strengthened in place |
 | R-2 | A record proves another break than the missing part | The `break` text names a whole function or another guard | The judge reads the `break` text beside the "missing part" column |
 | R-3 | A new test waits on time and fails under load | A red in CI that does not repeat | Each test names a fence: a returned count, a fake clock, a received message. No new sleep |
-| R-4 | Two phases work in one package at the same time | A conflict, or a red build | The order of Implementation Phases: 1 then 8, 2 then 9 then 10, 4 then 7, 3 then 6, and 1 beside none of 2, 9 and 10 |
+| R-4 | Two phases work in one package at the same time | A conflict, or a red build | The order of Implementation Phases: 1, 15, 8, then 2, 16, 9, 10, then 4, 18, 7, then 3, 17, 6. Phase 15 comes before 16, and 1 is beside none of 2, 9, 10 and 16 |
 | R-5 | The corrected claim is wider than the test | The judge compares the claim with the body | The claim names only what the body compares |
-| R-6 | A guest run finds a cold kernel cache | The recorder refuses and names the build command | The main thread builds the kernel once, before phases 3, 5, 6, 7, 12 and 14 |
+| R-6 | A guest run finds a cold kernel cache | The recorder refuses and names the build command | The main thread builds the kernel once, before phases 3, 5, 6, 7, 12, 14 and 17 |
+| R-7 | The next audit finds another path that does the same job, as the audit of phase 2 did | A note that names a function no table here names | AC-12 lists each path found, with its test or the reason it owes none. The auditor of phases 16, 17 and 18 receives both tables |
 
 ## Blast Radius
 
 | Question | Answer |
 |----------|--------|
-| What breaks if this is wrong? | Nothing an operator sees. A wrong record publishes a requirement as proven when it is not |
+| What breaks if this is wrong? | A wrong fix of AC-13 loses IPsec answers, so tunnels drop, or lets a forger aim a cached answer at a victim. Elsewhere nothing an operator sees: a wrong record publishes a requirement as proven when it is not |
 | How is it reverted? | One commit per phase, each reverted alone |
 | Who else touches this path? | `plan/release/fixes/spec-validation-walks-every-schema-section.md` edits `internal/component/config` and the `RFC7950` rows, so phase 13 reads its state first |
 
@@ -705,11 +880,13 @@ AC-1, AC-5 and AC-10 are met. Their rows stay so that no phase repeats them.
 | AC-4 | Row `RFC1332-2.1-4`, audit verdict `weak`. A real Linux PPP unit with MTU 1400 receives an oversized DF-clear IPv4 datagram, plus a smaller datagram as the control | Observe actual fragments on the PPP wire, each within the negotiated Information-field capacity, and reassemble the original payload. The smaller control remains unfragmented. Preserve existing evidence, add distinct tagged observations and record a meaningful break that makes the fragmentation assertion fail. An independent auditor rejudges the whole requirement | The smaller datagram crosses with no fragment, because it fits |
 | AC-5 | **Met before this design.** Row `RFC1661-6.4-7`, audit verdict `enforced` today: the test draws the old value first, and its record breaks `magic != previous`. The PPPoE client receives its looped-back Magic Nak with deterministic entropy that yields the prior Magic-Number and then a fresh nonzero value | The real client negotiator/helper path rejects the repeated draw, sends the fresh value in its next request and carries the negotiated value to Echo. A fresh-first-draw control also succeeds. Retain the existing positive wire assertions and records. A targeted removal of the client `magic != previous` guard must fail the new assertion before an independent rejudgment restores whole-requirement enforcement | A fresh first draw is used at once, because it repeats nothing |
 | AC-6 | Rows `RFC5392-4-1` and `RFC5392-4-2`, both verdicts `weak`. An OSPF engine with an inter-AS interface beside an ordinary active one, and a Hello of a peer offered on both. The in-memory backends of `internal/plugins/ospf` record each opened interface and each sent packet, so no kernel is needed. The positive tests of today (`internal/plugins/ospf/rfc5392_te_originate_test.go`) check only that the LSA is built, so they stay green if Hellos are sent | The inter-AS interface opens no transport, sends no Hello and gets no neighbor, while the ordinary interface does all three. Two tests share the setup, so each requirement has its own observation. The tag of 4-1 moves to the one that reads the opened interfaces and the sent packets. The tag of 4-2 moves to the one that hands a Hello to the receive path and reads the neighbors. `ze-test-judge` approves both moves. `./le rfc record` observes each red with the inter-AS interface treated as an active one, and an agent that wrote neither judges both rows again | The ordinary interface keeps its transport, its Hellos and its neighbor. The LSA test stays, untagged, because the advertisement is still sent |
-| AC-7 | Each row of the table "Tests that prove less than their claim" | The test, or the sibling its tag moves to, sees the missing part in the way that "How each row is closed" states. An independent `ze-test-judge` approves the change, `./le rfc record` observes the test red under a break of exactly that missing part, and an agent that wrote neither judges the requirement again where it has an audit verdict. A moved tag owes a new record unless the `break` the sibling has is already of the missing part: it is for RFC3954-x-1, RFC3954-x-9 and RFC2865-4.1-3, and it is not for RFC8893-1-1, nor for the negative of BFD strict mode 10-2. No two polarities or requirements rest on one observation. No row leaves the table any other way | Every assertion a test has today stays, except the `RunDecodeMode` half of DRAFT-ABRAITIS 3-5, which never reached its decoder |
+| AC-7 | Each row of the table "Tests that prove less than their claim" | The test, or the sibling its tag moves to, sees the missing part in the way that "How each row is closed" states. An independent `ze-test-judge` approves the change, `./le rfc record` observes the test red under a break of exactly that missing part, and an agent that wrote neither judges the requirement again where it has an audit verdict. A moved tag owes a new record when the `break` the sibling has is not of the missing part, as for the negative of BFD strict mode 10-2, or when the body or the claim of the sibling changes, as for RFC8893-1-1, RFC3954-x-1, RFC3954-x-9 and RFC2865-4.1-3. No two polarities or requirements rest on one observation. No row leaves the table any other way | Every assertion a test has today stays, except the `RunDecodeMode` half of DRAFT-ABRAITIS 3-5, which never reached its decoder |
 | AC-8 | Each row of the table of wrong claims and comments | The text says what the test or the code does. Where the text is part of an `RFC requirement:` claim, the approval and a new record come with it, because the record pins the claim | The tests and the producers stay as they are, because only the text is wrong |
 | AC-9 | Rows `RFC5036-3.5.3-1` and `RFC5549-4-2`, audit verdict `weak` | `TestSessionKeepaliveBoundaries` gains the tag `RFC5036-3.5.3-1 positive`, and is red when Ze proposes a KeepAlive Time of 0. `TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop` gains the tag `RFC5549-4-2 negative`, and is red when `negotiateExtendedNextHop` copies the local list. The `{single-polarity}` annotation leaves the row, and its `{superseded}` marker stays. An agent that wrote neither judges each row `enforced` | The tags of today stay, because each proves another part |
 | AC-10 | **Met by the commit that follows the RFC 7950 rejudgment of 2027-01-01.** Row `RFC7950-8.1-2` negative on the web commit test, whose record was a whole-function `revert` | The web commit test carries `RFC7950-8.3-1` negative alone. Its comment says that three checks refuse the value. The tag and the record of `RFC7950-8.1-2` are gone from it, approved by an independent `ze-test-judge` | The requirement keeps two negatives with a `mutant` record: `TestRFC7950RunningDatastoreRefusesAViolationAfterParse` and `TestRFC7950ReloadRefusesAConstraintViolation` |
 | AC-11 | Rows `RFC7950-8.1-2` and `RFC7950-8.3-1`, audit verdict `weak`. `ReadConfigForStart` on four texts: a valid one; one with a refused `ze:validate` value inside a registered service block; one with the refused plugin name under `bus endpoint`, which has no registered block; and one with a refused closed block | (1) The valid text loads whole. (2) The text with the service block loads, the tree holds the rest of the configuration and not that block, `ExcludedBlocks` names the block and its cause, and `LoadConfig` accepts the serialised tree. (3) The text under `bus endpoint` answers an error that names the value, and no tree. (4) The closed block is in the tree and in `ExcludedBlocks` with its effect, and the row records this case as unmet. Each case is a test of its own. Cases 1 to 3 carry `RFC7950-8.1-2`, the first as the positive and the other two as negatives. The record of case 2 breaks the exclusion and the record of case 3 breaks the refusal. Case 4 carries no tag. The file comment of `rfc7950_datastore_test.go` names `ReadConfigForStart` as the start path. Row 8.1-2 gains a `{partial: ...}` annotation that names `internal/component/config/service_blocks.go::excludeInvalidServiceBlocks`, and an independent agent judges it `partial`. Row 8.3-1 gains no annotation and stays `weak` until both owning specs have landed, as the phase section states | A start with a refused service block still runs, by the decision of 2026-11-26 that Ze always starts. A closed block stays in the tree, because without it Ze would permit more |
+| AC-12 | Rows `RFC4760-3-3`, `RFC4760-3-4`, `RFC8893-1-1`, `RFC7296-2.11-2`, `RFC1661-2-1`, `RFC2865-4.1-3`, `RFC7947-x-1` and `RFC4271-6.7-1`, lowered to `weak` by two audits of 2027-01-01. Each path of the table "Eight verdicts lowered by two audits of 2027-01-01" gets the input its row states, through an entry point that can carry it | Each test of that table sees its path do what the rule asks. An independent `ze-test-judge` approves each new tag on an existing test. `./le rfc record` observes each test red under the break of its row, and the red line is the assertion on that path. Then an agent that wrote neither judges the eight rows again, and each answers `enforced`. No two polarities or requirements rest on one observation with the same break | Every test and record the eight rows have today stays, because each proves another path. The paths of the second table stay without a test of their own, for the reason each row gives |
+| AC-13 | A request on an established IKE SA, from a source other than the stored endpoint: a repeat, a new one while Ze is behind a NAT, and one that authenticates but does not parse. Also a forged repeat | Each genuine request draws its response at the address and port it came from, sent from the address and port it arrived on. Nothing goes to the stored endpoint, which keeps the value it has today in each case. The forged repeat draws nothing and counts one unauthenticated drop. The four tests of the section "A defect in Ze" are seen red on the code of today where the section says so, the fix follows, and then each has its record. In the interop lab, strongSwan repeats a request from a new NAT port and gets the answer there | A repeat from the stored endpoint is answered without authentication, as today. With MOBIKE, a repeat that authenticates and does not parse draws nothing, as today, because NO_NATS_ALLOWED cannot be checked without the payloads. Requests of Ze's own go to the stored endpoint, because the rule binds responses |
 
 ## 🧪 TDD Test Plan
 
@@ -724,7 +901,23 @@ the new ones.
 | `TestRFC1661ServerWritesCompliantProtocolValues` | RFC1661-2-1 positive, one frame of LCP, PAP, CHAP, IPCP and IPv6CP from the `ppp` package | planned |
 | `TestRFC1661ClientWritesCompliantProtocolValues` | RFC1661-2-1 positive, the same from the PPPoE client | planned |
 | `TestRFC9915SolicitSentCarriesElapsedTime`, `TestRFC9915RequestSentCarriesElapsedTime`, `TestRFC9915ReleaseSentCarriesElapsedTime` (Linux) | RFC9915-18.2.1-2, 18.2.2-3 and 18.2.7-3 positive, read from what the worker sends | planned |
-| `TestRFC9915RebindSentCarriesElapsedTime` (Linux) | RFC9915-21.9-1 positive | planned |
+| `TestRFC9915RebindSentCarriesElapsedTime` (Linux) | RFC9915-21.9-1 positive, beside the builder test that keeps its tag | planned |
+| `TestRFC4760FamilyBuildersCarryOriginAndASPath`, `TestRFC4760FamilyBuildersCarryLocalPrefTowardInternalPeer` | AC-12, RFC4760-3-3 and 3-4 positive, the other `message` builders | planned |
+| `TestRFC4760CommitCarriesOriginAndASPath`, `TestRFC4760CommitCarriesLocalPrefTowardInternalPeer` | AC-12, RFC4760-3-3 and 3-4 negative, the named commit | planned |
+| `TestRFC4760AnnounceRailsCarryOriginAndASPath`, `TestRFC4760AnnounceRailsCarryLocalPrefTowardInternalPeer` | AC-12, RFC4760-3-3 and 3-4 negative, the three announce rails | planned |
+| `TestRFC4760RelayCarriesLocalPrefTowardInternalPeer` | AC-12, RFC4760-3-4 positive, the three relay rails | planned |
+| `TestRFC8893StaleReadvertiseKeepsRouteTurnedValid`, `TestRFC8893StaleReadvertiseWithdrawsRouteTurnedInvalid` | AC-12, RFC8893-1-1, positive and negative | planned |
+| `TestRFC7947StaleOfferAfterPolicyChangeKeepsClientPath`, `TestRFC7947StaleOfferAfterPolicyChangePrependsTowardOrdinaryPeer` | AC-12, RFC7947-x-1, positive and negative, a stale route after a policy change | planned |
+| `TestRFC7947StaleOfferUnchangedPolicyKeepsClientPath`, `TestRFC7947StaleOfferUnchangedPolicyKeepsOneLocalASTowardOrdinaryPeer` | AC-12, RFC7947-x-1, positive and negative, the same with the policy unchanged | planned |
+| `TestRFC4271UnknownTypeInEstablishedDrawsNoCease` | AC-12, RFC4271-6.7-1 negative, an unknown message type | planned |
+| `TestRFC7296HandshakeResponsesReachTheRequestSource` | AC-12, RFC7296-2.11-2 positive, before the SA | planned |
+| `TestRFC7296AuthResponseDoesNotReachTheConfiguredAddress` (Linux) | AC-12, RFC7296-2.11-2 negative, before the SA | planned |
+| `TestRFC7296UnadoptedSourceStillGetsTheResponse` | AC-12, RFC7296-2.11-2 positive, with MOBIKE and on a held successor | planned |
+| `TestRFC7296EstablishedResponseFollowsTheRequest`, `TestRFC7296EstablishedResponseIsNotSentToTheStoredEndpoint` | AC-13, RFC7296-2.11-2, positive and negative | planned |
+| `TestRFC7296EstablishedResponseLeavesFromTheArrivalSocket` | AC-13, RFC7296-2.11-3 positive | planned |
+| `TestRFC7296ForgedRepeatFromAnotherSourceDrawsNothing` | AC-13, RFC7296-2.4-12 positive, the guard on a repeat | planned |
+| `TestRFC1661ClientRejectsNonCompliantProtocols`, `TestRFC1661ClientIgnoresNonCompliantProtocols`, `TestRFC1661ServerAuthenticationReadsNoNonCompliantProtocol` | AC-12, RFC1661-2-1 negative | planned |
+| `TestRFC2865DoctorProbeCarriesAUserPassword` | AC-12, RFC2865-4.1-3 positive, the subscriber doctor probe | planned |
 | `TestRFC1332DefaultMRUCarries1500Whole`, `TestRFC1332NothingAboveNegotiatedMRUIsSent` (guest) | AC-3, positive and negative | planned |
 | `TestRFC1332PPPUnitFragmentsToNegotiatedMRU`, `TestRFC1332DatagramThatFitsIsNotFragmented` (guest) | AC-4, positive and negative | planned |
 | `TestRFC8669MalformedPrefixSIDIsNotPublished` | RFC8669-6-1 negative, the half on advertising | planned |
@@ -755,14 +948,18 @@ the new ones.
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| none | - | - | No wire behaviour changes. A phase that fixes a producer adds the scenario for that fix | N-A |
+| `real-nat-rebind-repeated-request-ze-responder` | `test/interop-ipsec/scenarios/` | strongSwan | AC-13 case a. It starts from `real-nat-port-translated-transport-ze-responder`, whose NAT box can move the peer to another port, but which repeats no request. MOBIKE is off. The box drops Ze's answer to one request, moves the port, then lets answers pass. strongSwan repeats the request from the new port, gets the answer there, and keeps the same IKE SA. Without the fix it gives up. An agent that writes no code first reads in strongSwan's source that it repeats a request on the same SA | planned |
+
+Cases b and c, and the forged repeat, stay unit tests. They need a second NAT or a
+malformed message that strongSwan does not send, and they use the same code.
 
 ## Subsystems changed
-- `internal/component/bgp` - tests of eight of its packages: `message`, `reactor`, `format`, and the plugins `rpki`, `nlri/evpn`, `softver`, `cmd/peer` and `gr`. Also the claims of AC-8 and one code comment in the reactor. This subtree is the narrowest directory that holds them all
+- `internal/component/bgp` - tests of nine of its packages: `message`, `reactor`, `format`, `rib`, and the plugins `rpki`, `nlri/evpn`, `softver`, `cmd/peer` and `gr`. Also the claims of AC-8 and one code comment in the reactor. This subtree is the narrowest directory that holds them all
 - `internal/core/bgp/capability` - one tag added for RFC5549-4-2
 - `internal/core/eap` - the test of RFC9190-2.1.4-3
-- `internal/component/ike/engine` - tests of RFC7296-2.23-13, RFC7296-2.11-2 and RFC4301-6.2-3
+- `internal/component/ike/engine` - the fix of AC-13 and one comment, and tests of RFC7296-2.23-13, RFC7296-2.11-2, RFC7296-2.11-3, RFC7296-2.4-12 and RFC4301-6.2-3
 - `internal/component/l2tp` - tests of RFC1661-2-1, RFC2865-4.1-3, RFC1332-2.1-3 and RFC1332-2.1-4, and two code comments
+- `internal/component/radius` - three tags added for RFC2865-4.1-3
 - `internal/component/lg` - one claim of RFC8522-3.3-1
 - `internal/component/config` - a start-path test of RFC7950-8.1-2 and one file comment
 - `cmd/ze/hub` - the web commit test of RFC7950-8.3-1
@@ -772,11 +969,13 @@ the new ones.
 - `internal/plugins/flowexport` - tags removed for RFC3954-x-1 and RFC3954-x-9, and one claim of RFC7011-8-3
 - `internal/plugins/iface/dhcp` - tests of the RFC9915 rows
 - `test/plugin` - four new `.ci` for RFC7611-2.1-1 and RFC7611-2.3-2
+- `test/interop-ipsec` - the scenario of AC-13
+- `internal/le/interoplab/ipsec` - the checker of that scenario
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
 |-------------------|----------|---------------|
-| YANG, CLI, completion, env var, metrics | N-A | No producer changes |
+| YANG, CLI, completion, env var, metrics | N-A | AC-13 adds no setting, command or metric. A forged repeat raises a counter that exists |
 | Functional test for new RPC/API | N-A | No RPC or command is added |
 | Doctor check and code | N-A | No runtime dependency and no new refusal |
 | BGP family surface | N-A | No family, capability or attribute is added |
@@ -784,13 +983,16 @@ the new ones.
 ### Documentation Update Checklist (BLOCKING)
 | # | Question | Applies? | File to update |
 |---|----------|----------|---------------|
-| 9 | RFC behaviour newly proven? | Yes | The annotations in `standards/rfc/short/rfc5549.md` (phase 11) and `standards/rfc/short/rfc7950.md` (phase 13). `docs/features/rfc-status.md` is derived |
+| 9 | RFC behaviour newly proven? | Yes | The annotations in `standards/rfc/short/rfc5549.md` (phase 11) and `standards/rfc/short/rfc7950.md` (phase 13), and the enrolment reason in `standards/rfc/short/rfc7947.md`, which says that two paths have no test (phase 16). `docs/features/rfc-status.md` is derived |
 | 12 | Architecture page found wrong? | Yes | `docs/architecture/config/yang-config-design.md`, "Where a validator actually runs" (phase 13). It names `LoadConfig` as the caller of the walk at daemon start. `runYANGConfig` (`cmd/ze/hub/main.go`) calls `ReadConfigForStart` |
-| 16 | Changed source files named by source anchors? | No | Only comments change in production files |
-| others | Feature, config, CLI, API, plugin, wire, test infrastructure | No | No behaviour changes |
+| 12 | IKE page that states where a response goes? | Yes | `docs/architecture/ike/ipsec-9-ikev2-eap-nat.md`, "The rebind: a NAT that moves the peer after establishment", gains the rule of AC-13 beside the adoption rule, and the guard on a repeat. `docs/architecture/ike/ipsec-7-ikev2-engine.md`, the paragraph "Authenticated reply tuples are transient", then holds for every request and not for MOBIKE alone (phase 17) |
+| 16 | Changed source files named by source anchors? | Yes | The two IKE pages above name `sa.go`, `rebind.go` and `mobike.go`. In other production files only comments change |
+| others | Feature, config, CLI, API, plugin, wire format, test infrastructure | No | No syntax and no message format changes |
 
 ### Public Pages (BLOCKING when an operator sees the change)
-No operator sees a change, so no page is owed.
+An operator sees a tunnel that survives where it was lost. No command, setting or
+message changes. Phase 17 searches `docs/guide/ipsec.md` and the feature pages for a
+sentence on a NAT that moves the peer, and corrects one that says otherwise.
 
 ## Design presentation
 
@@ -800,8 +1002,9 @@ Ze publishes, for each RFC requirement, whether a test proves it. Some tests
 prove less than they say: they stay green when the behaviour they name breaks.
 This work makes each such test see what it misses. Most tests are made stronger
 where they are. Some gaps need a new test. Four need a tag moved to a test that
-already sees the behaviour. Ze itself does not change, unless a stronger test
-finds a real defect, which the same phase then fixes.
+already sees the behaviour. Ze itself changes in one place, where an IPsec answer
+went to the wrong port. If a stronger test finds another real defect, the same phase
+fixes it.
 
 Four requirements stay short of fully proven after this work, because Ze itself
 does not yet meet them whole, or a part of them stays without a test. Two are
@@ -822,9 +1025,36 @@ that wrote neither judges the requirement again.
 The reading of 2027-01-01 found three criteria already met (AC-1, AC-5 and
 AC-10), and one more weak verdict with no owner: BFD strict mode 10-1.
 
+Two independent audits then judged the first strengthened tests, and lowered eight
+requirements from proven to weak. Ze does each of these jobs in more than one
+place, and the tests did not look at all of them. For example, a route you announce
+with a command is not built by the same code as a route in your configuration. The
+eight are two rules on the attributes of a BGP route, one on the AS path a route server
+sends to its clients, one on the error code when Ze ends a BGP session, one on RPKI
+validation, one on where an IPsec answer goes, one on PPP protocol numbers, and one on
+RADIUS logins. Seven of them are right in Ze in every place we read. The one on IPsec
+answers is not, and this work repairs it.
+
+**The fault in Ze.** An IPsec peer sits behind a NAT router. The router restarts, and
+the peer's packets now come from a new port. The peer did not get an answer to its
+last request, so it repeats it from the new port. Ze sends the answer to the old
+port, where nobody listens. The peer repeats, gets nothing, and at last gives the
+tunnel up. The same happens to a new request when Ze itself is behind a NAT, and to
+the error Ze sends for a request it cannot read. After the repair, the answer goes
+to the port the request came from. Ze first checks the signature of a repeat from a
+new address, so that nobody can use Ze to send packets to a victim.
+
+Twenty-five new tests, four of them for the fault, and eight tags on tests that exist
+close the eight, in four more phases. This work lists every such place it found, also
+the ones the audits had not named, such as the RADIUS requests that `ze doctor` sends.
+
+A judge refused one planned move of a tag. The DHCPv6 test for `RFC9915-21.9-1`
+keeps its tag, and the new test on the Rebind message carries a second one.
+
 | Order | Phases | What they cover |
 |-------|--------|-----------------|
 | Before the first release | 1 to 7 | BGP core, route server, RPKI, IPsec, PPP and RADIUS, DHCPv6, flow export, looking glass |
+| Before the first release | 15 to 18 | The eight lowered requirements: BGP route attributes, route server, BGP error codes, RPKI, IPsec, PPP and RADIUS |
 | May wait | 8 to 14 | AIGP, route reflection, VPN-IPv6, EVPN, labels, prefix SID, ACCEPT_OWN, the OPEN and its capabilities (extended parameters, software version, hostname, extended next hop), BFD, LLGR, OSPF, LDP, RSVP-TE, YANG |
 
 ### Before and after
@@ -864,11 +1094,17 @@ The steps are the phases of the next section, in their order.
 
 Each phase is one agent's package, of about 60 tool calls. Two phases never
 edit the same file. Some phases share a package, and those run one after another,
-in this order: 1 then 8 (`internal/component/bgp/message`), 2 then 9 then 10
-(the reactor), 4 then 7 (`internal/component/l2tp`), 3 then 6 (the IKE engine).
+in this order:
+
+- 1, then 15, then 8 (`internal/component/bgp/message`)
+- 2, then 16, then 9, then 10 (the reactor)
+- 4, then 18, then 7 (`internal/component/l2tp`)
+- 3, then 17, then 6 (the IKE engine)
+
+Phase 15 comes before phase 16, because both write the record files of RFC 4760.
 Phase 1 also records on a test of the reactor package, so it runs beside none of
-phases 2, 9 and 10. The others can run side by side. Phase 14 shares no package with
-another phase.
+phases 2, 9, 10 and 16. The others can run side by side. Phase 14 shares no package
+with another phase. Phases 15 to 18 came last, so their numbers are not their order.
 
 Every phase has the same steps:
 
@@ -890,13 +1126,17 @@ failure, fixes the producer, and says so in its report.
 
 | Phase | Rows | Directories to run | Records | Verdicts judged again |
 |-------|------|--------------------|---------|-----------------------|
-| 1 | RFC4760-3-3 and 3-4 both, RFC8893-1-1, RFC3954-x-1 and x-9, RFC7011-8-3, RFC8522-3.3-1 | `internal/component/bgp/message`, `internal/component/bgp/plugins/rpki`, `internal/plugins/flowexport`, `internal/plugins/flowexport/netflow9`, `internal/component/lg` | RFC4760-3-3 and 3-4 (four), RFC8893-1-1 positive on the reactor test, RFC7011-8-3 negative, RFC8522-3.3-1 negative. The records of the removed tags are deleted | all seven requirements |
-| 2 | RFC7947-x-1, RFC9687-4.3-10, the claims of RFC4271-6.7-1, RFC4271-6.7-4 and RFC4486-4-1, the comment of `peerASAccepted` | `internal/component/bgp/reactor`, with `-race -count=20` for the RFC9687 test | RFC7947-x-1 negative, RFC9687-4.3-10 positive, one for each corrected claim (five) | RFC7947-x-1, RFC9687-4.3-10, RFC4271-6.7-1, RFC4271-6.7-4 |
-| 3 | RFC7296-2.23-13 negative, RFC7296-2.11-2 negative, RFC9190-2.1.4-3 negative | `internal/component/ike/engine`, `internal/core/eap` | three. RFC7296-2.11-2 runs in a guest, because macOS does not answer on 127.0.0.2 | RFC7296-2.23-13, RFC7296-2.11-2 |
-| 4 | RFC1661-2-1 positive, RFC2865-4.1-3 both, the comments of `parseStopCCN` and `parseCDN` | `internal/component/l2tp`, and its packages `ppp`, `pppoeclient` and `plugins/authradius` | RFC1661-2-1 positive in two packages, RFC2865-4.1-3 negative | RFC1661-2-1, RFC2865-4.1-3 |
+| 1 | RFC4760-3-3 and 3-4 both, RFC8893-1-1, RFC3954-x-1 and x-9, RFC7011-8-3, RFC8522-3.3-1 | `internal/component/bgp/message`, `internal/component/bgp/plugins/rpki`, `internal/plugins/flowexport`, `internal/plugins/flowexport/netflow9`, `internal/component/lg` | RFC4760-3-3 and 3-4 (four), RFC8893-1-1 positive on the reactor test, RFC3954-x-1 and x-9 positive, RFC7011-8-3 negative, RFC8522-3.3-1 negative. The records of the removed tags are deleted | all seven requirements. RFC4760-3-3, RFC4760-3-4 and RFC8893-1-1 came back `weak`, and AC-12 takes them |
+| 2 | RFC7947-x-1, RFC9687-4.3-10, the claims of RFC4271-6.7-1, RFC4271-6.7-4 and RFC4486-4-1, the comment of `peerASAccepted` | `internal/component/bgp/reactor`, with `-race -count=20` for the RFC9687 test | RFC7947-x-1 negative, RFC9687-4.3-10 positive, one for each corrected claim (five) | RFC7947-x-1, RFC9687-4.3-10, RFC4271-6.7-1, RFC4271-6.7-4. RFC7947-x-1 and RFC4271-6.7-1 came back `weak`, and AC-12 takes them |
+| 3 | RFC7296-2.23-13 negative, RFC7296-2.11-2 negative, RFC9190-2.1.4-3 negative | `internal/component/ike/engine`, `internal/core/eap` | four, two of them for RFC7296-2.11-2. The one of its Linux test runs in a guest, because macOS does not answer on 127.0.0.2 | RFC7296-2.23-13, RFC7296-2.11-2. The second came back `weak`, and AC-12 takes it |
+| 4 | RFC1661-2-1 positive, RFC2865-4.1-3 both, the comments of `parseStopCCN` and `parseCDN` | `internal/component/l2tp`, and its packages `ppp`, `pppoeclient` and `plugins/authradius` | RFC1661-2-1 positive in two packages, RFC2865-4.1-3 negative in two tests and positive in one | RFC1661-2-1, RFC2865-4.1-3. Both came back `weak`, and AC-12 takes them |
 | 5 | RFC9915-18.2.4-6, 18.2.1-2, 18.2.2-3, 18.2.7-3, 21.9-1 and 18-1 | `internal/plugins/iface/dhcp`. The files are Linux files: they run on a Linux host, or in a guest through the recorder | six, in a guest on a Mac. No root | none has a verdict |
 | 6 | RFC4301-6.2-3 positive | `internal/component/ike/engine`, integration tests | one. It needs a guest on Ze's kernel, with root, XFRM and the ICMP policy flag. The test carries the guest-root directive already | RFC4301-6.2-3, which stays `partial` for its other gap |
 | 7 | AC-3 and AC-4 (RFC1332-2.1-3 and 2.1-4) | `internal/component/l2tp`, integration tests | RFC1332-2.1-3 and 2.1-4, positive and negative, each with the break and the observation of the table below. It needs a guest on Ze's kernel with PPPoL2TP and `/dev/ppp` | both |
+| 15 | AC-12: RFC4760-3-3 and 3-4, the `message` builders and the named commit | `internal/component/bgp/message`, `internal/component/bgp/rib` | four | none. Phase 16 judges both rows, when their last path has its test |
+| 16 | AC-12: RFC4760-3-3 and 3-4, the announce and relay rails, RFC8893-1-1 both, RFC7947-x-1 both, and RFC4271-6.7-1 negative. The sentence of `standards/rfc/short/rfc7947.md` that names this spec is corrected | `internal/component/bgp/reactor` | fifteen: five for RFC 4760 and RFC 8893, four for RFC7947-x-1, six for RFC4271-6.7-1 | RFC4760-3-3, RFC4760-3-4, RFC8893-1-1, RFC7947-x-1, RFC4271-6.7-1 |
+| 17 | AC-12: RFC7296-2.11-2 both, before the SA and with no adoption. AC-13: the fix, its four tests, the lab scenario, the two pages, and the comment in `handleOwnedInbound` that says adoption is what sends a response to its source. The tests of AC-13 are written and seen red before the fix | `internal/component/ike/engine`, and the lab through `./le test integration` | eight: three for AC-12, four for AC-13, and RFC7296-2.23-13 negative, whose test changes. The Linux negative of AC-12 runs in a guest, as in phase 3 | RFC7296-2.11-2, RFC7296-2.23-13. The two others have no verdict |
+| 18 | AC-12: RFC1661-2-1 negative, RFC2865-4.1-3 positive | `internal/component/l2tp/pppoeclient`, `internal/component/l2tp/ppp`, `internal/component/l2tp/plugins/authradius`, `internal/component/radius` | seven: three and four | RFC1661-2-1, RFC2865-4.1-3 |
 
 ### May wait until after the first release
 
@@ -958,7 +1198,7 @@ polarity. So no two records rest on one observation.
 - RFC7611: Ze does not implement the special acceptance of Section 2.1, which is a MAY. The tests prove that its own routes stay out.
 
 ## RFC Documentation (Scope: protocol)
-Each tag claims only what its test body checks. No producer gains or loses an RFC comment.
+Each tag claims only what its test body checks. The producer of AC-13 quotes RFC 7296 Section 2.11 where it records the source of a request, and Section 2.4 where it authenticates a repeat. No other producer gains or loses an RFC comment. MOBIKE and its tests keep their answers.
 
 | RFC / section | Default configuration and required behavior | Explicit options / extensions to preserve | Tests of default behavior | Tests preserving options / extensions |
 |---------------|---------------------------------------------|-------------------------------------------|---------------------------|---------------------------------------|
@@ -969,7 +1209,7 @@ Each tag claims only what its test body checks. No producer gains or loses an RF
 ## Checklist
 
 ### Goal Gates (MUST pass)
-- [ ] AC-2, AC-3, AC-4, AC-6, AC-7, AC-8, AC-9 and AC-11 demonstrated, and AC-1, AC-5 and AC-10 still hold
+- [ ] AC-2, AC-3, AC-4, AC-6, AC-7, AC-8, AC-9, AC-11, AC-12 and AC-13 demonstrated, and AC-1, AC-5 and AC-10 still hold
 - [ ] The package tests of each phase pass, run by the main thread in the main checkout
 - [ ] `./le rfc check` names no stale or missing record of a requirement this spec touches
 - [ ] Every assumption is confirmed or broken
