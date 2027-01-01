@@ -101,6 +101,9 @@ func (r *RIBManager) dumpRIBForMRT(visitor registry.RIBDumpVisitor) {
 			onAddPath := addPath && visitor.OnRouteAddPath != nil
 			cidr := mrtPrefixFamily(fam)
 			// Snapshot route entries under short per-family lock, then process outside.
+			// Each one holds a reference to its attributes until they are copied into
+			// attrBuf: a withdrawal after the walk would otherwise release them, and
+			// the pool could give their place to another route's.
 			// The walk is the wire one: RFC 6396 Section 4.3.3 says of RIB_GENERIC
 			// "It consists of an AFI, Subsequent AFI (SAFI), and a single NLRI
 			// entry.  The NLRI information is specific to the AFI and SAFI values."
@@ -112,14 +115,20 @@ func (r *RIBManager) dumpRIBForMRT(visitor registry.RIBDumpVisitor) {
 			s.rib.IterateFamilyWire(fam, func(nlriBytes []byte, entry storage.RouteEntry) bool {
 				cp := make([]byte, len(nlriBytes))
 				copy(cp, nlriBytes)
+				if err := entry.AddRef(); err != nil {
+					skipped.noAttributes++
+					return true
+				}
 				routes = append(routes, routeSnap{nlri: cp, entry: entry})
 				return true
 			})
 
 			afi := uint16(fam.AFI)
 			safi := uint16(fam.SAFI)
-			for _, rt := range routes {
+			for i := range routes {
+				rt := &routes[i]
 				attrBuf = reconstructWireAttrs(rt.entry, attrBuf[:0])
+				rt.entry.Release()
 				if len(attrBuf) == 0 {
 					continue
 				}
@@ -172,30 +181,32 @@ func (r *RIBManager) dumpRIBForMRT(visitor registry.RIBDumpVisitor) {
 	}
 }
 
-// mrtSkippedRoutes counts the routes one MRT snapshot left out because their
-// stored key cannot be a valid NLRI of their family: an ADD-PATH key shorter
-// than its 4-octet Path Identifier, or a unicast or multicast key with no
-// prefix length. Storage never builds either, so each is a Ze defect. A dump
-// can walk a whole table, so the walk counts and reports once.
+// mrtSkippedRoutes counts the routes one MRT snapshot left out because the RIB
+// holds them in a form it never builds: an ADD-PATH key shorter than its
+// 4-octet Path Identifier, a unicast or multicast key with no prefix length, or
+// attributes the pool no longer has. Each is a Ze defect. A dump can walk a
+// whole table, so the walk counts and reports once.
 type mrtSkippedRoutes struct {
 	noPathID       int
 	noPrefixLength int
+	noAttributes   int
 }
 
 // report logs one warning and raises one recent-event report for the dump,
 // and does nothing when the dump skipped no route. The pointer receiver makes
 // a deferred call read the counts at return, not at the defer statement.
 func (s *mrtSkippedRoutes) report(issues *issuequeue.Queue) {
-	if s.noPathID+s.noPrefixLength == 0 {
+	if s.noPathID+s.noPrefixLength+s.noAttributes == 0 {
 		return
 	}
-	failure := opererr.New("The MRT RIB snapshot left out routes whose stored key is not a valid NLRI of their family",
-		"The dump file lacks those routes: writing them would record bytes their TABLE_DUMP_V2 subtype contradicts, and the RIB never stores such a key, so this is a Ze defect",
+	failure := opererr.New("The MRT RIB snapshot left out routes the RIB holds with an invalid NLRI or without their attributes",
+		"The dump file lacks those routes: writing them would record bytes their TABLE_DUMP_V2 subtype contradicts or attributes they do not have, and the RIB never stores such a route, so this is a Ze defect",
 		"Report this as a Ze defect with this log line, then request mrt dump-rib after a restart")
 	reportErr := raiseTransientIssue(issues, diagnostic.CodeDoctorInternalDefect, "request mrt dump-rib", failure.Error(), fixShowErrors)
 	logger().LogAttrs(context.Background(), slog.LevelWarn, failure.Problem(),
 		failure.LogAttrs(slog.String("code", diagnostic.CodeDoctorInternalDefect),
 			slog.Int("without-path-id", s.noPathID), slog.Int("without-prefix-length", s.noPrefixLength),
+			slog.Int("without-attributes", s.noAttributes),
 			issuequeue.Outcome(reportErr))...)
 }
 
