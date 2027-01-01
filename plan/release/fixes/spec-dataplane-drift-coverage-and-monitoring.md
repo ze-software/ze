@@ -9,7 +9,7 @@
 | Release reason | Silent dataplane divergence between Ze's intended state and live Linux/VPP forwarding or IPsec state goes undetected without VPP/MPLS/IPsec drift checkers and proactive background monitoring |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 1/4 |
+| Phase | 4/4 |
 | Handoff | - |
 | Updated | 2027-01-01 |
 
@@ -55,6 +55,27 @@ cover Linux kernel `AF_MPLS`, `fib-vpp` (IP + MPLS), and `"ipsec"` with full
 bus and exports push-model Prometheus gauges without emitting `0` findings when a
 dataplane is `unavailable` or `error`.
 
+The runs of the `fib-vpp` check on a live VPP v26.06 found two older defects in
+what `fib-vpp` sends. An operator would meet both, so this spec fixes them too:
+
+5. **Flows left without their labels (AC-7).** VPP keeps one label stack for each
+   next hop of a route. When a labeled route had two stacks through one gateway,
+   VPP sent the flows of the second path out as plain IP. Ze now sends one path
+   for each next hop of a labeled route.
+6. **A leftover that another VPP source hides was never removed (AC-8).** VPP
+   lists a prefix only under the source that forwards it. A route of a previous
+   run under a connected network was therefore not marked as stale, and VPP
+   forwarded by it again once the network went. Ze now asks VPP to remove its own
+   route there when the network instance is due (RFC4724-4.1-6).
+
+The review of this design found one gap in the `fib-kernel` check itself:
+
+7. **A push with wrong labels was clean (AC-9).** A labeled push is an IP route in
+   the kernel, and the check compared its next hop and metric alone. It now
+   compares the next hop and the labels of each path. This also ends a false
+   `mismatch` on three healthy kinds of route: several paths, a next hop of the
+   other address family, and a discard route that names a next hop.
+
 ## Required Reading
 
 ### Architecture Docs
@@ -99,7 +120,7 @@ dataplane is `unavailable` or `error`.
 - [ ] `cmd/ze/hub/main.go`, `main_system.go`, `main_reload.go` - starts/stops `watchdog`, wires `SetMetricsRegistry` on telemetry start, applies `system` settings on boot and reload
 
 **Behavior to preserve:**
-- On-demand `CheckAll` and `Check` semantics, `MaxFindingsPerSubsystem` cap of 64 findings per subsystem, and existing IPv4/IPv6 per-metric comparison in `fib-kernel`.
+- On-demand `CheckAll` and `Check` semantics, `MaxFindingsPerSubsystem` cap of 64 findings per subsystem, and existing IPv4/IPv6 per-metric comparison in `fib-kernel`. AC-9 changes what is compared at a metric, not the handling of metrics.
 - Existing IKE health-check handling of `errDataplaneChanging` and no-false-zero `GaugeVec.Delete` metric semantics.
 - Existing `ze.<path>` config-path override precedence (`CLI > env > config > default`).
 
@@ -123,6 +144,8 @@ dataplane is `unavailable` or `error`.
 | System YANG subtree & `ze.<path>` overrides | `internal/component/config/system/yang/ze-system-conf.yang`, `system.go` (`ExtractSystemConfig`), and `docs/architecture/config/environment.md` | Models `system/*` leaves with automatic `ze.system.*` env and `--system-*` CLI overrides | Extends: adds `system { diagnostics { drift-interval } }` and extracts it in `ExtractSystemConfig` |
 | Kernel FIB drift & MPLS swap listing | `internal/plugins/fib/kernel/drift.go` (`checkDrift`), `mplsstale.go` (`mplsListBackend.listZeMPLSSwaps`), `mplsentry_linux.go` | Audits IPv4/IPv6 routes by `(prefix, table)` and metric; lists protocol-250 MPLS labels for startup cleanup | Extends: stores compact intended MPLS swap spec and extends `listZeMPLSSwaps` details to audit `AF_MPLS` in `checkDrift` |
 | VPP route source & MPLS table 0 dumps | `internal/plugins/fib/vpp/routesource.go` (`fibSourceName`, `dumpSourceRoutes`, `beginLongRead`) and `mpls.go` (`dumpLabelRoutes`) | Tags VPP IP routes with `ze-fib-vpp` and dumps owned IP/MPLS routes during startup/adoption | Extends: reuses `dumpSourceRoutes` (under `beginLongRead`) and `dumpLabelRoutes` inside `fib-vpp` `OnDriftCheck` |
+| Stale mark and sweep of a VPP that outlived Ze | `internal/plugins/fib/vpp/routesource.go` (`markStale`, `sweepTables`, `sweepInstanceRoutes`), `internal/component/sysrib/stalesweep/schedule.go` (`Schedule`) and `internal/plugins/fib/vpp/doctor_route.go` (`fib-vpp-stale-routes`) | Marks the routes of a previous run as the writer opens, and removes the unclaimed ones of each network instance when the schedule says that it is due. The doctor check reports what VPP did not remove | Extends (AC-8): `markStale` also marks the prefixes that another source can hide, `sweepHiddenRoutes` runs after `sweepInstanceRoutes` at the same moment of the schedule, and the doctor check counts the removals that VPP did not carry out. The schedule is unchanged |
+| The one send path of VPP IP routes | `internal/plugins/fib/vpp/routesource.go` (`routeSource.sendRoute`) | Sends every add and removal of an IP route and of a labeled push under `ze-fib-vpp`, and takes the route out of the leftovers | Extends: AC-7 leaves out a second path to one next hop there, and AC-3 records there what VPP acknowledged, so no caller can go around either |
 | IPsec SAD dataplane inspection | `internal/component/ike/engine/health_drift.go` (`ObserveDataplane`, `driftingPeersFrom`, `errDataplaneChanging`) | Snapshots engine Child SA state vs kernel SAD with commit-window consistency check | Extends: calls `ObserveDataplane` and `driftingPeersFrom` inside `ike/engine` `OnDriftCheck` for `"ipsec"` |
 
 ## Design documents
@@ -133,13 +156,17 @@ dataplane is `unavailable` or `error`.
 | `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | `internal/plugins/fib/kernel`, `internal/plugins/fib/vpp` | "`fib-kernel` `AF_MPLS` and `fib-vpp` (IP + MPLS) drift checks compare `missing`, `extra`, and `mismatch`" | agrees | Both checkers audit missing, extra, and mismatch using compact intended specs and normalized comparisons |
 | `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | `internal/plugins/fib/kernel`, `internal/plugins/fib/vpp`, `internal/component/ike/engine` | "Dataplane drift checks use one subsystem name per dataplane owner (`fib-kernel`, `fib-vpp`, `ipsec`)" | agrees | Registers one subsystem name per owner (`fib-kernel`, `fib-vpp`, `ipsec`) with no `-mpls` split |
 | `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | `internal/core/drift`, `internal/plugins/fib/vpp` | "Drift is checked periodically, and by hand once at any time." | agrees | The sweep checks every declared subsystem, `fib-vpp` included, interval `0` stops it, and `show system drift` checks on demand at any interval |
-| `docs/architecture/diagnostics/production-diagnostics.md` | Dataplane drift (`show system drift`) | `internal/core/drift` | "No drift checker mutates dataplane state or report-bus" | agrees | `OnDriftCheck` handlers remain strictly read-only; proactive report-bus warnings live in `drift`'s monitor loop |
+| `docs/architecture/diagnostics/production-diagnostics.md` | Dataplane drift (`show system drift`) | `internal/core/drift` | "A drift checker only reads: it changes neither the dataplane nor the report bus." | agrees | `OnDriftCheck` handlers remain strictly read-only; proactive report-bus warnings live in `drift`'s monitor loop |
 | `docs/architecture/ike/ipsec-dataplane-inspection.md` | Decision: a gauge with no readable kernel publishes no series | `internal/component/ike/engine` | "A dataplane nobody could read publishes NO series, and every series an earlier pass published is deleted." | agrees | `ze_dataplane_drift_findings` deletes the subsystem series on `unavailable`/`error` via `GaugeVec.Delete` |
-| `docs/architecture/fib/fib-vpp-route-ownership.md` | The mark: a VPP FIB source of fib-vpp's own | `internal/plugins/fib/vpp` | "only entries the source contributes to are listed" | agrees | `fib-vpp` `OnDriftCheck` queries `dumpSourceRoutes` with `fibSourceName` (`ze-fib-vpp`) |
+| `docs/architecture/fib/fib-vpp-route-ownership.md` | The mark: a VPP FIB source of fib-vpp's own | `internal/plugins/fib/vpp` | "A prefix that another source forwards is not listed, even when the source has a route for it too" | agrees | The drift check dumps the routes of `ze-fib-vpp`, then asks VPP for each route that is not listed, and does not judge one that another source hides. The sweep walks every source, so it also finds the prefixes under which a leftover can be hidden |
+| `docs/architecture/fib/fib-vpp-route-ownership.md` | The sweep | `internal/plugins/fib/vpp` | "The writer removes each still-unclaimed route of a network instance when the schedule it shares with `fib-kernel` says so" | agrees | AC-8 removes the hidden leftovers of an instance at that moment, after the known ones |
+| `docs/architecture/fib/fib-vpp-route-ownership.md` | The VPP table of each route table | `internal/plugins/fib/vpp` | "Ze uses one label stack for each next hop of a route." | agrees | This is AC-7, and the section gives the same rule for what counts as one next hop |
+| `docs/architecture/fib/README.md` | One stale sweep for each network instance | `internal/plugins/fib/vpp` | "They do this separately for each network instance, because BGP finishes its route selection in one instance before another" | agrees | AC-8 adds no timing of its own. `sweepHiddenRoutes` takes the prefixes of the due instance alone |
 | `docs/architecture/mpls/mpls-kernel.md` | Label routes a previous run left in the kernel | `internal/plugins/fib/kernel` | "`startupSweep` lists protocol-250 `AF_MPLS`" | agrees | `fib-kernel` excludes tracked startup `staleMPLS` while auditing active `mplsSwaps` against protocol-250 state |
 | `docs/architecture/doctor-and-health-checks.md` | Every problem site names a doctor code | `internal/core/drift`, `cmd/ze/hub` | "Three kinds of call are a problem site" | agrees | Proactive monitor raises warnings under `CodeDoctorDataplaneDrift` registered via `diagnostic.RegisterEventCode` |
 | `standards/rfc/short/rfc7296.md` | Compliance Checklist | `internal/component/ike/engine` | "[RFC7296-2.8-2] [MUST NOT] A difference between IKEv1 and IKEv2 is that in IKEv1 SA lifetimes were negotiated. In IKEv2, each end of the SA is responsible for enforcing its own lifetime policy on the SA and rekeying the SA when necessary. (§2.8)" | agrees | `"ipsec"` drift check reads SAD state one-directionally via `ObserveDataplane` so coexisting rekeyed SAs remain permitted |
 | `standards/rfc/short/rfc3032.md` | Compliance Checklist | `internal/plugins/fib/kernel`, `internal/plugins/fib/vpp` | "[RFC3032-2.2-1] [MUST] This means that the identity of the network layer protocol must be inferable from the value of the label which is popped from the bottom of the stack, possibly along with the contents of the network layer header itself. (S2.2)" | agrees | `fib-kernel` and `fib-vpp` MPLS drift checks audit label/pop state read-only and preserve Section 2.2 pop behavior |
+| `standards/rfc/short/rfc4724.md` | Compliance Checklist | `internal/plugins/fib/vpp` | "[RFC4724-4.1-6] [MUST] After the BGP speaker performs route selection, the forwarding state of the speaker MUST be updated and any previously marked stale information MUST be removed. (Section 4.1)" | agrees | `fib-vpp` now also marks the prefixes under which another VPP source can hide a leftover, and removes its own route there when the network instance is due (AC-8). The same change gives RFC4724-4.1-2, which requires the mark, a test on `fib-vpp` |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/system` | "store the hash of the yang we pre-compiled" | agrees | Touches no YANG cache hash logic |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `internal/component/config/system` | "fresh download generates the built-in YANG cache" | agrees | Standard YANG rebuild flow applies to edited `ze-system-conf.yang` |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `cmd/ze/hub` | "Ctrl+C cancels active overlays or confirmation prompts" | agrees | Changes no CLI editor keybindings |
@@ -193,12 +220,14 @@ dataplane is `unavailable` or `error`.
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `cmd/ze/hub` | "clears a shared draft that Ze cannot read" | agrees | Touches no `discard saved all` |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `cmd/ze/hub` | "confirms a discard that Ze stopped" | agrees | Touches no `discard force` commands |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | `cmd/ze/hub` | "Resuming a session that clashes with the current one" | agrees | Touches no `resume session` merge logic |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | `cmd/ze/hub` | "exchanges heartbeats over the SSH connection of the session" | agrees | Touches no monitored commit |
 | `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "Start interfaces first, then configured SSH" | agrees | Hub boot order stays unchanged; `drift.Start` runs with `watchdog.Start` |
 | `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "Start eligible routing protocols in ascending order" | agrees | Changes no routing protocol startup order |
 | `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "without waiting for VPP firewall programming" | agrees | Changes no SSH startup ordering |
 | `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "Stagger eligible routing protocol starts by one second" | agrees | Changes no protocol stagger timing |
 | `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "govern configuration apply order on boot, recovery and live commits" | agrees | Changes no live commit apply sequencing |
 | `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "Order BGP in the routing configuration apply sequence" | agrees | Changes no BGP RIB-distance apply order |
+| `docs/architecture/hub-architecture.md` | Design decisions | `cmd/ze/hub` | "refuses a change that sets `environment daemon user`" | agrees | Touches no daemon user |
 | `docs/architecture/core-design.md` | Design decisions | `internal/plugins/fib/kernel`, `internal/plugins/fib/vpp` | "programs only the Linux kernel, or that reads only what the Linux kernel sees of the traffic, while the interfaces run on VPP" | agrees | `fib-vpp` registers its own VPP-native drift check and keeps mixed-plane semantics unchanged |
 | `docs/architecture/core-design.md` | Design decisions | `cmd/ze/hub` | "refused at daemon start as well as at commit, reload" | agrees | Changes no data-plane validation verdicts |
 | `docs/architecture/core-design.md` | Design decisions | `cmd/ze/hub` | "decides whether `connection-state` and `mark-set` are accepted on VPP" | agrees | Touches no VPP firewall annotations |
@@ -221,7 +250,8 @@ dataplane is `unavailable` or `error`.
 | `docs/architecture/core-design.md` | Design decisions | `cmd/ze/hub` | "Ze remains in service when the BGP engine itself is running" | agrees | Touches no BGP peer admission |
 | `docs/architecture/core-design.md` | Design decisions | `cmd/ze/hub` | "retries every BGP neighbour whose effective definition requires" | agrees | Touches no BGP neighbor reload retries |
 | `docs/architecture/core-design.md` | Design decisions | `cmd/ze/hub` | "A firewall term's `source-address` and `destination-address` are leaf-lists" | agrees | Touches no firewall address leaf-lists |
-| `docs/architecture/core-design.md` | Design decisions | `internal/plugins/fib/kernel`, `internal/plugins/fib/vpp` | "Table-0 MPLS ingress pushes flow through `locrib` and `sysrib`" | agrees | Audits both table-0 pushes and `(mpls-fib, entry)` swaps/pops as installed in each FIB |
+| `docs/architecture/core-design.md` | Design decisions | `internal/plugins/fib/kernel`, `internal/plugins/fib/vpp` | "Table-0 MPLS ingress pushes flow through `locrib` and `sysrib`" | agrees | The checks only read, and no route goes around `sysrib`. Both audit the `(mpls-fib, entry)` swaps and pops, out-labels included. Both also compare the next hop and the label stack of each path of a table-0 push (AC-3, AC-9). A bypass push in a private table is not compared in `fib-kernel` (Known Limitations) |
+| `docs/architecture/core-design.md` | Design decisions | `internal/plugins/fib/vpp`, `internal/component/ike/engine` | "Traffic that the configuration sends through a tunnel goes through the tunnel, or Ze drops it" | agrees | A check changes no route and no IPsec rule. While VPP lists its routes it forwards nothing, so traffic is dropped and not sent in the clear. AC-8 removes only routes that were not announced again, and VPP forwards by the route of another source there, so the removal moves no traffic |
 | `docs/architecture/core-design.md` | Design decisions | `cmd/ze/hub` | "every authorization store the configuration builds holds them" | agrees | Touches no RBAC built-in profiles |
 | `docs/architecture/core-design.md` | Design decisions | `cmd/ze/hub` | "Each prefix of the group then becomes a route-matching entry" | agrees | Touches no BGP prefix-list groups |
 | `docs/architecture/core-design.md` | Design decisions | `cmd/ze/hub` | "raises the warning `doctor-bgp-router-id-shared`" | agrees | Touches no BGP router-id warnings |
@@ -249,6 +279,16 @@ dataplane is `unavailable` or `error`.
 | `docs/architecture/api/process-protocol.md` | Design decisions | `cmd/ze/hub` | "only an optional dependency edge loads" | agrees | Touches no optional-plugin boot policy |
 | `docs/architecture/api/process-protocol.md` | Design decisions | `cmd/ze/hub` | "Narrow exception to the 2026-11-23 bus-filter profile rule" | agrees | Touches no `AllowsASSetOrigination` grant |
 | `docs/architecture/aaa-tacacs.md` | Design decisions | `internal/component/config/system`, `cmd/ze/hub` | "handled as Nokia SR OS handles it, with nothing to configure" | agrees | Touches no RADIUS/TACACS+ handling |
+| `docs/architecture/aaa-tacacs.md` | Design decisions | `internal/component/config/system`, `cmd/ze/hub` | "Nothing goes to a TACACS+ server for a command that no operator gave" | agrees | The background sweep calls `drift.CheckAll` and the plugin callback directly. It runs no command, so it asks no TACACS+ server |
+| `docs/architecture/appliance/ota-push.md` | Design decisions | `internal/component/config/system`, `cmd/ze/hub` | "An appliance that has accepted an update refuses another one until it reboots" | agrees | Touches no appliance update |
+| `docs/architecture/appliance/device-config.md` | Design decisions | `cmd/ze/hub` | "A valid pushed file runs once and is removed" | agrees | Touches no pushed configuration file |
+| `docs/architecture/appliance/device-config.md` | Design decisions | `cmd/ze/hub` | "Ze runs with a fault only when it has nothing better to run" | agrees | A `drift-interval` outside its range is refused by the YANG range, like any other value, so it adds no rule for a pushed file |
+| `docs/architecture/vpp-direct-start.md` | Design decisions | `cmd/ze/hub` | "Ze starts VPP directly from the bytes in the ze binary" | agrees | Touches no VPP start |
+| `docs/architecture/vpp-direct-start.md` | Design decisions | `cmd/ze/hub` | "A preloaded wrapper answers the file calls of a program that starts from memory" | agrees | Touches no wrapper |
+| `docs/architecture/vpp-direct-start.md` | Design decisions | `cmd/ze/hub` | "A build of Ze without VPP needs no C compiler" | agrees | Adds Go code alone, and `fib-vpp` stays behind `ze_vpp` |
+| `docs/architecture/vpp-direct-start.md` | Design decisions | `cmd/ze/hub` | "VPP stops when Ze stops, with systemd too" | agrees | Keeps no VPP running. After a stop of Ze there is no leftover to remove. AC-8 is for a VPP that outlived Ze: Ze was killed, or Ze restarted as planned beside a VPP in its systemd unit |
+| `docs/architecture/vpp-direct-start.md` | Design decisions | `cmd/ze/hub` | "One program is on the disk, `ze`" | agrees | Adds no program |
+| `docs/architecture/config/transaction-protocol.md` | Design decisions | `internal/component/config/system`, `cmd/ze/hub` | "A commit or a reload that fails leaves everything as it was" | agrees | The monitor takes a new `drift-interval` only once the reload is accepted (`acceptPublished`), so a refused commit keeps the one in force |
 | `docs/architecture/plugin/rib-storage-design.md` | Design decisions | `cmd/ze/hub` | "RIB owes no order between different prefixes it sends together" | agrees | Touches no RIB output ordering; drift sorts findings deterministically |
 | `docs/architecture/rib/unified-locrib.md` | Design decisions | `internal/plugins/fib/kernel` | "based on the same commit compile and therefore the families implemented" | agrees | Changes no Loc-RIB address families |
 | `docs/architecture/api/commands.md` | Design decisions | `cmd/ze/hub` | "The pipe wins: a command path names the subject" | agrees | `show system drift` uses existing pipe-based narrowing |
@@ -307,7 +347,8 @@ dataplane is `unavailable` or `error`.
 | `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/fib/vpp` | "Ze's own VPP build is always shipped with Ze" | agrees | Touches no VPP bundle packaging |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/fib/vpp` | "starts only its own VPP, the one installed with Ze" | agrees | Touches no VPP process startup path |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/fib/vpp` | "Every Ze patch is ported to VPP version 26" | agrees | Uses existing VPP v26 GoVPP `IPRouteV2Dump` / `MplsRouteDump` messages |
-| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/fib/vpp` | "appliance image carries Ze's VPP, test images included" | agrees | Touches no appliance image assembly |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/fib/vpp` | "asked whether every image carries VPP, test images included" | agrees | Touches no appliance image assembly |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/fib/vpp` | "Every appliance image carries Ze's VPP unless its appliance.json says" | agrees | Touches no appliance image assembly. Without VPP, `fib-vpp` has no writer and its check answers `unavailable` |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/fib/vpp` | "nFPM stays the tool that assembles the package" | agrees | Touches no DEB/RPM packaging |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/fib/vpp` | "VPP is post-release. The first release ships" | agrees | Superseded for VPP inclusion by `docs/architecture/cli/plugin-modes.md` 2026-12-30; shipping `fib-vpp` drift checking matches first-release VPP support |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/fib/vpp` | "starts VPP only in a way that it controls" | agrees | Touches no VPP process control |
@@ -321,6 +362,7 @@ dataplane is `unavailable` or `error`.
 | `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/fib/vpp` | "detects how to start VPP, and no configuration setting chooses it" | agrees | `system diagnostics drift-interval` does not touch VPP startup mode |
 | `docs/research/vpp-deployment-reference.md` | Design decisions | `internal/plugins/fib/vpp` | "finds the VPP that an older Ze release started" | agrees | Touches no upgrade VPP handoff |
 | `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Design decisions | `internal/component/ike/engine` | "runs inside the daemon only, for now, and a process of its own" | agrees | `ike` registers `OnDriftCheck` in-process; DirectBridge/drift fan-out works inside the daemon |
+| `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Design decisions | `internal/component/ike/engine` | "The traffic of a configured tunnel goes through the tunnel or is dropped" | agrees | The `"ipsec"` check reads the SAs and takes no rule out. It reports a missing Child SA and repairs nothing |
 | `docs/architecture/testing/interop.md` | Design decisions | `internal/component/ike/engine` | "checks only the kernel capabilities it actually requires" | agrees | Tests for `AF_MPLS` and `ipsec` drift mock backends in unit tests without requiring extra host kernel caps |
 | `docs/architecture/testing/interop.md` | Design decisions | `internal/component/ike/engine` | "when the first route has been added back" | agrees | Touches no ExaBGP interop comparison |
 | `docs/architecture/testing/interop.md` | Design decisions | `internal/component/ike/engine` | "scoped VPN helper startup race" | agrees | Touches no historical VPN helper fixture |
@@ -379,6 +421,7 @@ dataplane is `unavailable` or `error`.
 | `docs/architecture/config/environment.md` | Design decisions | `cmd/ze/hub` | "writes logs to a bounded in-memory buffer accessible from the CLI" | agrees | Proactive warnings use report bus and slog buffer seamlessly |
 | `docs/architecture/config/environment.md` | Design decisions | `cmd/ze/hub` | "Logging configuration lives under" | agrees | Touches no `system log` logging structure |
 | `docs/architecture/config/environment.md` | Design decisions | `cmd/ze/hub` | "supports multiple syslog hosts" | agrees | Touches no `system log syslog` hosts |
+| `docs/architecture/config/environment.md` | Design decisions | `internal/component/config/system`, `cmd/ze/hub` | "`environment { ... }` is legacy and is to be removed" | agrees | `drift-interval` is under `system { diagnostics }`, and takes its environment variable and its command-line option from that path. Nothing is added to `environment { ... }` |
 | `docs/architecture/cli/command-completion.md` | Design decisions | `cmd/ze/hub` | "declares a value check completes its value from that declaration" | agrees | `show system drift` keeps existing subsystem limit completion |
 | `docs/architecture/address-group-owner.md` | Design decisions | `cmd/ze/hub` | "becomes a member source of `policy address-group`" | agrees | Touches no `addressgroup` plugin |
 | `docs/architecture/address-group-owner.md` | Design decisions | `cmd/ze/hub` | "Move the bounded change log for sourced address groups" | agrees | Touches no `addressgroup` history |
@@ -398,8 +441,8 @@ dataplane is `unavailable` or `error`.
 1. **Monitor sweep (`internal/core/drift`):** Worker acquires a non-overlapping sweep token, creates a bounded context (`30s` sweep timeout), and calls `CheckAll(ctx)`.
 2. **Fan-out (`internal/component/plugin/server/drift.go`):** `collectPluginDrift` invokes `ze-plugin-callback:drift-check` sequentially per plugin claiming matching `DriftSubsystems` (`fib-kernel`, `fib-vpp`, `ipsec`, `interface`, `firewall`) over DirectBridge or MuxConn with per-target `driftCheckTimeout`.
 3. **Dataplane inspection (`fib-kernel`, `fib-vpp`, `ike/engine`):**
-   - `fib-kernel`: snapshots `installed`, `forwarding`, `mplsSwaps`, `mplsForwarding`, `staleMPLS` under `f.mu.RLock()`, lists kernel routes (`listZeRoutes()`) and kernel protocol-250 `AF_MPLS` routes (`listZeMPLSDetails()`), compares both IPv4/IPv6 (metric-aware) and MPLS (`missing`, `extra`, `mismatch` on out-labels/next-hop/pop device, excluding `staleMPLS`; handles `EAFNOSUPPORT`/`EOPNOTSUPP` via `errMPLSNotSupported`).
-   - `fib-vpp`: checks `f.retired`, `f.replayCompleted.Load()`, and `f.batcher.hasPending()` under `f.mu` / atomic state (returning `unavailable` if disconnected/replaying/batching); snapshots intended IP/push/MPLS state plus tracked `routes.stale`, `labelStale`, and `routeFailures`; dumps `ze-fib-vpp` IP routes via `dumpSourceRoutes` (under `routeSource.beginLongRead`) and MPLS table 0 routes via `mplsBackend.dumpLabelRoutes`; compares normalized single-path next-hops/push labels/ECMP path counts and both `eos=0`/`eos=1` label positions for `missing`, `extra`, `mismatch` capped at `MaxFindingsPerSubsystem`.
+   - `fib-kernel`: snapshots `installed`, `forwarding`, `mplsSwaps`, `mplsForwarding`, `staleMPLS` under `f.mu.RLock()`, lists kernel routes (`listZeRoutes()`) and kernel protocol-250 `AF_MPLS` routes (`listZeMPLSSwaps()`), compares both IPv4/IPv6 (at each metric, the gateway and labels of every path as one text, `wantedForwarding` against `listedForwarding` or `nexthopForwarding`) and MPLS (`missing`, `extra`, `mismatch` on out-labels/next-hop/pop device, excluding `staleMPLS`; handles `EAFNOSUPPORT`/`EOPNOTSUPP` via `errMPLSNotSupported`).
+   - `fib-vpp`: checks `f.retired`, `f.replayCompleted.Load()`, and `f.batcher.busy()` under `f.mu` / atomic state (returning `unavailable` if disconnected/replaying/batching); dumps `ze-fib-vpp` IP routes via `dumpSourceRoutes` (under `beginLongRead`) and MPLS table 0 via `dumpLabelTable`; compares each route with the paths VPP acknowledged (`sentRecord`), every path in full and both `eos=0`/`eos=1` label positions, for `missing`, `extra`, `mismatch` capped at `MaxFindingsPerSubsystem`; asks VPP for each IP route that is not listed (`judgeUnlisted`, at most 1,024), and does not judge one that another source hides. What it leaves out is in AC-3.
    - `ike/engine`: calls `ObserveDataplane()` (mapping `errDataplaneChanging` to `StatusUnavailable`), evaluates `driftingPeersFrom(observation)` (one-directional missing expected Child SA check), and emits `KindMissing` findings (`Subject: peerName`, `Expected: in/out SPIs`, `Actual: "absent"`).
 4. **Warning bus & Prometheus update (`internal/core/drift`):** For each returned `Report`:
    - Increments `ze_dataplane_drift_checks_total{subsystem,status}`.
@@ -448,17 +491,17 @@ dataplane is `unavailable` or `error`.
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Generic `ze.<path>` config-path override automatically supplies `ze.system.diagnostics.drift-interval` and `--system-diagnostics-drift-interval` for a new `system/diagnostics/drift-interval` YANG leaf | `docs/architecture/config/environment.md` and `internal/component/config/config_path_override_test.go` (`ze.system.dns.timeout`) | `drift-interval` overrides would need explicit override table registration or claim entry | Unit test `TestSystemDiagnosticsDriftIntervalSchemaAndOverride` exercising YANG default, config parse, env override, and CLI flag override | unvalidated |
-| A-2 | `dumpSourceRoutes` with `fibSourceName` (`ze-fib-vpp`) plus `dumpLabelRoutes` returns all and only routes `fib-vpp` owns, and VPP returns normalized path fields matching `toFibPath` | `docs/architecture/fib/fib-vpp-route-ownership.md` and `internal/plugins/fib/vpp/routesource.go` | Spurious `mismatch` findings on normal VPP path resolution (e.g. `SwIfIndex` or weight normalization) | Unit tests against `fib-vpp` normalized comparator and fake GoVPP channel; adjust comparison normalization before landing if live VPP differs | unvalidated |
-| A-3 | Linux netlink `AF_MPLS` route dumps return `MPLSDst`, `Protocol`, `NewDst`, `Via`, and `LinkIndex` reliably on supported kernels and return `EAFNOSUPPORT` or `EOPNOTSUPP` when MPLS is disabled | `internal/plugins/fib/kernel/mplsentry_linux.go` (`listZeMPLSSwaps`, `addMPLSSwap`) | Kernel MPLS mismatch could miss an attribute or report false `mismatch` on pop output interface | `listZeMPLSDetails` unit tests with mock backend + Linux kernel MPLS integration verification | unvalidated |
+| A-1 | Generic `ze.<path>` config-path override automatically supplies `ze.system.diagnostics.drift-interval` and `--system-diagnostics-drift-interval` for a new `system/diagnostics/drift-interval` YANG leaf | `docs/architecture/config/environment.md` and `internal/component/config/config_path_override_test.go` (`ze.system.dns.timeout`) | `drift-interval` overrides would need explicit override table registration or claim entry | Unit test `TestSystemDiagnosticsDriftIntervalSchemaAndOverride` exercising YANG default, config parse, env override, and CLI flag override | confirmed: the test passes, and the leaf needed no override table and no registration (`0f3050b07a`) |
+| A-2 | `dumpSourceRoutes` with `fibSourceName` (`ze-fib-vpp`) plus `dumpLabelRoutes` returns all and only routes `fib-vpp` owns, and VPP returns normalized path fields matching `toFibPath` | `docs/architecture/fib/fib-vpp-route-ownership.md` and `internal/plugins/fib/vpp/routesource.go` | Spurious `mismatch` findings on normal VPP path resolution (e.g. `SwIfIndex` or weight normalization) | Unit tests against `fib-vpp` normalized comparator and fake GoVPP channel; adjust comparison normalization before landing if live VPP differs | broken, then handled (`5fd5f8a639`). `TestVPPDriftDeployment` on VPP v26.06: the compared path fields come back as Ze sent them, apart from two forms that `appendPath` reads as one (the interface of a discard, and Implicit NULL on an egress pop). But the dump of `ze-fib-vpp` leaves out a prefix that another source forwards, so `hiddenRoute` asks VPP for each route that is not listed |
+| A-3 | Linux netlink `AF_MPLS` route dumps return `MPLSDst`, `Protocol`, `NewDst`, `Via`, and `LinkIndex` reliably on supported kernels and return `EAFNOSUPPORT` or `EOPNOTSUPP` when MPLS is disabled | `internal/plugins/fib/kernel/mplsentry_linux.go` (`listZeMPLSSwaps`, `addMPLSSwap`) | Kernel MPLS mismatch could miss an attribute or report false `mismatch` on pop output interface | `listZeMPLSSwaps` unit tests with a fake netlink handle + Linux kernel MPLS integration verification | confirmed for the fields: `TestMPLSIntegration_DriftCheck` on a live kernel and `TestListZeMPLSSwapsReadsEachField`, both on Linux on 2027-01-01 (`35cfd8bf20`, `178dbb0824`). The two error codes are not the only sign of no MPLS: such a kernel can also answer an empty list with no error, so an empty list also asks `kernelcap.MPLS` (`TestListZeMPLSSwapsTellsNoMPLSFromNoLabel`) |
 | A-4 | A default 5-minute (`300s`) periodic sweep with `beginLongRead` VPP annotation does not overload CPU or trigger VPP stall detection even on large route tables | `internal/plugins/fib/vpp/routesource.go` (`beginLongRead`) and Thomas's approval of YANG-configurable `drift-interval` | Slow kernel/VPP dumps on >1M routes could raise latency during a sweep | `docs/research/vpp-deployment-reference.md`, Facts: `ip_route_v2_dump` holds VPP's worker barrier, 4.494 s for 1,000,000 routes and 600 tables. The sweep does not trip stall detection, but VPP stops forwarding while it runs. Put to Thomas, who kept the periodic checks for every subsystem, with interval `0` to turn them off (C-4) | broken |
-| A-5 | `system` config subtrees extracted by `system.ExtractSystemConfig` in `cmd/ze/hub` satisfy `internal/component/config/claims` audit or need one `hub-handler` / `system` claim | `internal/component/config/claims/claims.go` and `cmd/ze/hub/main.go` (`runEngine`) | `config/claims` test fails on unclaimed `system/diagnostics` subtree | Run `TestConfigSchemaRootsClaimed` (`internal/component/plugin/all/config_claims_test.go`), which reads the live schema, right after adding the YANG leaf and register the claim if needed. The tests of `internal/component/config/claims` read fixtures and cannot answer this | unvalidated |
+| A-5 | `system` config subtrees extracted by `system.ExtractSystemConfig` in `cmd/ze/hub` satisfy `internal/component/config/claims` audit or need one `hub-handler` / `system` claim | `internal/component/config/claims/claims.go` and `cmd/ze/hub/main.go` (`runEngine`) | `config/claims` test fails on unclaimed `system/diagnostics` subtree | Run `TestConfigSchemaRootsClaimed` (`internal/component/plugin/all/config_claims_test.go`), which reads the live schema, right after adding the YANG leaf and register the claim if needed. The tests of `internal/component/config/claims` read fixtures and cannot answer this | confirmed: `TestConfigSchemaRootsClaimed` passes with the leaf in the schema, and no claim was added (`0f3050b07a`) |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-1 | Periodic full-table FIB dump consumes high CPU or trips VPP liveness monitor on 1M-route routers | Rising sweep duration or VPP slow-read logs during tick | Default `drift-interval` is 300s (`0` disables); non-overlapping single-flight sweep with `30s` deadline; wrap VPP dumps in `routeSource.beginLongRead` |
-| R-2 | Transient startup convergence, replay, or in-flight batcher queues in `fib-vpp` / `fib-kernel` trigger false `drifted` warnings | `drifted` findings right after daemon start or VPP reconnect | `fib-vpp` returns `StatusUnavailable` before `replayCompleted` or while `batcher` is non-empty, and excludes tracked `routes.stale`, `labelStale`, and `routeFailures`; `fib-kernel` excludes tracked `staleMPLS` |
+| R-1 | A full-table FIB dump stops VPP forwarding while it runs (about 4.5 s for 1,000,000 routes), consumes high CPU, or trips the VPP liveness monitor | Traffic loss on VPP every `drift-interval`, rising sweep duration, or VPP slow-read logs during a tick | The stop itself is accepted (C-4) and the guides name it. Default `drift-interval` is 300s, and `0` turns the periodic check off; one check at a time, sweep deadline `30s`; `beginLongRead` keeps the dump from being taken for a loss of VPP, and does not shorten it |
+| R-2 | Transient startup convergence, replay, or in-flight batcher queues in `fib-vpp` / `fib-kernel` trigger false `drifted` warnings | `drifted` findings right after daemon start or VPP reconnect | The first sweep waits one full interval. `fib-vpp` returns `StatusUnavailable` before `replayCompleted` or while `batcher` is non-empty, and leaves out the routes and labels that AC-3 names. `fib-kernel` leaves out what a previous run left, IP routes (`staleRoutes`) and labels (`staleMPLS`), while the startup sweep still owns it. Both leave a route or label that changes during the read to the next check |
 | R-3 | `ze_dataplane_drift_findings` emits `0` when a dataplane is `unavailable` or returns `error`, masking broken monitoring | Grafana/Prometheus shows `0` drifted routes while the VPP or kernel data plane is down | Strictly call `findingsVec.DeleteLabelValues(subsystem)` (or equivalent `Delete`) on `unavailable` and `error`, and increment `ze_dataplane_drift_checks_total{subsystem,status}` |
 | R-4 | Transient `unavailable`/`error` tick clears a previously active `CodeDoctorDataplaneDrift` warning from the report bus | Warning disappears during a VPP restart even though drift was never verified fixed | Clear `CodeDoctorDataplaneDrift` warning only when `StatusClean` is observed, when background sweeps are turned off, or when the subsystem has stayed undeclared for ten minutes: a plugin that restarts is undeclared for a moment too |
 | R-5 | Monitor goroutine leak or data race with `SetInterval`, `SetMetricsRegistry`, or shutdown | `go test -race ./internal/core/drift/...` hangs or flags races | Mirror `watchdog.go` `lifecycleMu` + leaf `mu` locking, select on `ctx.Done()` and wake channel, wait on `<-done` in `Stop()`, verify under `-race` |
@@ -470,9 +513,9 @@ dataplane is `unavailable` or `error`.
 
 | Question | Answer |
 |----------|--------|
-| What breaks if this is wrong? | At worst: false/noisy `CodeDoctorDataplaneDrift` warnings on report bus, inaccurate `ze_dataplane_drift_*` metrics, or extra CPU from periodic dumps (never mutates kernel/VPP/XFRM forwarding state; setting `drift-interval 0` disables background sweeps immediately). |
-| How is it reverted? | Single clean revert of the feature commits (read-only diagnostic path; zero persisted on-disk format changes). |
-| Who else touches this path? | `internal/component/cmd/show/drift.go`, `internal/core/drift/register.go`, `internal/component/plugin/server/drift.go`, and ongoing VPP/MPLS specs touching `fib/vpp` and `fib/kernel` (read-only `OnDriftCheck` additions keep mutating paths untouched). |
+| What breaks if this is wrong? | Also when it is right, each `fib-vpp` check stops VPP forwarding while VPP lists its routes: about 4.5 seconds for 1,000,000 routes, every 300 seconds by default. `drift-interval 0` turns the periodic check off, and a manual check has the same cost. Thomas accepted this (C-4). If the checks are wrong: false or noisy `CodeDoctorDataplaneDrift` warnings on the report bus, inaccurate `ze_dataplane_drift_*` metrics, and extra CPU. The checks never change kernel/VPP/XFRM forwarding state. AC-7 and AC-8 do change what `fib-vpp` sends to VPP: if they are wrong, a labeled route loses a next hop, or a route of Ze is removed that should stay. AC-9 only reads and changes nothing that is sent: if it is wrong, a healthy route gives a false `mismatch`. |
+| How is it reverted? | A revert of the feature commits (zero persisted on-disk format changes). AC-7 landed in `5fd5f8a639`, AC-8 in `e06085d9f2` and AC-9 in `a476a6695d`. |
+| Who else touches this path? | `internal/component/cmd/show/drift.go`, `internal/core/drift/register.go`, `internal/component/plugin/server/drift.go`, and ongoing VPP/MPLS specs touching `fib/vpp` and `fib/kernel` (the `OnDriftCheck` additions are read-only; AC-7 changes `sendRoute` and AC-8 changes the stale sweep of `fib-vpp`). |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -490,10 +533,13 @@ dataplane is `unavailable` or `error`.
 |-------|-------------------|-------------------|-----------------------------|
 | AC-1 | Background drift sweep runs (`drift.Start`) and a registered subsystem transitions `clean` -> `drifted` -> `clean` | Report bus receives a deduplicated warning under `CodeDoctorDataplaneDrift` (source `"drift"`, subject = subsystem, fix `"ze show system drift"`) on entry into `drifted`, updates `ze_dataplane_drift_findings{subsystem}` to drifted count, clears the warning on `clean` (findings gauge = `0`), and increments `ze_dataplane_drift_checks_total{subsystem,status}` per tick | Steady `clean` ticks emit no warning event to avoid flooding the report bus |
 | AC-2 | Any subsystem check returns `StatusUnavailable` or `StatusError` during a periodic sweep | `ze_dataplane_drift_findings{subsystem}` is deleted (absent from Prometheus scrape), `ze_dataplane_drift_checks_total{subsystem,status}` increments under `"unavailable"` or `"error"`, and any previously active `CodeDoctorDataplaneDrift` warning remains active | None; emitting `0` on an unreadable dataplane hides blind spots from operators and alerting |
-| AC-3 | `fib-vpp` is active with missing, extra stale `ze-fib-vpp`, or mismatched normalized IP/push or MPLS table 0 entries | `drift.Check(ctx, "fib-vpp")` and `drift.CheckAll(ctx)` return `StatusDrifted` with accurate `missing`, `extra`, and `mismatch` findings capped at `MaxFindingsPerSubsystem` (`64`), wrapping VPP dumps in `beginLongRead` | Returns `StatusUnavailable` while disconnected, before `replayCompleted`, or while `batcher` holds queued writes; excludes tracked `routes.stale`, `labelStale`, and `routeFailures` |
+| AC-3 | `fib-vpp` is active, and an IP route, a labeled push or an MPLS table 0 entry in VPP is missing, extra, or has other paths than VPP acknowledged | `drift.Check(ctx, "fib-vpp")` and `drift.CheckAll(ctx)` return `StatusDrifted` with accurate `missing`, `extra`, and `mismatch` findings capped at `MaxFindingsPerSubsystem` (`64`), wrapping VPP dumps in `beginLongRead`. Every path shape is compared in full: gateways with and without an interface, interfaces alone, lookups in another table, label pops, discards, backups and label stacks | Returns `StatusUnavailable` when Ze cannot tell: no writer or no connection to VPP, before `replayCompleted`, while `batcher` holds queued writes, without MPLS table 0, or while an earlier check still runs; and when during the check the connection is lost, the writer is replaced, more than 65,536 routes or labels change, or a VPP table is removed. A prefix that another VPP source hides is not judged and not counted in `checked`, because VPP does not say whether it holds Ze's route there. The exception is a check where VPP lists more than 1,024 of Ze's IP routes as absent: it asks for none of them and counts all as `missing`, hidden ones included. Left out, because another report covers them: leftovers of a previous run (`routes.stale`, `labelStale`), removals that VPP refused, and `routeFailures`. The IP route under a steered prefix is left out because steering hides it. Path weight, path order and the uniform flag of a label never count |
 | AC-4 | `fib-kernel` holds intended `f.mplsSwaps` / `mplsForwarding` differing from kernel `AF_MPLS` protocol-250 state | `checkDrift` reports `missing`, `extra`, and `mismatch` (`outLabels`, `nextHop`, or pop interface/table) findings alongside IPv4/IPv6 under `"fib-kernel"` | Excludes tracked `f.staleMPLS`; when kernel returns `EAFNOSUPPORT`/`EOPNOTSUPP` with empty `f.mplsSwaps`, IPv4/IPv6 drift remains accurate (and returns `StatusUnavailable` only when intended swaps exist) |
 | AC-5 | `ike/engine` has an active peer whose Child SA is missing from kernel SAD (`ObserveDataplane`) | `"ipsec"` appears in `drift.Subsystems()`, `CheckAll` and `show system drift \| limit subsystem ipsec` report `StatusDrifted` with `KindMissing` findings naming each drifted peer, and `errDataplaneChanging` yields `StatusUnavailable` | Extra/old Child SAs coexisting during RFC 7296 Section 2.8 rekey remain permitted (one-directional check matching `health_drift.go`) |
 | AC-6 | Operator configures `system { diagnostics { drift-interval <N>; } }` or sets `ze.system.diagnostics.drift-interval` / `--system-diagnostics-drift-interval` | Values `0..86400` validate (default `300`); `<0`, `>86400`, or non-integers are refused at validate/commit/reload; `0` disables background sweeps while keeping on-demand `show system drift`; updates apply live on boot and reload | None |
+| AC-7 | A labeled route reaches `fib-vpp` with two or more paths to one next hop, for example two label stacks through one gateway | VPP gets one path for each next hop: the first primary path to it, or the first path when all are backups. Every flow leaves with the labels of the path that it uses, and every other next hop of the route is sent as given | The traffic through that next hop uses the first stack alone, because VPP keeps one stack for each next hop; the log says so once. A route with no label keeps all its paths. When the first path to the next hop has no label, that path is the one sent |
+| AC-8 | After a restart VPP still holds a route of the previous run, under a prefix that another VPP source forwards, for example a connected network | The writer marks the prefix as it opens and asks VPP to remove Ze's own route there when the network instance is due, so VPP does not forward by the leftover once the other route goes (RFC4724-4.1-6). The route of the other source stays. A writer that takes an adopted VPP over takes the marks too | A prefix announced again before the sweep keeps its route. The leftovers of an instance that still waits for its route selection stay until it completes. A removal that VPP refuses or does not answer leaves the route, and `doctor-fib-vpp-stale-route` counts it |
+| AC-9 | `fib-kernel` installed a route, labeled or not, with one path or several, and the kernel holds another next hop or other labels at the wanted metric | `checkDrift` reports one `mismatch` with the next hop and labels of each path on both sides, for example `192.0.2.1 push 16001` expected and `192.0.2.1 push 16009` actual. A label where Ze wants none counts, and so does a label that is gone. Every form of route that Ze writes stays clean while the kernel holds it as sent, the three kinds of Task item 7 included, with `net.ipv4.nexthop_compat_mode` 0 or 1 | Not compared: the weight and the device of a path, the path MTU, the Service SID, the table a route redirects to, and a bypass push in a private table. Not expected back, because Ze does not send it: the labels of a discard route or of a route with a Service SID, the next hop of a discard route, and a fast-reroute backup. A nexthop object that cannot be read is named as unreadable, never taken for a path without labels |
 
 ## End-to-End User Stories
 
@@ -518,6 +564,27 @@ dataplane is `unavailable` or `error`.
 | `TestFIBKernelDriftMPLS` | `fib-kernel` `checkDrift`: clean, missing, stale extra, mismatched out-labels/next-hop/pop device, `staleMPLS` exclusion, `EAFNOSUPPORT` handling alongside IPv4/IPv6 | |
 | `TestIKEDriftCheckCleanMissingAndChanging` | `ike` `OnDriftCheck`: clean, missing Child SA `KindMissing` findings sorted by peer, `errDataplaneChanging` -> `StatusUnavailable` | |
 | `TestIKEDriftCheckWiring` | `ike` Stage 1 registration includes `DriftSubsystems: ["ipsec"]` and `OnDriftCheck` answers | |
+| `TestFibVPPDriftUnlistedRoute`, `TestFibVPPDriftLookupBound` | AC-3: an unlisted route is missing unless another source hides it, and one check asks VPP for at most 1,024 routes | green |
+| `TestFibVPPOneLabelStackPerNextHop`, `TestFibVPPLeftOutStackLoggedOnce` | AC-7: the paths VPP is sent for each mix of next hops, labels and backups, and one log line | green |
+| `TestVPPHiddenLeftoverGoesWithItsInstance` | AC-8, RFC4724-4.1-6: the hidden leftover goes with its instance and not before, and the route of the other source stays | green |
+| `TestVPPMarksTheLeftoversAnotherSourceHides`, `TestVPPHiddenMarksNeedAWholeDump` | AC-8, RFC4724-4.1-2: what the writer marks as it opens, and no mark after a partial read | green |
+| `TestVPPHiddenRemovalAnswers`, `TestVPPAdoptedWriterSweepsHiddenLeftovers`, `TestVPPHiddenSweepLetsRoutesThrough` | AC-8: each answer of VPP to a removal, the marks an adopting writer takes over, and routes that arrive during the sweep | green |
+| `TestFIBKernelDriftPushLabels` | AC-9: a wrong, missing, unexpected, reordered or exchanged label, and a path that is gone, each give one `mismatch` with both sides | green |
+| `TestFIBKernelDriftPushFormsClean` | AC-9: each healthy form is clean, several paths and a discard route with a next hop included | green |
+| `TestListedForwarding` (Linux) | AC-9: the gateway and labels read from each form of a listed route, a next hop of the other address family included | green |
+| `TestDriftReadsBackWhatTheBackendWrites` (Linux) | AC-9: every form the backend builds reads back clean, nexthop objects included, and a label changed in an object is one `mismatch` | green |
+
+### Live Tests
+Each one needs a Linux host. The VPP tests also need the image `ze-vpp-deployment:latest`.
+
+| Test | Validates | Status |
+|------|-----------|--------|
+| `TestMPLSIntegration_DriftCheck` | AC-4 and AC-9 on a live kernel: swap, pop to a next hop, pop into the main table and into a VRF, and pushes read back clean, then one finding for each change | green on 2027-01-01 |
+| `TestMPLSIntegration_PushDriftOverIPv6` | AC-9 on a live kernel: IPv6 pushes, IPv4 pushes over an IPv6 next hop, and groups of both families are clean in both nexthop modes | green on 2027-01-01 |
+| `TestVPPDriftDeployment` | AC-3 and AC-7 on VPP v26.06: every path shape reads back clean, one finding for each change, and labels in every bucket of a route with two stacks through one gateway | green on 2027-01-01 |
+| `TestVPPHiddenLeftoverDeployment` | AC-8 on VPP v26.06: a leftover under a connected network is removed, and VPP does not forward by it once the network goes | green on 2027-01-01 |
+
+No live test of `fib-kernel` reads the labels of both members of a multipath route on the wire today: `TestFIBECMPMemberLabelsOnWire` fails before it reads a packet, when it deletes its own route, at the same line with and without AC-9.
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -528,14 +595,14 @@ dataplane is `unavailable` or `error`.
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `drift-coverage` (or extending existing drift `.ci`) | `test/plugin/drift-coverage.ci` (drafted per `ze-test` outside `test/` first) | Start router with configured `system diagnostics drift-interval`, verify `show system drift` and `show doctor` reflect registered subsystems (`fib-kernel`, `fib-vpp` when VPP enabled, `ipsec`) and config `drift-interval` bounds | |
+| `drift-coverage` | `test/plugin/drift-coverage.ci` | Start a router with `system diagnostics drift-interval 1`. `show system drift` lists `fib-kernel` and `ipsec`, `show doctor` gives the reason of an unread `ipsec`, the background check repeats, and the bounds of `drift-interval` hold. It does not cover `fib-vpp`, which needs root and Ze's own VPP: the live tests above do | green, 80 of 80 under load (`63f9d779c7`) |
 
 ## Subsystems changed
 
 - `internal/core/drift` - proactive monitor worker, transition report-bus warnings, `RegisterEventCode` for `CodeDoctorDataplaneDrift`, push-model Prometheus metrics (`ze_dataplane_drift_findings`, `ze_dataplane_drift_checks_total`)
 - `internal/component/config/system` - add `system { diagnostics { drift-interval <0..86400>; } }` YANG leaf and extract `DiagnosticsDriftInterval` in `SystemConfig` / `ExtractSystemConfig`
-- `internal/plugins/fib/kernel` - store compact `mplsForwarding` intended spec and extend `checkDrift` + `mplsListBackend` to audit `AF_MPLS` protocol-250 swaps/pops
-- `internal/plugins/fib/vpp` - register `DriftSubsystems: ["fib-vpp"]` and `OnDriftCheck` auditing normalized VPP IP/push routes and MPLS table 0 swaps/pops via `ze-fib-vpp`
+- `internal/plugins/fib/kernel` - store compact `mplsForwarding` intended spec and extend `checkDrift` + `mplsListBackend` to audit `AF_MPLS` protocol-250 swaps/pops; compare the next hop and labels of each path of an IP route (AC-9)
+- `internal/plugins/fib/vpp` - register `DriftSubsystems: ["fib-vpp"]` and `OnDriftCheck` auditing normalized VPP IP/push routes and MPLS table 0 swaps/pops via `ze-fib-vpp`; send one path for each next hop of a labeled route (AC-7); mark and remove the leftovers that another VPP source hides (AC-8)
 - `internal/component/ike/engine` - register `DriftSubsystems: ["ipsec"]` and `OnDriftCheck` reusing `ObserveDataplane` and `driftingPeersFrom`
 - `cmd/ze/hub` - wire `drift.Start`, `drift.Stop`, `drift.SetInterval` (startup and reload), `drift.SetMetricsRegistry`, and claim `system/diagnostics` if required by `config/claims`
 
@@ -567,7 +634,7 @@ dataplane is `unavailable` or `error`.
 | 6 | Has a user guide page? | Yes | `docs/guide/production-diagnostics.md`, `docs/guide/health-checks.md`, `docs/guide/monitoring.md`, `docs/guide/ipsec.md` (Phase 2-4) |
 | 7 | Wire format changed? | No | Census above confirms zero wire format changes |
 | 8 | Plugin SDK/protocol changed? | No | Uses existing `sdk.Registration.DriftSubsystems` and `p.OnDriftCheck` unchanged |
-| 9 | RFC behavior implemented, changed, or newly proven? | No | No new RFC MUST/requirement rows changed; RFC 7296 rekey safety preserved |
+| 9 | RFC behavior implemented, changed, or newly proven? | Yes | AC-8 changes how `fib-vpp` meets RFC4724-4.1-2 and RFC4724-4.1-6. Both have new discrimination records and verdicts (`e06085d9f2`); the text and the status of the rows in `standards/rfc/short/rfc4724.md` are unchanged. RFC 7296 rekey safety preserved |
 | 10 | Test infrastructure changed? | No | Reuses existing `.ci` runner and Go test doubles |
 | 11 | Adds, completes or removes something a comparison with other router software lists? | No | `grep` across `website/compare/` shows no drift-coverage comparison claim altered |
 | 12 | Internal architecture changed? | Yes | `docs/architecture/diagnostics/production-diagnostics.md`, `docs/architecture/fib/fib-vpp-route-ownership.md`, `docs/architecture/mpls/mpls-kernel.md` (Phase 2-4) |
@@ -607,17 +674,31 @@ false `0`. Second, `fib-kernel` audits `AF_MPLS` protocol-250 swaps/pops
 entries via `ze-fib-vpp`; and `ike` registers `"ipsec"` auditing active Child
 SAs via `ObserveDataplane`.
 
+On VPP each check has a cost: VPP forwards nothing while it lists its routes,
+about 4.5 seconds for 1,000,000 routes. By default this happens every 300
+seconds. `drift-interval 0` stops the periodic checks, and a manual check still
+works (C-4).
+
 ### Before and after
 
 1. **Background drift monitoring & configuration (`system diagnostics drift-interval`):**
    - *Before:* Drift is only checked when an operator or AI runs `show system drift` or `ze doctor`; no Prometheus drift gauges or proactive report-bus warnings exist.
-   - *After:* Daemon runs `drift.CheckAll` every 300s by default (tunable via `system { diagnostics { drift-interval 60; } }`, `ze.system.diagnostics.drift-interval=60`, or `--system-diagnostics-drift-interval 60`, or `0` to disable), raises/clears `doctor-dataplane-drift` warnings on transitions, and exposes `ze_dataplane_drift_findings` / `ze_dataplane_drift_checks_total`.
+   - *After:* Daemon runs `drift.CheckAll` every 300s by default (tunable via `system { diagnostics { drift-interval 60; } }`, `ze.system.diagnostics.drift-interval=60`, or `--system-diagnostics-drift-interval 60`, or `0` to disable), raises/clears `doctor-dataplane-drift` warnings on transitions, and exposes `ze_dataplane_drift_findings` / `ze_dataplane_drift_checks_total`. On VPP each run stops forwarding while VPP lists its routes, about 4.5 seconds for 1,000,000 routes.
 2. **`fib-kernel` `AF_MPLS` coverage:**
    - *Before:* `show system drift | limit subsystem fib-kernel` checks only `f.routes` (IPv4/IPv6); a missing, stale, or mismatched MPLS swap is ignored.
    - *After:* `fib-kernel` checks both IPv4/IPv6 routes and `AF_MPLS` protocol-250 swaps/pops, reporting missing labels, stale extra labels, and out-label/next-hop/pop mismatches under `"fib-kernel"`.
 3. **`fib-vpp` & `"ipsec"` coverage in `show system drift`:**
    - *Before:* `show system drift` lists only `firewall`, `fib-kernel`, and `interface`; VPP routes/labels and IPsec SAD state do not appear.
    - *After:* `show system drift` also includes `fib-vpp` (IP + MPLS table 0) and `ipsec` (missing expected Child SAs, or `unavailable` while `errDataplaneChanging`).
+4. **Labeled routes with two label stacks through one gateway, on VPP (AC-7):**
+   - *Before:* part of the flows left the router as plain IP, without labels.
+   - *After:* every flow leaves with the labels of the first path, and the log says once that a stack was left out.
+5. **Leftovers under a prefix that another VPP source forwards (AC-8):**
+   - *Before:* a route of the previous run stayed in VPP with no report, and forwarded once the other route went.
+   - *After:* Ze removes it with the other leftovers of its network instance. When VPP refuses, `ze doctor` counts it.
+6. **A push with wrong labels in the kernel (AC-9):**
+   - *Before:* with `192.0.2.1 push 16001` wanted and `192.0.2.1 push 16009` in the kernel, `show system drift | limit subsystem fib-kernel` was `clean`. A healthy route with several paths was a `mismatch`.
+   - *After:* the wrong label is one `mismatch` that shows both texts, and the healthy route is clean.
 
 ### Alternatives set aside
 
@@ -657,7 +738,7 @@ none
 ### Critical Review Checklist
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| Completeness | Every AC-1..AC-6 has an implementation and test verified via symbol lookup |
+| Completeness | Every AC-1..AC-9 has an implementation and test verified via symbol lookup |
 | Feature completeness | `cmd/ze/hub`, `system/diagnostics/drift-interval`, `fib-kernel`, `fib-vpp`, and `ike/engine` all connected end to end |
 | Correctness | No `0` findings gauge emitted on `unavailable`/`error`; active warnings preserved across transient `unavailable`; `staleMPLS`/`routes.stale`/`labelStale` excluded |
 | Naming | Lowercase `kebab-case` everywhere (`drift-interval`, `fib-kernel`, `fib-vpp`, `ipsec`, `doctor-dataplane-drift`) |
@@ -672,7 +753,9 @@ none
 | `internal/component/config/system`: `system diagnostics drift-interval` YANG + `SystemConfig` extraction | `go test ./internal/component/config/system/... ./internal/component/config/claims/...` |
 | `cmd/ze/hub`: startup, telemetry bind, reload interval apply, shutdown stop | `go test ./cmd/ze/hub/...` (`TestHubDriftMonitorWiring`) |
 | `internal/plugins/fib/kernel`: `AF_MPLS` protocol-250 audit inside `checkDrift` | `go test ./internal/plugins/fib/kernel/...` (`TestFIBKernelDriftMPLS`) |
+| `internal/plugins/fib/kernel`: next hop and labels of each path compared | `go test ./internal/plugins/fib/kernel/...` (`TestFIBKernelDriftPushLabels`, `TestFIBKernelDriftPushFormsClean`), and on Linux `TestListedForwarding`, `TestDriftReadsBackWhatTheBackendWrites` and the two `TestMPLSIntegration` tests of Live Tests |
 | `internal/plugins/fib/vpp`: `fib-vpp` IP + MPLS drift checker | `go test ./internal/plugins/fib/vpp/...` (`TestFibVPPIPAndMPLSDrift`) |
+| `internal/plugins/fib/vpp`: one path for each next hop of a labeled route, and no hidden leftover | `go test ./internal/plugins/fib/vpp/...` (`TestFibVPPOneLabelStackPerNextHop`, `TestVPPHiddenLeftoverGoesWithItsInstance`), and on a live VPP `TestVPPDriftDeployment` and `TestVPPHiddenLeftoverDeployment` |
 | `internal/component/ike/engine`: `"ipsec"` drift checker via `ObserveDataplane` | `go test ./internal/component/ike/engine/...` (`TestIKEDriftCheckCleanMissingAndChanging`) |
 | Documentation & source anchors updated | `./le doc consistency` and grep on `docs/guide/production-diagnostics.md` / `docs/architecture/diagnostics/production-diagnostics.md` |
 
@@ -712,6 +795,21 @@ none
 - Linux firewall (`nftables`) readback drift checking (`AuditTables` reading kernel tables back to verify installed sets/chains) is tracked separately in `plan/journal/check-cannot-see-the-change-it-looks-for.md` and `plan/post-release/features/spec-doctor-coverage-10-forwarding.md` (AC-60).
 - Dedicated IPsec doctor diagnostic codes (`doctor-ipsec-dataplane-drift` and `doctor-ipsec-dataplane-unknown`) are tracked in `plan/post-release/features/spec-doctor-coverage-3-access-security.md` (AC-35).
 - A `fib-vpp` check stops VPP forwarding while VPP lists its routes, and near 1,000,000 routes it can pass the 5-second limit of one check and answer `error`. Thomas accepted the periodic check with this cost (C-4). The guides say so and name `drift-interval 0`.
+- The `fib-kernel` check does not compare the weight and the device of a path. A group that loses one of two paths with the same gateway and labels on different devices looks whole. It also leaves out a bypass push in a private table, because the route listing leaves those tables out.
+- A label next hop that sits behind a router is still sent to VPP as directly attached: `attachedPathInterface` (`internal/plugins/fib/vpp/mpls.go`) ignores the gateway of the path it finds. This is older than this work and not fixed. The label sources use connected next hops, so nobody is known to meet it.
+- The `fib-vpp` check cannot see a route of Ze that is missing under a prefix that another VPP source forwards. VPP forwards by the other source there, so the missing route changes no traffic until that source goes.
+- When VPP lists more than 1,024 of Ze's IP routes as absent, the `fib-vpp` check asks for none of them and counts all as `missing`, hidden ones included.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | A-2: the dump of `ze-fib-vpp` was taken to list every route of Ze | VPP lists a prefix only under the source that forwards it. The check of `44ba19f82b` reported such a route as `missing` on a healthy router | `TestVPPDriftDeployment` on VPP v26.06 | `hiddenRoute` asks VPP for each route that is not listed (`5fd5f8a639`). The sweep had the same gap, fixed as AC-8 (`e06085d9f2`) |
+| assumption | A-4: a periodic dump was taken to cost VPP nothing that matters | `ip_route_v2_dump` holds the worker barrier, so VPP stops forwarding while it lists its routes | The Facts of `docs/research/vpp-deployment-reference.md`, read while `fib-vpp` was written | Put to Thomas, who kept the periodic check (C-4). The guides name the cost and `drift-interval 0` |
+| approach | The main session told an agent to hide the mismatch on two label stacks through one gateway, as a form that VPP gives back changed | The finding was true: VPP sent the second path out with no label | `show ip fib` of that route on the live VPP | The comparison of labels came back, and Ze sends one path for each next hop (AC-7, `5fd5f8a639`) |
+| approach | `config_backend_test.go` registered a kernel interface backend on every system except a Linux integration build, and was tested on the Mac alone (`35cfd8bf20`) | On Linux other tests of the package import the real backend under the same name, so the second registration panicked and no unit test ran there | The package run on the Linux server | The file is built on other systems only (`178dbb0824`) |
+| approach | The `fib-kernel` check did not compare the labels of a push. This was first recorded as a limitation | The decision of 2026-12-31 forbids an MPLS check that ignores wrong out-labels, so the comparison was owed | The design judge, which refused the text that said both checks audit the pushes | AC-9 compares the labels of each path |
+| approach | The `fib-kernel` check compared the next hop that Ze asked for with the one gateway of the listed route | The kernel lists no such gateway for several paths, for a next hop of the other address family, or for a discard route, so these healthy routes gave a `mismatch`, and the background check would have warned on them | Reading the code for AC-9 | AC-9 reads every path from where the kernel names it, and `TestDriftReadsBackWhatTheBackendWrites` holds the two sides together |
 
 ## Review Gate
 
