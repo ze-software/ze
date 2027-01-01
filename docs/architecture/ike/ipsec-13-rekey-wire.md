@@ -47,9 +47,9 @@ removed. The initiator then deletes the old SA over an INFORMATIONAL exchange.
 The responder keeps the old SA until the peer's Delete arrives.
 
 MOBIKE migration also moves the superseded Child pair while it remains installed.
-Shared policies move only once; a superseded pair with distinct selectors also
-moves its own policies. A Child rekey takes the current endpoint tuple and
-translated UDP port from the IKE SA, not from the original configuration. IKE rekey retains the first
+Each policy is judged alone, because a rekey can add selector pairs: one that both
+pairs install moves once, and one that only the superseded pair has moves with it.
+A Child rekey takes the current endpoint tuple and translated UDP port from the IKE SA, not from the original configuration. IKE rekey retains the first
 SA's MOBIKE initiator role even when the new IKE header's initiator changes.
 Promotion refreshes the path and reissues any pending return-routability check
 under the new IKE SA rather than retaining an old-SA request identifier.

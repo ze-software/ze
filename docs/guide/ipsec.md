@@ -2233,7 +2233,9 @@ after the catch-all goes in, then every 10 seconds while the catch-all is
 installed, until the kernel accepts the entry. This matters most with `discard`,
 because a refused `bypass` entry can be the one that lets your SSH session in. Ze
 does not try these entries while the catch-all is missing. When an entry goes in,
-its `ze doctor` finding is gone and one log line names it.
+its `ze doctor` finding is gone and one log line names it. An entry that drops the
+traffic of a tunnel that is down is tried again every 10 seconds too, also while the
+catch-all is missing.
 <!-- source: internal/component/ike/engine/final_entry_retry.go -- retryRefusedFinalEntries, operatorEntryRetryClause -->
 <!-- test: internal/component/ike/engine/final_entry_retry_operator_test.go TestRefusedOperatorEntryRetriedUnderTheDiscard -->
 
@@ -2248,7 +2250,9 @@ those, the fix `ze doctor` names is needed. It restarts Ze: with
 then a start of ze the way it was started.
 
 On the VPP backend Ze tries again in the same way. While `vpn ipsec interface` names
-an interface that VPP does not have yet, each try looks for that interface first.
+an interface that VPP does not have yet, each try looks for that interface first. When VPP
+does not let Ze take over the rules of a Ze that was killed, each try repeats that takeover,
+and no tunnel starts before it succeeds ([When Ze restarts and VPP does not](vpp.md#when-ze-restarts-and-vpp-does-not)).
 
 **When Ze holds the discard back.** A commit can be refused at the catch-all
 while Ze still tries to install the one from the start. That commit has already
@@ -2274,14 +2278,14 @@ What happens in each situation:
 | A build off Linux, or a kernel without XFRM | Refused at commit; a start runs without the entry and reports it, as in the row above | A commit is refused; a start runs without the entry, logs it at Error and `ze doctor` reports it. Fix: run Ze on a Linux kernel with XFRM (`CONFIG_XFRM_USER`) |
 | No dataplane loaded (the daemon logged that the load failed) | Refused at commit, and a start fails: the configure step returns the error | The apply fails, at start too. Fix: the cause the daemon logged |
 | The install itself fails when the configuration is applied, which includes a daemon without `CAP_NET_ADMIN`: it can open the XFRM socket, so the commit check passes, and the kernel refuses the install | A commit fails with the error and is not reported applied. A start installs every entry the kernel accepts, logs the failure at Error, and `ze doctor` reports that the default discard is not in force | Same as `discard`, the finding naming the bypass entry. Fix: the one for the kernel's answer, in the table below |
-| Before the first configuration is applied, and after the engine stops | The IPsec engine holds no SPD entry and no SA, so it is not acting as an IPsec implementation and no packet is looked up in an SPD of its own; the kernel passes traffic as it does with no IPsec configured. Two exceptions: an entry the engine could not remove on stop keeps the catch-all beneath it (the warning names both), and OSPFv3 authentication with manual keys installs its own SAs, protocol 89 PROTECT policies, and per-interface `ospf-catch-all` `DISCARD` entries | Same |
+| Before the first configuration is applied, and after the engine stops | The IPsec engine holds no SPD entry and no SA, so it is not acting as an IPsec implementation and no packet is looked up in an SPD of its own; the kernel passes traffic as it does with no IPsec configured. Three exceptions: an entry the engine could not remove on stop keeps the catch-all beneath it (the warning names both), a Ze that was killed or crashed removed nothing, so its entries stay in force in the kernel or in VPP, and OSPFv3 authentication with manual keys installs its own SAs, protocol 89 PROTECT policies, and per-interface `ospf-catch-all` `DISCARD` entries | Same |
 
 A start of Ze and a later commit install the entries in a different order:
 
 | Step | Start of Ze | Commit on a running engine |
 |---|---|---|
-| 1 | the catch-all | the `policy` entries |
-| 2 | the `policy` entries | the catch-all |
+| 1 | the catch-all | the `policy` entries, then on the Linux kernel the entries that drop the traffic of a tunnel that is down |
+| 2 | the `policy` entries, then on the Linux kernel the entries that drop the traffic of a tunnel that is down | the catch-all |
 | 3 | the cookie threshold, then the peers | the cookie threshold, then the peers |
 
 The order of a start has a cost with `discard`. Between the catch-all and your
@@ -2509,8 +2513,7 @@ only when Ze established that it runs under `ze.service`, otherwise the
 capabilities to start Ze with; the cgroup2 mount when no cgroup2 hierarchy is
 mounted; or `set vpn ipsec application-override allow`). Because
 `ipsec-application-override` is a runtime check declared by the IKE engine,
-`show doctor` and a daemon-answered `ze doctor` reach it in both internal and
-external engine modes, while an offline `ze doctor` with no running daemon
+`show doctor` and a daemon-answered `ze doctor` reach it, while an offline `ze doctor` with no running daemon
 reports `doctor-runtime-not-checked` instead of reading empty engine state as
 healthy.
 
