@@ -2,12 +2,12 @@
 
 | Field | Value |
 |-------|-------|
-| Status | skeleton |
+| Status | in-progress |
 | Scope | protocol |
 | Priority | P2 |
 | Subsystem | evidence |
-| Release reason | Adds proof and changes no producer. AC-1 is owed before the first release: `standards/rfc/short/rfc4271.md` names `route-server` in its Use cases row, and `standards/rfc/profiles/route-server.md` is a release profile. AC-2 may wait until after the first release: the Use cases row of `standards/rfc/short/rfc2205.md` is `-`. In AC-7 to AC-9 the same test decides each row: one whose RFC summary names a release profile in its Use cases row is owed before the first release, and the others may wait |
-| RFC gaps | RFC4271-5.1.2-2, RFC2205-3-40 |
+| Release reason | Adds proof and changes no producer. A row is owed before the first release when the Use cases row of its RFC summary names a release profile. Phases 1 to 7 hold those rows: RFC 4760, 7947, 8893, 9687, 4271, 7296, 4301, 9190, 9915, 3954, 7011, 8522, 1661, 2865 and 1332. Phases 8 to 14 hold the others, which may wait |
+| RFC gaps | RFC2205-3-40, RFC1332-2.1-3, RFC1332-2.1-4, RFC5392-4-1, RFC5392-4-2, RFC5036-3.5.3-1, RFC5549-4-2, DRAFT-IETF-IDR-BGP-BFD-STRICT-MODE-10-1, RFC7950-8.1-2, RFC7950-8.3-1 |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
@@ -73,7 +73,7 @@ The unobserved-guard description above applies to the original AC-1/AC-2.
 
 RFC 1332 Section 2.1 ties the maximum transmitted IP packet to the PPP
 Information-field maximum and requires fragmentation of larger datagrams.
-`pppSession.afterLCPOpen` in `internal/component/l2tp/ppp/session_run.go`
+`pppSession.activateNetwork` in `internal/component/l2tp/ppp/session_run.go`
 installs the transmit MTU through `Backend.SetMTU` before connecting the
 channel. `TestIPMTUInstalledFromNegotiatedMRU` in
 `internal/component/l2tp/ppp/rfc1332_mtu_test.go` records one fake-backend MTU
@@ -150,6 +150,7 @@ other spec owns it. AC-7 owns the table.
 | RFC7684-5-1 negative, the two Extended fuzz targets | `internal/plugins/ospf/packet/rfc7684_fuzz_test.go` | No seed is shorter than a TLV header, so an ordinary run never tries one. The recorded break panics, which an older form of the test also caught, so no record shows the "was accepted" arm red |
 | RFC2865-4.1-3 negative | `TestNoAuthIsAdmittedWithARADIUSClientConfigured` (`internal/component/l2tp/plugins/authradius`) | A request sent by a goroutine after `handle` returns: `assertNoRequest` does not wait |
 | RFC2865-4.1-3 positive | `TestCredentialBearingMethodStillReachesTheServer` (`internal/component/l2tp/plugins/authradius`) | The request itself. It reads only `Handled`. `TestRFC2865SubscriberAccessRequestCarriesCredential` carries the same positive and reads the request of a CHAP login |
+| RFC7950-8.3-1 negative | `TestRFC7950WebCommitRefusesAConstraintViolation` (`cmd/ze/hub`) | A violating commit that is written. The recorded break only loses the text of the refusal |
 
 Some claims and comments state what is not true. AC-8 owns them.
 
@@ -171,24 +172,126 @@ Two audit verdicts are `weak` and had no owner. AC-9 owns them.
   `{single-polarity}` annotation of the row waives a negative that the same rule
   has under `RFC8950-4-2`.
 
+### RFC7950-8.1-2 and RFC7950-8.3-1
+
+An independent audit of 2027-01-01 moved both verdicts from `enforced` to
+`weak`. The notes are in `standards/rfc/audit/rfc7950/`. Other specs own the
+defects in the code:
+
+- `plan/release/fixes/spec-validation-walks-every-schema-section.md` AC-1 owns
+  the dropped cardinality and `ze:validate` failures under `bgp` and under the
+  sections the walk does not visit.
+- `plan/release/fixes/spec-config-yang-when-unique-choice.md` owns `unique`,
+  `when` and the exclusivity of a choice.
+
+This spec owns three things they do not own. AC-11 holds the first two, and
+AC-7 holds the third.
+
+- No tagged test drives the path `ze start` takes. `runYANGConfig`
+  (`cmd/ze/hub/main.go`) calls `ReadConfigForStart`. That function leaves out a
+  refused block that has an owner, keeps a closed block, and refuses the text
+  for a refused value that has no owner (`excludeInvalidServiceBlocks`,
+  `internal/component/config/service_blocks.go`). The file comment of
+  `internal/component/config/rfc7950_datastore_test.go` names `LoadConfig` as
+  the start path, which is out of date.
+- Neither row says which part of its sentence is proven.
+- The web commit test never sees a violating commit written.
+
+### How each row is closed, read on 2027-01-01
+
+Each test and each producer was read again in the code of 2027-01-01. Where
+this table and the tables above differ, this one is right.
+
+| Row | What the code of 2027-01-01 shows | How the test will see the missing part | Phase |
+|-----|-----------------------------------|----------------------------------------|-------|
+| RFC9072-3-1 negative | The blind spot stands: `02 02 01 02` read as extended gives a length past the end, and also answers `ErrShortRead` | Strengthen in place: the classic fixture becomes `02 00 01 02`, which an extended reading accepts | 8 |
+| RFC4760-3-3 and 3-4, both | Stands | Strengthen in place: the stated route gives an ORIGIN other than IGP, an AS path and a LOCAL_PREF. The test compares the decoded values, and the defaults on the bare route. Both polarities of 3-4 have one break today. After: each positive rests on the stated route, and its break leaves the attribute out when the route states it (ORIGIN for 3-3, LOCAL_PREF for 3-4). A break that writes the default would prove nothing, because the UPDATE still carries the attribute. Each negative rests on the bare route, and its break leaves the attribute out when the route states none (AS_PATH for 3-3, LOCAL_PREF for 3-4) | 1 |
+| RFC9136-3.1-1 negative, on receipt | Partly wrong. The test demands `ErrEVPNInvalidAddress`, which in `parseEVPNType5` only the Length check answers, so a refusal for another reason is already red. What stands: no body would decode if the check were relaxed, and the loop stops at the first length | Strengthen in place: one subtest per length, each with a body that decodes when its Length is let through | 8 |
+| RFC8277-2.4-1 positive | The exact text of the `del` operation already refuses a label, so the blind spot is only in the order. The label assertion is never reached | Strengthen in place: the label assertion comes first | 8 |
+| RFC7311-3.2-4 negative | Partly fixed. The test reads the reason octet of the tombstone, and the receive validation writes another reason when AIGP is disabled. The assertion that the attribute is gone still has two causes | Strengthen in place: enable AIGP on the session, as the positive twin does | 9 |
+| RFC7311-3.4.1-2 positive | Stands | New test: a peer parsed by `parsePeerFromTree` with no `originate` setting sends the route without the metric. The tag moves to it | 9 |
+| RFC7311-3.3-4 positive | Stands | Strengthen in place: compare the returned action, attribute-discard when disabled and none when enabled | 9 |
+| RFC7947-x-1 negative | Stands. The twin on the relay rail, `TestRelayStoredRoutePlainEBGPPrependsLocalAS`, does compare the AS numbers | Strengthen in place: compare the decoded AS_PATH with 65000, 65001 | 2 |
+| RFC4456-x-2 positive | Stands | Strengthen in place: read the dispatched count that `reactorForwardRS` returns, which is final when the call returns, and keep a client as the control in the same fan-out | 9 |
+| RFC4659-3.4-1 | Stands for the two session tests. Wrong for the three relay tests: they carry `RFC4659-3.2.1.1-3`, which is another requirement with a `weak` verdict of its own (see Known Limitations) | New test: a received VPN-IPv6 route relayed to one peer that negotiated AFI 2 / SAFI 128 and to one that did not. The two session tests receive their UPDATE through the receive path of the session | 9 |
+| DRAFT-ABRAITIS 3-5 positive | Stands: a line with an empty hexadecimal field has three words, so `RunDecodeMode` answers before its decoder | Strengthen in place: remove that half from the test and from the claim. The `RunCLIDecode` half does reach `decodeSoftwareVersion` | 8 |
+| DRAFT-WALTON 4-1 positive | Stands. `TestFQDNCapabilityDecidesNothing` shows the unused half inside the capability package only | Strengthen the reactor test: a twin session without code 73 reaches the same state, sends the same octets and negotiates the same values. The tag leaves `TestPeerShowCommandsDisplayFQDN` | 10 |
+| DRAFT BFD strict mode 10-1 positive | Stands, and the sibling does not cure it. The verdict is `weak`: every tagged test starts a bare `Session`, so a guard in `Peer.runOnce` that waits for BFD stays green | New test: `Peer.runOnce` with BFD Down leaves Idle and sends its OPEN. The tag moves to it from `TestSessionBFDStrictWithholdsKeepalive` | 10 |
+| DRAFT BFD strict mode 10-2 positive | Stands | Move the tag: `TestDraftBFDHoldDownDoesNotGateConnectionOrOPEN` already carries it and reads the connection and the OPEN. Its positive and its negative have one break today, the closed connection. The negative takes a new record that withholds the OPEN while the hold-down is unserved, so each polarity has its own | 10 |
+| RFC8893-1-1 positive | Stands | Move the tag: `TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy` already carries it. Its record of today swaps the payload that is validated, which is another part. So it takes a new record: `runPostEgressRPKIValidation` leaves the validation members skipped, and the case that must drop only the Invalid prefix goes red. The seam test stays, untagged | 1 |
+| RFC5882-4.2.2.2-1 positive | Stands | Strengthen with a second peer whose BFD session stays Up: it stays Established while the first one ends | 10 |
+| RFC5882-4.4-1 positive, in the reactor | Stands: the service is a fake, so nothing shows one shared session | New test: the request the BGP peer builds and the same path asked for by another client, both given to a real BFD engine loop, which then holds one session with two references | 10 |
+| RFC7611-2.1-1 and 2.3-2 | Stands. Both tests call `LoopIngress`, which takes no `accept-own` setting and reads no Route Distinguisher or Route Target. `bgp-rib` alone reads the setting, for the preference step. The VRF import (`applyDefaultVPNBestSnapshot`) matches Route Targets and does not exclude the source VRF, so two checks before it keep an own route out: the ORIGINATOR_ID check of `LoopIngress`, and the next-hop-self exclusion of `bgp-rib` (`candidateAdmissionExclusion`), which covers the local address of each session. The session itself does not read the next hop of a VPN route (`invalidReceiveNextHop`) | New `.ci`, because only a running daemon carries both the setting and the VPN route. Two VRFs and one IBGP peer, which sends VPN-IPv4 routes with ACCEPT_OWN, the Route Distinguisher of the first VRF and Route Targets that match both. Two own routes exist, and each meets one check alone. The originator route has Ze's ORIGINATOR_ID and the next hop of another router, so it meets only `LoopIngress`. The next-hop route has Ze's session address as NEXT_HOP and no ORIGINATOR_ID, so it meets only `candidateAdmissionExclusion`. A file holds one record for each requirement and polarity, and a red file does not say which of its assertions failed. So there are four files, one for each requirement and check. The two of 2.1-1 run with `accept-own true`, and the own route is absent from the source VRF. The two of 2.3-2 run with the setting absent, and the own route is absent from the other VRF. In each file a route of another originator is imported, which is the fence. Each record takes route `mutant` and cites the line that asserts the absence. The break of the originator files: `LoopIngress` lets an ORIGINATOR_ID of Ze pass when ACCEPT_OWN is present. The break of the next-hop files: `candidateAdmissionExclusion` lets a next hop of Ze pass. The next-hop file of 2.1-1 also sends the route of A-8, which meets neither check and must stay out too. The two Go tests keep their tags and their `mutant` records, which prove the ingress loop check alone | 14 |
+| RFC9687-4.3-10 positive | Stands | Strengthen in place: the timer object is released, and a clock moved past the hold time leaves the close reason unchanged | 2 |
+| RFC8669-6-1 negative | The requirement has two halves: ignore, and do not advertise. The unit tests read only the action. `test/plugin/prefixsid-malformed-receive.ci` shows the second half for three forms. The `message` package cannot show it: the session applies the discard (`applyRFC7606`, reactor) | New reactor test: each malformed form of the unit tests goes through `Session.enforceRFC7606`, and the payload it publishes has no attribute 40 and the other attributes unchanged. The break: `applyRFC7606` applies no discard entry. The tests of `message` keep their tags, which claim the verdict alone | 9 |
+| RFC9494-4.2-3 | Stands | Strengthen in place: record the commands the GR plugin sends, and require a purge for both connections at the deadline and none one nanosecond before | 11 |
+| RFC7296-2.23-13 negative | Stands: `classifyInbound` answers "retransmit" for the forged packet, which returns before the integrity check | Strengthen in place: forge a request with the next expected Message ID. The counter of unauthenticated drops must rise by one | 3 |
+| RFC7296-2.11-2 negative | Stands | New test in a Linux file: the configured peer is 127.0.0.2 and the request comes from 127.0.0.1, with one port for both | 3 |
+| RFC4301-6.2-3 positive | Stands: `newICMPReturnDecoder` stops the test first | Strengthen in place: compare the stored flag after the packets are observed, not before. Nothing is removed | 6 |
+| RFC9190-2.1.4-3 negative | Stands. The positive test reads two error fields of the peer, `tlsErr` and `indicationErr`, and the negative reads one | Strengthen in place: read both fields after the peer consumed the last server message, and do the same at the authenticator | 3 |
+| RFC9915-18.2.4-6 positive | Stands | Strengthen in place: require the option to be present before its value is read | 5 |
+| RFC9915-18.2.1-2, 18.2.2-3, 18.2.7-3 and 21.9-1 | Stands | Four new tests read the option in what the worker sends, and the four tags move to them. Solicit carries 18.2.1-2, Request 18.2.2-3 and Release 18.2.7-3. 21.9-1 covers every message. Its test reads Rebind, the one kind that no other row reads in what is sent: 18.2.4-6 reads Renew, 18.2.3-2 Confirm and 18.2.8-4 Decline. Its claim names Rebind alone. The break of each record drops the option in `runExchange` for its own kind alone. The builder tests stay, without those tags | 5 |
+| RFC9915-18-1 positive | Stands: both happen at 30 s | Strengthen in place: when the scripted server receives the second Solicit, the address is already removed | 5 |
+| RFC3954-x-1 and x-9 positive | Stands | Move the tags: three tests of `rfc3954_test.go` already carry them and see the order and the constant IDs | 1 |
+| RFC1661-2-1 positive | Stands, and wider than stated: the PPPoE client has writers of its own. The kernel writes the IPv4 and IPv6 values, so Ze transmits neither | New test in each package: capture one frame of each protocol from its real writer and check the two octets. The claim names the protocols Ze writes: LCP, PAP, CHAP, IPCP and IPv6CP. The positive tag of `TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized` (`rfc1661_clauses_test.go`), which also claims IPv4 and IPv6, moves to the new test of `ppp`. That test keeps its negative tag and its assertions | 4 |
+| RFC7684-5-1 negative | Stands | Strengthen in place: seeds of one, two and three octets. The record breaks the error of a short header, so the "was accepted" arm is the one that goes red | 11 |
+| RFC2865-4.1-3 negative | Stands: `handle` starts `doRADIUS` in a goroutine | Strengthen in place, with two fences. First, when `handle` has returned, the test waits until the goroutine list of the process holds no `doRADIUS`. A goroutine is in that list from its `go` statement on, so none can start later. Then a CHAP login goes to the same server socket, and its request must be the first one the server receives. The break starts `doRADIUS` for a session without authentication and still accepts it. Alone it sends nothing, because `buildAuthAttrs` refuses a method without a credential. So the record pairs it with a break of that refusal, and the test asserts nothing on the `respond` callback, which the first break alone would call | 4 |
+| RFC2865-4.1-3 positive | Stands | Move the tag: `TestRFC2865SubscriberAccessRequestCarriesCredential` already carries it and reads the request | 4 |
+| RFC7950-8.3-1 negative, web commit | Two rules refuse the plugin name, in each of three checks, so no single break lets the commit through | Strengthen in place: use a value that one `ze:validate` rule alone refuses. Breaking that rule then writes the commit | 13 |
+| AC-8, `RFC8522-3.3-1` negative | The test requests `/v1/routers/1`, `/v1/routers/abc` and `/v1/cmd/extra`. It never requests `/v1/routers/9` | Correct the claim | 1 |
+| AC-8, `RFC7011-8-3` negative | Half right. `activate` (`internal/plugins/flowexport/register.go`) makes the new exporter the active one, then stops the old one, then starts the new workers. A counter snapshot can so reach the new exporter before the old one stops | Correct the claim to that order | 1 |
+| AC-8, `RFC4271-6.7-1`, `RFC4271-6.7-4` and `RFC4486-4-1` | Stands, in three tests: `TestPrefixExceedTeardown`, and also `TestPrefixExceedDrop` and `TestPrefixWarningThreshold` | Name the function in place of the lines | 2 |
+| AC-8, `peerASAccepted`, `parseStopCCN` and `parseCDN` | Stands | Correct the comment: name `setMigrationAS`, and quote RFC 2661 as it is written, one AVP per line | 2, 4 |
+
 ## Required Reading
 
 ### Architecture Docs
-- [ ] `ai/doors/system.md`, `ai/doors/bgp-engine.md`, `ai/doors/routing-protocols.md` - the doors for the two producers
+- [ ] `ai/doors/system.md` - the door of every subsystem
+  → Constraint: a feature is removed with its compile tag, so a test that links the BFD engine carries `ze_bfd`
+- [ ] `docs/contributing/rfc-conformance-gates.md`, "The discrimination record" to "The escape" - what a record must show
+  → Decision: a Go unit takes route `mutant`, and so does each `.ci` of phase 14, with its citation. One hand-written break per record, labelled `HAND_WRITTEN`
+  → Constraint: a claim or a test that changes carries its new record in the same commit
+- [ ] `docs/contributing/rfc-conformance-gates.md`, "Clause-scoped evidence" - the `{partial}` annotation
+  → Constraint: every polarity tag on a partial row refers to its Tested span alone
+- [ ] `docs/architecture/hub-architecture.md`, "What the daemon does at start" - the start path of AC-11
+  → Constraint: a start leaves out a refused service block, and a reload refuses the whole configuration
+- [ ] `docs/architecture/config/yang-config-design.md`, "Where a validator actually runs" - the walk of AC-11
+  → Constraint: a closed block that is refused stays in the running tree, so a start can run a configuration that breaks a constraint
+- [ ] `docs/architecture/testing/qemu-integration.md` - the guest runs of phases 3, 5, 6, 7, 12 and 14
+  → Constraint: a guest proof boots Ze's own kernel
 
 ### RFC Summaries (Scope: protocol)
-- [ ] `standards/rfc/short/rfc4271.md` row RFC4271-5.1.2-2; `standards/rfc/full/rfc4271.txt` Section 5.1.2
 - [ ] `standards/rfc/short/rfc2205.md` row RFC2205-3-40; `standards/rfc/full/rfc2205.txt` Section 3.11.5
+  → Constraint: the IP TTL is the one of the IP header, not the Send_TTL of the RSVP header
+- [ ] `standards/rfc/short/rfc1332.md` rows RFC1332-2.1-3 and 2.1-4; `standards/rfc/full/rfc1332.txt` Section 2.1
+  → Constraint: the limit is the PPP Information field, without the Protocol field and the framing
+- [ ] `standards/rfc/full/rfc7611.txt` Sections 2.1 and 2.3
+  → Constraint: a source VRF is the one whose Route Distinguisher the route carries
+- [ ] `standards/rfc/full/rfc7950.txt` Sections 8.1 and 8.3
+  → Constraint: "always" in Section 8.1 covers the start path
+
+**Key insights:**
+- No producer changes. A stronger test that turns red on the code of today has found a defect, and that phase fixes the producer.
+- AC-1, AC-5 and AC-10 are met and owe no work.
+- Phases 1 to 7 are owed before the first release. Phases 8 to 14 may wait.
 
 ## Current Behavior (MANDATORY)
 
-**Source files read:** (2026-11-14, skeleton survey only)
-- [ ] `internal/component/bgp/reactor/forward_rs.go` - `reactorForwardRSSection`, the two `isEBGP` guards
-- [ ] `internal/plugins/rsvpte/transport_linux.go` - `receivedIPv4Packet`, `TTL: data[8]`
+**Source files read:** (2027-01-01: every test the tables name, and these producers)
+- [ ] `internal/component/bgp/reactor/session_validation_receive.go` - writes one discard reason for a malformed AIGP and another for a disabled session
+- [ ] `internal/component/bgp/reactor/session_write.go` - `startSendHoldTimer` arms a deadline and a timer, `stopSendHoldTimerLocked` releases both
+- [ ] `internal/component/ike/engine/inbound.go` - `handleOwnedInbound` classifies by Message ID before it decrypts
+- [ ] `internal/component/l2tp/plugins/authradius/handler.go` - `handle` starts `doRADIUS` in a goroutine
+- [ ] `internal/component/l2tp/ppp/session_run.go` - `activateNetwork` sets the transmit MTU through the dataplane
+- [ ] `internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go` - `runExchange` writes the Elapsed Time option before each transmission
+- [ ] `internal/plugins/flowexport/register.go` - `activate` and its order
+- [ ] `internal/plugins/rsvpte/transport_linux.go` - `receivedIPv4Packet` reads the IP TTL at octet 8 of the IP header
+- [ ] `internal/component/config/loader.go` - `loadConfig` in start mode and in strict mode
+- [ ] `internal/component/config/service_blocks.go` - `excludeInvalidServiceBlocks` removes, keeps or refuses
 
-**Behavior to preserve:** both producers, unchanged.
+**Behavior to preserve:** every producer, unchanged.
 
-**Behavior to change:** none. This spec adds tests and records.
+**Behavior to change:** none. This spec changes tests, claims, comments and records.
 
 ## Existing Mechanisms (MANDATORY)
 
@@ -196,80 +299,680 @@ Two audit verdicts are `weak` and had no owner. AC-9 owns them.
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
 | Discrimination records | `./le rfc record`, `docs/contributing/rfc-conformance-gates.md` | Observes a break of the producer turning a tagged unit red, and stores the record | Extends: one record per guard |
 | Independent re-judge | `./le rfc audit-stamp ... mode rejudge` | Writes a verdict from an agent that did not write the test | Extends: one re-judge per row |
+| Independent judge of a test change | the `ze-test-judge` skill, `./le rfc approve` | Approves a changed or removed tag before the edit | Extends: one batch per phase |
+| Fixtures of each package | `fakeBFDService` and `rrForward` (reactor), `nttNATTLink` (IKE), `v6Rig` (DHCP), `setupCapturingAuth` (RADIUS), `sentByInterfaceBackend` (OSPF), `newRSVPWireLab` (RSVP), `webCommitManager` (hub) | Build the peer, the clock or the socket a test drives | Extends: each test uses the fixture its package has. No helper framework is added |
+| PPP over a kernel L2TP session | `internal/component/l2tp`, the integration tests beside `rfc1661_address_control_integration_linux_test.go` | Open `/dev/ppp` in a guest and read the datagrams of the far end | Extends: AC-3 and AC-4 read IP packets the same way |
+| Guest placement of a record | `unitNeedsGuest` (`internal/le/rfc/discriminate_guest.go`) | Runs a tagged Linux test in a guest on Ze's kernel | Extends: nothing new, phases 3, 5, 6, 7 and 12 use it |
+
+## Design documents
+
+The derived pages are many because the work touches tests in many packages. No
+producer changes, so most decisions hold for that one reason, which each row
+gives for its subject. The first rows are the ones the design relies on.
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/contributing/rfc-conformance-gates.md` | The discrimination record | the record each phase takes | "A proof belongs to its test." | agrees | A changed test or claim takes a new record, and a producer comment stales none |
+| `docs/contributing/rfc-conformance-gates.md` | Producing a record: the two proof routes | the hand-written breaks | "A hand-written entry is how one statement is broken when a function holds more than one check." | agrees | Each record breaks the one guard its row names, in a Go unit and in a `.ci` alike. Where two guards overlap, as in RFC2865-4.1-3 negative, the record pairs them |
+| `docs/contributing/rfc-conformance-gates.md` | Clause-scoped evidence | AC-11 | "Every positive/negative tag on the row refers only to Tested, and both polarities are required." | agrees | Phase 13 annotates RFC7950-8.1-2 alone, and its tags refer to the Tested span |
+| `ai/doors/system.md` | The core knows nothing, and everything registers | the door every change reads | "An untagged test does not link a gated package. Run it with its tag." | agrees | The test that links the BFD engine carries `ze_bfd` |
+| `standards/rfc/short/rfc2205.md` | Compliance Checklist | the requirement of AC-2 | "[RFC2205-3-40] [MUST] On a router or multi-homed host, the identity of the interface (real or virtual) on which a diverted message is received, as well as the IP source address and IP TTL with which it arrived, must also be available to the RSVP process." | agrees | AC-2 reads the IP TTL apart from the Send_TTL |
+| `standards/rfc/short/rfc1332.md` | Compliance Checklist | the requirement of AC-3 | "[RFC1332-2.1-3] [MUST] The maximum length of an IP packet transmitted over a PPP link is the same as the maximum length of the Information field of a PPP data link layer frame." | agrees | AC-3 measures the IP packet, without the Protocol field and the framing |
+| `standards/rfc/short/rfc1332.md` | Compliance Checklist | the requirement of AC-4 | "[RFC1332-2.1-4] [MUST] Larger IP datagrams must be fragmented as necessary." | agrees | AC-4 sends a larger datagram and reads its fragments |
+| `standards/rfc/short/rfc5392.md` | Compliance Checklist | the requirement of AC-6 | "[RFC5392-4-1] [MUST NOT] Hellos MUST NOT be exchanged over the inter-AS link" | agrees | AC-6 reads both directions: no Hello is sent, and a received one creates no neighbor |
+| `standards/rfc/short/rfc7950.md` | Compliance Checklist | the requirement of AC-11 | "[RFC7950-8.1-2] [MUST] The running configuration datastore MUST always be valid." | agrees | AC-11 proves the start path and records as a gap each case in which the code of today does not meet the sentence. The owning specs fix the code |
+| `standards/rfc/short/rfc7950.md` | Compliance Checklist | the requirement of AC-11 and of one AC-7 row | "[RFC7950-8.3-1] [MUST] For configuration data, there are three windows when constraints MUST be enforced" | agrees | The row stays `weak` and gains no annotation until both owning specs land |
+| `docs/architecture/plugin/rib-storage-design.md` | Design decisions | subsystems | "The RIB owes no" | agrees | The RFC9494 test requires a purge for each connection and no order between prefixes |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "Ze always starts. The" | agrees | AC-11 requires that a start leaves out the refused service and runs the rest |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "The two 2026-11-26 and" | agrees | AC-11 stops at the refusal of the text. The earlier configuration that then runs is not changed |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "The two rows of" | agrees | AC-11 uses an additional service for its left-out block, never an essential one |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "Traffic that the configuration" | agrees | The RFC4301 test still fails when the error is seen in clear |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "By default a long-lived" | agrees | The RFC9494 row reads the deletion of stale routes, not their export |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "A commit fails when" | agrees | No data-plane verdict changes |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "A configuration that holds" | agrees | No data-plane verdict changes |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "The VPP firewall verifier," | agrees | No firewall code changes |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "Every data-plane selector names" | agrees | No selector changes |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "BGP egress next-hop rewriting" | agrees | The relay tests read the export chain and do not change it |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "Egress export chains configure" | agrees | The export chain is unchanged |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "are BGP engine steps" | agrees | The export chain is unchanged |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "Within an export chain," | agrees | The export chain is unchanged |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "Explicit next-hop addresses in" | agrees | The export chain is unchanged |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "applies only to forwarded" | agrees | The export chain is unchanged |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "Every automatic filter-chain member" | agrees | No filter is inserted |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "The rule of 2026-11-23" | agrees | The start rule for a mismatch is unchanged |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "Each plugin registers its" | agrees | No plugin registration changes |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "When a plugin whose" | agrees | Plugin failure handling is unchanged |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "Keep existing plugin failure" | agrees | Plugin failure handling is unchanged |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "The reactor's subscriber of" | agrees | No reactor lock changes |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "The two reactor commands" | agrees | No reactor lock changes |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "An incomplete BGP peer" | agrees | Peer failure reporting is unchanged |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "An accepted configuration commit" | agrees | The retry after a commit is unchanged |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "are leaf-lists, so the" | agrees | No firewall leaf changes |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "Table-0 MPLS ingress pushes" | agrees | No label route changes |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "Ze provides the built-in" | agrees | No profile changes |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "A BGP prefix-list entry" | agrees | No prefix-list changes |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "Ze accepts by default" | agrees | The router-id check is unchanged |
+| `docs/architecture/core-design.md` | Design decisions | subsystems | "Ze never starts with" | agrees | AC-11 does not leave out a policy route |
+| `docs/architecture/hub-architecture.md` | Design decisions | subsystems | "Start interfaces first, then" | agrees | AC-11 reads the loaded tree, before any apply order |
+| `docs/architecture/hub-architecture.md` | Design decisions | subsystems | "Start eligible routing protocols" | agrees | No start order changes |
+| `docs/architecture/hub-architecture.md` | Design decisions | subsystems | "Start configured SSH without" | agrees | No start order changes |
+| `docs/architecture/hub-architecture.md` | Design decisions | subsystems | "Stagger eligible routing protocol" | agrees | No start order changes |
+| `docs/architecture/hub-architecture.md` | Design decisions | subsystems | "The three ordering decisions" | agrees | No start order changes |
+| `docs/architecture/hub-architecture.md` | Design decisions | subsystems | "Order BGP in the" | agrees | No start order changes |
+| `docs/architecture/hub-architecture.md` | Design decisions | subsystems | "A Ze that runs" | agrees | The daemon user is unchanged |
+| `docs/architecture/web-interface.md` | Design decisions | subsystems | "The RFC 8522 API" | agrees | Only the claim of a test changes, and the API answers as before |
+| `docs/architecture/web-interface.md` | Design decisions | subsystems | "No default: refuse to" | agrees | No login mode changes |
+| `docs/architecture/web-interface.md` | Design decisions | subsystems | "Login form + session" | agrees | No login mode changes |
+| `docs/architecture/web-interface.md` | Design decisions | subsystems | "Gate the JSON API" | agrees | No login mode changes |
+| `docs/architecture/web-interface.md` | Design decisions | subsystems | "Enforce each authenticated user's" | agrees | No authorization changes |
+| `docs/architecture/web-interface.md` | Design decisions | subsystems | "A browser that presents" | agrees | No login page changes |
+| `docs/architecture/web-interface.md` | Design decisions | subsystems | "The shared-secret authentication mode," | agrees | No leaf name changes |
+| `docs/architecture/web-interface.md` | Design decisions | subsystems | "The looking glass is" | agrees | No listener rule changes |
+| `docs/architecture/web-interface.md` | Design decisions | subsystems | "The daemon's own web" | agrees | The discard audit is unchanged |
+| `docs/architecture/web-interface.md` | Design decisions | subsystems | "writes an audit row," | agrees | The discard audit is unchanged |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "root protection row above" | agrees | AC-11 does not use the `policy` root |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "root against data-plane pruning" | agrees | AC-11 does not use the `policy` root |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "A management access change" | agrees | The web commit test changes no listener, so the lockout check stays out of its way |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "When Ze cannot tell" | agrees | The web commit test has one user and no conflict |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "we should use/store the" | agrees | No YANG changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "A fresh download generates" | agrees | No YANG changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "The interactive CLI and" | agrees | No key binding changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "The settings a client" | agrees | No YANG changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "Move them together with" | agrees | The BFD leaves are unchanged |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "BFD client grammar across" | agrees | The BFD leaves are unchanged |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "A session editor (SSH," | agrees | Session adoption is unchanged |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "The adoption offer is" | agrees | Session adoption is unchanged |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "permission, the one typing" | agrees | Session adoption is unchanged |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "Only the sessions of" | agrees | Session adoption is unchanged |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "The config editor's session" | agrees | No editor verb changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "The allow and deny" | agrees | No source list changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "WireGuard, whose socket the" | agrees | No source list changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "is Ze's one named" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "Refuse the commit: a" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "may stand alone in" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "A deny, drop or" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "The row above that" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "Every named definition a" | agrees | No named definition changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "An address group names" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "A list may name" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "Alternate names for these lists or their literal entries" | agrees | No group is renamed |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "A nonempty group with" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "The longest matching prefix" | agrees | No source list changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "Equal-length matches on both" | agrees | No source list changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "Investigate chained set lookups" | agrees | No IPsec policy changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "An address group has" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "accepts HTTP and HTTPS" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "modifier for the complement" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "Refuse inversion on an" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "The 2026-12-12 row above" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "address-pair-group <name> { pair" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "as a 6th mutually" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "The two 2026-12-18 rows" | agrees | No address group changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "When the same YANG" | agrees | No YANG changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "for the fixed MSS" | agrees | No YANG changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "Every service that contacts" | agrees | No source address rule changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "The source address of" | agrees | No source address rule changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "Ze has no built-in" | agrees | No server is added |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "An IPsec peer that" | agrees | The IKE tests state the local address of their peer |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "Completion lists the well-known" | agrees | No completion changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "On a service that" | agrees | No source address rule changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "The shared draft of" | agrees | The draft code is unchanged |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "Pending changes carry no" | agrees | The draft code is unchanged |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "An entry renamed, saved," | agrees | The draft code is unchanged |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "When you delete an" | agrees | The draft code is unchanged |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "clears a shared draft" | agrees | The discard code is unchanged |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "confirms a discard that" | agrees | The discard code is unchanged |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "Resuming a session that" | agrees | The resume code is unchanged |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | subsystems | "not yet built) exchanges" | agrees | No commit mode is added |
+| `docs/architecture/pool-architecture.md` | Design decisions | subsystems | "Each path attribute has" | agrees | No pool code changes |
+| `docs/architecture/pool-architecture.md` | Design decisions | subsystems | "A released value is" | agrees | No pool code changes |
+| `docs/architecture/pool-architecture.md` | Design decisions | subsystems | "A node of the AS path tree" | agrees | No pool code changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "The pipe wins: a" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "the command before it." | agrees | No pipe changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "When BGP graceful restart" | agrees | The restart marker is unchanged |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "output, a record holding" | agrees | No rendering changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "declared pipes away from" | agrees | The hostname test that loses its tag still reads the same commands |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "MTU, MAC address, and" | agrees | No interface command changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "stay: they change the" | agrees | No interface command changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "Each operational subject owns" | agrees | No answer changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "are standard pipe commands" | agrees | No pipe changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "fits the terminal horizontally." | agrees | No rendering changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "Identity-keyed maps no longer" | agrees | No answer changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "field names across all" | agrees | No answer changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "Uniform route payload shape" | agrees | No answer changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "Every command that has" | agrees | No selector changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "When the one word" | agrees | No view changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "A word left over" | agrees | No grammar changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "Every command declares, for" | agrees | No selector changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "key has the BGP" | agrees | No selector changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "Before the first release" | agrees | No spelling changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "A command may not" | agrees | No view is registered |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "A configured object whose" | agrees | No command is registered |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "The one word typed" | agrees | No selector changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "is pre-processing: it narrows" | agrees | No pipe changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "The BGP peers are" | agrees | No command changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "answers the peer rows" | agrees | No answer changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "answers the BGP summary" | agrees | No answer changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "the state cell of" | agrees | No rendering changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "A transition row of" | agrees | No answer changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "Every operational JSON key" | agrees | No key changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "the default key is" | agrees | No selector changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "also want to be" | agrees | No selector changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "selects peers in remote" | agrees | No selector changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "selects a configured name" | agrees | No selector changes |
+| `docs/architecture/api/commands.md` | Design decisions | subsystems | "A named commit holds" | agrees | No route command changes |
+| `docs/architecture/api/process-protocol.md` | Design decisions | subsystems | "Every engine operation names" | agrees | No engine operation changes |
+| `docs/architecture/api/process-protocol.md` | Design decisions | subsystems | "Engine-to-plugin event delivery never" | agrees | The RFC9494 test reads commands the plugin sends and drops no event |
+| `docs/architecture/api/process-protocol.md` | Design decisions | subsystems | "At boot, a plugin" | agrees | Plugin start is unchanged |
+| `docs/architecture/api/process-protocol.md` | Design decisions | subsystems | "Narrow exception to the" | agrees | No grant changes |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | subsystems | "An install of Ze" | agrees | No install code changes |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | subsystems | "The launcher runs the" | agrees | No install code changes |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | subsystems | "The systemd unit that" | agrees | No install code changes |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | subsystems | "Old versions are kept:" | agrees | No install code changes |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | subsystems | "The version commands take" | agrees | No command changes |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | subsystems | "There is no install.sh." | agrees | No install code changes |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | subsystems | "Ze does not require" | agrees | Only test guests use root, where the kernel needs it |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | subsystems | "A first-release version directory" | agrees | No install code changes |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | subsystems | "On vendor Linux kernels," | agrees | No install code changes |
+| `docs/architecture/cli/plugin-modes.md` | Design decisions | subsystems | "VPP is supported in" | agrees | No VPP code changes |
+| `docs/architecture/config/syntax.md` | Design decisions | subsystems | "The short form at" | agrees | AC-11 loads the serialised tree, which is the file form |
+| `docs/architecture/config/syntax.md` | Design decisions | subsystems | "A list the printer" | agrees | No printer changes |
+| `docs/architecture/config/syntax.md` | Design decisions | subsystems | "A validation hint whose" | agrees | No editor view changes |
+| `docs/architecture/config/syntax.md` | Design decisions | subsystems | "A deactivated list entry" | agrees | No test text holds a deactivated entry |
+| `docs/architecture/config/syntax.md` | Design decisions | subsystems | "refuses a config name" | agrees | No editor start changes |
+| `docs/architecture/config/syntax.md` | Design decisions | subsystems | "of a BGP peer," | agrees | No TCP-MD5 setting changes |
+| `docs/architecture/config/syntax.md` | Design decisions | subsystems | "A BGP configuration where" | agrees | No test text holds a dynamic group |
+| `docs/architecture/config/syntax.md` | Design decisions | subsystems | "A duplicate watchdog route," | agrees | No watchdog code changes |
+| `docs/architecture/route-selection.md` | Design decisions | subsystems | "The BGP RIB resolves" | agrees | No next-hop resolution changes |
+| `docs/architecture/update-building.md` | Design decisions | subsystems | "Gate draft-simpson 0x0800 FlowSpec" | agrees | The RFC4760 test builds an IPv6 unicast route |
+| `docs/architecture/update-building.md` | Design decisions | subsystems | "A condition-flip rebuild of" | agrees | No rebuild code changes |
+| `docs/architecture/update-building.md` | Design decisions | subsystems | "Preserve LLGR_STALE on every" | agrees | The RFC9494 test still requires LLGR_STALE before the deadline |
+| `docs/architecture/update-building.md` | Design decisions | subsystems | "Toward an IBGP neighbour" | agrees | No egress filter changes |
+| `docs/architecture/api/architecture.md` | Design decisions | subsystems | "modifies an existing config" | agrees | No display changes |
+| `docs/architecture/api/architecture.md` | Design decisions | subsystems | "Everything on the bus" | agrees | No bus code changes |
+| `docs/architecture/api/architecture.md` | Design decisions | subsystems | "list written on a" | agrees | No bus code changes |
+| `docs/architecture/api/architecture.md` | Design decisions | subsystems | "list limits who may" | agrees | No bus code changes |
+| `docs/architecture/api/architecture.md` | Design decisions | subsystems | "A send and a" | agrees | No bus code changes |
+| `docs/architecture/api/architecture.md` | Design decisions | subsystems | "What is written on" | agrees | No bus code changes |
+| `docs/architecture/api/architecture.md` | Design decisions | subsystems | "The bus does not" | agrees | No bus code changes |
+| `docs/architecture/api/architecture.md` | Design decisions | subsystems | "One display shows every" | agrees | No display changes |
+| `docs/architecture/api/architecture.md` | Design decisions | subsystems | "Keep allowing plaintext gNMI" | agrees | No listener rule changes |
+| `docs/architecture/api/architecture.md` | Design decisions | subsystems | "REST, gRPC and gNMI" | agrees | No login rule changes |
+| `docs/architecture/api/architecture.md` | Design decisions | subsystems | "Route distribution that is" | agrees | No bus code changes |
+| `docs/architecture/api/architecture.md` | Design decisions | subsystems | "An origin NLRI that" | agrees | No rail is chosen differently |
+| `docs/architecture/api/architecture.md` | Design decisions | subsystems | "The dissemination role graph" | agrees | No bus code changes |
+| `docs/architecture/api/architecture.md` | Design decisions | subsystems | "An API config session" | agrees | AC-7 drives the web commit, not an API session |
+| `docs/architecture/meta/role.md` | Design decisions | subsystems | "Follow the RFC, BIRD" | agrees | No OTC code changes |
+| `docs/architecture/bgp/filter-irr.md` | Design decisions | subsystems | "A peer filtered by" | agrees | The `Peer.runOnce` test has no IRR filter |
+| `docs/architecture/bgp/filter-irr.md` | Design decisions | subsystems | "Lists refresh at the" | agrees | No IRR code changes |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | subsystems | "With no daemon running," | agrees | AC-11 declares no external plugin |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | subsystems | "Every Ze routing plugin" | agrees | Each RFC7611 `.ci` runs one daemon, whose one reactor and one `bgp-rib` serve both VRFs |
+| `docs/guide/graceful-restart.md` | Design decisions | subsystems | "Graceful Restart and Long-Lived" | agrees | No graceful restart setting changes |
+| `docs/architecture/storage-backends.md` | Design decisions | subsystems | "Configuration restore uses the" | agrees | No restore code changes |
+| `docs/architecture/storage-backends.md` | Design decisions | subsystems | "During a live configuration" | agrees | No restore code changes |
+| `docs/architecture/storage-backends.md` | Design decisions | subsystems | "Keep the BGP graceful-restart" | agrees | The restart marker is unchanged |
+| `docs/architecture/config/transaction-protocol.md` | Design decisions | subsystems | "A commit or a" | agrees | The web commit test requires the file unchanged after a refusal |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | subsystems | "Ze excludes BGP route-flap" | agrees | No dampening is added |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | subsystems | "Interface and neighbor change" | agrees | No address reaction changes |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | subsystems | "The unit of an" | agrees | No address reaction changes |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | subsystems | "A peer's link scope" | agrees | No address reaction changes |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | subsystems | "A commit that removes" | agrees | No address is removed in a test |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | subsystems | "The loss of its" | agrees | No address is removed in a test |
+| `docs/architecture/appliance/device-config.md` | Design decisions | subsystems | "A valid pushed file" | agrees | AC-11 drives the start of a stored text, not of a pushed file |
+| `docs/architecture/appliance/device-config.md` | Design decisions | subsystems | "Ze runs with a" | agrees | AC-11 leaves out one service of a stored configuration, as this row keeps |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | subsystems | "The token-position rule for" | agrees | No command changes |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | subsystems | "The BGP Egress Peer" | agrees | No configuration path changes |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | subsystems | "answers a route refresh" | agrees | No bridge code changes |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | subsystems | "Use the 5.0 format" | agrees | No bridge code changes |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | subsystems | "An ExaBGP script is" | agrees | No bridge code changes |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | subsystems | "The routes of a" | agrees | No bridge code changes |
+| `docs/architecture/exabgp-bridge.md` | Design decisions | subsystems | "ExaBGP wrapper endpoints request" | agrees | No event format changes |
+| `docs/architecture/bgp/structural-forwarding.md` | Design decisions | subsystems | "Record the exact count," | agrees | No refusal count changes |
+| `docs/architecture/bgp/structural-forwarding.md` | Design decisions | subsystems | "When next-hop self resolves" | agrees | No next-hop encoding changes |
+| `docs/architecture/behavior/peer-lifecycle.md` | Design decisions | subsystems | "should treat process creating" | agrees | No End-of-RIB rule changes |
+| `docs/plugin-development/metrics.md` | Design decisions | subsystems | "An object that exists" | agrees | No metric changes |
+| `docs/plugin-development/metrics.md` | Design decisions | subsystems | "Every metric of Ze's" | agrees | No metric changes |
+| `docs/plugin-development/metrics.md` | Design decisions | subsystems | "The Netdata-compatible metrics keep" | agrees | No metric changes |
+| `docs/architecture/config/environment.md` | Design decisions | subsystems | "Whenever a setting has" | agrees | `ReadConfigForStart` publishes no environment setting, and AC-11 sets none |
+| `docs/architecture/config/environment.md` | Design decisions | subsystems | "settings remain in their" | agrees | No setting moves |
+| `docs/architecture/config/environment.md` | Design decisions | subsystems | "The precedence order in" | agrees | No precedence changes |
+| `docs/architecture/config/environment.md` | Design decisions | subsystems | "An environment-only bootstrap variable" | agrees | No variable is added |
+| `docs/architecture/config/environment.md` | Design decisions | subsystems | "Syslog accepts hostnames as" | agrees | No logging code changes |
+| `docs/architecture/config/environment.md` | Design decisions | subsystems | "Logging configuration lives under" | agrees | No logging code changes |
+| `docs/architecture/config/environment.md` | Design decisions | subsystems | "log { syslog {" | agrees | No logging code changes |
+| `docs/architecture/config/environment.md` | Design decisions | subsystems | "is legacy and is" | agrees | No setting is added under `environment` |
+| `docs/architecture/fleet-config.md` | Design decisions | subsystems | "A reload that changes" | agrees | No certificate code changes |
+| `docs/architecture/fleet-config.md` | Design decisions | subsystems | "first provisioning and later" | agrees | No fleet code changes |
+| `docs/architecture/resolve.md` | Design decisions | subsystems | "Ze itself never reads" | agrees | No name lookup changes |
+| `docs/architecture/resolve.md` | Design decisions | subsystems | "Ze CLI commands obtain" | agrees | No name lookup changes |
+| `docs/architecture/resolve.md` | Design decisions | subsystems | "Local CLI DNS configuration" | agrees | No name lookup changes |
+| `docs/architecture/rib/unified-locrib.md` | Design decisions | subsystems | "RIB code the reactor" | agrees | No address family is added |
+| `docs/architecture/aaa-tacacs.md` | Design decisions | subsystems | "A RADIUS or TACACS+" | agrees | The RFC2865 tests use one server that answers |
+| `docs/architecture/aaa-tacacs.md` | Design decisions | subsystems | "Nothing goes to a" | agrees | No TACACS+ code changes |
+| `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | subsystems | "Proactive dataplane drift sweep" | agrees | No drift check changes |
+| `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | subsystems | "MPLS) drift checks compare" | agrees | No drift check changes |
+| `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | subsystems | "Dataplane drift checks use" | agrees | No drift check changes |
+| `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | subsystems | "Drift is checked periodically," | agrees | No drift check changes |
+| `docs/architecture/testing/interop.md` | Design decisions | subsystems | "Each Docker interop suite" | agrees | No interop scenario changes |
+| `docs/architecture/testing/interop.md` | Design decisions | subsystems | "End the historical 4.2" | agrees | No interop scenario changes |
+| `docs/architecture/testing/interop.md` | Design decisions | subsystems | "Repair the scoped VPN" | agrees | No interop scenario changes |
+| `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Design decisions | subsystems | "The IPsec engine (the" | agrees | The IKE tests run the engine in their own process, as the daemon does |
+| `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Design decisions | subsystems | "The traffic of a" | agrees | The RFC4301 test still fails when the error is seen in clear |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | subsystems | "Static policy groups hold" | agrees | No firewall code changes |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | subsystems | "All firewall tables referencing" | agrees | No firewall code changes |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | subsystems | "Refresh the shared expiry" | agrees | No firewall code changes |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | subsystems | "The 2026-12-13 cross-table row" | agrees | No firewall code changes |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | subsystems | "group entries and remaining" | agrees | No firewall code changes |
+| `docs/research/l2tpv2-ze-integration.md` | Design decisions | subsystems | "The rate of a" | agrees | No shaper code changes |
+| `docs/research/l2tpv2-ze-integration.md` | Design decisions | subsystems | "Subscriber shaping is configured" | agrees | No shaper code changes |
+| `docs/architecture/l2tp/bng-1-radius-attributes.md` | Design decisions | subsystems | "RADIUS Access-Accept and CoA" | agrees | The RFC2865 tests read the request, not the attributes of the answer |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | subsystems | "D-1, a VPP API" | agrees | No VPP PPPoE code changes |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | subsystems | "Ze adopts the VPP," | agrees | No VPP PPPoE code changes |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | subsystems | "single VPP loss timer:" | agrees | No VPP PPPoE code changes |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | subsystems | "D-1 (a VPP API" | agrees | No VPP PPPoE code changes |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | subsystems | "E-1 (unknown-outcome PPPoE session" | agrees | No VPP PPPoE code changes |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | subsystems | "C-1 (configured subscriber rate" | agrees | No shaper code changes |
+| `docs/architecture/plugin/component-boundaries.md` | Design decisions | subsystems | "code should only import" | agrees | One reactor test imports the BFD engine to use its session table, never to read its configuration |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | subsystems | "mode the RFC 8522" | agrees | Only the claim of a test changes |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | subsystems | "The looking glass may" | agrees | No listener rule changes |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | subsystems | "The web and looking" | agrees | No certificate code changes |
+| `docs/architecture/pki/tls-listeners.md` | Design decisions | subsystems | "A certificate that cannot" | agrees | No certificate code changes |
+| `docs/architecture/cli/command-completion.md` | Design decisions | subsystems | "key that declares a" | agrees | No completion changes |
+| `docs/architecture/appliance/ota-push.md` | Design decisions | subsystems | "An appliance that has" | agrees | No update code changes |
+| `docs/architecture/appliance/self-update.md` | Design decisions | subsystems | "The automatic update is" | agrees | No update code changes |
+| `docs/architecture/plugin/feature-gates.md` | Design decisions | subsystems | "is a dependent gate" | agrees | No gate changes |
+| `docs/architecture/plugin/feature-gates.md` | Design decisions | subsystems | "Every shipped optional feature" | agrees | No gate changes, and the test that needs BFD carries its tag |
+| `docs/architecture/ssh/fixit-bcrypt-hash-credential.md` | Design decisions | subsystems | "A configuration that no" | agrees | No masking code changes |
+| `docs/architecture/address-group-owner.md` | Design decisions | subsystems | "with an address group:" | agrees | No address group changes |
+| `docs/architecture/address-group-owner.md` | Design decisions | subsystems | "Move the bounded change" | agrees | No address group changes |
+| `docs/architecture/fleet-alarms.md` | Design decisions | subsystems | "For a declared device" | agrees | No fleet code changes |
+| `docs/architecture/mcp/overview.md` | Design decisions | subsystems | "MCP gives no access" | agrees | No login rule changes |
+| `docs/architecture/provisioning/image-server.md` | Design decisions | subsystems | "An enabled image server" | agrees | No image server code changes |
+| `docs/architecture/config/system-update.md` | Design decisions | subsystems | "A Ze release is" | agrees | No release name changes |
+| `docs/architecture/config/system-update.md` | Design decisions | subsystems | "R in YY.WW.DR is" | agrees | No release name changes |
+| `docs/architecture/policyroute/policy-routing.md` | Design decisions | subsystems | "rule must declare an" | agrees | No policy route changes |
+| `docs/architecture/policyroute/policy-routing.md` | Design decisions | subsystems | "remove order from policy" | agrees | No policy route changes |
+| `docs/architecture/vpp-direct-start.md` | Design decisions | subsystems | "Ze starts VPP directly" | agrees | No VPP code changes |
+| `docs/architecture/vpp-direct-start.md` | Design decisions | subsystems | "A preloaded wrapper answers" | agrees | No VPP code changes |
+| `docs/architecture/vpp-direct-start.md` | Design decisions | subsystems | "A build of Ze" | agrees | No build changes |
+| `docs/architecture/vpp-direct-start.md` | Design decisions | subsystems | "VPP stops when Ze" | agrees | No VPP code changes |
+| `docs/architecture/vpp-direct-start.md` | Design decisions | subsystems | "One program is on" | agrees | No build changes |
+| `docs/architecture/fleet-interface.md` | Design decisions | subsystems | "The proposed alarm defaults" | agrees | No fleet code changes |
+| `docs/architecture/fleet-interface.md` | Design decisions | subsystems | "Thomas chose the following" | agrees | No fleet code changes |
+| `docs/architecture/fleet-interface.md` | Design decisions | subsystems | "When a critical alarm" | agrees | No fleet code changes |
+| `docs/architecture/fleet-interface.md` | Design decisions | subsystems | "For Force complete on" | agrees | No fleet code changes |
+| `docs/architecture/fleet-interface.md` | Design decisions | subsystems | "The post-release device page" | agrees | No fleet code changes |
+| `docs/architecture/fleet-interface.md` | Design decisions | subsystems | "Do not build the" | agrees | No build changes |
+| `docs/architecture/ospf/ospf-ext-6-ti-lfa.md` | Design decisions | subsystems | "When a primary link" | agrees | No OSPF route code changes |
+| `docs/architecture/ospf/ospf-ext-6-ti-lfa.md` | Design decisions | subsystems | "Fast-reroute metrics are split" | agrees | No metric changes |
+| `docs/features/interfaces.md` | Design decisions | subsystems | "claims every discovered device" | agrees | No `ze init` code changes |
+| `docs/features/interfaces.md` | Design decisions | subsystems | "takes only an explicit" | agrees | No `ze init` code changes |
+| `docs/features/interfaces.md` | Design decisions | subsystems | "MTU, MAC address, and" | agrees | No interface command changes |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
-- AC-1: a route forwarded on the route-server rail. AC-2: a diverted RSVP PATH message on the Linux transport.
+- Each test enters where the clause applies: an UPDATE or an OPEN at the session, a datagram at the socket, a configuration at its loader.
 
 ### Transformation Path
-1. The test drives the real entry point, and the record breaks the guard named in its AC.
+1. The test drives the entry point and observes where the clause shows: the octets sent, the state held, or the refusal.
+2. The recorder breaks exactly the part the test did not see, through a Go overlay, and observes the red twice.
+3. An agent that wrote neither judges the requirement again.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Reactor → peer wire | the route-server forward rail | [ ] |
-| Kernel → RSVP transport | raw socket receive, `receivedIPv4Packet` | [ ] |
+| Session or socket → peer wire | octets read at the far end | No |
+| Kernel → RSVP transport | raw socket receive, `receivedIPv4Packet` | No |
+| PPP unit → kernel fragmentation | IP packets read at the peer of the L2TP session | No |
+| Configuration file → running tree | `ReadConfigForStart` | No |
+
+### Changed-Wire Census
+
+No wire changes. Every producer stays as it is, and the edits are in `_test.go`
+files, in four new `.ci` files, in comments, in claims, and in the record files that `./le rfc` writes.
+When a stronger test exposes a defect, the phase that fixes the producer writes
+the census of that wire here first.
 
 ### Integration Points
-- `internal/component/bgp/reactor/` and `internal/plugins/rsvpte/` test files only
+- `./le rfc record` and `./le rfc check` read the tags and the records
+- `standards/rfc/short/rfc5549.md` and `standards/rfc/short/rfc7950.md` carry the annotations that AC-9 and AC-11 change
+
+### Architectural Verification
+| Check | Holds? | Evidence |
+|-------|--------|----------|
+| No bypassed layers | Yes | Each new test enters through the session, the socket, the worker or the loader |
+| No unintended coupling | Yes | One test links the BFD engine, in a file that carries `ze_bfd` |
+| No duplicated functionality | Yes | Four rows move a tag to a test that exists |
+| Zero-copy preserved | Yes | No encoding path changes |
+| Registration over hardcoding, outbound and inbound | Yes | Nothing is registered and no list is edited |
+
+## Risks & Assumptions
+
+### Assumptions
+| ID | Assumption | Basis | If wrong | Validated by | Status |
+|----|------------|-------|----------|--------------|--------|
+| A-1 | Every stronger test is green on the producer of today | The producers read on 2027-01-01 obey their clauses | The test found a defect, and the phase fixes the producer | The clean run of `./le rfc record` | unvalidated |
+| A-2 | One break exists for each missing part | The guard was located for most rows. The break of each row is chosen in its phase | The record is refused. The phase names the two guards that overlap and records them as a pair | The red of `./le rfc record` | unvalidated |
+| A-3 | A TLS alert sent after the handshake reaches `tlsErr` or `indicationErr` of the peer | `peerAlertError` reads both for the positive test | A close alert is read as the end of the stream. The test then counts the records the server sends after its Finished | The red with the authenticator sending an alert on success | unvalidated |
+| A-4 | The kernel fragments a DF-clear IPv4 packet to the MTU Ze set on the PPP unit | Linux IP output obeys the device MTU. Nobody observed it on a PPP unit | AC-4 finds that Ze must do more than set the MTU | The guest run of phase 7 | unvalidated |
+| A-5 | One `ze:validate` rule exists that is the only refusal of its value | The `mac-address` rule of an interface is a candidate. The in-process verifier of the interface plugin was not read | Another leaf is chosen, because the record shows at once whether the commit was written | The red of phase 13 | unvalidated |
+| A-6 | Linux answers on 127.0.0.2 with no configuration | The whole 127.0.0.0/8 network is local on Linux, and not on macOS | The test adds an address in its own network namespace | The guest run of phase 3 | unvalidated |
+| A-7 | The DHCPv6 worker tests run in the guest without root | The rig uses a fake backend and a fake clock | The tests carry the guest-root directive | The guest run of phase 5 | unvalidated |
+| A-8 | No own VPN route comes back with a next hop that is an address of Ze and the local end of no session | The next-hop-self set holds session addresses only. Which next hops Ze can put on a VPN route it originates was not traced | Such a route without ORIGINATOR_ID passes both checks and can enter its source VRF, and phase 14 fixes the producer | Phase 14 sends one more own route, with the address of another interface as NEXT_HOP | unvalidated |
+| A-9 | The Hello of a peer can be handed to the OSPF receive path for an interface whose transport never opened | The tests of `internal/plugins/ospf` hand it packets in memory | The test reads the neighbors after the Hello was offered on the ordinary interface, with the inter-AS interface index | The red of phase 11 | unvalidated |
+
+### Risks
+| ID | Risk | Early signal | Mitigation / fallback |
+|----|------|--------------|-----------------------|
+| R-1 | Removing a tag loses proof that no other test carries | The judge refuses, or `./le rfc check` reports a polarity without a test | The tag stays and the test is strengthened in place |
+| R-2 | A record proves another break than the missing part | The `break` text names a whole function or another guard | The judge reads the `break` text beside the "missing part" column |
+| R-3 | A new test waits on time and fails under load | A red in CI that does not repeat | Each test names a fence: a returned count, a fake clock, a received message. No new sleep |
+| R-4 | Two phases work in one package at the same time | A conflict, or a red build | The order of Implementation Phases: 1 then 8, 2 then 9 then 10, 4 then 7, 3 then 6, and 1 beside none of 2, 9 and 10 |
+| R-5 | The corrected claim is wider than the test | The judge compares the claim with the body | The claim names only what the body compares |
+| R-6 | A guest run finds a cold kernel cache | The recorder refuses and names the build command | The main thread builds the kernel once, before phases 3, 5, 6, 7, 12 and 14 |
+
+## Blast Radius
+
+| Question | Answer |
+|----------|--------|
+| What breaks if this is wrong? | Nothing an operator sees. A wrong record publishes a requirement as proven when it is not |
+| How is it reverted? | One commit per phase, each reverted alone |
+| Who else touches this path? | `plan/release/fixes/spec-validation-walks-every-schema-section.md` edits `internal/component/config` and the `RFC7950` rows, so phase 13 reads its state first |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| Route forwarded on the route-server rail to an internal peer | → | `reactorForwardRSSection` | AC-1 unit, named at implementation |
-| Diverted PATH with IP TTL unequal to Send_TTL | → | `receivedIPv4Packet` | AC-2 unit, named at implementation |
+| A diverted PATH whose IP TTL differs from its Send_TTL | → | `receivedIPv4Packet` | `TestIntegrationRSVPRouterAlertExpiredTTL` |
+| An IP datagram sent into a PPP unit with peer MRU 1400 | → | `activateNetwork` | `TestRFC1332PPPUnitFragmentsToNegotiatedMRU` |
+| An OSPF engine start with an inter-AS interface | → | `openInterfaces` | `TestRFC5392InterASInterfaceSendsNoHello` |
+| `ze start` with a refused value | → | `ReadConfigForStart` | `TestRFC7950StartLeavesOutARefusedServiceBlock` |
+| A VPN-IPv4 route of Ze's own, received with ACCEPT_OWN | → | `LoopIngress` | `test/plugin/accept-own-source-vrf-originator.ci` |
+| The same route with Ze's session address as NEXT_HOP and no ORIGINATOR_ID | → | `candidateAdmissionExclusion` | `test/plugin/accept-own-source-vrf-next-hop.ci` |
+| A web editor commit of a violating edit | → | `EditorManager.CommitNow` | `TestRFC7950WebCommitRefusesAConstraintViolation` |
+| A BGP peer start with strict BFD Down | → | `Peer.runOnce` | `TestDraftBFDStrictPeerLeavesIdleWhileBFDIsDown` |
 
 ## Acceptance Criteria
 
-| AC ID | Input / Condition | Expected Behavior |
-|-------|-------------------|-------------------|
-| AC-1 | Row `RFC4271-5.1.2-2`, audit verdict `weak`. A route forwarded by `reactorForwardRSSection` to an internal and to an RFC 7705 migration-internal destination, through an export chain with an as-path-prepend and a remove-private member and with as-override set, plus an external destination as the control in the same fan-out | The test tells the guarded paths apart: toward each internal destination the AS_PATH is byte for byte the received one, and toward the external control it carries the edits. Proven when that unit carries the `RFC4271-5.1.2-2` tag, `./le rfc record` observes it red under a recorded break of each guard (the `!facts.isEBGP` handed to `runEgressPolicyChain`, and the `facts.isEBGP` gate on as-override and the prepend), and an agent that wrote neither re-judges the verdict `enforced` |
-| AC-2 | Row `RFC2205-3-40`, audit verdict `weak`. A diverted PATH message whose IP TTL differs from its RSVP common header Send_TTL, raw-injected or sent through a non-RSVP forwarding hop in the lab | The test tells the IP TTL from the Send_TTL: `Packet.TTL` equals the IP TTL. Proven when the tagged unit asserts it, `./le rfc record` observes it red with the TTL read moved from `data[8]` to the Send_TTL octet, and an agent that wrote neither re-judges the verdict `enforced` |
-| AC-3 | Row `RFC1332-2.1-3`, audit verdict `weak`. A real connected PPP unit with negotiated peer MRU 1400, datagrams at and above that boundary, and a default-MRU 1500 control | Observe transmitted IP packet lengths against the PPP Information-field capacity, excluding the Protocol field and framing. Distinct observations must reject a fixed 1500 limit and a wrongly reduced default limit. Preserve the existing installed-MTU test and records. Tagged proof, meaningful producer discrimination and an independent whole-requirement rejudgment are required |
-| AC-4 | Row `RFC1332-2.1-4`, audit verdict `weak`. A real Linux PPP unit with MTU 1400 receives an oversized DF-clear IPv4 datagram, plus a smaller datagram as the control | Observe actual fragments on the PPP wire, each within the negotiated Information-field capacity, and reassemble the original payload. The smaller control remains unfragmented. Preserve existing evidence, add distinct tagged observations and record a meaningful break that makes the fragmentation assertion fail. An independent auditor rejudges the whole requirement |
-| AC-5 | Row `RFC1661-6.4-7`, audit verdict `weak`. The PPPoE client receives its looped-back Magic Nak with deterministic entropy that yields the prior Magic-Number and then a fresh nonzero value | The real client negotiator/helper path rejects the repeated draw, sends the fresh value in its next request and carries the negotiated value to Echo. A fresh-first-draw control also succeeds. Retain the existing positive wire assertions and records. A targeted removal of the client `magic != previous` guard must fail the new assertion before an independent rejudgment restores whole-requirement enforcement |
-| AC-6 | Rows `RFC5392-4-1` and `RFC5392-4-2`. An OSPF engine with an inter-AS interface beside an ordinary active one, and a Hello of a peer offered on both. The positive tests of today (`internal/plugins/ospf/rfc5392_te_originate_test.go`) check only that the LSA is built, so they stay green if Hellos are sent | The inter-AS interface opens no transport, sends no Hello and gets no neighbor, while the ordinary interface does all three. The two positive tags move to that test after the approval of `ze-test-judge`. `./le rfc record` observes it red with the inter-AS interface treated as an active one, and an agent that wrote neither judges both rows again |
-| AC-7 | Each row of the table "Tests that prove less than their claim" | The test, or the sibling its tag moves to, sees what the last column says it misses. An independent `ze-test-judge` approves the change, `./le rfc record` observes the test red under a break of exactly that missing part, and an agent that wrote neither judges the requirement again where it has an audit verdict. No row leaves the table any other way |
-| AC-8 | Each row of the table of wrong claims and comments | The text says what the test or the code does. Where the text is part of an `RFC requirement:` claim, the approval and a new record come with it, because the record pins the claim |
-| AC-9 | Rows `RFC5036-3.5.3-1` and `RFC5549-4-2`, audit verdict `weak` | A tagged test fails when Ze proposes a KeepAlive Time of 0, and one fails when the peer did not advertise the pair. Each is observed red by `./le rfc record`, and an agent that wrote neither judges the row `enforced` |
+AC-1, AC-5 and AC-10 are met. Their rows stay so that no phase repeats them.
+
+| AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
+|-------|-------------------|-------------------|-----------------------------|
+| AC-1 | **Met before this design.** Row `RFC4271-5.1.2-2`, audit verdict `enforced` today. `TestRouteServerIBGPASPathExportEdits` and `TestRouteServerIBGPASPathProtocolEdits` (`internal/component/bgp/reactor/rfc4271_rs_aspath_export_test.go`) hold what follows, with one `mutant` record per guard and polarity. A route forwarded by `reactorForwardRSSection` to an internal and to an RFC 7705 migration-internal destination, through an export chain with an as-path-prepend and a remove-private member and with as-override set, plus an external destination as the control in the same fan-out | The test tells the guarded paths apart: toward each internal destination the AS_PATH is byte for byte the received one, and toward the external control it carries the edits. Proven when that unit carries the `RFC4271-5.1.2-2` tag, `./le rfc record` observes it red under a recorded break of each guard (the `!facts.isEBGP` handed to `runEgressPolicyChain`, and the `facts.isEBGP` gate on as-override and the prepend), and an agent that wrote neither re-judges the verdict `enforced` | The external destination keeps its edits, because the rule binds internal peers alone |
+| AC-2 | Row `RFC2205-3-40`, audit verdict `weak`. A diverted PATH message whose IP TTL (1, then 2) differs from its Send_TTL (64), written to the raw socket. `TestIntegrationRSVPRouterAlertExpiredTTL` (`internal/plugins/rsvpte/router_alert_ttl_integration_linux_test.go`) already sends and asserts this, and carries no tag | The test tells the IP TTL from the Send_TTL: `Packet.TTL` equals the IP TTL. The test gains the tag `RFC2205-3-40 positive`, with a claim on the TTL alone. `./le rfc record` observes it red with the TTL read moved from `data[8]` to the Send_TTL octet, and an agent that wrote neither re-judges the verdict `enforced` | `TestIntegrationRSVPPathCarriage` keeps its tag, because it proves the interface and the source |
+| AC-3 | Row `RFC1332-2.1-3`, audit verdict `weak`. A real connected PPP unit with negotiated peer MRU 1400, datagrams at and above that boundary, and a default-MRU 1500 control | Observe transmitted IP packet lengths against the PPP Information-field capacity, excluding the Protocol field and framing. Distinct observations must reject a fixed 1500 limit and a wrongly reduced default limit. Preserve the existing installed-MTU test and records. Tagged proof, meaningful producer discrimination and an independent whole-requirement rejudgment are required | A datagram of 1400 octets leaves whole, and with the default MRU one of 1500 octets does, because each fits the Information field |
+| AC-4 | Row `RFC1332-2.1-4`, audit verdict `weak`. A real Linux PPP unit with MTU 1400 receives an oversized DF-clear IPv4 datagram, plus a smaller datagram as the control | Observe actual fragments on the PPP wire, each within the negotiated Information-field capacity, and reassemble the original payload. The smaller control remains unfragmented. Preserve existing evidence, add distinct tagged observations and record a meaningful break that makes the fragmentation assertion fail. An independent auditor rejudges the whole requirement | The smaller datagram crosses with no fragment, because it fits |
+| AC-5 | **Met before this design.** Row `RFC1661-6.4-7`, audit verdict `enforced` today: the test draws the old value first, and its record breaks `magic != previous`. The PPPoE client receives its looped-back Magic Nak with deterministic entropy that yields the prior Magic-Number and then a fresh nonzero value | The real client negotiator/helper path rejects the repeated draw, sends the fresh value in its next request and carries the negotiated value to Echo. A fresh-first-draw control also succeeds. Retain the existing positive wire assertions and records. A targeted removal of the client `magic != previous` guard must fail the new assertion before an independent rejudgment restores whole-requirement enforcement | A fresh first draw is used at once, because it repeats nothing |
+| AC-6 | Rows `RFC5392-4-1` and `RFC5392-4-2`, both verdicts `weak`. An OSPF engine with an inter-AS interface beside an ordinary active one, and a Hello of a peer offered on both. The in-memory backends of `internal/plugins/ospf` record each opened interface and each sent packet, so no kernel is needed. The positive tests of today (`internal/plugins/ospf/rfc5392_te_originate_test.go`) check only that the LSA is built, so they stay green if Hellos are sent | The inter-AS interface opens no transport, sends no Hello and gets no neighbor, while the ordinary interface does all three. Two tests share the setup, so each requirement has its own observation. The tag of 4-1 moves to the one that reads the opened interfaces and the sent packets. The tag of 4-2 moves to the one that hands a Hello to the receive path and reads the neighbors. `ze-test-judge` approves both moves. `./le rfc record` observes each red with the inter-AS interface treated as an active one, and an agent that wrote neither judges both rows again | The ordinary interface keeps its transport, its Hellos and its neighbor. The LSA test stays, untagged, because the advertisement is still sent |
+| AC-7 | Each row of the table "Tests that prove less than their claim" | The test, or the sibling its tag moves to, sees the missing part in the way that "How each row is closed" states. An independent `ze-test-judge` approves the change, `./le rfc record` observes the test red under a break of exactly that missing part, and an agent that wrote neither judges the requirement again where it has an audit verdict. A moved tag owes a new record unless the `break` the sibling has is already of the missing part: it is for RFC3954-x-1, RFC3954-x-9 and RFC2865-4.1-3, and it is not for RFC8893-1-1, nor for the negative of BFD strict mode 10-2. No two polarities or requirements rest on one observation. No row leaves the table any other way | Every assertion a test has today stays, except the `RunDecodeMode` half of DRAFT-ABRAITIS 3-5, which never reached its decoder |
+| AC-8 | Each row of the table of wrong claims and comments | The text says what the test or the code does. Where the text is part of an `RFC requirement:` claim, the approval and a new record come with it, because the record pins the claim | The tests and the producers stay as they are, because only the text is wrong |
+| AC-9 | Rows `RFC5036-3.5.3-1` and `RFC5549-4-2`, audit verdict `weak` | `TestSessionKeepaliveBoundaries` gains the tag `RFC5036-3.5.3-1 positive`, and is red when Ze proposes a KeepAlive Time of 0. `TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop` gains the tag `RFC5549-4-2 negative`, and is red when `negotiateExtendedNextHop` copies the local list. The `{single-polarity}` annotation leaves the row, and its `{superseded}` marker stays. An agent that wrote neither judges each row `enforced` | The tags of today stay, because each proves another part |
+| AC-10 | **Met by the commit that follows the RFC 7950 rejudgment of 2027-01-01.** Row `RFC7950-8.1-2` negative on the web commit test, whose record was a whole-function `revert` | The web commit test carries `RFC7950-8.3-1` negative alone. Its comment says that three checks refuse the value. The tag and the record of `RFC7950-8.1-2` are gone from it, approved by an independent `ze-test-judge` | The requirement keeps two negatives with a `mutant` record: `TestRFC7950RunningDatastoreRefusesAViolationAfterParse` and `TestRFC7950ReloadRefusesAConstraintViolation` |
+| AC-11 | Rows `RFC7950-8.1-2` and `RFC7950-8.3-1`, audit verdict `weak`. `ReadConfigForStart` on four texts: a valid one; one with a refused `ze:validate` value inside a registered service block; one with the refused plugin name under `bus endpoint`, which has no registered block; and one with a refused closed block | (1) The valid text loads whole. (2) The text with the service block loads, the tree holds the rest of the configuration and not that block, `ExcludedBlocks` names the block and its cause, and `LoadConfig` accepts the serialised tree. (3) The text under `bus endpoint` answers an error that names the value, and no tree. (4) The closed block is in the tree and in `ExcludedBlocks` with its effect, and the row records this case as unmet. Each case is a test of its own. Cases 1 to 3 carry `RFC7950-8.1-2`, the first as the positive and the other two as negatives. The record of case 2 breaks the exclusion and the record of case 3 breaks the refusal. Case 4 carries no tag. The file comment of `rfc7950_datastore_test.go` names `ReadConfigForStart` as the start path. Row 8.1-2 gains a `{partial: ...}` annotation that names `internal/component/config/service_blocks.go::excludeInvalidServiceBlocks`, and an independent agent judges it `partial`. Row 8.3-1 gains no annotation and stays `weak` until both owning specs have landed, as the phase section states | A start with a refused service block still runs, by the decision of 2026-11-26 that Ze always starts. A closed block stays in the tree, because without it Ze would permit more |
 
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
-| Test | File | Validates | Status |
-|------|------|-----------|--------|
-| named at implementation | `internal/component/bgp/reactor/` | AC-1 | planned |
-| named at implementation, or `TestIntegrationRSVPPathCarriage` extended | `internal/plugins/rsvpte/rfc2205_transport_integration_linux_test.go` | AC-2 | planned |
+
+The strengthened tests keep their names, which the AC-7 table gives. These are
+the new ones.
+
+| Test | Validates | Status |
+|------|-----------|--------|
+| `TestRFC7296ReplyGoesToTheRequestAddressNotTheConfiguredOne` (Linux) | RFC7296-2.11-2 negative: an address that differs, with one port | planned |
+| `TestRFC1661ServerWritesCompliantProtocolValues` | RFC1661-2-1 positive, one frame of LCP, PAP, CHAP, IPCP and IPv6CP from the `ppp` package | planned |
+| `TestRFC1661ClientWritesCompliantProtocolValues` | RFC1661-2-1 positive, the same from the PPPoE client | planned |
+| `TestRFC9915SolicitSentCarriesElapsedTime`, `TestRFC9915RequestSentCarriesElapsedTime`, `TestRFC9915ReleaseSentCarriesElapsedTime` (Linux) | RFC9915-18.2.1-2, 18.2.2-3 and 18.2.7-3 positive, read from what the worker sends | planned |
+| `TestRFC9915RebindSentCarriesElapsedTime` (Linux) | RFC9915-21.9-1 positive | planned |
+| `TestRFC1332DefaultMRUCarries1500Whole`, `TestRFC1332NothingAboveNegotiatedMRUIsSent` (guest) | AC-3, positive and negative | planned |
+| `TestRFC1332PPPUnitFragmentsToNegotiatedMRU`, `TestRFC1332DatagramThatFitsIsNotFragmented` (guest) | AC-4, positive and negative | planned |
+| `TestRFC8669MalformedPrefixSIDIsNotPublished` | RFC8669-6-1 negative, the half on advertising | planned |
+| `TestRFC7311AbsentOriginateSettingRemovesTheMetric` | RFC7311-3.4.1-2 positive | planned |
+| `TestRFC4659RelayedVPNv6RouteFollowsNegotiation` | RFC4659-3.4-1, both, on the forwarding rail | planned |
+| `TestDraftBFDStrictPeerLeavesIdleWhileBFDIsDown` | BFD strict mode 10-1 positive | planned |
+| `TestRFC5882BGPRequestSharesOneEngineSession` (`ze_bfd`) | RFC5882-4.4-1 positive, in the reactor | planned |
+| `TestRFC5392InterASInterfaceSendsNoHello` | AC-6, RFC5392-4-1 | planned |
+| `TestRFC5392InterASHelloFormsNoNeighbor` | AC-6, RFC5392-4-2 | planned |
+| `TestRFC7950StartRunsAValidConfigWhole` | AC-11 case 1 | planned |
+| `TestRFC7950StartLeavesOutARefusedServiceBlock` | AC-11 case 2 | planned |
+| `TestRFC7950StartRefusesAValueWithNoService` | AC-11 case 3 | planned |
+| `TestRFC7950StartKeepsARefusedClosedBlock` | AC-11 case 4, untagged | planned |
+
+### Boundary Tests (numeric inputs)
+| Field | Range | Last Valid | Invalid Below | Invalid Above |
+|-------|-------|------------|---------------|---------------|
+| IP datagram length on the PPP unit (AC-3, AC-4) | up to 1400 whole | 1400 | N/A | 1401, fragmented |
+| EVPN type 5 Length (RFC9136-3.1-1) | 34 or 58 | 34, 58 | 33, 57 | 35, 59 |
+| KeepAlive Time proposed (AC-9) | 1 to 65535 | 65535 | 0 | 65536 |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| none | - | The proof is at the producer; the guards are not new behaviour | |
+| `accept-own-source-vrf-originator.ci`, `accept-own-source-vrf-next-hop.ci` | `test/plugin` | An operator with two VRFs and `accept-own true`. A route Ze originated comes back from a route reflector, and its source VRF does not receive it. A route of another originator is imported | planned |
+| `accept-own-default-originator.ci`, `accept-own-default-next-hop.ci` | `test/plugin` | The same operator with `accept-own` absent. The other VRF does not receive the route either | planned |
 
-## Files to Modify
-- Test files only, in `internal/component/bgp/reactor/` and `internal/plugins/rsvpte/`
-- `standards/rfc/discrimination/` and `standards/rfc/audit/` records written by the tools
+### Interop Tests (Scope: protocol)
+| Scenario | Directory | Peer Daemon | What It Proves | Status |
+|----------|-----------|-------------|----------------|--------|
+| none | - | - | No wire behaviour changes. A phase that fixes a producer adds the scenario for that fix | N-A |
+
+## Subsystems changed
+- `internal/component/bgp` - tests of eight of its packages: `message`, `reactor`, `format`, and the plugins `rpki`, `nlri/evpn`, `softver`, `cmd/peer` and `gr`. Also the claims of AC-8 and one code comment in the reactor. This subtree is the narrowest directory that holds them all
+- `internal/core/bgp/capability` - one tag added for RFC5549-4-2
+- `internal/core/eap` - the test of RFC9190-2.1.4-3
+- `internal/component/ike/engine` - tests of RFC7296-2.23-13, RFC7296-2.11-2 and RFC4301-6.2-3
+- `internal/component/l2tp` - tests of RFC1661-2-1, RFC2865-4.1-3, RFC1332-2.1-3 and RFC1332-2.1-4, and two code comments
+- `internal/component/lg` - one claim of RFC8522-3.3-1
+- `internal/component/config` - a start-path test of RFC7950-8.1-2 and one file comment
+- `cmd/ze/hub` - the web commit test of RFC7950-8.3-1
+- `internal/plugins/rsvpte` - one tag added for RFC2205-3-40
+- `internal/plugins/ldp` - one tag added for RFC5036-3.5.3-1
+- `internal/plugins/ospf` - a test of RFC5392-4-1 and RFC5392-4-2, and fuzz seeds of RFC7684-5-1
+- `internal/plugins/flowexport` - tags removed for RFC3954-x-1 and RFC3954-x-9, and one claim of RFC7011-8-3
+- `internal/plugins/iface/dhcp` - tests of the RFC9915 rows
+- `test/plugin` - four new `.ci` for RFC7611-2.1-1 and RFC7611-2.3-2
+
+### Integration Checklist
+| Integration Point | Applies? | File / reason |
+|-------------------|----------|---------------|
+| YANG, CLI, completion, env var, metrics | N-A | No producer changes |
+| Functional test for new RPC/API | N-A | No RPC or command is added |
+| Doctor check and code | N-A | No runtime dependency and no new refusal |
+| BGP family surface | N-A | No family, capability or attribute is added |
+
+### Documentation Update Checklist (BLOCKING)
+| # | Question | Applies? | File to update |
+|---|----------|----------|---------------|
+| 9 | RFC behaviour newly proven? | Yes | The annotations in `standards/rfc/short/rfc5549.md` (phase 11) and `standards/rfc/short/rfc7950.md` (phase 13). `docs/features/rfc-status.md` is derived |
+| 12 | Architecture page found wrong? | Yes | `docs/architecture/config/yang-config-design.md`, "Where a validator actually runs" (phase 13). It names `LoadConfig` as the caller of the walk at daemon start. `runYANGConfig` (`cmd/ze/hub/main.go`) calls `ReadConfigForStart` |
+| 16 | Changed source files named by source anchors? | No | Only comments change in production files |
+| others | Feature, config, CLI, API, plugin, wire, test infrastructure | No | No behaviour changes |
+
+### Public Pages (BLOCKING when an operator sees the change)
+No operator sees a change, so no page is owed.
+
+## Design presentation
+
+### What changes
+
+Ze publishes, for each RFC requirement, whether a test proves it. Some tests
+prove less than they say: they stay green when the behaviour they name breaks.
+This work makes each such test see what it misses. Most tests are made stronger
+where they are. Some gaps need a new test. Four need a tag moved to a test that
+already sees the behaviour. Ze itself does not change, unless a stronger test
+finds a real defect, which the same phase then fixes.
+
+Four requirements stay short of fully proven after this work, because Ze itself
+does not yet meet them whole, or a part of them stays without a test. Two are
+about a valid running configuration (`RFC7950-8.1-2` ends at `partial` and
+`RFC7950-8.3-1` stays `weak`), one is about IPsec and ICMP errors
+(`RFC4301-6.2-3`), and one is about sharing BFD sessions (`RFC5882-4.4-1`). The
+last two stay `partial`.
+
+One case of the first is a choice Ze already made. When a start finds a bad
+setting in a block that protects the router, it keeps that block, because
+without it Ze would permit more. So a start can run a configuration that breaks
+a rule of its schema. This work records that openly and does not change it.
+
+Each change is proven the same way. Ze's own code is broken in exactly the
+place the old test did not see, the new test is watched going red, and an agent
+that wrote neither judges the requirement again.
+
+The reading of 2027-01-01 found three criteria already met (AC-1, AC-5 and
+AC-10), and one more weak verdict with no owner: BFD strict mode 10-1.
+
+| Order | Phases | What they cover |
+|-------|--------|-----------------|
+| Before the first release | 1 to 7 | BGP core, route server, RPKI, IPsec, PPP and RADIUS, DHCPv6, flow export, looking glass |
+| May wait | 8 to 14 | AIGP, route reflection, VPN-IPv6, EVPN, labels, prefix SID, ACCEPT_OWN, the OPEN and its capabilities (extended parameters, software version, hostname, extended next hop), BFD, LLGR, OSPF, LDP, RSVP-TE, YANG |
+
+### Before and after
+
+1. **A forged IKE packet.** Before, the test sends a forged packet with an old
+   number. Ze drops it for that number, before it checks the signature. So the
+   test stays green if Ze stops checking signatures. After, the packet carries
+   the next number, and the signature check is what stops it.
+2. **A route sent by a route server.** Before, the test checks that the route
+   grew longer. After, it reads the AS path and requires 65000, 65001.
+3. **A start with a bad setting.** Before, no RFC 7950 test starts Ze's own
+   start path. After, one does: a bad service is left out, and the rest of the
+   configuration runs.
+
+### Alternatives set aside
+
+| Alternative | Why set aside |
+|-------------|---------------|
+| Narrow each claim to what its test sees today | It is honest and leaves the requirement unproven. Thomas asked for stronger tests, not for a list |
+| Write a new test for every row | A stronger assertion in the same test is smaller and keeps one test for one question |
+| A shared helper for captures and fences | Each package has its own fixture. A framework would be a second way to do the same |
+| One spec for the release rows and one for the rest | The rows share the same packages and the same method. The phases give the order |
+
+### Documents departed from
+
+none
+
+### Choices for Thomas
+
+none
 
 ## Implementation Steps
-1. Write each unit, tag it, and run it green over the current producer.
-2. Record the break with `./le rfc record`.
-3. Independent re-judge of each verdict.
+
+The steps are the phases of the next section, in their order.
+
+## Implementation Phases
+
+Each phase is one agent's package, of about 60 tool calls. Two phases never
+edit the same file. Some phases share a package, and those run one after another,
+in this order: 1 then 8 (`internal/component/bgp/message`), 2 then 9 then 10
+(the reactor), 4 then 7 (`internal/component/l2tp`), 3 then 6 (the IKE engine).
+Phase 1 also records on a test of the reactor package, so it runs beside none of
+phases 2, 9 and 10. The others can run side by side. Phase 14 shares no package with
+another phase.
+
+Every phase has the same steps:
+
+1. **Judge first.** The main thread gives one `ze-test-judge` the whole batch of the phase, each row with its missing part and the intended edit. The judge records each approval with `./le rfc approve unit <package>.<TestName> reason "<verdict>"` before the edit.
+2. **Edit.** The agent writes the tests, the claims and the hand-written break of each row, one report file per break in its session scratch directory.
+3. **Run, main thread.** The package tests, then the lint, then the records:
+   - `./le test unit pkg path <directory>/`
+   - `./le go lint run scope "<package>"`
+   - `./le rfc record id <ID> polarity <polarity> unit <file>::<Func> route mutant report <report.json> mutant <file:line:column#1>`. A guest row adds `kernel tmp/kernel/build/vmlinuz`
+   - `./le rfc discriminate id <ID>` for each row, which lists what is stale or unproven
+   - `./le rfc check`
+4. **Judge the verdict again.** One agent that wrote neither follows `ze-rfc-audit` for each requirement that has a verdict. The main thread stamps its answer with `./le rfc audit-stamp`.
+5. **Commit.** Tests, records and verdicts land in one commit.
+
+A test that is red on the code of today is a defect. The phase then shows the
+failure, fixes the producer, and says so in its report.
+
+### Owed before the first release
+
+| Phase | Rows | Directories to run | Records | Verdicts judged again |
+|-------|------|--------------------|---------|-----------------------|
+| 1 | RFC4760-3-3 and 3-4 both, RFC8893-1-1, RFC3954-x-1 and x-9, RFC7011-8-3, RFC8522-3.3-1 | `internal/component/bgp/message`, `internal/component/bgp/plugins/rpki`, `internal/plugins/flowexport`, `internal/plugins/flowexport/netflow9`, `internal/component/lg` | RFC4760-3-3 and 3-4 (four), RFC8893-1-1 positive on the reactor test, RFC7011-8-3 negative, RFC8522-3.3-1 negative. The records of the removed tags are deleted | all seven requirements |
+| 2 | RFC7947-x-1, RFC9687-4.3-10, the claims of RFC4271-6.7-1, RFC4271-6.7-4 and RFC4486-4-1, the comment of `peerASAccepted` | `internal/component/bgp/reactor`, with `-race -count=20` for the RFC9687 test | RFC7947-x-1 negative, RFC9687-4.3-10 positive, one for each corrected claim (five) | RFC7947-x-1, RFC9687-4.3-10, RFC4271-6.7-1, RFC4271-6.7-4 |
+| 3 | RFC7296-2.23-13 negative, RFC7296-2.11-2 negative, RFC9190-2.1.4-3 negative | `internal/component/ike/engine`, `internal/core/eap` | three. RFC7296-2.11-2 runs in a guest, because macOS does not answer on 127.0.0.2 | RFC7296-2.23-13, RFC7296-2.11-2 |
+| 4 | RFC1661-2-1 positive, RFC2865-4.1-3 both, the comments of `parseStopCCN` and `parseCDN` | `internal/component/l2tp`, and its packages `ppp`, `pppoeclient` and `plugins/authradius` | RFC1661-2-1 positive in two packages, RFC2865-4.1-3 negative | RFC1661-2-1, RFC2865-4.1-3 |
+| 5 | RFC9915-18.2.4-6, 18.2.1-2, 18.2.2-3, 18.2.7-3, 21.9-1 and 18-1 | `internal/plugins/iface/dhcp`. The files are Linux files: they run on a Linux host, or in a guest through the recorder | six, in a guest on a Mac. No root | none has a verdict |
+| 6 | RFC4301-6.2-3 positive | `internal/component/ike/engine`, integration tests | one. It needs a guest on Ze's kernel, with root, XFRM and the ICMP policy flag. The test carries the guest-root directive already | RFC4301-6.2-3, which stays `partial` for its other gap |
+| 7 | AC-3 and AC-4 (RFC1332-2.1-3 and 2.1-4) | `internal/component/l2tp`, integration tests | RFC1332-2.1-3 and 2.1-4, positive and negative, each with the break and the observation of the table below. It needs a guest on Ze's kernel with PPPoL2TP and `/dev/ppp` | both |
+
+### May wait until after the first release
+
+| Phase | Rows | Directories to run | Records | Verdicts judged again |
+|-------|------|--------------------|---------|-----------------------|
+| 8 | RFC9072-3-1, RFC9136-3.1-1, RFC8277-2.4-1, version capability 3-5 | `internal/component/bgp/message`, `format`, `plugins/nlri/evpn` and `plugins/softver` | one for each changed tag | RFC9136-3.1-1, RFC8277-2.4-1, version capability 3-5 |
+| 9 | RFC7311-3.2-4, 3.4.1-2 and 3.3-4, RFC4456-x-2, RFC4659-3.4-1, RFC8669-6-1 | `internal/component/bgp/reactor` | one for each changed or new tag | RFC7311-3.2-4, RFC4456-x-2, RFC4659-3.4-1, RFC8669-6-1 |
+| 10 | BFD strict mode 10-1 and 10-2, RFC5882-4.2.2.2-1 and 4.4-1, hostname capability 4-1 | `internal/component/bgp/reactor`, `internal/component/bgp/plugins/cmd/peer` | one for each changed or new tag, and BFD strict mode 10-2 negative | BFD strict mode 10-1 (`weak` today) and 10-2, both RFC5882 rows |
+| 11 | RFC9494-4.2-3, AC-9 (RFC5036-3.5.3-1 and RFC5549-4-2), RFC7684-5-1, AC-6 (RFC5392-4-1 and 4-2) | `internal/component/bgp/plugins/gr`, `internal/core/bgp/capability`, `internal/plugins/ldp`, `internal/plugins/ospf`, `internal/plugins/ospf/packet` | one for each changed or new tag. No kernel: the OSPF test uses the in-memory backend | all six requirements |
+| 12 | AC-2 (RFC2205-3-40) | `internal/plugins/rsvpte`, integration tests | one. It needs Linux with user namespaces and two veth links, so a guest on Ze's kernel from a Mac. No root | RFC2205-3-40 |
+| 13 | AC-11 and RFC7950-8.3-1 negative | `internal/component/config`, `cmd/ze/hub` | RFC7950-8.1-2 on the start path, one positive and two negatives, and RFC7950-8.3-1 negative on the web commit | RFC7950-8.1-2, to `partial`. RFC7950-8.3-1, which stays `weak` |
+| 14 | RFC7611-2.1-1 and 2.3-2 | `test/plugin`, four new `.ci` | four negatives, one for each file, route `mutant` with the citation and the kernel. The files need Linux with net-admin and VRF devices, as `test/plugin/ni-l3vpn-pe.ci` does. Run each with `./le test qemu ci test <file>` | RFC7611-2.3-2 |
+
+**RFC7950-8.1-2 is annotated.** The Tested span is "running configuration
+datastore" and the gap is "always": the split is by case, not by clause. The
+reason names `internal/component/config/service_blocks.go::excludeInvalidServiceBlocks`
+as the producer. It states the three cases that stay unmet: a closed block that
+a start keeps, and the two holes that the owning specs close.
+
+**RFC7950-8.3-1 is not annotated, and stays `weak`.** No honest pair of spans
+exists today. Any span that names the validation window claims all of it, and
+that window has the same two holes. The edit-config window is not enforced
+either. So the row waits until both owning specs have landed. Then the Tested
+span can be "during validation" and the gap "during processing of the
+<edit-config> operation", with
+`internal/component/config/validate_sections.go::ValidateCustomSections` as the
+producer. The parsing window keeps its tag until then, because without an
+annotation a tag may prove any window of the sentence. At that time the tag of
+`TestRFC7950RunningDatastoreRefusesAViolationAtParse` moves to `RFC7950-8.1-3`,
+whose clause is the range of a leaf, if the test judge agrees. The later of the
+two owning specs to close writes that annotation. Neither owning spec says so
+today. The main session adds one sentence to each:
+
+- In `plan/release/fixes/spec-validation-walks-every-schema-section.md`: "When this spec closes after `spec-config-yang-when-unique-choice.md`, it adds the `{partial}` annotation of RFC7950-8.3-1, moves the tag of `TestRFC7950RunningDatastoreRefusesAViolationAtParse` to RFC7950-8.1-3 if the test judge agrees, and has an independent agent judge the row `partial`."
+- In `plan/release/fixes/spec-config-yang-when-unique-choice.md`: "When this spec closes after `spec-validation-walks-every-schema-section.md`, it adds the `{partial}` annotation of RFC7950-8.3-1, moves the tag of `TestRFC7950RunningDatastoreRefusesAViolationAtParse` to RFC7950-8.1-3 if the test judge agrees, and has an independent agent judge the row `partial`."
+
+Phase 13 first checks whether the two owning specs have landed, because each of
+them shrinks the gap of both rows. It also corrects
+`docs/architecture/config/yang-config-design.md`, which names `LoadConfig` as
+the caller of the walk at daemon start, where the daemon calls
+`ReadConfigForStart`.
+
+### What each record of RFC1332-2.1-3 and RFC1332-2.1-4 rests on
+
+Phase 7 writes four tests over one guest rig, one for each requirement and
+polarity. So no two records rest on one observation.
+
+| Requirement and polarity | What the test observes | The break of its record |
+|--------------------------|------------------------|-------------------------|
+| RFC1332-2.1-3 positive | The peer proposes no MRU. An IP packet of 1500 octets arrives whole | The default that `pppSession` stores at LCP Opened when the peer proposes none becomes 1400 in place of 1500 (`internal/component/l2tp/ppp/session_run.go`) |
+| RFC1332-2.1-3 negative | The peer proposes 1400. A packet of 1401 octets with DF set never arrives, and one of 1400 octets sent after it does | `activateNetwork` gives `SetMTU` 1500 |
+| RFC1332-2.1-4 positive | The peer proposes 1400. A packet of 1450 octets with DF clear arrives as two or more fragments, each of at most 1400 octets, which give the original payload | `activateNetwork` gives `SetMTU` 1500, so 1450 octets arrive whole |
+| RFC1332-2.1-4 negative | The peer proposes 1400. A packet of 1400 octets with DF clear arrives as one packet with no fragment offset and no more-fragments flag | `activateNetwork` gives `SetMTU` 20 octets less than the negotiated MRU |
 
 ## Known Limitations
-- Skeleton: test shapes are chosen at implementation.
+- RFC7950-8.1-2 ends at `partial` and RFC7950-8.3-1 stays `weak`, for the reasons the phase section gives.
+- RFC4659-3.2.1.1-3 has a `weak` verdict for a defect of the code, not of a test: on the default configuration Ze leaves the link-local address out of a VPN-IPv6 next hop on a common subnet. The three relay tests that the AC-7 table names carry that requirement. The defect is not work of this spec. `plan/release/fixes/spec-bgp-link-local-only-next-hop.md` owns the fix: when `session link-local` is absent, it takes the link-local address from the configured source interface. Its AC-9 states this for VPN-IPv6 over an IPv4 session, and its AC-16 for a session over global IPv6, where it does not name VPN-IPv6. That spec does not name the requirement. A session whose interface is not configured under `interface`, or whose address read fails, keeps the answer of today (its AC-18).
+- RFC4301-6.2-3 and RFC5882-4.4-1 stay `partial`. Their annotations name gaps that this spec does not close.
+- RFC7611: Ze does not implement the special acceptance of Section 2.1, which is a MAY. The tests prove that its own routes stay out.
 
 ## RFC Documentation (Scope: protocol)
-Each tag claims only what its test body checks.
+Each tag claims only what its test body checks. No producer gains or loses an RFC comment.
+
+| RFC / section | Default configuration and required behavior | Explicit options / extensions to preserve | Tests of default behavior | Tests preserving options / extensions |
+|---------------|---------------------------------------------|-------------------------------------------|---------------------------|---------------------------------------|
+| RFC 7611 Section 2.3 | `bgp accept-own` absent: an own route is refused | `accept-own true` changes the preference step alone | `test/plugin/accept-own-default-originator.ci` and `accept-own-default-next-hop.ci` | `test/plugin/accept-own-source-vrf-originator.ci` and `accept-own-source-vrf-next-hop.ci`, and `TestRFC7611AcceptOwnConfigDefaultsDisabled` for the preference step |
+| RFC 7311 Section 3.4.1 | `originate` absent: the metric is removed | `originate true` admits it | `TestRFC7311AbsentOriginateSettingRemovesTheMetric` | `TestAIGPOriginationControlsReachWire` |
+| every other row | The default path of its producer | none is touched | the test of its AC-7 row | none |
 
 ## Checklist
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1 and AC-2 demonstrated
-- [ ] `./le test unit pkg path ./internal/component/bgp/reactor/` passes
-- [ ] `./le test unit pkg path ./internal/plugins/rsvpte/` passes (the AC-2 unit runs in QEMU with its integration tag)
-- [ ] `./le rfc check` clean for `rfc4271` and `rfc2205`
+- [ ] AC-2, AC-3, AC-4, AC-6, AC-7, AC-8, AC-9 and AC-11 demonstrated, and AC-1, AC-5 and AC-10 still hold
+- [ ] The package tests of each phase pass, run by the main thread in the main checkout
+- [ ] `./le rfc check` names no stale or missing record of a requirement this spec touches
+- [ ] Every assumption is confirmed or broken
 - [ ] `/ze-review` gate clean (0 BLOCKER, 0 ISSUE)
 
 ### TDD
