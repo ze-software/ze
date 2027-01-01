@@ -863,9 +863,15 @@ func ticketPaths() []ticketPath {
 	}
 }
 
+// setTieBreaker gives tun the Tie Breaker tb, and the state of a tunnel whose
+// setup still runs, because only such a tunnel can lose a tie break. Its sessions
+// stay, so the discard has downs to deliver. No production path reaches that
+// state: a session starts only on an established tunnel. The tests keep it to
+// prove that a discard, whatever it finds, delivers what it drained.
 func setTieBreaker(r *l2tpReactor, tun *L2TPTunnel, tb []byte) {
 	r.tunnelsMu.Lock()
 	tun.tieBreaker = tb
+	tun.state = L2TPTunnelWaitCtlConn
 	r.tunnelsMu.Unlock()
 }
 

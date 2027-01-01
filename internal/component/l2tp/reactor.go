@@ -342,11 +342,11 @@ func (r *l2tpReactor) drainOnStop(rx <-chan rxPacket) {
 //     by (peer addr:port, peer's Assigned Tunnel ID). A malformed body
 //     is dropped BEFORE any state is allocated, so a peer cannot fill
 //     our tunnel map with half-formed SCCRQs.
-//   - TunnelID != 0: look up by local TID; update peerAddr to the
-//     datagram source. RFC 2661 S8.1 requires the peer to keep its
-//     address and port static for the life of the tunnel, so this is a
-//     TOLERANCE of a peer that does not (a NAT rebind, most often), not
-//     a rule S8.1 states.
+//   - TunnelID != 0: look up by local TID, and drop a datagram from another
+//     address than the peer's. RFC 2661 S8.1 requires the peer to keep its
+//     address and port static for the life of the tunnel. Following the port
+//     (followPeer) is a TOLERANCE of a peer that does not (a NAT rebind, most
+//     often), not a rule S8.1 states.
 //   - Hand the packet to the tunnel's Process method which runs the
 //     reliable engine and FSM, then send every resulting outbound
 //     datagram AFTER releasing tunnelsMu so a slow UDP write does not
@@ -473,10 +473,11 @@ func (r *l2tpReactor) handle(pkt rxPacket) {
 		return
 	}
 	dispatch.localTID = tunnel.localTID
-	tunnel.peerAddr = pkt.from
+	tunnel.followPeer(pkt.from, hdr, payload)
 	now := r.params.Clock()
 	stateBefore := tunnel.state
 	outbound := tunnel.Process(hdr, payload, now, r.params.Defaults, sccrq)
+	acknowledgeTo(pkt.from, outbound)
 	// lastActivity is set inside Process only when the engine delivers
 	// at least one new message (not on duplicates/out-of-window).
 
@@ -1058,6 +1059,11 @@ func (r *l2tpReactor) locateTunnelLocked(from netip.AddrPort, hdr MessageHeader,
 				"from", from.String(), reportFieldTunnelID, hdr.TunnelID)
 			return nil, nil, nil
 		}
+		if !t.isPeerAddress(from) {
+			r.logger.Debug("l2tp: control message from an address that is not the tunnel's peer dropped",
+				"from", from.String(), reportFieldTunnelID, hdr.TunnelID, "peer", t.peerAddr.String())
+			return nil, nil, nil
+		}
 		return t, nil, nil
 	}
 	// TunnelID=0: caller has already parsed and validated the SCCRQ.
@@ -1074,6 +1080,18 @@ func (r *l2tpReactor) locateTunnelLocked(from netip.AddrPort, hdr MessageHeader,
 		r.logger.Info("l2tp: SCCRQ retransmit matched existing tunnel",
 			"from", from.String(), "peer-tid", sccrq.AssignedTunnelID, "local-tid", existing.localTID)
 		return existing, nil, nil
+	}
+	// The SCCRQ opens the control connection, so it is the sender's first message
+	// and answers none. RFC 2661 Section 3.1: "Ns indicates the sequence number for
+	// this data or control message, beginning at zero". Any other number would leave a tunnel whose engine discards the SCCRQ, and
+	// which nothing then ends.
+	if hdr.Ns != 0 {
+		r.logger.Debug("l2tp: SCCRQ that is not its sender's first message dropped", "from", from.String(), "ns", hdr.Ns)
+		return nil, nil, nil
+	}
+	if hdr.Nr != 0 {
+		r.logger.Debug("l2tp: SCCRQ that acknowledges a message dropped", "from", from.String(), "nr", hdr.Nr)
+		return nil, nil, nil
 	}
 	// Tie breaker resolution (RFC 2661 S4.4.3; S7.2 names the collision).
 	// When a second SCCRQ arrives
@@ -1122,8 +1140,12 @@ func (r *l2tpReactor) locateTunnelLocked(from netip.AddrPort, hdr MessageHeader,
 }
 
 // resolveTieBreakerLocked compares the new SCCRQ's Tie Breaker value
-// against every existing tunnel from the same peer address that carries
-// a Tie Breaker. Returns nil tunnel if the new SCCRQ must be dropped (it
+// against every tunnel with the same peer address that carries a Tie Breaker
+// and whose setup runs. RFC 2661 Section 4.4.3 chooses a tunnel "where both LAC
+// and LNS request a tunnel concurrently", so a tunnel that is up or closed is in
+// no collision, and an SCCRQ whose source anybody can write never discards it.
+// An SCCRQ that arrives after the collision ended opens a tunnel of its own: it
+// can also come from a peer that restarted, which Ze must not lock out. Returns nil tunnel if the new SCCRQ must be dropped (it
 // lost the comparison, or the values were equal and both sides discard).
 // On success (new SCCRQ wins or has no conflict) returns a non-nil
 // sentinel. The teardowns return value carries kernel cleanup events
@@ -1142,6 +1164,9 @@ func (r *l2tpReactor) resolveTieBreakerLocked(from netip.AddrPort, newTB []byte)
 			continue
 		}
 		if existing.tieBreaker == nil {
+			continue
+		}
+		if !existing.inSetup() {
 			continue
 		}
 		cmp := bytes.Compare(newTB, existing.tieBreaker)

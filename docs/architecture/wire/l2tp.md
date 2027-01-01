@@ -99,6 +99,20 @@ Result Code 1, and clears every session.
 
 An SCCRP on an idle tunnel follows the RFC's idle row ("Send StopCCN"): the
 tunnel sent no SCCRQ, so the StopCCN goes to the tunnel ID the SCCRP assigned.
+A Tunnel ID has 16 bits and no secret, so it does not prove who sent a control
+message. Three rules keep a sender that is not the peer away from a tunnel:
+
+- A control message from an address other than the peer's is dropped (RFC 2661
+  section 8.1). Ze follows the peer to another UDP port, for a NAT rebind, but only
+  on the message the tunnel expects next.
+- A message whose Nr acknowledges a message Ze never sent is discarded whole. Its
+  Nr would otherwise drop every message in flight.
+- A tunnel that is up never loses a tie break. The Tie Breaker chooses between
+  tunnels that both ends request at the same time.
+<!-- source: internal/component/l2tp/tunnel.go -- isPeerAddress, followPeer -->
+<!-- source: internal/component/l2tp/reliable.go -- acknowledgesUnsent -->
+<!-- source: internal/component/l2tp/reactor.go -- resolveTieBreakerLocked -->
+
 An SCCRQ colliding with Ze's own in `wait-ctl-reply` is the tie-breaker case,
 resolved by the reactor before dispatch. An SCCCN on an idle tunnel (the RFC
 row says only "Clean up"), and any of the three on a closed one, is dropped

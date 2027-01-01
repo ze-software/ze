@@ -14,14 +14,16 @@ import (
 // TestDiscardTunnelUsesOriginalPeerIndexKey follows an admitted tunnel through
 // a source update, discard and a fresh SCCRQ. Another peer's same-numbered
 // tunnel must keep its index entry throughout. The unchanged source is the
-// control for ordinary discard; the two changed sources exercise the actual
-// dispatch assignment rather than editing the tunnel's peer address in the test.
+// control for ordinary discard. The changed port exercises the actual dispatch
+// assignment rather than editing the tunnel's peer address in the test, and the
+// changed address, which is not the peer's (RFC 2661 Section 8.1), is refused.
 func TestDiscardTunnelUsesOriginalPeerIndexKey(t *testing.T) {
 	originalPeer := netip.MustParseAddrPort("192.0.2.10:1701")
 	for _, test := range []struct {
 		name      string
 		from      netip.AddrPort
 		otherPeer netip.AddrPort
+		refused   bool
 	}{
 		{
 			name:      "unchanged source",
@@ -37,12 +39,14 @@ func TestDiscardTunnelUsesOriginalPeerIndexKey(t *testing.T) {
 			name:      "changed source address",
 			from:      netip.MustParseAddrPort("192.0.2.11:1701"),
 			otherPeer: netip.MustParseAddrPort("192.0.2.11:1701"),
+			refused:   true,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-			// Construction alone opens no socket or worker. A ZLB produces no
-			// outbound send, so dispatch still uses the real reactor code here.
+			// Construction alone opens no socket or worker. The listener never
+			// starts, so the acknowledgement of the Hello fails to send, and
+			// dispatch still uses the real reactor code here.
 			listener := newUDPListener(netip.MustParseAddrPort("127.0.0.1:1701"), logger)
 			reactor := newL2TPReactor(listener, logger, reactorParams{})
 			const remoteTID uint16 = 42
@@ -52,22 +56,27 @@ func TestDiscardTunnelUsesOriginalPeerIndexKey(t *testing.T) {
 
 			reactor.handle(rxPacket{
 				from:    test.from,
-				bytes:   buildZLBAck(original.localTID, 0, 0),
+				bytes:   buildHello(t, original.localTID, 0, 0),
 				release: func() {}, // The test owns these bytes; no receive slot is borrowed.
 			})
+			wantPeer := test.from
+			if test.refused {
+				wantPeer = originalPeer
+			}
 			select {
 			case update := <-reactor.updateCh:
+				require.False(t, test.refused, "a packet from another address must not reach the tunnel")
 				require.Equal(t, original.localTID, update.tunnelID,
 					"the source-changing packet must finish normal dispatch")
 			default:
-				t.Fatal("the source-changing packet did not finish normal dispatch")
+				require.True(t, test.refused, "the source-changing packet did not finish normal dispatch")
 			}
 
 			func() {
 				reactor.tunnelsMu.Lock()
 				defer reactor.tunnelsMu.Unlock()
-				require.Equal(t, test.from, original.peerAddr,
-					"normal dispatch must have applied the packet's source")
+				require.Equal(t, wantPeer, original.peerAddr,
+					"normal dispatch must have applied the peer's new port, and no other address")
 				teardowns, downs := reactor.discardTunnelLocked(original, "peer-index regression")
 				require.Empty(t, teardowns)
 				require.Empty(t, downs)

@@ -510,6 +510,10 @@ func (e *ReliableEngine) OnReceive(hdr MessageHeader, payload []byte, now time.T
 		return ReceiveResult{Class: ClassDataMessage}
 	}
 
+	if e.acknowledgesUnsent(hdr) {
+		return ReceiveResult{Class: ClassDiscarded}
+	}
+
 	// Process Nr: clear acknowledged entries from the rtms queue. This
 	// applies to EVERY control message, including duplicates and ZLBs,
 	// because Nr is advisory across the whole control channel.
@@ -570,6 +574,23 @@ func (e *ReliableEngine) OnReceive(hdr MessageHeader, payload []byte, now time.T
 		return ReceiveResult{Class: ClassReorderQueued, NewSends: newSends, Acked: acked}
 	}
 	return ReceiveResult{Class: ClassDiscarded, NewSends: newSends, Acked: acked}
+}
+
+// acknowledgesUnsent reports whether the Nr of hdr acknowledges a message the
+// engine never sent. Such a message is discarded whole: taking its Nr would drop
+// every message in flight, and the peer's true Nr would then read as old.
+//
+// RFC 2661 Section 5.8: "Nr, is used to acknowledge messages received".
+func (e *ReliableEngine) acknowledgesUnsent(hdr MessageHeader) bool {
+	return seqBefore(e.nextSendSeq, hdr.Nr)
+}
+
+// expects reports whether hdr is the message the engine delivers next.
+func (e *ReliableEngine) expects(hdr MessageHeader) bool {
+	if e.acknowledgesUnsent(hdr) {
+		return false
+	}
+	return hdr.Ns == e.nextRecvSeq
 }
 
 // processNr removes rtms_queue entries acknowledged by the peer's Nr,
