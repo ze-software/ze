@@ -1,0 +1,142 @@
+# Test: a daemon with a kernel FIB and IPsec answers for both in `show system
+#       drift`, says when it could not read a dataplane, and sweeps at the
+#       configured `system diagnostics drift-interval`.
+# Design: docs/architecture/diagnostics/production-diagnostics.md -- dataplane drift
+# Design: docs/architecture/ike/ipsec-dataplane-inspection.md -- the "ipsec" answer
+#
+# QUESTION: does one running daemon list the drift subsystems of the plugins its
+# configuration loads, answer "error" with the reason for an SAD nobody could
+# read, carry that reason to `show doctor`, and repeat the background sweep at
+# the configured interval? Unit tests drive each handler and the monitor alone.
+# They cannot decide that Stage 1 publishes the plugin's declaration to the
+# command, or that the leaf in the file reaches the monitor of a live daemon.
+#
+# VALIDATES: spec-dataplane-drift-coverage-and-monitoring AC-5 (ipsec is listed
+#            and its callback answers), AC-2 (an error is counted as an error)
+#            and AC-6 (the bounds 0 and 86400, the refusal of 86401, and the
+#            interval in force).
+# PREVENTS:  a drift handler no operator reaches, a failed SAD read shown as
+#            clean, and a drift-interval that validates and changes nothing.
+#
+# WHAT RUNS HERE, and what does not:
+# - ipsec runs with no privilege. The noop backend installs nothing and refuses
+#   to list SAs, so the one honest answer is "error" with that refusal. A plugin
+#   with no drift handler answers "unavailable" with no reason, so this answer
+#   cannot come from anywhere but the engine's handler. A missing Child SA needs
+#   a negotiated tunnel in a real kernel. TestIKEDriftCheckWiring proves that
+#   answer through the engine's own callback.
+# - fib-kernel loads everywhere, and only Linux can read a route table, so its
+#   status differs by platform (backend_other.go refuses). The test asserts that
+#   it is listed and claims nothing about its status.
+# - fib-vpp cannot run here: it needs Ze's own VPP, which needs root and huge
+#   pages. TestFibVPPDriftCheckWiring covers it, and nothing below names it.
+#
+# DISCRIMINATION, each against a rebuilt daemon:
+# - delete DriftSubsystems from p.Run in ike/engine/register.go: LISTED fails.
+# - delete p.OnDriftCheck there: REASON fails ("unavailable", no error).
+# - ignore drift-interval in the hub: SWEEPS fails, because the default is 300
+#   seconds and the step waits 25.
+
+option=env:var=ze_test_ike_dataplane:value=noop
+option=env:var=ze_test_ike_port:value=$PORT3
+option=timeout:value=90s
+
+stdin=interval-above:refused=config-yang-range:terminator=EOF_ABOVE
+system {
+	diagnostics {
+		drift-interval 86401;
+	}
+}
+EOF_ABOVE
+
+stdin=interval-highest:terminator=EOF_HIGHEST
+system {
+	diagnostics {
+		drift-interval 86400;
+	}
+}
+EOF_HIGHEST
+
+stdin=interval-off:terminator=EOF_OFF
+system {
+	diagnostics {
+		drift-interval 0;
+	}
+}
+EOF_OFF
+
+stdin=config:terminator=EOF_CONFIG
+system {
+	diagnostics {
+		drift-interval 1;
+	}
+}
+bus {
+	endpoint rib {
+		internal rib;
+	}
+	endpoint fib-kernel {
+		internal fib-kernel;
+	}
+	endpoint engine-steps {
+		external {
+			run "le mock engine-steps ./engine-steps.json";
+		}
+		encoding json;
+	}
+}
+telemetry {
+	prometheus {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+vpn {
+	ipsec {
+		unmatched bypass
+	}
+}
+EOF_CONFIG
+
+# BOUNDS: one above the range is refused by the range. Both ends are accepted,
+# so the refusal is not the answer to an unknown leaf.
+cmd=foreground:seq=1:exec=ze config validate -:stdin=interval-above:exit=1
+expect=stdout:contains=system diagnostics drift-interval: "86401" is outside the accepted range
+expect=stdout:contains=drift-interval accepts a value in 0..86400
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=interval-highest:exit=0
+
+cmd=foreground:seq=3:exec=ze config validate -:stdin=interval-off:exit=0
+
+cmd=foreground:seq=4:exec=ze -:stdin=config:timeout=80s
+
+# LISTED: both subsystems come from the Stage 1 declarations of loaded plugins.
+command=show system drift | json
+expect=output:matches="subsystem": ?"ipsec":timeout=20
+expect=output:matches="subsystem": ?"fib-kernel":timeout=20
+
+# REASON: the answer of the engine's own handler, never clean and never silent.
+command=show system drift | limit subsystem ipsec | json
+expect=output:json=subsystems.0.subsystem=ipsec:timeout=10
+expect=output:json=subsystems.0.status=error:timeout=10
+expect=output:matches="error": ?"the active IPsec dataplane backend cannot list its SAs, so IPsec drift is unknown:timeout=10
+
+# DOCTOR: the same reason reaches the operator who never asked for drift.
+command=show doctor config ze-bgp.conf | json
+expect=output:matches="message": ?"subsystem ipsec drift check failed. the active IPsec dataplane backend cannot list its SAs:timeout=25
+
+# SWEEPS: two completed sweeps, each counting ipsec as an error. The first sweep
+# waits one interval, so at the default of 300 seconds there is none in the 25
+# this step waits. Only the background monitor counts: the commands above read
+# drift and add nothing.
+command=show metrics values
+expect=output:matches=ze_dataplane_drift_checks_total\{status=\\*"error\\*",subsystem=\\*"ipsec\\*"\} ([2-9]|[1-9][0-9]):timeout=25
+
+expect=exit:code=0
+expect=stderr:contains=engine-steps: all steps passed
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
