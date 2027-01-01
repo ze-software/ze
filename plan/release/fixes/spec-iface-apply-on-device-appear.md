@@ -6,153 +6,583 @@
 | Scope | plugin |
 | Priority | P1 |
 | Subsystem | forwarding |
-| Release reason | A NIC that enumerates after the commit stays unconfigured until the next commit: a late probe, a USB NIC or a replaced card leaves the box without its addresses and MTU |
+| Release reason | A NIC or mirror target that enumerates after commit on the default network instance, a card that disappears and returns, or a tunnel whose local interface is a VLAN unit of the same config stays unconfigured or fails until an unrelated commit runs |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-11-08 |
+| Design tier | development tier |
+| Implementation tier | development tier |
+| Updated | 2027-01-01 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-An ethernet entry whose device is absent at commit is UNBOUND, and every apply
-phase skips it (`docs/architecture/iface/logical-name-resolution.md`). That is
-correct at commit time. The defect is that nothing applies the entry when the
-device appears later: a driver that probes late, a USB NIC, or a replaced card
-whose MAC the `mac match` selector names. The device stays without its
-addresses, MTU, MAC, admin state, units and offloads until an unrelated commit
-runs the apply again. A mirror whose target appears later is never installed
-either. The same holds inside one apply: a tunnel whose `local interface` is a
-VLAN unit of the same config is created before the VLAN exists, so its create
-fails on a fresh apply (owned journal row, 2026-11-16).
+An ethernet entry whose device is absent at commit is UNBOUND, and every apply phase skips it (`docs/architecture/iface/logical-name-resolution.md`). That deferral is intentional so missing or unplugged hardware does not brick a commit or boot. The remaining defects are what happens next, plus one intra-apply ordering defect tracked under the same owned journal rows:
 
-The goal: when a device that an entry of the active config binds to appears,
-Ze applies that entry, the same way a commit would, without a commit.
+1. **Default-instance device arrival is hotplug-blind on `backend kernel`:** When a device that an active ethernet entry binds to (by direct name, `os-name`, or `mac match`) appears later (late driver probe, USB NIC, replaced card, or a disappear and reappear cycle), or when a mirror destination or bridge/bond member appears later, Ze does not re-run interface configuration until an unrelated commit. Only `network { instance }` members have an arrival worker today.
+2. **VPP late-port parity gaps:** On `backend vpp`, `AbsentPortTracker` and `vppBackendImpl.runLatePortWorker` already replay `oweLatePortApply` when an Ethernet port absent at boot/reconnect later appears, but post-apply services (`reconcileDHCP`, `reconcileRA`, `raRDNSSProducer`, `delegationQ`, `unnumberedCh`, `reconcilePPPoEClients`) do not run after `oweLatePortApply`, a previously bound port that disappears and reappears is not re-tracked as absent, and late mirror targets outside Ethernet ports have no trigger.
+3. **Fresh-apply tunnel-over-VLAN ordering (`validate-accepts-what-start-refuses.md`, 2026-11-16):** `applyConfigPass` resolves `cfg.tunnelTargets` and runs `creator.CreateTunnel` in Phase 1 before Phase 2 creates VLAN sub-interfaces (`vlanCreator.CreateVLAN`). A valid config declaring a tunnel whose `local interface` is a VLAN unit of the same config fails on a fresh apply and rolls back, while a second apply succeeds.
 
-Found by comparing recent VyOS fixes against Ze. VyOS fixed the same class in
-T3871 (c95aae771, "name hot-plugged interfaces") and T6393 (99271db4a,
-5359ab6f4 "mirror and redirect into a target created later"), in
-`~/Code/github.com/vyos/vyos-1x`.
+The goal: when a device that an active entry, mirror target, bridge/bond member, or tunnel underlay binds to appears (including after disappearing), Ze applies the entry and starts its unit services automatically without an operator commit, and a tunnel over a VLAN unit of the same config succeeds on its first apply.
+
+### Status of 2026-11-08 sub-items reconciled against HEAD (2027-01-01)
+
+| Sub-item | Status at HEAD | What exists today | What stays open for this spec |
+|---|---|---|---|
+| Named-instance member arrival (`backend kernel`) | Partially landed (`memberKeeper` in `internal/component/iface/instance_owed.go`, `register.go`) | Subscribes to `EventCreated` (`members.created`) and 1s `SubscribeCollectNotify` resync (`members.tick`), serializes behind `operationMu` + `openReloads`, tracks per-device ifindex in `memberSight`, re-runs `applyAndPublish(cfg, cfg, b)` + `follow(cfg)`, and backs off 5s..60s with `codeDoctorInstanceMember` | Guarded by `if !cfg.hasInstances() { return }`; completely inactive in the default network instance |
+| VPP absent Ethernet port polling (D-12) | Partially landed (`AbsentPortTracker` in `internal/component/iface/config_apply.go`, `register.go`, `internal/plugins/iface/vpp/ifacevpp.go`) | `applyConfigPass` pushes `boundPorts`/`absentPorts` via `SetPortBindingState`; `runLatePortWorker`/`pollAbsentPorts` emits `interface/created`; `EventCreated` consumes `TakeAppearedPort` -> `oweLatePortApply` -> `vppReconcileCh` -> `applyOwedConfig` | Does not run post-apply services (`follow`), does not re-track ports that disappear after once binding (AC-5), and does not cover mirror targets |
+| Unbound mirror destination deferral and live reconcile | Partially landed (`internal/component/iface/config_mirror.go`, `plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md` AC-10) | `mirrorDestination` skips unbound-selector destinations with WARN; `reconcileMirrors` reconciles live mirrors on every `reconcileOnReadyWithJournal`; AC-10 (moved from old AC-22, currently `Status: ready`) defers missing destinations | Neither AC-10 nor `HEAD` wakes `reconcileMirrors` (or Phase 2 VLAN creation for a `<parent>.<vid>` mirror target) when the target device appears unless it is an absent `AbsentPortTracker` port or named-instance member |
+| Default-instance Ethernet arrival, disappear/reappear, bridge/bond member arrival | Open | `EventCreated` drops resolver cache (`resolver.onLinkEvent`) and wakes only `isRegisteredMacvlanParent`, `AbsentPortTracker`, and `members.created`; `reconcileOnRegistryChange` never runs Phase 1/2 | Core AC-1, AC-2, AC-4, AC-5, AC-7 |
+| Tunnel whose `local interface` is a VLAN unit of the same config (2026-11-16) | Open | Phase 1 runs `tunnelTargets` + `CreateTunnel` before Phase 2 creates VLANs (`internal/component/iface/config_apply.go`, `interface_targets.go`); `TestTunnelOnAnUnboundLocalInterfaceFailsNamingIt` currently expects absent Ethernet underlays to fail apply | Core AC-6 (`validate-accepts-what-start-refuses.md` 2026-11-16) |
+
+Historical context: VyOS addressed the same problem class in T3871 and T6393.
 
 ## Required Reading
 
+### Platform and Subsystem Doors
+- [ ] `ai/doors/system.md` - always-on boundaries, process-split rules (`RunsInProcessOnly`), `EventBus` non-blocking contract, `ze_vpp` compile-gate boundary
+  -> Constraint: `internal/component/iface` stays ungated (`!ze_vpp`) and interacts with VPP only through `iface.Backend` / optional backend interfaces (`AbsentPortTracker`).
+- [ ] `internal/component/iface/README.md` - component ownership vs backend plugins under `internal/plugins/iface/`
+  -> Constraint: Arrival scheduling and config re-apply live in `internal/component/iface`; VPP-specific polling/event emission stays in `internal/plugins/iface/vpp`.
+- [ ] `docs/architecture/iface/README.md` - interface architecture overview and `ze_vpp` YANG augmentation separation
+  -> Constraint: No YANG schema changes needed; keep VPP behavior behind existing optional backend interfaces.
+
 ### Architecture Docs
-- [ ] `docs/architecture/iface/logical-name-resolution.md` - "Cache invalidation rides the monitor events": a `created` or `up` event wakes every `mac/match` name that does not know its device, and the event-bus handler must not make a backend call
-  → Constraint: the handler only signals. A worker does the backend I/O, as the registry reconcile already does
-  → Constraint: the apply binds against one interface listing, so a re-apply re-reads it
+- [ ] `docs/architecture/iface/logical-name-resolution.md` - resolver cache invalidation, `logicalsForLocked`, `applyAndPublish`, `interfaceTargets`, and the explicit 2026-11-16 tunnel-over-VLAN note
+  -> Constraint: EventBus handlers (`EventCreated`, `EventUp`, link/resync) MUST NOT perform backend I/O; they only enqueue work onto the dedicated worker goroutine.
+  -> Decision: Departs from the two statements that an UNBOUND entry is skipped until the next commit and that a tunnel whose underlay is a VLAN unit of the same config fails its first apply.
+- [ ] `docs/architecture/iface/management.md` - interface apply phases, `memberKeeper` (`internal/component/iface/instance_owed.go`), backoff (`5s..60s`), `openReloads`, and `AbsentPortTracker`
+  -> Constraint: Preserve reload serialization (`operationMu` + `openReloads`), bounded backoff, and idempotent "write only what differs" behavior across retries.
+- [ ] `docs/features/interfaces.md` - declared `// Design:` page of `register.go` and `config_apply.go` covering interface reconciliation, VPP late-port handling, and address ownership
+  -> Decision: Must be updated alongside code to document automatic default-instance late-device apply and first-apply tunnel-over-VLAN ordering.
+- [ ] `docs/architecture/config/apply-ordering.md` - operation transaction graph, `OperationConfigureIfaces`, and `follow` consumer synchronization
+  -> Constraint: Background arrival applies never interleave between operations of an open reload (`openReloads.any()` + `operationMu`).
+- [ ] `docs/architecture/core-design.md` - design decisions including essential services holding boot (`HoldsBoot`) and data-plane parity (`kernel` / `vpp`)
+  -> Constraint: Absent devices or deferred mirror targets never fail boot (`OnConfigure`) or commit verify.
+
+**Key insights:**
+- `memberKeeper` in `internal/component/iface/instance_owed.go` already solves 90% of the kernel arrival problem (reload gating via `openReloads` + `operationMu`, `(name, ifindex, parent)` tracking via `memberSight`, `EventCreated` wake + 1s `SubscribeCollectNotify` resync fallback, `applyAndPublish(cfg, cfg, b)`, `follow(cfg)`, and exponential backoff `5s..60s`), but bails out early when `!cfg.hasInstances()`.
+- `TestTunnelOnAnUnboundLocalInterfaceFailsNamingIt` (`internal/component/iface/interface_targets_test.go`) currently asserts that a tunnel whose `local interface` is an absent Ethernet fails apply; splitting Phase 2 VLAN-underlay tunnel creation from absent-Ethernet deferral is an explicit design choice (`C-2`).
 
 ## Current Behavior (MANDATORY)
 
 **Source files read:**
-- [ ] `internal/component/iface/register.go` `EventCreated` subscriber and `subscribeLinkEvents` callback - signal `registryReconcileCh` only when the new device is a registered macvlan parent (`isRegisteredMacvlanParent`). Any other device appearing triggers nothing
-- [ ] `internal/component/iface/resolve.go` `resolver.onLinkEvent` - drops the resolver cache and notifies subscribers. It applies no config
-- [ ] `internal/component/iface/config_apply.go` `reconcileOnRegistryChange` - runs `reconcileOnReady` (address reconcile, mirror reconcile, prune). It never runs Phase 1 and 2 (create, MTU, MAC, admin state, units, offload)
+- [ ] `internal/component/iface/register.go` - `runEngine` wires `EventCreated` to `isRegisteredMacvlanParent` (`registryReconcileCh`), `AbsentPortTracker.TakeAppearedPort` -> `oweLatePortApply` (`vppReconcileCh`), and `members.created` (`memberKeeper`), plus `SubscribeCollectNotify` -> `linkQueue.pushResync` -> `members.tick`; `members.place()` runs in the `registryReconcileCh` worker goroutine under `operationMu`.
+- [ ] `internal/component/iface/instance_owed.go` - `memberKeeper` tracks `seen map[string]memberSight` (`{name, index, parent}`), skips all work whenever `!cfg.hasInstances()`, and re-applies `applyAndPublish(cfg, cfg, b)` + `follow(cfg)` only for `network { instance }` members.
+- [ ] `internal/component/iface/resolve.go` - `resolver.onLinkEvent` and `logicalsForLocked` drop resolver cache entries (including unbound `permMACs` and `units` on `created`/`up` events) and fan out `LinkEvent` to subscribers with zero backend I/O; applies no config.
+- [ ] `internal/component/iface/config_apply.go` - `applyConfigPass` runs Phase 1 (`Dummy`, `Veth`, `Tunnel`, `Wireguard`, `XFRM`, `Bond`, `Bridge`), then Phase 2 (`ListInterfaces`, `bindDevices`, `enslaveBondMembers`, `enslaveBridgeMembers` non-VLAN, per-entry MTU/MAC/offloads/`CreateVLAN`, `applyMirror`, VLAN `enslaveBridgeMembers`), then Phase 2b/2c/3+4 (`reconcileOnReadyWithJournal` under `reconcileMu`); pushes `boundPorts`/`absentPorts` into `AbsentPortTracker`; `reconcileOnVPPConnectedWith` / `settleVPPReconnect` runs `applyOwedConfig` (`oweLatePortApply`) on VPP without invoking `follow(cfg)`.
+- [ ] `internal/component/iface/interface_targets.go` - `tunnelTargets` + `tunnelSpecOnDevices` resolve `TunnelSpec.LocalInterface` in Phase 1 before Phase 2 `CreateVLAN`, failing the apply if the underlay is a VLAN unit created in the same config or an unbound Ethernet entry.
+- [ ] `internal/component/iface/config_mirror.go` - `mirrorDestination` skips unbound-selector targets (logging WARN in `applyMirror`); `reconcileMirrors` reconciles live mirrors from `ListMirrors` during `reconcileOnReadyWithJournal`.
+- [ ] `internal/component/iface/config_bridge_members.go`, `internal/component/iface/config_bond_apply.go` - `enslaveBridgeMembers` and `enslaveBondMembers` log `codeDoctorIfaceSelectorUnmatched` and skip unbound members cleanly without failing commit.
+- [ ] `internal/component/iface/doctor_codes.go` - registers package doctor codes (`codeDoctorIfaceSelectorUnmatched`, `codeDoctorIfaceVPPRestore`, `codeDoctorInstanceMember`, etc.).
+- [ ] `internal/plugins/iface/vpp/ifacevpp.go` - `SetPortBindingState`, `TakeAppearedPort`, `runLatePortWorker`, `pollAbsentPorts`, `emitLatePortCreated` poll absent VPP Ethernet ports and emit `interface/created`, but drop tracking once a port has bound once.
 
 **Behavior to preserve:**
-- An absent device does not fail a commit
-- The event-bus handler makes no backend call
+- An absent Ethernet device, unbound mirror destination, or unbound bridge/bond member never fails `OnConfigure`, `OnConfigVerifyWithContext`, or commit apply.
+- EventBus callbacks (`EventCreated`, `EventUp`, `SubscribeCollectNotify`) perform zero backend/netlink calls; all backend I/O runs on worker goroutines serialized by `operationMu` and `reconcileMu`.
+- Unbound kernel/VPP devices that the active config does not bind are never modified or adopted.
+- Non-VLAN tunnels stay created before bridges in Phase 1 so `bridge { member <gretap> }` continues working on fresh start.
+- Existing `memberKeeper` protections: reload barrier (`openReloads`), `(name, index, parent)` dedup against steady-state chatter, and exponential failure backoff (`5s..60s`).
 
 **Behavior to change:**
-- A device appearing that an active entry binds to (by name, `os-name` or `mac match`) gets that entry's whole config, and a mirror whose target appears is installed
+- Extend arrival tracking and re-apply (`applyAndPublish(cfg, cfg, b)` + `follow(cfg)`) to cover all active Ethernet entries (default and named instances), mirror destinations, bridge/bond members, and disappear/reappear cycles (new ifindex or `EventCreated` after `EventDown`).
+- Move (or add a second pass for) tunnels whose `local interface` is a VLAN unit of the same config after Phase 2 `CreateVLAN` (before `enslaveBridgeMembers` for VLANs if bridged, or right after Phase 2 VLAN creation and before Phase 2c admin-up), and keep `oweLatePortApply` on VPP invoking `follow(cfg)` while keeping disappearing VPP ports eligible for re-tracking.
 
 ## Existing Mechanisms (MANDATORY)
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| Created-link signal | `internal/component/iface/register.go` `EventCreated` subscriber | Signals the registry reconcile for a registered macvlan parent | extends: signals a re-apply for any device the active config binds |
-| Background reconcile worker | `internal/component/iface/register.go` `registryReconcileCh` worker, `internal/component/iface/config_apply.go` `reconcileOnRegistryChange` | Runs address, mirror and prune reconcile off the event goroutine, serialized by `reconcileMu` | extends: the same worker pattern runs the Phase 1 and 2 apply for the entries that bind to the new device |
-| Resolver wake for `mac match` names | `internal/component/iface/resolve.go` `logicalsForLocked` | Names the logical entries a created device may answer | extends: gives the set of entries to re-apply |
-| VPP-ready deferred reconcile | `internal/component/iface/config_apply.go` `reconcileOnReady`, vpp connect handler | Runs deferred work once VPP connects | does not apply: VPP readiness, not device arrival |
-| Absent mirror destination retry | `plan/release/fixes/spec-network-services-one-off-defects.md`, AC-22 | Designed: an absent destination is reported and retried | extends: this spec supplies the trigger AC-22's retry needs. AC-22 keeps the no-abort half |
+| Device arrival keeper (`memberKeeper` + `openReloads`) | `internal/component/iface/instance_owed.go` (`memberKeeper`, `arrivals`, `place`, `placeArrivals`, `tick`, `created`) | Re-applies `applyAndPublish(cfg, cfg, b)` + `follow(cfg)` on `EventCreated` and 1s resync for missing/reappeared `network { instance }` members, serialized by `operationMu` and `openReloads` with `5s..60s` backoff | extends: generalize `memberKeeper` into the unified arrival keeper for default-instance Ethernet entries, mirror targets, bridge/bond members, and disappear/reappear cycles instead of building a second worker |
+| `EventCreated` & 1s resync worker | `internal/component/iface/register.go` (`EventCreated` subscriber, `registryReconcileCh` worker, `SubscribeCollectNotify`) | Drains `registryReconcileCh`, `members.wake`, `sessions.wake`, `windowEnds`, `routesForLease.wake`; wakes `members.created` on `EventCreated` and `members.tick` on 1s resync | extends: `mayTake` / arrival check matches all unbound/reappeared Ethernet selectors, mirror targets, and bridge/bond members across default and named instances |
+| VPP absent port polling (`AbsentPortTracker`) | `internal/component/iface/config_apply.go` (`AbsentPortTracker`, `oweLatePortApply`), `internal/plugins/iface/vpp/ifacevpp.go` (`SetPortBindingState`, `runLatePortWorker`, `pollAbsentPorts`, `TakeAppearedPort`) | Polls absent VPP Ethernet ports and runs `oweLatePortApply` on `vppReconcileCh` via `EventCreated` | extends: run `follow(cfg)` after `oweLatePortApply` succeeds and re-queue previously bound VPP ports that disappear (`EventDown`/missing) so disappear/reappear works on VPP too |
+| Resolver link-event wake & superset set | `internal/component/iface/resolve.go` (`resolver.onLinkEvent`, `logicalsForLocked`) | Drops stale cache and wakes subscribers for `os-name`, `boundOS`, and unbound `permMACs` / `units` on `created`/`up` with zero backend I/O | does not apply (preserved as-is): invalidates resolver cache for consumers (`VRRP`, `BFD`, `dhcpserver`, `tftpserver`, `imageserver`, `IKE`, static routes) as soon as the device arrives |
+| Idempotent full-config apply (`applyConfigPass`) | `internal/component/iface/config_apply.go` (`applyAndPublish`, `applyConfigPass`), `internal/component/iface/config_mirror.go` (`reconcileMirrors`) | Writes only what differs (unchanged MTU, MAC, VLAN, WireGuard, addresses, mirrors, admin state are no-ops) and reports mirrors from live state | extends: splits tunnel creation into Phase 1 (non-VLAN underlays before bridges) and post-VLAN Phase 2 (VLAN underlays after `CreateVLAN`) so `applyAndPublish(cfg, cfg, b)` handles fresh apply and late arrivals uniformly |
+| Reconcile serialization lock | `internal/component/iface/config_apply.go` (`applyMu`, `reconcileMu`), `internal/component/iface/register.go` (`operationMu`) | Serializes commits, VPP events, registry passes, and arrival placement | reuses: unified keeper takes `operationMu` (`members.hold()`) identically so commits and background arrivals never race |
+| Absent mirror destination deferral & doctor | `plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md` (AC-10) | AC-10 makes `applyMirror` record missing-destination `ErrInterfaceNotFound` cleanly under `doctor-iface-mirror-destination-absent` and retries on `created`/`up` | extends cleanly (disjoint split, `C-5`): AC-10 owns `SetupMirror` error deferral and `doctor-iface-mirror-destination-absent`; this spec supplies the arrival worker and VLAN-target creation when a parent NIC or `<parent>.<vid>` target arrives |
 
-## Data Flow (MANDATORY)
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `ai/doors/system.md` | The core knows nothing, and everything registers | covering door (`internal/`, `cmd/`) | "Always-on code MUST NOT import a gated package." | agrees | `internal/component/iface` stays ungated (`!ze_vpp`) using `iface.Backend` and optional interfaces (`AbsentPortTracker`) with zero `ze_vpp` imports. |
+| `ai/doors/system.md` | Shared machinery you use rather than rebuild | covering door (`internal/`, `cmd/`) | "A long-lived worker on a channel, never one per event" | agrees | Generalized arrival keeper reuses the existing long-lived `registryReconcileCh` worker channel instead of spawning per-event goroutines. |
+| `docs/architecture/iface/logical-name-resolution.md` | The config apply path translates, and does not go through the resolver | anchored (`config_apply.go`, `interface_targets.go`) | "A tunnel whose underlay is a VLAN unit of the same config is still created before that VLAN exists, so its first apply fails; `plan/release/fixes/spec-iface-apply-on-device-appear.md` owns that case." | departs | Under `C-2`, Phase 2 creates VLAN sub-interfaces before VLAN-underlay tunnels so the first commit succeeds cleanly without rollback (`AC-6`). |
+| `docs/architecture/iface/logical-name-resolution.md` | The config apply path translates, and does not go through the resolver | anchored (`config_apply.go`, `config_mirror.go`) | "Either one, when its selector has no answer yet, is left undone with a warning and the commit still succeeds, exactly as every other unbound setting defers." | agrees | Commit still defers unbound selectors cleanly; generalized `memberKeeper` then finishes apply and `follow(cfg)` as soon as the device arrives (`AC-1`..`AC-3`, `AC-5`, `AC-7`). |
+| `docs/architecture/iface/logical-name-resolution.md` | The config apply path translates, and does not go through the resolver | anchored (`config_apply.go`) | "An entry whose selector names no present device is UNBOUND, and every phase skips it." | agrees | Commit keeps missing selectors `UNBOUND` and leaves unrelated host devices untouched (`AC-4`), while arrival keeper re-applies when a bound device appears. |
+| `docs/architecture/iface/management.md` | The kernel is brought to the network instances in one order | anchored (`instance_owed.go`, `register.go`) | "nothing, and it reads nothing" | departs | Under `C-1(a)`, `memberKeeper` expands beyond `network { instance }` members (`no named instance` row) so it also wakes and re-applies default-instance Ethernet bindings, mirror targets, bridge/bond members, and disappear/reappear cycles (`AC-1`..`AC-5`, `AC-7`). |
+| `docs/architecture/iface/management.md` | The kernel is brought to the network instances in one order | anchored (`instance_owed.go`) | "nothing, also between two of its operations. The first list after the completion wakes it. An undo that never ran does not hold it back" | agrees | Generalized arrival keeper preserves `openReloads` and `operationMu` serialization unchanged (`R-2`). |
+| `docs/architecture/iface/management.md` | The kernel is brought to the network instances in one order | anchored (`instance_owed.go`) | "it leaves the card down, reports `doctor-instance-member` at most once a minute for each interface, and tries again after 5 seconds" | agrees | Preserves `5s..60s` exponential backoff and rate limiting, adding `doctor-iface-late-device-apply` under `C-4` for arrival failures. |
+| `docs/architecture/config/apply-ordering.md` | Management and routing | anchored (`operation.go`, `register.go`) | "Apply interface changes first, then SSH access and listener settings, then routing configuration. Skip unchanged work." | agrees | Preserves Phase 1 interface apply ordering and `openReloads` transaction fences across background arrival applies. |
+| `docs/features/interfaces.md` | VPP (opt-in, via GoVPP) | `// Design:` (`config_apply.go`, `register.go`) | "any configured VPP port absent at boot/reconnect is polled periodically on `sw_interface_dump`" | agrees | Preserves `AbsentPortTracker` / `runLatePortWorker` mechanism and extends it under `C-3` with post-apply `follow(cfg)` and disappear/reappear re-tracking. |
+| `standards/rfc/short/rfc4861.md` | Compliance Checklist | derived standard (`internal/component/iface`) | "[RFC4861-4.2-2] [MUST] It MUST be initialized to zero by the sender and MUST be ignored by the receiver. (§4.2)" | agrees | Preserves Router Advertisement wire format and starts `reconcileRA` via `follow(cfg)` when a configured unit arrives (`AC-7`) without altering RA encoding. |
+| `standards/rfc/short/rfc4862.md` | Compliance Checklist | derived standard (`internal/component/iface`) | "[RFC4862-5.4-1] [MUST] Duplicate Address Detection MUST be performed on all unicast addresses prior to assigning them to an interface, regardless of whether they are obtained through stateless autoconfiguration, DHCPv6, or manual configuration (§5.4)" | agrees | Re-applying an appeared or reappeared device via `applyAndPublish` + `follow(cfg)` installs addresses through normal kernel/VPP backend paths, preserving DAD (`AC-1`, `AC-5`, `AC-7`). |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-11-22 | "`ze init` claims every discovered device by default, including the ones another program owns. `ze init --confirm` asks about" | agrees | Preserves declarative interface configuration (`up`/`down`/MTU/MAC through commit) and `ze init` behavior; automatic late-device apply runs inside the engine with zero `request interface` CLI commands. |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-11-22 | "`ze init --confirm` takes only an explicit answer: `yes`, `y`, `no` or `n`. Anything else, an empty line included, is not" | agrees | Preserves declarative interface configuration (`up`/`down`/MTU/MAC through commit) and `ze init` behavior; automatic late-device apply runs inside the engine with zero `request interface` CLI commands. |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-12-06 | "Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP migration are declarative through configuration" | agrees | Preserves declarative interface configuration (`up`/`down`/MTU/MAC through commit) and `ze init` behavior; automatic late-device apply runs inside the engine with zero `request interface` CLI commands. |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-02 | "Ze excludes BGP route-flap dampening (RFC 2439), including opt-in support. This supersedes the dampening clause of the" | agrees | Preserves BGP link-event reactions, lock-free peer lists, and dormant-peer wakeup (late-device `applyAndPublish` emits ordinary interface/address events that downstream BGP consumers already handle). |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-22 | "Interface and neighbor change re-advertisement runs the first flip immediately, then coalesces bursts behind a per-peer" | agrees | Preserves BGP link-event reactions, lock-free peer lists, and dormant-peer wakeup (late-device `applyAndPublish` emits ordinary interface/address events that downstream BGP consumers already handle). |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-30 | "The unit of an interface or neighbor change re-advertisement is the candidate family toward the peer whose answer changed" | agrees | Preserves BGP link-event reactions, lock-free peer lists, and dormant-peer wakeup (late-device `applyAndPublish` emits ordinary interface/address events that downstream BGP consumers already handle). |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-30 | "A peer's link scope is published by the watch fan-out, the configuration reload and the establishment, each from the address" | agrees | Preserves BGP link-event reactions, lock-free peer lists, and dormant-peer wakeup (late-device `applyAndPublish` emits ordinary interface/address events that downstream BGP consumers already handle). |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-24 | "A commit that removes an address BGP uses is refused. When the address goes away in another way, Ze handles it, on every" | agrees | Preserves BGP link-event reactions, lock-free peer lists, and dormant-peer wakeup (late-device `applyAndPublish` emits ordinary interface/address events that downstream BGP consumers already handle). |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-24 | "The loss of its local address does not stop an established session. When the session leaves Established while the address is" | agrees | Preserves BGP link-event reactions, lock-free peer lists, and dormant-peer wakeup (late-device `applyAndPublish` emits ordinary interface/address events that downstream BGP consumers already handle). |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "A commit fails when it configures a feature that programs only the Linux kernel, or that reads only what the Linux kernel" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "A configuration that holds such a mismatch is refused at daemon start as well as at commit, reload and `ze config validate`" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "The VPP firewall verifier, not a YANG annotation, decides whether `connection-state` and `mark-set` are accepted on VPP. The" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Every data-plane selector names the plane it programs, `kernel` or `vpp`: `interface backend`, `firewall backend` and" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "BGP egress next-hop rewriting belongs exclusively in the export filter chain, not under session configuration" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-04 | "Egress export chains configure next-hop rewriting through one underlying `policychain.Sets` next-hop intent exposed in two" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Built-in `next-hop:auto`, `next-hop:self`, and `next-hop:unchanged` are BGP engine steps compiled into `policychain.Chain`" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Within an export chain, explicit next-hop sets (`self`, `unchanged`, `auto`, or an IP address) use standard last-write-wins" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-04 | "Explicit next-hop addresses in `policy { statement <name> { rule <name> { set { next-hop <ip>; } } } }` and" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Auto-appended trailing `next-hop:auto` applies only to forwarded routes and preserves the originator-chosen next hop on" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "Every automatic filter-chain member Ze inserts" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "Ze always starts. The configuration of one service never makes `ze start` exit or refuse to start: a service whose" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "The rule of 2026-11-23 above, that a configuration which holds a feature that programs only the Linux kernel while the" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-29 | "The two rows of 2026-11-26 above hold for the additional services only. The essential services, which are the interfaces, the" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-30 | "Each plugin registers its own implied entry in `plugin { mandatory { } }`. The operator's explicit value wins. All current" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-30 | "When a plugin whose `mandatory` value is `yes` fails at boot, ze keeps only the management plane running: `sysctl`" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-14 | "Keep existing plugin failure handling. This supersedes both plugin proposals of 2026-11-30 above. Configuration apply order" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-30 | "The reactor's subscriber of `bgp:filter-definition-changed` (`Reactor.onFilterDefinitionChanged`) reaches the peers without" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-18 | "The two reactor commands that write to a peer's session under the reactor lock `r.mu` (`sendRouteRefreshContext`" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-01 | "An incomplete BGP peer definition, an undecodable peer family or a dynamic group that cannot construct its members is" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-01 | "An accepted configuration commit retries every BGP neighbour whose effective definition requires re-establishment, including" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-04 | "A firewall term's `source-address` and `destination-address` are leaf-lists, so the config editor adds, removes and places" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-28 | "Table-0 MPLS ingress pushes flow through `locrib` and `sysrib` in the hybrid router model rather than bypassing system-RIB" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-09 | "Ze provides the built-in `admin` and `read-only` authorization profiles that `docs/guide/authorization.md` promises: every" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-11 | "A BGP prefix-list entry may name an address group (`policy address-group`) in place of its one prefix. Each prefix of the" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-22 | "Ze accepts by default a second BGP session whose neighbor presents a router-id that another neighbor of the same AS already" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-23 | "Ze never starts with a policy route (`policy route`) left out because its configuration was refused, and refusing to start is" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-24 | "The two 2026-11-26 and 2026-11-29 rows above stand with the earlier-configuration start path: a service that fails a" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-27 | "By default a long-lived stale route is to be withheld from every BGP neighbor that did not advertise LLGR, internal neighbors" | agrees | Preserves `kernel`/`vpp` data-plane parity, `HoldsBoot` essential-service rules, and non-blocking deferral of missing hardware at start/commit. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-08-21 | "The pipe wins: a command path names the subject and stops; scope, presentation and format are pipe operations after it" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-30 | "A pipe operation works on the answer of the command before it. It may narrow that answer, extend it, transform it, or deliver" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-01 | "When BGP graceful restart is enabled, reserve storage for its restart marker before it is needed. If Ze cannot persist the" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "In `\| text` and `\| table` output, a record holding scalar keys beside a nested list renders its scalar key-value block" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-08 | "`show bgp peer` and `show bgp family` are retired into `show bgp` (`\| limit peer <sel>`, `\| limit family <afi/safi>`" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-06 | "Interface admin state (`up`/`down`), MTU, MAC address, and interface/IP migration are declarative through configuration" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-08 | "The shell commands `ze interface up`, `down`, `mtu` and `mac` stay: they change the machine's state directly, in place of the" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-07 | "Each operational subject owns one rich, logically nested data tree. Its bare default prints what an operator needs with no" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-07 | "`\| status` and `\| summary` are standard pipe commands across subjects. Server-side indexed narrowing uses" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-07 | "Human rendering (`\| text` and `\| table`) fits the terminal horizontally. Ze uses horizontal columns when they fit and" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-08 | "Identity-keyed maps no longer exist in `show bgp*` or anywhere in Ze. Every operational answer uses lists of rows carrying" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-11-24 | "`peer` vs `address` field names across all five `show bgp` peer-row commands: Carry both fields with distinct meanings on all" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-17 | "Uniform route payload shape and pipe lookup: every BGP route row, `\| best` included, is one row (the `show rib` row): the" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-09 | "Every command that has `\| limit` keys declares one default selector: one of its `\| limit` keys, or a default `\| first`" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-09 | "When the one word typed after a command names a view that command registers (one of its pipe operations or pipe aliases), Ze" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-09 | "A word left over after a command's declared grammar, and after the view-word or default-selector rewrite, is refused by the" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-10 | "Every command declares, for each of its `\| limit` keys, the type of the key's value, and has its default key: a word typed" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-10 | "On `show bgp` and `show bgp rib`, whose `\| limit family` key has the BGP address family as its type (the `address-family`" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-13 | "Before the first release Ze owes no backward compatibility to its own earlier command spellings. A word or a spelling a" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-10 | "A command may not register a view (a pipe operation or a pipe alias of that command) whose name is the name of one of that" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-11 | "A configured object whose name is the word of a child command, below a command that selects that object by its default" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-12 | "The one word typed after `show bgp rib` is an IP form and only an IP form, as on other routers, where the word after the" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-12 | "`\| limit` is pre-processing: it narrows the command's own data, in the daemon or the plugin, before the command answers." | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-14 | "The BGP peers are their own subject, `show bgp peer`, singular as every command is: one word after it is the peer selector" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-14 | "`show bgp peer` answers the peer rows themselves, a list, not the overview record, so pipes act on the rows" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-14 | "`show bgp \| summary` answers the BGP summary as the summary command of the other NOSes does (`show bgp summary` on Junos" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-14 | "In `\| text` and `\| table`, the state cell of each peer of `show bgp \| summary` takes the Junos" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-15 | "A transition row of `show bgp peer \| history` names the configured peer in `name`, not `peer`, as the peer rows do under the" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-17 | "Every operational JSON key and every displayed CLI table heading is plain English, lowercase, hyphen-connected (`kebab-case`)" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-19 | "On `show bgp peer`, the default key is `name`. `show bgp peer Check` means `show bgp peer \| limit name Check`. The key still" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-19 | "Thomas said (voice-transcribed) “we also want to be able to filter per the destination ip (ip)”. The main session reads this" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-19 | "On `show bgp peer`, `\| limit asn 65001` selects peers in remote AS 65001. `\| limit name as65001` and" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-19 | "On `show bgp peer`, `name` selects a configured name only. A remote address, list or address pattern belongs to `ip`. The" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/api/commands.md` | Design decisions | decision of 2026-12-21 | "A named commit holds announcements through its own action" | agrees | Preserves CLI command paths, pipe semantics, kebab-case JSON keys, and the absence of CLI interface mutation verbs. |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | decision of 2026-12-08 | "The token-position rule for operational commands stays unchanged. BGP family selection folds from" | agrees | Orthogonal to automatic device-arrival apply and Phase 2 tunnel-over-VLAN ordering; zero CLI tokens added or moved. |
+| `docs/architecture/cli/command-namespacing.md` | Design decisions | decision of 2026-12-01 | "The BGP Egress Peer Engineering and link-state exporter configuration paths are `bgp epe` and `bgp ls-export`." | agrees | Orthogonal to automatic device-arrival apply and Phase 2 tunnel-over-VLAN ordering; zero CLI tokens added or moved. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-23 | "Every engine operation names the message it carries or `none` with a reason, and a plugin identity is authorized by a profile" | agrees | Relies on lossless EventBus/protocol event delivery (`EventCreated`) and preserves engine operation names and startup boot rules. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-25 | "Engine-to-plugin event delivery never drops events on queue overflow; endpoints expect every subscribed network event losslessly" | agrees | Relies on lossless EventBus/protocol event delivery (`EventCreated`) and preserves engine operation names and startup boot rules. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-11-28 | "At boot, a plugin that only an optional dependency edge loads (one the config does not name) is dropped when it fails, and ze" | agrees | Relies on lossless EventBus/protocol event delivery (`EventCreated`) and preserves engine operation names and startup boot rules. |
+| `docs/architecture/api/process-protocol.md` | Design decisions | decision of 2026-12-06 | "Narrow exception to the 2026-11-23 bus-filter profile rule: `process.NewProcess` mints one internal, non-wire boolean grant" | agrees | Relies on lossless EventBus/protocol event delivery (`EventCreated`) and preserves engine operation names and startup boot rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "we should use/store the hash of the yang we pre-compiled and check against it to prevent to use changed yang cache" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-01 | "A fresh download generates the built-in YANG cache on its first build. Git tracks the source and generator." | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-02 | "The interactive CLI and config editor follow shell key conventions: Ctrl+C cancels active overlays or confirmation prompts" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-10-12 | "The settings a client gives feature X (the BFD timers or the BFD profile a BGP peer uses) are X's configuration. The YANG" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-11-24 | "BGP BFD leaves (`strict`, `hold-down`, `hold-time`): Move them together with BGP BFD into BFD's compound-gated augment" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-11-24 | "BFD client grammar across BGP, OSPFv2/OSPFv3, and static routes: Standardize all BFD clients on the BGP form" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-08 | "A session editor (SSH, attached console) offers adoption when it opens: it lists the other sessions of the same user@origin" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-08 | "The adoption offer is by identity (account and origin). It does not check whether the earlier session's connection is still" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-08 | "Adopting requires the `config set` permission, the one typing the same changes needs; a user whose profile refuses it is" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-08 | "Only the sessions of the same user and the same origin are offered for adoption or can be adopted. In Thomas's words" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-09 | "The config editor's session verbs are verb first: `show sessions` lists the editing sessions that hold pending changes and is" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-11 | "The allow and deny source lists of a service are checked by the service itself, on the connection or datagram it receives. In" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-11 | "WireGuard, whose socket the kernel holds, offers the same allow and deny source lists, and the firewall enforces them; the" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-11 | "`policy { address-group <name> }` is Ze's one named list of addresses and prefixes. Every config leaf where an operator" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-11 | "Refuse the commit: a deny, drop or reject rule that names an empty address group is refused at commit, and the refusal" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-11 | "One keyword, `none`, may stand alone in any address list and means nobody: `allow-from [ none ]` admits nobody, and" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-11 | "A deny, drop or reject rule whose own address list is the literal `[ none ]` is accepted and blocks nobody: writing `none` is" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-11 | "The row above that begins" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "Every named definition a config references by `@name` lives under `policy`, and the firewall keeps none of its own: the named" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "An address group names each source of its members by the form of its entries: `cidr [ ... ]` holds prefixes and bare host" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "A list may name a defined empty group alongside other members. With `policy { address-group standby { } }`" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "Keep `address-group` with `cidr`, `port-group` with `port`, `interface-group` with `interface`, `mark-group` with `mark` and" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "A nonempty group with no address of the table’s family is refused even beside usable literals or groups. In an IPv4 table" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "The longest matching prefix wins across service `allow-from` and `deny-from`. A host allow overrides a broader deny and a" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "Equal-length matches on both service lists deny access. This applies to literals and expanded groups alike." | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "A management access change that would lock out the committing session requires a confirmed commit with automatic rollback." | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "Protect the entire `policy` root against data-plane pruning at startup. Refuse startup if that pruning would change policy." | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "Investigate chained set lookups and XFRM marks before setting any expansion limit on local IPsec bypass or discard policies." | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "An address group has at most one membership source among `cidr`, `dns`, `url`, `country` and `dynamic`. A placeholder has" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "An address group `url` accepts HTTP and HTTPS without a scheme warning. HTTPS verifies the certificate and hostname." | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "Use the group-level `invert yes` modifier for the complement of membership. The default is ordinary membership." | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-12 | "`invert yes` applies to `cidr`, `dns`, `url`, `country` and `dynamic`. Refuse inversion on an empty placeholder or explicit" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-14 | "The 2026-12-12 row above is narrowed under the Linux `nf_tables` limit: refuse `invert yes` on `dynamic` address groups at" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-18 | "Add `policy { address-pair-group <name> { pair <id> { source <cidr\|host>; destination <cidr\|host>; } } }` beside" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-18 | "Add `external` as a 6th mutually exclusive firewall-augmented membership source" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-20 | "The two 2026-12-18 rows above are superseded where they add `policy address-pair-group`, `source-destination-address`, and" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-21 | "When the same YANG structure or type is needed in two places, factor it into a reusable grouping or typedef and reach it" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-21 | "Use `tcp-mss` for the fixed MSS in firewall and policy routing rules, and `key-chain` for IS-IS and OSPF key references." | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-22 | "Every service that contacts a configured server states the source address of its packets: an IP address, or `auto`, which" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-22 | "The source address of the row above is set on each server, not once for the service, and it is required where Ze initiates" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-22 | "Ze has no built-in server. It contacts no outside service, a DNS or whois server for example, that the configuration does not" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-22 | "An IPsec peer that Ze connects to follows the source address rule of a server: its `local-address` is an IP address or" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-22 | "Completion lists the well-known public DNS servers (Google, Cloudflare and others) and the known whois servers, each with a" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-24 | "On a service that binds its own listeners (`service dns-resolver`, `environment mcp`, `l2tp auth radius`), outbound" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-24 | "The 2026-12-12 `policy` root protection row above stands with the earlier-configuration start path: startup never cuts or" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "The shared draft of the session editor keeps the full text of every saved change, and is rebuilt from the committed" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "Pending changes carry no numbers: a change is new when its line is not in the draft yet. This supersedes two answers Thomas" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "When Ze cannot tell what the operator meant, or a commit would override something a colleague did that the operator has not" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "An entry renamed, saved, and renamed again shows as two pending changes. Asked whether it is one or two, Thomas answered" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "When you delete an entry in which a colleague had saved an edit, their edit stays pending, and you are asked at commit. Shown" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "`discard saved all` clears a shared draft that Ze cannot read. It names the users who would lose saved settings, and asks" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "`discard force <path>` confirms a discard that Ze stopped. Thomas answered" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "Resuming a session that clashes with the current one saves the deletes and renames of both" | agrees | Zero YANG schema changes; preserves existing config validation, policy groups, and commit/editor rules. |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-12-01 | "With no daemon running, a command that parses a config starts each declared external program in query mode, never its run" | agrees | Preserves plugin query mode and VRF-aware routing plugin boundaries. |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-12-25 | "Every Ze routing plugin (`bgp`, `bgp-rib`, `bgp-rpki`, `bgp-adj-rib-in`, `bgp-gr`, `bgp-role`, `bgp-rs`, `bgp-rr`, BGP" | agrees | Preserves plugin query mode and VRF-aware routing plugin boundaries. |
+| `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | decision of 2026-12-31 | "Proactive dataplane drift sweep interval is configured by YANG leaf `system { diagnostics { drift-interval <0..86400>; } }`" | agrees | Preserves dataplane drift intervals and subsystem names; arrival failures use interface doctor codes (`C-4`). |
+| `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | decision of 2026-12-31 | "`fib-kernel` `AF_MPLS` and `fib-vpp` (IP + MPLS) drift checks compare `missing`, `extra`, and `mismatch` (storing compact" | agrees | Preserves dataplane drift intervals and subsystem names; arrival failures use interface doctor codes (`C-4`). |
+| `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | decision of 2026-12-31 | "Dataplane drift checks use one subsystem name per dataplane owner (`fib-kernel`, `fib-vpp`, `ipsec`), reporting IP and MPLS" | agrees | Preserves dataplane drift intervals and subsystem names; arrival failures use interface doctor codes (`C-4`). |
+| `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-23 | "A reload that changes the certificate a serving hub's managed listener presents installs it on the running listener at that" | agrees | Orthogonal to fleet offline provisioning and managed hub certificates. |
+| `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-25 | "Thomas chose “Allow first provisioning and later edits from the device’s web Config tab”. An authorized operator can commit" | agrees | Orthogonal to fleet offline provisioning and managed hub certificates. |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Ze refuses to run VPP unmanaged. When VPP is external, the operator accepts that Ze may terminate and restart it" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Ze knows how to manage and restart an external VPP: through a systemd unit, or by starting the binary directly, as it does" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "After a failure, when the VPP process is alive, forwarding continued, and Ze reconnects and can read the state it configured" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "When VPP could have crashed or stopped forwarding, Ze reflects it in its own model and makes sure IGP and BGP peers are updated" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "One timer: the alive test and the loss declaration use the same time, and a probe missed inside it is not a loss. This" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "As soon as a loss is declared, Ze makes sure the process is terminal (kill through the retained pidfd, then wait for the exit" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "has exactly two forms. (1) Inside the single timer Ze reconnects to the same pidfd-proven process and a full readback of what" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Blackholing during the restart is accepted. Routes are withdrawn (VPP-backed interfaces down in Ze's model, so IGP and BGP" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "systemd configuration: Ze cannot be sure that an OS update will not change the unit's settings, so it detects the settings" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Two limits. The alive test and the loss declaration use the same time: a probe missed inside it is not a loss, and a failed" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Form (1) adopts on the presence of data (" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "A recovery deadline and a crash-loop limit (N restarts inside a window) bound recovery. Past either, Ze withdraws: VPP-backed" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "After a withdrawal Ze keeps retrying recovery with a growing backoff. When VPP recovers, the VPP-backed interfaces come up in" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "The VPP loss itself triggers no withdrawal: no VPP-backed interface goes down in Ze's model while Ze recovers. Ze's own" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "Ze's own VPP started outside `ze-vpp@<release>.service` (proven via `/run/ze-vpp/start-record`) is reported under" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-31 | "Ze's own VPP build is always shipped with Ze: on the appliance the image build places the built VPP bundle as files in" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "Ze starts only its own VPP, the one installed with Ze. When Ze finds no VPP in its own folder it starts none: a VPP at" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "Every Ze patch is ported to VPP version 26, and that one version is used everywhere. In Thomas's words (voice-transcribed)" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "Every appliance image carries Ze's VPP, test images included, by one path and with no setting that leaves it out. In Thomas's" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "built the usual Debian way" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "VPP is post-release. The first release ships the Linux kernel data plane and carries no VPP: no package, tarball or appliance" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "Ze starts VPP only in a way that it controls: it spawns the process itself, which the appliance needs, or it drives a systemd" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "Who starts VPP and which VPP runs are two questions. Ze controls how VPP runs and starts, and may delegate the starting to" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-31 | "On a Linux server the `ze` program carries Ze's VPP and the hashes of its files, so one file is deployed. Ze starts VPP from" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "Without Ze's own VPP, Ze refuses to run the VPP backend. In Thomas's words (voice-transcribed)" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "A DEB, an RPM and every other package carry the same single `ze` program, with VPP inside it, and the install steps of the" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "Ze does not work with a VPP that is not its own: it reports it and does not use it. In Thomas's words (voice-transcribed)" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "The time between two tries to start VPP doubles, up to a maximum that is not long. In Thomas's words (voice-transcribed)" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "After a withdrawal for repeated crashes, the VPP-backed interfaces come up in Ze's model only when VPP has stayed up for a" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-28 | "Ze detects how to start VPP, and no configuration setting chooses it. The systemd unit `ze-vpp@<release>.service` starts VPP" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-28 | "When a new Ze finds the VPP that an older Ze release started, and its files differ from the ones the new Ze ships, that VPP" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-31 | "Every appliance image carries Ze's VPP unless its appliance.json says" | agrees | Preserves Ze-managed VPP runtime (`ze-vpp@`, embedded bundle, Form 1/2 recovery) while adding `follow(cfg)` and disappear/reappear parity to `AbsentPortTracker` (`C-3`). |
+| `docs/architecture/provisioning/image-server.md` | Design decisions | decision of 2026-12-22 | "An enabled image server names the interfaces it listens on, one or several, and Ze refuses the configuration when it names" | agrees | Orthogonal to image server listen-interface validation (`logical-name-resolution` resolver cache invalidates automatically when late NICs arrive). |
+| `docs/architecture/update-building.md` | Design decisions | decision of 2026-11-23 | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission behind an explicit per-session opt-in" | agrees | Orthogonal to BGP UPDATE building, FlowSpec next-hop, and refresh rails. |
+| `docs/architecture/update-building.md` | Design decisions | decision of 2026-11-30 | "A condition-flip rebuild of a direct row (`refeed-local`) is a same-session write that carries the stored sent receipt and no" | agrees | Orthogonal to BGP UPDATE building, FlowSpec next-hop, and refresh rails. |
+| `docs/architecture/update-building.md` | Design decisions | decision of 2026-10-14 | "Preserve LLGR_STALE on every further advertisement of a route whose received COMMUNITIES carries it, whatever" | agrees | Orthogonal to BGP UPDATE building, FlowSpec next-hop, and refresh rails. |
+| `docs/architecture/update-building.md` | Design decisions | decision of 2026-10-14 | "Toward an IBGP neighbour without LLGR whose `send-community` suppresses standard communities, the Section 4.6 NO_EXPORT the" | agrees | Orthogonal to BGP UPDATE building, FlowSpec next-hop, and refresh rails. |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "The short form at the edge of the tree is a screen display only. On a screen an operator reads (the editor's `show`" | agrees | Zero YANG syntax, printer formatting, or validation-hint rule changes. |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "A list the printer groups into one multi-entry block prints its entry on the list's own line, on a screen an operator reads" | agrees | Zero YANG syntax, printer formatting, or validation-hint rule changes. |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-05 | "A validation hint whose line is the line that opens a context (`peer edge {`, for a missing mandatory field or a duplicate" | agrees | Zero YANG syntax, printer formatting, or validation-hint rule changes. |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-05 | "A deactivated list entry never shares its key with another entry of the same list. Every entry is addressed by the key the" | agrees | Zero YANG syntax, printer formatting, or validation-hint rule changes. |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-08 | "`ze config edit -f` refuses a config name the folder's store holds as a stored config, before the editor opens, and its fix" | agrees | Zero YANG syntax, printer formatting, or validation-hint rule changes. |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-18 | "`connection md5` of a BGP peer, a group and a dynamic group holds `password` alone. The password of a configured peer is" | agrees | Zero YANG syntax, printer formatting, or validation-hint rule changes. |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-23 | "A BGP configuration where the address of a single peer is inside the `range` of a dynamic group is refused: an address" | agrees | Zero YANG syntax, printer formatting, or validation-hint rule changes. |
+| `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-25 | "A duplicate watchdog route, or a watchdog route of an address family Ze does not know, in the configuration `ze start` reads" | agrees | Zero YANG syntax, printer formatting, or validation-hint rule changes. |
+| `docs/architecture/policyroute/policy-routing.md` | Design decisions | decision of 2026-12-27 | "Every `policy route` rule must declare an explicit disposition (`accept`, `drop`, or `continue`), separating rule termination" | agrees | Orthogonal to policy-route rule disposition and rule ordering. |
+| `docs/architecture/policyroute/policy-routing.md` | Design decisions | decision of 2026-12-27 | "then remove order from policy route once insert is done" | agrees | Orthogonal to policy-route rule disposition and rule ordering. |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-23 | "Each Docker interop suite and scenario checks only the kernel capabilities it actually requires (`Suite.KernelCapabilities`" | agrees | Orthogonal to Docker/BGP/IKE interop suites and kernel capability filtering. |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | "End the historical 4.2 api-flow comparison when the first route has been added back after its withdrawal. Thomas approved" | agrees | Orthogonal to Docker/BGP/IKE interop suites and kernel capability filtering. |
+| `docs/architecture/testing/interop.md` | Design decisions | decision of 2026-11-30 | "Repair the scoped VPN helper startup race in spec #4. Thomas chose “Fix it within #4”." | agrees | Orthogonal to Docker/BGP/IKE interop suites and kernel capability filtering. |
+
+## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
-- An RTM_NEWLINK for a device, delivered as `(interface, created)` on the EventBus
+- `ifaceevents.EventCreated` (from netlink monitor `monitor_linux.go` or VPP `pollAbsentPorts`/`monitor.go`) delivered via EventBus with `{name, type, index}` JSON payload, plus 1-second `SubscribeCollectNotify` interface snapshot (`members.tick`) as missed-event safety net.
+- Commit/startup entry point (`OnConfigure`, `OnConfigApply`, `OnConfigOperationApply`) calling `applyAndPublish` -> `applyConfigPass` for fresh tunnel-over-VLAN apply.
 
 ### Transformation Path
-1. The subscriber decides from the active config whether any entry may bind the device, and signals the worker
-2. The worker lists interfaces once, binds the active config, and applies Phase 1 and 2 and the reconcile for the newly bound entries, under `reconcileMu`
+1. **Monitor/Poll Event (`EventCreated`):** Subscriber unmarshals `{name, index}` with zero backend I/O; checks lightweight config predicate (`mayTake` covering default-instance Ethernet selectors/names, mirror targets, bridge/bond members, and network-instance members) and signals `members.wake` (or `vppReconcileCh` for VPP `AbsentPortTracker`), non-blocking.
+2. **1s Resync Safety Net (`SubscribeCollectNotify`):** `linkQueue` pushes periodic interface snapshot `infos` to `members.tick` under `members.hold()`; detects newly appeared or disappeared+reappeared devices (`index` changed or `present` flipped `false -> true`) whose event was dropped/missed.
+3. **Worker Execution (`members.place` / VPP `reconcileOnVPPEvent`):** Acquires `operationMu` (blocked while `openReloads.any()`), lists live interfaces once, checks `arrivals(cfg, infos)` against `(name, index, parent)` state (`seen`), applies backoff window if unchanged failed set, and invokes `applyAndPublish(cfg, cfg, b)` -> `applyConfigPass` + `follow(cfg)` (`unnumberedCh`, `reconcileDHCP`, `raSeen.suppressForConfig`, `raRDNSSProducer`, `reconcileRA`, `delegationQ`).
+4. **Intra-Apply Tunnel Ordering (`applyConfigPass`):** Phase 1 creates `Dummy`, `Veth`, non-VLAN-underlay `Tunnel` (before bridges), `Wireguard`, `XFRM`, `Bond`, `Bridge`. Phase 2 binds Ethernet devices, runs per-entry MTU/MAC/offloads and `CreateVLAN`, then creates VLAN-underlay `Tunnel` entries (and optionally host-side LCPs / table placement), then runs `applyMirror`, VLAN `enslaveBridgeMembers`, `placeMembers`, Phase 2b, Phase 2c admin-up, and Phase 3+4 `reconcileOnReadyWithJournal` (`reconcileMirrors` + addresses).
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| netlink monitor to iface | EventBus `created` event | No |
+| netlink monitor / VPP poll -> `iface` engine | EventBus `iface:created` JSON `{name, type, index}` + `SubscribeCollectNotify` slice | Existing EventCreated & SubscribeCollectNotify unit/integration tests |
+| `iface` component -> backend plugin (`kernel` / `vpp`) | `iface.Backend` + optional `AbsentPortTracker` (`SetPortBindingState`, `TakeAppearedPort`) | Existing `vpp/monitor_test.go` and `config_apply_test.go` |
+| `iface` -> per-unit consumers (`dhcp`, `ra`, `delegation`, `pppoe`, `unnumbered`) | `follow(cfg)` under `operationMu` (`reconcileDHCP`, `reconcileRA`, `delegationQ`, `unnumberedCh`) | Covered in AC-7 / TDD plan (to verify) |
+
+### Changed-Wire Census
+
+**Search evidence:** Searched `internal/component/iface/`, `internal/plugins/iface/`, and `internal/core/iface/events/` for `EventCreated`, `AbsentPortSpec`, `TunnelSpec`, and `ifaceevents`. Confirmed `EventCreated` carries `{Name, Type, Index}` JSON (`internal/plugins/iface/netlink/monitor_linux.go`, `internal/plugins/iface/vpp/ifacevpp.go`, consumed in `internal/component/iface/register.go`, `resolve.go`), YANG schemas (`internal/component/iface/yang/ze-iface-conf.yang`, `internal/plugins/iface/vpp/yang/ze-iface-vpp-conf.yang`) require zero leaf changes, and GoVPP / netlink wire encodings are unchanged. No wire protocol, RPC, or YANG encoding changes.
+
+| Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol) | Source evidence | Migration or preservation disposition |
+|------|------------------------|-------------------------------------------|-----------------|----------------------------------------|
+| `iface:created` EventBus JSON `{name, type, index}` | writer | `internal/plugins/iface/netlink/monitor_linux.go` (netlink `RTM_NEWLINK`); `internal/plugins/iface/vpp/ifacevpp.go` (`emitLatePortCreated`) | Both already emit `{Name, Type, Index}` JSON on `ifaceevents.Namespace + ":" + ifaceevents.EventCreated` | Preserve unchanged: consumer in `register.go` already decodes `{Name, ...}` and works as-is |
+| `iface:created` EventBus JSON `{name, type, index}` | reader | `internal/component/iface/register.go` (`EventCreated` subscriber); `internal/component/iface/resolve.go` (`bindEvents`) | Subscribers already unmarshal `{name}` and consume `LinkEvent`; `resolve.go` unaffected | Preserve unchanged: `register.go` expands the `cfg.mayTake` predicate without changing wire payload |
 
 ### Integration Points
-- `registryReconcileCh` worker, `reconcileMu`, `bindDevices`, `applyConfig` Phase 1 and 2
+- `memberKeeper` (`internal/component/iface/instance_owed.go`) - expanded from instance-only tracking to unified configured-target arrival tracking (`seen` keyed by entry/member/mirror/tunnel target).
+- `registryReconcileCh` worker & `EventCreated` subscriber (`internal/component/iface/register.go`) - wakes arrival worker for all active bindings (`os-name`, `mac match`, literal ethernet name, bridge/bond members, mirror targets, absent-underlay tunnels) and invokes `follow(cfg)` on VPP late-port completion.
+- `applyConfigPass` (`internal/component/iface/config_apply.go`) - splits tunnel creation cleanly across Phase 1 (non-VLAN underlays before bridges) and Phase 2 post-`CreateVLAN` (VLAN underlays and bridges referencing VLAN-underlay tunnels, if any).
+- `diagnostic.RegisterEventCode` (`internal/component/iface/register.go`, `doctor_codes.go`) - registers `doctor-iface-late-device-apply` (under `C-4`).
+
+### Architectural Verification
+| Check | Holds? | Evidence |
+|-------|--------|----------|
+| No bypassed layers (data flows through the intended path) | Yes | Arrival worker invokes `applyAndPublish(cfg, cfg, b)` -> `applyConfigPass` -> backend, identical to a normal commit; resolver sees updated mappings before apply |
+| No unintended coupling (components stay isolated) | Yes | `internal/component/iface` uses `iface.Backend` and optional `AbsentPortTracker` only; VPP package stays decoupled behind registration |
+| No duplicated functionality (extends existing, does not recreate) | Yes | Extends `memberKeeper` (`instance_owed.go`) and `reconcileOnVPPEvent` rather than building a second apply path or second worker goroutine |
+| Zero-copy preserved where applicable (refs, not copies) | N-A | Control-plane link configuration and reconciliation path, not packet datapath |
+| Registration over hardcoding, outbound | Yes | Doctor code registers via `diagnostic.RegisterEventCode` and `doctorDiagnosticCodes`; `AbsentPortTracker` is an optional backend capability |
+| Registration over hardcoding, inbound | Yes | Searched `internal/component/iface/`, `internal/plugins/iface/vpp/`, and `internal/core/diagnostic/`: no switch or central list learns a new device type; `allIfaceEntries` iterates `registeredKinds` |
 
 ## Risks & Assumptions
 
-| ID | Assumption | Basis | If wrong | Validated by | Status |
-|----|-----------|-------|----------|--------------|--------|
-| A-1 | Phase 1 and 2 can run for a subset of entries without a commit transaction | not read yet | the re-apply needs its own journal and rollback scope | design reads `applyConfig` whole | unvalidated |
-| R-1 | A device that flaps re-applies on every create | | | the design bounds it to entries whose binding changed | unvalidated |
+### Assumptions
+| ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
+|----|-----------|--------------------------------|----------|--------------|--------|
+| A-1 | Running `applyAndPublish(cfg, cfg, b)` (passing `cfg` as both `cfg` and `previous`) re-applies newly bound entries idempotently without disturbing already-configured interfaces | `internal/component/iface/instance_owed.go` (`placeArrivals`) already invokes `applyAndPublish(cfg, cfg, b)` on named-instance arrival; `config_apply.go` writes only differing MTU, MAC, VLAN, QoS, bridge/bond ports, addresses, and admin state | An existing tunnel or address could flap on unrelated device arrival if a step fails to compare against live state | Inspected `applyConfigPass` + `placeArrivals`; validate in integration tests for AC-1..AC-7 | validated-by-inspection (pending integration test) |
+| A-2 | Moving VLAN-underlay tunnel creation after Phase 2 `CreateVLAN` does not break `bridge { member <gretap> }` when the bridge member is added in Phase 2a vs Phase 2 | `enslaveBridgeMembers` (`config_bridge_members.go`) already splits non-VLAN (`units=false`, Phase 2a) and VLAN (`units=true`, post-Phase-2 VLAN loop) bridge enslavement | A bridge referencing a GRETAP tunnel whose own underlay is a VLAN unit needs that GRETAP enslaved AFTER its Phase 2 creation | Design: if any tunnel moves after `CreateVLAN`, ensure bridges referencing moved tunnels enslave them in the post-Phase-2 enslavement pass; test in TDD plan | unvalidated |
+| A-3 | `mac match` late devices on kernel emit `EventCreated` with the kernel's permanent MAC readable by the subsequent `ListInterfaces()` inside the worker, and `mayTake` wakes on any `EventCreated` when an unbound `mac match` exists (justifying superset wakeup) | `internal/component/iface/resolve.go` (`logicalsForLocked`), `internal/component/iface/instance_owed.go` (`mayTake`) | A driver that mutates permanent MAC after `RTM_NEWLINK` would be caught by the 1s `SubscribeCollectNotify` resync (`members.tick`) | Design keeps 1s `members.tick` resync beside `EventCreated` (AC-1, AC-5) | unvalidated |
+| A-4 | On `backend vpp`, a bound port removed from VPP (e.g., interface deleted in VPP) emits `EventDown` or disappears from `ListInterfaces()`, letting `SetPortBindingState` / `pollAbsentPorts` re-track it if removed and recreated | `internal/plugins/iface/vpp/ifacevpp.go` (`SetPortBindingState`, `pollAbsentPorts`), `internal/plugins/iface/vpp/monitor.go` | A port deleted and recreated between polls keeps VPP index or misses detection | Design keeps `absentPorts` aligned on removal/re-poll and triggers `oweLatePortApply` + `follow(cfg)` (`C-3`) | unvalidated |
+
+### Risks
+| ID | Risk | Early signal | Mitigation / fallback |
+|----|------|--------------|----------------------|
+| R-1 | Rapid link flap triggers apply storm or log flood | Repeated `applyConfig` passes or warning logs on oscillating link | Track `(name, ifindex, parent)` in `seen` (suppressing unchanged indices) plus exponential backoff (`5s..60s`) and `arrivalReportWindow` rate limiting on failures |
+| R-2 | Background arrival pass races an open multi-op config reload transaction | `applyConfig` overwrites candidate or intermediate reload state | Guard with `operationMu` (`members.hold()`) and `openReloads.any()`, deferring arrival passes until `OnConfigComplete` ends the last reload (re-waking automatically) |
+| R-3 | Failed late-device apply silently breaks networking without operator visibility | Errors logged only at `Warn` with no doctor diagnostic | Register `doctor-iface-late-device-apply` (`C-4`), raise rate-limited report-bus warning with actionable fix (`ze show interface` / `ze request reload`), and clear on next clean pass |
+| R-4 | Deferring absent-underlay tunnels in Phase 1 could break `TestTunnelOnAnUnboundLocalInterfaceFailsNamingIt` (AC-11 contract of an earlier spec) | Unit test `TestTunnelOnAnUnboundLocalInterfaceFailsNamingIt` fails | Explicitly separate intra-config VLAN-underlay ordering (always fixed on fresh apply) from absent-Ethernet underlay deferral under `C-2` (and submit `ze-test-judge` only if `C-2` intentionally supersedes AC-11) |
+
+## Blast Radius
+
+| Question | Answer |
+|----------|--------|
+| What breaks if this is wrong? | A commit could regress existing `applyConfigPass` ordering (VLAN bridge members, tunnel creation before bridges, or VPP late ports), or a flapping NIC could trigger repeated apply passes during reloads. |
+| How is it reverted? | Single clean revert of the feature commit(s); no persisted format, YANG schema, or external protocol changes exist. |
+| Who else touches this path? | `plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md` (AC-10 touches `config_mirror.go` / `register.go` for absent mirror destinations; disjoint claim coordination required at implementation time). |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
-| Entry Point | → | Feature Code | Test |
+| Entry Point | -> | Feature Code | Test |
 |-------------|---|--------------|------|
-| veth created after commit | → | re-apply worker | `test/plugin/iface-device-appears-after-commit.ci` |
+| `ifaceevents.EventCreated` / 1s resync on kernel | -> | `memberKeeper.created` / `tick` -> `memberKeeper.place` -> `applyAndPublish` + `follow` | `test/plugin/iface-device-appears-after-commit.ci` |
+| `ifaceevents.EventCreated` for mirror target or parent | -> | `memberKeeper.place` -> `applyAndPublish` -> `CreateVLAN` + `reconcileMirrors` | `test/plugin/iface-mirror-target-appears-later.ci` |
+| `applyConfig` fresh start with tunnel over VLAN unit | -> | `applyConfigPass` post-VLAN tunnel pass (`createTunnelsForVLANUnderlays`) | `test/plugin/iface-tunnel-over-vlan-fresh-apply.ci` |
 
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | Commit an ethernet entry with `mac match`, an address and an MTU while no device carries that MAC; then create a veth with that MAC | Within a bounded wait the veth carries the configured address and MTU and is admin up, with no commit | none |
-| AC-2 | Same with `os-name` naming the absent device | Same | none |
-| AC-3 | A unit mirrors toward a declared target that is absent at commit; the target is created later | The tc mirred filter is installed toward it, with no commit | none |
-| AC-4 | A device appears that no entry binds | Ze changes nothing on it | the device's own state, because Ze does not own it |
-| AC-5 | The device disappears and appears again | The config is applied again | none |
+| AC-1 | Commit an ethernet entry with `mac match`, static address(es), MTU, offload, or VLAN unit while no device carries that MAC; then create a device with that MAC | Within a bounded wait and with no commit, the device receives its configured addresses, MTU, admin state, VLAN units, and offloads, and `ze doctor` has no pending failure | Non-configured addresses spared by `learnedAddrSet` (kernel IPv6 link-local when previously unconfigured, SLAAC/leased addresses) |
+| AC-2 | Same as AC-1 with `os-name` (or direct ethernet entry name) naming the initially absent device | Same: within a bounded wait and with no commit, the device is configured whole | Same `learnedAddrSet` spares |
+| AC-3 | A configured unit mirrors toward a declared target (direct ethernet or `<parent>.<vid>` VLAN unit) whose backing device is absent at commit, and the backing device appears later | Within a bounded wait and with no commit, any parent VLAN sub-interface is created and the mirror filter (`tc mirred` / VPP SPAN) is installed toward the resolved target device | If the destination link itself fails for a non-absent reason, `doctor-iface-late-device-apply` (or AC-10's `doctor-iface-mirror-destination-absent`) remains active |
+| AC-4 | A device appears on the host that no active ethernet entry, mirror target, bridge/bond member, or tunnel underlay binds | Ze leaves that device's addresses, MTU, MAC, and admin state untouched | Device's own kernel/external state |
+| AC-5 | A configured device (kernel or VPP) disappears and later reappears (new kernel ifindex or recreated VPP port) | Within a bounded wait and with no commit, the full entry config (addresses, MTU, VLANs, mirrors, services) is applied again | Same `learnedAddrSet` spares |
+| AC-6 | Fresh apply (commit or start) of a config declaring a GRE/VXLAN/tunnel whose `local interface` is a VLAN unit of the same config (owned journal row `validate-accepts-what-start-refuses.md` 2026-11-16) | On first apply, Phase 2 creates the VLAN sub-interface first and then creates the tunnel cleanly with zero rollback | If `C-2(a)` is chosen, an absent physical Ethernet underlay continues failing commit unless later arrival deferral (`C-2(b)`) is selected |
+| AC-7 | A configured bridge or bond member Ethernet device appears after commit, OR a late Ethernet unit has DHCP/RA/unnumbered enabled (kernel or VPP) | Within a bounded wait and with no commit, the member is enslaved into its bridge/bond and `follow(cfg)` starts DHCP/RA/RDNSS/delegation/unnumbered services on the newly bound interface | Unconfigured members stay unenslaved |
 
 ### Tests that prove each AC
 
 | AC | Test | Entry point |
 |----|------|-------------|
-| AC-1, AC-5 | new `test/plugin/iface-device-appears-after-commit.ci`, `option=needs-linux`: commit with the NIC absent, add a veth with the matched MAC, assert the address and MTU appear, delete and re-add it, assert again | daemon config commit, then a kernel link create |
-| AC-2 | the same `.ci`, a second entry bound by `os-name` | same |
-| AC-3 | new `test/plugin/iface-mirror-target-appears-later.ci`, `option=needs-linux`, reads the tc filter | same |
-| AC-4 | `TestIntegrationUnboundDeviceUntouched` in `internal/component/iface/config_apply_resolve_integration_linux_test.go`, run by `./le test integration iface` | the worker |
+| AC-1, AC-2, AC-5 | `test/plugin/iface-device-appears-after-commit.ci` (`option=needs-linux`, QEMU): commit with absent MAC-matched and `os-name` NICs, add veths, assert address/MTU/admin-up appear, delete and recreate one veth, assert re-applied | Daemon commit + kernel link create/delete/create |
+| AC-3 | `test/plugin/iface-mirror-target-appears-later.ci` (`option=needs-linux`, QEMU): commit mirror targeting an absent NIC (direct + VLAN unit target), create target NIC later, verify `tc` mirred filter installed | Daemon commit + kernel link create |
+| AC-4 | `TestIntegrationUnboundDeviceUntouched` in `internal/component/iface/config_apply_resolve_integration_linux_test.go` (`./le test integration iface`) | Arrival keeper + netns link create |
+| AC-6 | `test/plugin/iface-tunnel-over-vlan-fresh-apply.ci` (`option=needs-linux`) + `TestTunnelOverVLANUnitSucceedsOnFreshApply` (`device_appear_test.go`) | Daemon fresh commit / `applyConfig` |
+| AC-7 | `TestLateBridgeBondMemberAndServiceFollow` (`device_appear_test.go`) + `TestVPPLatePortFollowsServicesAndReappears` (`vpp` backend unit tests) | `EventCreated` -> worker -> `applyAndPublish` + `follow` |
+
+## End-to-End User Stories
+
+| # | User does | Path through system | Test proving it works |
+|---|-----------|--------------------|-----------------------|
+| 1 | Boots or commits interface config before a USB or late-probing NIC appears | `OnConfigure`/`OnConfigApply` skips unbound NIC -> `EventCreated` / 1s resync wakes `memberKeeper` -> `applyAndPublish` + `follow` configures device & starts DHCP/RA | `test/plugin/iface-device-appears-after-commit.ci` |
+| 2 | Swaps a NIC with `mac match` or unplugs/replugs a cable causing device recreate | Kernel assigns new ifindex -> `EventCreated` + `tick` detect index change -> `memberKeeper` re-applies config idempotently | `test/plugin/iface-device-appears-after-commit.ci` |
+| 3 | Configures port mirroring to a capture port that connects after commit (direct or VLAN unit) | Initial apply defers mirror target -> target NIC appears -> `memberKeeper` creates VLAN (if any) and `reconcileMirrors` installs `tc mirred` / SPAN | `test/plugin/iface-mirror-target-appears-later.ci` |
+| 4 | Commits a tunnel using a same-config VLAN unit as `local interface` on a clean box | `applyConfigPass` creates VLAN in Phase 2 then creates the VLAN-underlay tunnel and brings both up in one transaction | `test/plugin/iface-tunnel-over-vlan-fresh-apply.ci` |
 
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
 | Test | File | Validates | Status |
 |------|------|-----------|--------|
-| `TestCreatedEventSignalsReapplyForBoundEntry` | `internal/component/iface/register_test.go` | the subscriber signals for a bound device and not for an unbound one | |
+| `TestCreatedEventSignalsReapplyForBoundEntry` | `internal/component/iface/device_appear_test.go` | `EventCreated` signals worker for default-instance bound/missing selector devices and ignores unrelated devices (`AC-1`, `AC-2`, `AC-4`) | planned |
+| `TestDefaultInstanceDeviceAppearAndReappear` | `internal/component/iface/device_appear_test.go` | Default-instance NIC absent at apply gets configured on appear, suppresses repeat passes on steady ifindex, and re-applies when deleted and recreated with a new ifindex (`AC-1`, `AC-5`, `R-1`) | planned |
+| `TestArrivalKeeperBackoffAndDoctorEventCode` | `internal/component/iface/device_appear_test.go` | Failed arrival apply backs off `5s..60s`, raises `doctor-iface-late-device-apply`, and clears finding upon recovery (`R-1`, `R-3`, `C-4`) | planned |
+| `TestArrivalKeeperDefersDuringOpenReload` | `internal/component/iface/device_appear_test.go` | `EventCreated` / `tick` during open multi-op reload defers until `OnConfigComplete` (`R-2`) | planned |
+| `TestMirrorTargetAppearTriggersReconcile` | `internal/component/iface/device_appear_test.go` | Appearing capture port (direct and `<parent>.<vid>`) triggers `CreateVLAN` + `reconcileMirrors` (`AC-3`) | planned |
+| `TestTunnelOverVLANUnitSucceedsOnFreshApply` | `internal/component/iface/device_appear_test.go` | Tunnel with `local interface <parent>.<vid>` in the same config succeeds on first `applyConfig` and cleans up on rollback (`AC-6`, plus bridge enslavement of such tunnel) | planned |
+| `TestLateBridgeBondMemberAndServiceFollow` | `internal/component/iface/device_appear_test.go` | Late appearing bridge/bond member is enslaved and `follow(cfg)` runs on arrival (`AC-7`) | planned |
+| `TestVPPLatePortFollowsServicesAndReappears` | `internal/plugins/iface/vpp/monitor_test.go` + `internal/component/iface/device_appear_test.go` | VPP `oweLatePortApply` invokes `follow(cfg)` and deleted/recreated VPP ports re-enter absent tracking (`AC-5`, `AC-7`, `C-3`) | planned |
 
-## Files to Modify
-- `internal/component/iface/register.go` - the `created` subscriber and the worker
-- `internal/component/iface/config_apply.go` - a re-apply for the newly bound entries
-- `docs/architecture/iface/logical-name-resolution.md` - the UNBOUND paragraph says the entry is applied when its device appears
+### Boundary Tests (numeric inputs)
+| Field | Range | Last Valid | Invalid Below | Invalid Above |
+|-------|-------|------------|---------------|---------------|
+| Arrival failure retry backoff | `5s..60s` (`arrivalRetryMin..arrivalRetryMax`) | `60s` (clamped cap) | N/A (starts at `arrivalRetryMin = 5s`) | Clamped at `arrivalRetryMax = 60s` |
+| VLAN ID (`VLANID`) on late parent / tunnel underlay | `1..4094` (YANG enforced) | `4094` | `0` (not a VLAN unit) | `4095` (refused by YANG) |
+
+### Functional Tests
+| Test | Location | End-User Scenario | Status |
+|------|----------|-------------------|--------|
+| `iface-device-appears-after-commit` | `test/plugin/iface-device-appears-after-commit.ci` | NIC absent at commit (`mac match` + `os-name`), created later, deleted and recreated (`AC-1`, `AC-2`, `AC-5`) | planned |
+| `iface-mirror-target-appears-later` | `test/plugin/iface-mirror-target-appears-later.ci` | Mirror target (direct and VLAN unit) created after commit installs tc filter (`AC-3`) | planned |
+| `iface-tunnel-over-vlan-fresh-apply` | `test/plugin/iface-tunnel-over-vlan-fresh-apply.ci` | Fresh apply of tunnel over same-config VLAN unit succeeds without rollback (`AC-6`) | planned |
+
+### Interop Tests (Scope: plugin)
+- N-A: Local host kernel/VPP interface lifecycle; no wire protocol exchanged with peer daemons.
+
+## Subsystems changed
+- `internal/component/iface` - generalize `memberKeeper` for default-instance Ethernet entries, mirror targets, bridge/bond members, disappear/reappear tracking, and `doctor-iface-late-device-apply`; order VLAN-underlay tunnel creation after Phase 2 `CreateVLAN`; invoke `follow(cfg)` after VPP `oweLatePortApply`.
+- `internal/plugins/iface/vpp` - retain configured bound ports so deleted/recreated VPP ports re-enter absent-port polling (`SetPortBindingState` / `runLatePortWorker`).
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
 |-------------------|----------|---------------|
-| YANG schema | No | no config change |
-| Doctor check | No | no new runtime dependency |
+| YANG schema (new RPCs/config) | No | Uses existing `interface` and `os-name` / `mac match` / `mirror` / `tunnel` schema unchanged |
+| YANG validation constraints | No | Existing YANG constraints stay unchanged |
+| YANG custom validators | No | Existing `configured-interface` and selector validators stay unchanged |
+| CLI commands/flags | No | Arrival configuration runs automatically with zero new commands |
+| CLI grammar (keyword before value) | No | No CLI command added or modified |
+| Editor autocomplete | No | No schema leaves added |
+| Functional test for new RPC/API | No | No new RPC/API; runtime `.ci` functional tests listed in TDD plan |
+| Pipe completeness | No | No CLI output commands added |
+| Env var registration | No | No environment variables added |
+| Doctor check for runtime dependencies | No | No new external binary, socket, sysctl, or kernel module |
+| Doctor code per problem class | Yes | Register `doctor-iface-late-device-apply` (`EventCode` + `doctorDiagnosticCodes` in `internal/component/iface`) when arrival apply fails under `C-4`; existing `doctor-instance-member` covers instance placement |
+| Prometheus counters/metrics | No | Uses existing `ze_iface_resolver_events_dropped_total` and `countConfigApply()`; no new counters needed |
+| BGP family surface (new SAFI / capability / attribute) | N-A | Forwarding interface management only; no BGP family |
 
 ### Documentation Update Checklist (BLOCKING)
 | # | Question | Applies? | File to update |
 |---|----------|----------|---------------|
-| 12 | Internal architecture changed? | Yes | `docs/architecture/iface/logical-name-resolution.md` |
+| 1 | New user-facing feature, or a feature's scope, evidence or level changed? | Yes | `features/interfaces.md` (add late-device automatic apply and first-apply tunnel-over-VLAN behavior + tests) |
+| 2 | Config syntax changed? | No | Verified against `ze-iface-conf.yang`: no new syntax |
+| 3 | CLI command added/changed? | No | Verified: no command changed |
+| 4 | API/RPC added/changed? | No | Verified: no RPC changed |
+| 5 | Plugin added/changed? | No | Existing `interface` component only |
+| 6 | Has a user guide page? | Yes | `docs/features/interfaces.md` (and `docs/guide/configuration.md` if hotplug selector section describes deferral; check during implementation) |
+| 7 | Wire format changed? | No | Changed-Wire Census confirms EventBus JSON and netlink/GoVPP wire formats preserved |
+| 8 | Plugin SDK/protocol changed? | No | Uses existing SDK journals and EventBus |
+| 9 | RFC behavior implemented, changed, or newly proven? | N-A | No RFC claim changed |
+| 10 | Test infrastructure changed? | No | Uses existing `.ci` QEMU runner and unit integration harness |
+| 11 | Adds, completes or removes something a comparison with other router software lists? | No | Searched `docs/comparison.md` and `website/compare/`: no hotplug or mirror deferral cell needs change |
+| 12 | Internal architecture changed? | Yes | `docs/architecture/iface/logical-name-resolution.md`, `docs/architecture/iface/management.md` |
+| 13 | Route metadata keys added/changed? | No | No route metadata keys touched |
+| 14 | Prometheus counters added/changed? | No | No counters added/changed |
+| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | Existing `EventCreated` event type and sends preserved |
+| 16 | Any changed source file referenced by existing doc source anchors? | Yes | 26 declared (`// Design:`) docs and 80 anchored docs reported by `./le spec citation anchors`: `docs/features/interfaces.md` (`config_apply.go`, `register.go`) will be updated alongside `docs/architecture/iface/logical-name-resolution.md`, `docs/architecture/iface/management.md`, `features/interfaces.md`, and `docs/guide/configuration.md` (and `docs/guide/vpp.md` if `C-3` adds VPP disappear/reappear parity text); the remaining declared/anchored docs (`docs/research/vpp-deployment-reference.md`, `docs/architecture/config/apply-ordering.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/architecture/config/transaction-protocol.md`, `docs/architecture/iface/offload.md`, `docs/architecture/l2tp/cpe-1-pppoe-client.md`, `docs/architecture/traffic/cos-plugin.md`, etc.) are unaffected because only device-arrival re-apply and Phase 2 VLAN-tunnel ordering change. |
+| 17 | Existing docs show config/CLI/API examples for this area? | No | Existing `mac match`, `os-name`, `mirror`, and `tunnel` syntax examples remain identical |
+
+### Public Pages (BLOCKING when an operator sees the change)
+| Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
+|---------|-------------------------------|----------------------------------------|-------|
+| Feature declaration (`features/`) | `features/interfaces.md` | Must reflect automatic arrival apply for absent devices/mirrors and fresh tunnel-over-VLAN apply, plus new `.ci` tests in `Real-path tests` | Doc sync phase |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/features/interfaces.md`, `docs/guide/configuration.md` | Must state that absent devices apply automatically when inserted/probed without commit, and tunnels over VLANs apply cleanly on first commit | Doc sync phase |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `none: grep -il "appears later\|binding deferred\|hot-plug" website/` (only changelog fragments found) | Historical changelog fragments only; news fragment emitted on `/ze-close` | N-A |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `none: grep -in "hot-plug\|hotplug\|mac match\|deferred" docs/comparison.md website/compare/` | No comparison row makes a conflicting claim | N-A |
+| Wiki (`grep -il "interface" ../wiki/*.md`) | Deferred to wiki sync | Tracks updates from `docs/features/interfaces.md` | wiki sync |
+
+## Design presentation
+
+### What changes
+
+An ethernet interface whose hardware (`mac match`, `os-name`, or direct name), mirror target, or bridge/bond member is absent at commit (or unplugs and comes back later) now gets its complete interface configuration and unit services automatically as soon as the device appears, with no commit required. In addition, a tunnel whose `local interface` is a VLAN unit defined in the same config succeeds on its very first commit because Ze creates VLAN units before creating VLAN-underlay tunnels.
+
+### Before and after
+
+1. **Hotplugged or late-probing NIC (`mac match` / `os-name` / direct name):**
+   - **Before:** Commit succeeds with `iface config: no present device answers this interface's hardware selector, binding deferred`. When the NIC probes later, only `network { instance }` members or VPP `AbsentPortTracker` ports partially recover; default-instance kernel NICs stay unconfigured (no IP, MTU, VLANs, offloads, mirror, or DHCP/RA) until an unrelated commit.
+   - **After:** Within one worker wake (`EventCreated` or the 1s resync), Ze applies the entry's MTU, MAC, VLANs, offloads, bridge/bond membership, addresses, mirrors, and DHCP/RA services automatically and logs completion cleanly.
+2. **Fresh apply of tunnel over same-config VLAN unit:**
+   - **Before:** Phase 1 runs `CreateTunnel` before Phase 2 runs `CreateVLAN`, so `gre0` naming `eth0.100` fails creation and rolls back on first apply, succeeding only on a second apply.
+   - **After:** Non-VLAN tunnels stay in Phase 1 (ahead of bridges), while tunnels whose `local interface` is a VLAN unit are created in Phase 2 right after `CreateVLAN`, so the first commit succeeds cleanly.
+
+### Alternatives set aside
+
+| Alternative | Why set aside |
+|-------------|---------------|
+| Build a separate partial per-entry apply function for late devices | Duplicates Phase 1/2/3/4 and rollback/snapshot logic (`config_apply.go`) and misses cross-interface dependencies (VLAN mirror targets, bridge/bond members, VRF placement, services). Reusing `applyAndPublish(cfg, cfg, b)` via `memberKeeper` is already proven and idempotent. |
+| Retry tunnel-over-VLAN only in the background arrival worker after first apply fails | Violates `validate-accepts-what-start-refuses.md`: a valid commit would still fail on first apply or drop a config on startup before recovering asynchronously. Creating VLAN-underlay tunnels after Phase 2 `CreateVLAN` fixes first apply synchronously. |
+
+### Documents departed from
+
+- `docs/architecture/iface/logical-name-resolution.md`, section `The config apply path translates, and does not go through the resolver`:
+  - `"A tunnel whose underlay is a VLAN unit of the same config is still created before that VLAN exists, so its first apply fails; \`plan/release/fixes/spec-iface-apply-on-device-appear.md\` owns that case."` -> Phase 2 creates VLAN sub-interfaces before VLAN-underlay tunnels so the first commit succeeds cleanly without rollback (`AC-6`, `C-2`).
+- `docs/architecture/iface/management.md`, section `The kernel is brought to the network instances in one order`:
+  - `"nothing, and it reads nothing" (`no named instance` row)` -> Under `C-1(a)`, `memberKeeper` is generalized beyond `network { instance }` members so it also wakes and re-applies default-instance Ethernet bindings, mirror targets, bridge/bond members, and disappear/reappear cycles when no named instance is configured (`AC-1`..`AC-5`, `AC-7`).
+
+### Choices for Thomas
+
+| # | Choice | Options | Decision |
+|---|--------|---------|----------|
+| C-1 | Unify default-instance, bridge/bond-member, mirror-target, and disappear/reappear arrival tracking by generalizing `memberKeeper` (`applyAndPublish(cfg, cfg, b)` + `follow(cfg)`, `(name, index, parent)` dedup, `operationMu` + `openReloads`) vs building a separate partial per-entry apply path | (a) Generalize `memberKeeper` so one arrival keeper owns every deferred target cleanly (recommended); (b) Build a second partial per-entry apply worker | |
+| C-2 | Scope of tunnel underlay handling beside Phase 2 `CreateVLAN` ordering (note `TestTunnelOnAnUnboundLocalInterfaceFailsNamingIt` currently asserts that an absent Ethernet underlay fails commit) | (a) Fix fresh-apply ordering for VLAN-underlay tunnels when parent is bound/present (keeping existing fail-on-absent-Ethernet contract for `TestTunnelOnAnUnboundLocalInterfaceFailsNamingIt` with no test change) (recommended); (b) Also defer tunnels whose Ethernet underlay is absent at commit and create them when the device appears (requires `ze-test-judge` review on that test) | |
+| C-3 | Include VPP parity (`follow(cfg)` after `oweLatePortApply` and re-tracking ports that disappear and reappear on `backend vpp`) in this spec vs keeping this spec kernel-only and opening a separate VPP follow-up spec | (a) Include VPP `follow` + disappear/reappear parity in this spec (recommended for first-release VPP parity); (b) Kernel-only here, split VPP into a child spec | |
+| C-4 | Operator visibility when an automatic arrival apply fails on hardware/kernel error | (a) Register `doctor-iface-late-device-apply` (`EventCode` + `doctorDiagnosticCodes`) beside `5s..60s` backoff, clearing automatically once a pass succeeds (recommended); (b) WARN log only | |
+| C-5 | Coordination boundary with `plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md` AC-10 (absent mirror destination deferral) | (a) Keep AC-10's `SetupMirror` deferral + `doctor-iface-mirror-destination-absent` in that spec, while this spec supplies the arrival worker and VLAN target creation on device appear (recommended); (b) Pull AC-10 into this spec | |
 
 ## Implementation Steps
-1. **Phase: Wiring** -- the failing `.ci` for AC-1
-2. **Phase: Signal and worker** -- AC-1, AC-2, AC-4, AC-5
-3. **Phase: Mirror** -- AC-3
 
-## Checklist
+1. **Phase: Wiring (MANDATORY FIRST)** -- register `doctor-iface-late-device-apply`, expand `mayTake` / `AbsentPortTracker` signal hooks to wake the arrival worker for all default-instance bindings/members/mirror targets and VPP `follow` hook, and write failing unit tests (`device_appear_test.go`).
+   - Tests: `TestCreatedEventSignalsReapplyForBoundEntry`, `TestTunnelOverVLANUnitSucceedsOnFreshApply` (failing RED on HEAD).
+   - Verify: Tests fail as expected before implementation changes.
+2. **Phase: Unified Arrival Keeper & Disappear/Reappear (`internal/component/iface`, `internal/plugins/iface/vpp`)** -- generalize `memberKeeper` in `instance_owed.go` (preserving `openReloads`, `operationMu`, `(name, index, parent)` dedup, `5s..60s` backoff) for default-instance Ethernet entries, bridge/bond members, mirror targets, and VPP disappear/reappear parity + `follow(cfg)` after `oweLatePortApply`.
+   - Tests: `TestDefaultInstanceDeviceAppearAndReappear`, `TestArrivalKeeperBackoffAndDoctorEventCode`, `TestArrivalKeeperDefersDuringOpenReload`, `TestMirrorTargetAppearTriggersReconcile`, `TestLateBridgeBondMemberAndServiceFollow`, `TestVPPLatePortFollowsServicesAndReappears`.
+   - Verify: All unit tests fail -> implement -> pass; `./le test integration iface` passes (`TestIntegrationUnboundDeviceUntouched`).
+3. **Phase: Tunnel-Over-VLAN Ordering (`applyConfigPass`)** -- keep non-VLAN tunnels in Phase 1 before bridges; move VLAN-underlay tunnel creation after Phase 2 `CreateVLAN` (plus enslaving any bridge member referencing such a tunnel afterwards).
+   - Tests: `TestTunnelOverVLANUnitSucceedsOnFreshApply`.
+   - Verify: Fails RED -> implement -> passes cleanly including rollback test.
+4. **Phase: Functional `.ci` Tests, Documentation & RFC Sync** -- draft, prove under 80x stress, and promote `test/plugin/iface-device-appears-after-commit.ci`, `test/plugin/iface-mirror-target-appears-later.ci`, and `test/plugin/iface-tunnel-over-vlan-fresh-apply.ci` in QEMU; update `docs/features/interfaces.md`, `docs/architecture/iface/logical-name-resolution.md`, `docs/architecture/iface/management.md`, `features/interfaces.md`, and `docs/guide/configuration.md`.
+   - Verify: QEMU `.ci` runs green, `./le doc check all`, `/ze-review`, `/ze-review-spec`, `/ze-close`.
 
-### Goal Gates (MUST pass)
-- [ ] `./le test functional plugin` for the new `.ci` files in the QEMU guest; `./le test integration iface`
+### Critical Review Checklist
+| Check | What to verify for this spec |
+|-------|------------------------------|
+| Completeness | Every AC-1..AC-7 has a direct test and code path |
+| Concurrency & lock order | EventBus handlers do zero backend I/O; `operationMu` -> `reconcileMu` lock order preserved; arrival worker yields to `openReloads.any()` |
+| Correctness | `(name, ifindex, parent)` dedup prevents apply loops on steady links; non-VLAN tunnel Phase 1 ordering before bridges preserved |
+| Operator errors and doctor codes | `doctor-iface-late-device-apply` registered in both `doctorDiagnosticCodes` and `RegisterEventCode`, emitted on arrival failure, cleared on recovery |
 
-### TDD
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
+### Deliverables Checklist
+| Deliverable | Verification method |
+|-------------|---------------------|
+| Unified arrival keeper + post-VLAN tunnel pass + VPP follow parity | `./le test unit pkg path ./internal/component/iface path ./internal/plugins/iface/vpp` |
+| Linux netns integration (`TestIntegrationUnboundDeviceUntouched`, fresh apply) | `./le test integration iface` |
+| QEMU functional `.ci` proofs under load | `./le test functional plugin` for the 3 `.ci` files |
+| Docs & spec checks | `./le doc check all`, `./le arch tier check`, `./le go lint`, `./le go style check` |
+
+### Security Review Checklist
+| Check | What to look for |
+|-------|-----------------|
+| Ownership isolation (`AC-4`) | Unbound devices on the host are never modified by the arrival worker or `bindDevices`; only configured selectors (`os-name`, `mac match`, explicit entry name) match |
+| MAC ambiguity fail-closed | Multiple devices sharing one `mac match` MAC continue to refuse rather than binding arbitrarily |
+
+### Failure Routing
+| Failure | Route To |
+|---------|----------|
+| Compilation or tier check failure | Fix in the phase that introduced it |
+| `TestTunnelOnAnUnboundLocalInterfaceFailsNamingIt` regresses unexpectedly | Audit Phase 2 split vs `C-2` decision |
+| Flaky timing in `.ci` under stress load | Assert on state via `fixture.Poll` rather than sleeps per `/ze-test` |
+| 3 fix attempts failed | STOP. Report all 3 approaches. Ask the user |
+
+## Design Insights
+- `memberKeeper` in `internal/component/iface/instance_owed.go` already implements the exact reload-serialized worker, `EventCreated` + 1s `tick` safety net, `(name, ifindex, parent)` tracking, and `5s..60s` backoff pattern needed here, needing only generalization beyond `cfg.hasInstances()`.
+- `AbsentPortTracker` in `internal/plugins/iface/vpp/ifacevpp.go` already handles late Ethernet port creation on VPP, missing only post-apply `follow(cfg)` and re-tracking ports that disappear after binding once.
 
 ## Owned journal rows
 
@@ -160,3 +590,55 @@ T3871 (c95aae771, "name hot-plugged interfaces") and T6393 (99271db4a,
 |------------|------|-----------------|
 | `listener-never-binds-a-resource-that-appears-later.md` | 2026-11-08 | iface apply never runs for a device that appears after commit |
 | `validate-accepts-what-start-refuses.md` | 2026-11-16 | a tunnel over a VLAN unit of the same config is created before the VLAN exists |
+
+## Key Design Decisions
+
+| Decision | Alternatives Considered | Rationale |
+|----------|------------------------|-----------|
+| Generalize `memberKeeper` for all late-device arrivals (`C-1(a)`) | Separate partial per-entry apply function | Preserves identical validation, rollback, snapshot tracking, and service reconciliation (`follow`) with zero duplicate apply logic |
+| Separate Phase 2 VLAN-underlay tunnel pass after `CreateVLAN` (`C-2`) | Background-only retry after Phase 1 failure | Fixes fresh-apply ordering synchronously (`AC-6`) without altering Phase 1 non-VLAN tunnel-before-bridge ordering |
+
+## Known Limitations
+- Mirror destination error deferral (`ErrInterfaceNotFound` not aborting commit) is tracked separately in `plan/release/fixes/spec-network-services-1-iface-dataplane-defects.md` AC-10 (`Status: ready`).
+
+## Checklist
+
+### Pre-Spec Verification (before the design is presented)
+- [ ] Metadata table present, with a valid Status, Depends, Phase and Updated
+- [ ] `ai/INDEX.md` keyword table checked
+- [ ] An `standards/rfc/short/` summary exists for every RFC referenced
+- [ ] Template format followed: the 🧪 emoji, tables rather than prose, `[ ]` never `[x]`
+- [ ] No code snippets
+- [ ] Subsystems changed names the directories of the feature code, not only test trees, and no file
+- [ ] Current Behavior and Data Flow sections completed
+- [ ] AC-N rows carry testable assertions
+- [ ] Every assumption has a Basis and a validation method; every failure mode is a risk row
+- [ ] Required Reading carries `-> Decision:` / `-> Constraint:` checkpoints
+- [ ] Integration Checklist marks "CLI grammar" when a command is added, "Doctor check" when a runtime dependency is
+
+### Goal Gates (MUST pass)
+- [ ] AC-1..AC-7 all demonstrated
+- [ ] Every user story has a working path and a passing test
+- [ ] Wiring Test table complete: every row a concrete test name, none deferred
+- [ ] The targeted tests for what changed pass, run in the main checkout by the main thread: `./le test unit pkg path ./internal/component/iface path ./internal/plugins/iface/vpp`, `./le test integration iface`, and QEMU `.ci` runs. No agent runs any `./le verify` command
+- [ ] Feature code integrated (`internal/*`), not library-only
+- [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
+- [ ] Architectural Verification table filled, including registration over hardcoding
+- [ ] Critical Review passes, and `ai/rules/quality.md` is satisfied
+- [ ] Every A-N confirmed or broken, none `unvalidated`
+- [ ] Every item this spec did not do is a spec of its own, named here, in its own bucket
+
+### TDD
+- [ ] Tests written
+- [ ] Tests FAIL (paste output)
+- [ ] Tests PASS (paste output)
+- [ ] Boundary tests for all numeric inputs
+- [ ] Functional `.ci` tests for end-to-end behavior
+- [ ] Interop tests (N-A: plugin scope, local host interface management)
+
+### Closure
+- [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
+- [ ] `/ze-review` gate clean, recorded via `internal/le/spec/review.go`
+- [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
+- [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
+- [ ] **Commit B:** `remove plan/release/fixes/spec-iface-apply-on-device-appear.md` only, in the same `./le commit create` script (commit A preserves the spec in history)
