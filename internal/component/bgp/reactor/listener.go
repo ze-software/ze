@@ -206,6 +206,7 @@ func (l *Listener) acceptLoop() {
 		}
 	}()
 
+	var retry network.AcceptRetry
 	for {
 		conn, err := l.listener.Accept()
 		if err != nil {
@@ -215,8 +216,12 @@ func (l *Listener) acceptLoop() {
 			}
 			reportAcceptFailure(l.addr, err)
 			sessionLogger().Warn("accept error", "code", codeDoctorBGPAcceptFailed, "fix", "ss -ltnp", "err", err, "addr", l.addr)
+			if !retry.Wait(l.ctx.Done()) {
+				return // Shutdown requested during the pause.
+			}
 			continue
 		}
+		retry.Accepted()
 
 		// Get handler
 		l.mu.RLock()

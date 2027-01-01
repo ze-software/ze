@@ -36,6 +36,7 @@ import (
 	"github.com/ze-software/ze/internal/core/clock"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/metrics"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -752,6 +753,7 @@ func (s *ManagedServer) collidesWithAcceptor(addr string) bool {
 }
 
 func (s *ManagedServer) acceptLoop(bound *managedBound) {
+	var retry network.AcceptRetry
 	for {
 		conn, err := bound.listener.Accept()
 		if err != nil {
@@ -762,8 +764,12 @@ func (s *ManagedServer) acceptLoop(bound *managedBound) {
 				return // Reload removed the block.
 			}
 			managedLogger().Debug("managed accept error", "error", err)
+			if !retry.Wait(s.ctx.Done()) {
+				return // The server stopped during the pause.
+			}
 			continue
 		}
+		retry.Accepted()
 		// Acquire an unauthenticated handshake slot (backpressure when
 		// saturated). Record saturation for doctor when all managedMaxHandshakes
 		// slots are held, then wait until a slot frees or shutdown cancels.

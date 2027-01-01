@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -786,4 +787,57 @@ func TestDoctorBMPConfigParseLogsVerifyCode(t *testing.T) {
 
 	assert.Equal(t, 4, strings.Count(logs.String(), "code="+diagnostic.CodeConfigPluginVerify),
 		"all four config parse refusals must log code=%s:\n%s", diagnostic.CodeConfigPluginVerify, logs.String())
+}
+
+// shortListener fails its first accepts for want of a descriptor, then says it
+// recovered, and then waits for its close.
+type shortListener struct {
+	failingAcceptListener
+	failures  int
+	recovered chan struct{}
+}
+
+func (l *shortListener) Accept() (net.Conn, error) {
+	if l.failures > 0 {
+		l.failures--
+		return nil, &net.OpError{Op: "accept", Err: syscall.EMFILE}
+	}
+	close(l.recovered)
+	<-l.closed
+	return nil, net.ErrClosed
+}
+
+// VALIDATES: a receiver that could not accept for want of a descriptor goes on
+// accepting, and reports no dead listener.
+// PREVENTS: one shortage ending the BMP receiver until somebody reloads.
+func TestReceiverOutlivesAShortageOfDescriptors(t *testing.T) {
+	const addr = "127.0.0.1:11021"
+	bp := receiverBindPlugin(t)
+	ln := &shortListener{failures: 3, recovered: make(chan struct{})}
+	ln.addr = &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 11021}
+	ln.closed = make(chan struct{})
+	bp.mu.Lock()
+	bp.listeners = map[string]net.Listener{addr: ln}
+	bp.mu.Unlock()
+
+	ended := make(chan struct{})
+	go func() {
+		bp.acceptLoop(addr, ln)
+		close(ended)
+	}()
+	select {
+	case <-ln.recovered:
+	case <-ended:
+		t.Fatal("the shortage ended the receiver")
+	case <-time.After(5 * time.Second):
+		t.Fatal("the receiver did not accept again")
+	}
+	assert.Empty(t, bp.runtimeDoctorCheck())
+	assert.True(t, bp.listenerIsCurrent(addr, ln))
+
+	bp.mu.Lock()
+	bp.listeners = nil
+	bp.mu.Unlock()
+	close(ln.closed)
+	<-ended
 }

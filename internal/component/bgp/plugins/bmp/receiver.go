@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/policy"
 	"github.com/ze-software/ze/internal/core/configtext"
 	"github.com/ze-software/ze/internal/core/configvalue"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/policygroup"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
@@ -382,6 +383,7 @@ func (bp *bmpPlugin) listenerIsCurrent(addr string, ln net.Listener) bool {
 // as a parameter, so a reload that changes `max-sessions` binds no socket.
 func (bp *bmpPlugin) acceptLoop(addr string, ln net.Listener) {
 	load := &receiverLoad{}
+	var retry network.AcceptRetry
 
 	for {
 		conn, err := ln.Accept()
@@ -395,6 +397,14 @@ func (bp *bmpPlugin) acceptLoop(addr string, ln net.Listener) {
 				// commit that moves a port.
 				return
 			}
+			// A shortage of descriptors passes, and ending the receiver for it
+			// would leave every router unheard until the next reload.
+			if network.AcceptCanRecover(err) {
+				if !retry.Wait(bp.stopCh) {
+					return
+				}
+				continue
+			}
 			if !bp.recordAcceptLoopExit(addr, ln, err) {
 				return
 			}
@@ -407,6 +417,8 @@ func (bp *bmpPlugin) acceptLoop(addr string, ln net.Listener) {
 			closeLog(ln, "accept-failed-listener")
 			return
 		}
+
+		retry.Accepted()
 
 		// Increment before goroutine spawn to avoid TOCTOU race at the limit.
 		capSessions := bp.maxSessions.Load()
