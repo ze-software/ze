@@ -341,9 +341,11 @@ func endDelayOpenHoldWith(t *testing.T, state fsm.State, notification *message.N
 	session.timers.StartConnectRetryTimer()
 	require.True(t, session.timers.IsConnectRetryTimerRunning())
 
+	// Before the write: the Peer can close the pipe as soon as it has read the
+	// NOTIFICATION, and a closed pipe takes no deadline.
+	require.NoError(t, far.SetReadDeadline(time.Now().Add(5*time.Second)))
 	delayOpenWrite(t, far, notification)
 
-	require.NoError(t, far.SetReadDeadline(time.Now().Add(5*time.Second)))
 	var octet [1]byte
 	n, err := far.Read(octet[:])
 	require.Zero(t, n, "a NOTIFICATION is not answered")
