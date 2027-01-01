@@ -1,0 +1,22 @@
+# Test: the next ze takes the IPsec rules over that a killed ze left in VPP
+#
+# Question: when ze is killed and its VPP runs on, does the next ze use the IPsec rules
+#           that VPP still holds, so that it reports no conflict and VPP holds one SPD,
+#           bound to the WAN interface the whole time?
+# Why a unit test cannot decide it: it needs two ze processes one after the other, the
+#           adoption of a VPP process that outlived the first one, and the interface
+#           names that the second one reads back from VPP.
+#
+# VALIDATES: spec-ipsec-rules-outlive-ze-in-vpp AC-1 -- one SPD, no conflict, same VPP.
+# PREVENTS:  a router whose tunnels stay down after a crash of ze until VPP restarts.
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+option=needs-build-tag:value=ze_ike:state=present
+option=timeout:value=120s
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-ipsec-takeover --ssh-port=$PORT:timeout=110s
+expect=exit:code=0
+expect=stderr:pattern=OK: the next ze took the IPsec rules over, and VPP holds one SPD
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL
