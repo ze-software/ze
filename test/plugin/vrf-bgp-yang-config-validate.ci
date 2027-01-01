@@ -32,7 +32,16 @@ option=env:var=XDG_DATA_HOME:value=.
 
 # --- Valid config: top-level bgp + network instance red bgp (all 17 per-VRF/split
 #     sub-plugin blocks) + VRF-pinned external bus endpoint ext-red ---
+#     The instance names AS-SETs, so the router's whois server and the address
+#     it is asked from are stated: Ze has no default for either.
 stdin=valid:terminator=EOF_VALID
+system {
+	irr {
+		server 192.0.2.43;
+		source-address auto;
+	}
+}
+
 bgp {
 	as-notation asdot;
 	drain-on-shutdown 30;
