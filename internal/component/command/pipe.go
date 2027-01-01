@@ -124,6 +124,9 @@ type RenderOptions struct {
 	// when the walk did not run to its end. Nil is an answer that carries none,
 	// and a document carries its own, so the document renderers never read it.
 	Scalars func() []rpc.EnvelopeScalar
+	// needsDNS, when non-nil, is set by ProcessStandalonePipesChecked if the
+	// parsed chain contains | resolve.
+	needsDNS *bool
 }
 
 const (
@@ -2209,6 +2212,9 @@ func ProcessStandalonePipesChecked(operators string, opts ...RenderOptions) (for
 		if isAddressOp(ops[i].kind) {
 			ops[i].allAddressFields = true
 		}
+		if ops[i].kind == pipeResolve && renderOpts.needsDNS != nil {
+			*renderOpts.needsDNS = true
+		}
 	}
 	if msg := validatePipeLanguage(ops); msg != "" {
 		return nil, msg
@@ -2231,9 +2237,11 @@ func ProcessStandalonePipesChecked(operators string, opts ...RenderOptions) (for
 
 // ProcessStandalonePipesCheckedWithOptions is ProcessStandalonePipesChecked
 // with explicit human-rendering options (terminal width, nesting depth, and
-// table orientation).
-func ProcessStandalonePipesCheckedWithOptions(operators string, opts RenderOptions) (format func(string) string, errMsg string) {
-	return ProcessStandalonePipesChecked(operators, opts)
+// table orientation). needsDNS reports whether the chain contains | resolve.
+func ProcessStandalonePipesCheckedWithOptions(operators string, opts RenderOptions) (format func(string) string, needsDNS bool, errMsg string) {
+	opts.needsDNS = &needsDNS
+	format, errMsg = ProcessStandalonePipesChecked(operators, opts)
+	return format, needsDNS, errMsg
 }
 
 // PipeFlags captures display-mode and data-transform flags from a pipe chain,

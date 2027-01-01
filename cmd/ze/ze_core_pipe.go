@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/ze-software/ze/internal/component/command"
+	resolvecli "github.com/ze-software/ze/internal/component/resolve/cli"
 	"github.com/ze-software/ze/internal/core/cliio"
 	"github.com/ze-software/ze/internal/core/helpfmt"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -53,10 +54,22 @@ func runPipe(args []string) int {
 
 	pipeStr := textbuf.Join(args, " ")
 	opts := command.RenderOptions{Width: pipeStdoutWidth()}
-	format, errMsg := command.ProcessStandalonePipesCheckedWithOptions(pipeStr, opts)
+	format, needsDNS, errMsg := command.ProcessStandalonePipesCheckedWithOptions(pipeStr, opts)
 	if errMsg != "" {
 		fmt.Fprintf(os.Stderr, "error: %s\n", errMsg)
 		return 1
+	}
+
+	if needsDNS {
+		cleanupDNS, dnsErr := resolvecli.EnsureOfflineDNS(resolvecli.OfflineDNSOptions{
+			OfflineCommand: "pipe " + pipeStr,
+		})
+		if dnsErr != nil {
+			var tb textbuf.Buffer
+			tb.Str("error: ").Err(dnsErr).Byte('\n').StdErr() //nolint:errcheck // CLI error
+			return 1
+		}
+		defer cleanupDNS()
 	}
 
 	const maxStdin = 256 << 20 // 256 MB

@@ -228,3 +228,28 @@ func (c *checkingPTRResolver) CheckResolve() error {
 func (c *checkingPTRResolver) ResolvePTR(addr string) ([]string, error) {
 	return c.names[addr], nil
 }
+
+func TestStandalonePipeNeedsDNS(t *testing.T) {
+	tests := []struct {
+		operators string
+		wantDNS   bool
+		wantErr   bool
+	}{
+		{operators: "resolve", wantDNS: true},
+		{operators: "resolve | json compact", wantDNS: true},
+		{operators: "json compact | resolve", wantDNS: true},
+		{operators: "json compact", wantDNS: false},
+		{operators: "nosuchop", wantDNS: false, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.operators, func(t *testing.T) {
+			_, needsDNS, errMsg := ProcessStandalonePipesCheckedWithOptions(tt.operators, RenderOptions{})
+			if tt.wantErr {
+				assert.NotEmpty(t, errMsg)
+			} else {
+				assert.Empty(t, errMsg)
+			}
+			assert.Equal(t, tt.wantDNS, needsDNS)
+		})
+	}
+}
