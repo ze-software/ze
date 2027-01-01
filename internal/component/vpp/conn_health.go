@@ -312,6 +312,9 @@ func (c *Connector) runPolicyHealthWorker(
 			}
 			if err == nil {
 				c.markReplyReceived(c.now())
+				if c.afterAnswer != nil {
+					c.afterAnswer()
+				}
 				continue
 			}
 			if !isProbeTimeoutError(err) {

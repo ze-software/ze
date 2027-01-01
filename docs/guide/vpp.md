@@ -477,7 +477,7 @@ starts another one in these cases alone:
 
 | Ze ends the VPP that it finds | Why |
 |-------------------------------|-----|
-| It belongs to another Ze release | It is replaced once, after an upgrade |
+| It comes from a Ze release that carries another VPP | It is replaced once, after an upgrade |
 | It lacks a plugin that the firewall needs | Ze does not run VPP without its firewall. This happens when the firewall was configured while no Ze ran |
 | It gives no answer for `vpp.recovery.alive-time` and then `verify-time`, 30 seconds by default | Ze treats a running VPP that stops answering in the same way |
 | An earlier check found that a file of it was missing | See [the check after each start](#how-vpp-runs-from-memory) |
@@ -511,6 +511,22 @@ Restart VPP with the command that the message gives, at a quiet time.
 <!-- test: internal/component/vpp/startupclionce_test.go TestStartupCLIRunsOnceInAVPP, TestStartupCLIThatFailedRunsNoMoreInThatVPP -->
 <!-- test: internal/component/vpp/runningvpp_test.go TestVPPWithoutAReadableRecordIsStillOurs -->
 <!-- test: internal/component/vpp/runningvpp_test.go TestOwnerlessVPPIsAdopted, TestSilentVPPIsEndedAfterTheLimits, TestOldVPPTakesNoTimeFromTheStart -->
+
+**Known problem: after a Ze that was killed or crashed, IPsec does not come up again by
+itself.** This concerns `vpn ipsec backend vpp`, with systemd and without. The IPsec rules of
+the earlier Ze still hold the interface in the VPP that runs on, and VPP accepts no second set
+there. `ze show doctor` reports `doctor-ipsec-spd-interface-conflict`. Restart VPP, which stops
+its traffic until it is ready again:
+
+| Host | Command |
+|------|---------|
+| With systemd | `sudo systemctl restart ze-vpp@<release>.service` |
+| Without systemd | `ze request restart`, which restarts Ze too |
+
+[Restarting VPP by hand](#restarting-vpp-by-hand) says how to find the release.
+<!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppSPDBindError -->
+<!-- source: internal/component/ike/engine/apply.go -- applyPolicyInterface, retryPolicyInterface -->
+<!-- source: internal/component/vpp/runningvpp.go -- vppRestartCommand -->
 
 VPP forwards by the routes it has until Ze is back. Ze then
 announces its routes again and removes the old ones that nobody announced, for each
@@ -623,11 +639,14 @@ fix to correct the configuration and commit before Ze restarts).
 <!-- source: internal/plugins/traffic/vpp/doctor_linux.go -- trafficVPPOrphanDoctorCheck, checkTrafficVPPOrphan -->
 
 Turning `vpp` off (`delete vpp` or `vpp enabled false`) stops VPP, with systemd in its
-unit too. A restart of Ze does not. If you turn it off while links are still
-waiting for the firewall and a VPP process remains running (for example, one
-running outside `ze-vpp@<release>.service`), Ze disconnects without raising them
-and leaves them admin down. To bring a waiting link up by hand on that running
-VPP, run `vppctl set interface state <name> up`. For a waiting tunnel that still
+unit too. A restart of Ze does not. While Ze's VPP runs outside
+`ze-vpp@<release>.service`, Ze refuses to turn `vpp` off, and the message gives the
+command that moves VPP into its unit.
+<!-- source: internal/component/vpp/stopforcommit.go -- prepareVPPStopForCommit -->
+
+If you turn `vpp` off while links are still waiting for the firewall and a VPP process
+remains running, Ze disconnects without raising them and leaves them admin down.
+To bring a waiting link up by hand on that running VPP, run `vppctl set interface state <name> up`. For a waiting tunnel that still
 carries Ze's `ze-hold/deny` deny-all ACL, find its index with
 `vppctl show acl-plugin acl`, detach it with
 `vppctl set acl-plugin interface <name> input acl <index> del`, delete the ACL
@@ -756,8 +775,11 @@ statistics that you configure:
 The start command prints the real figure, such as `vpp: 23 files in memory, 78 MB`. With
 systemd, `journalctl -u 'ze-vpp@*'` shows it. Without systemd it is in `/run/ze-vpp/vpp-output`,
 with everything else that VPP prints. `vpp-output.before` beside it holds what the VPP
-before this one printed.
+before this one printed. Ze keeps `vpp-output` small, because `/run` is memory: when it
+passes 1 MiB, only the last 256 KiB stay. The lines of the start, the memory figure among
+them, are then gone.
 <!-- source: internal/component/vpp/lifecycle.go -- openVPPOutput -->
+<!-- source: internal/component/vpp/vppoutput.go -- limitVPPOutput -->
 <!-- source: internal/component/vpp/register_doctor_codes.go -- doctorVPPMemoryShortCode -->
 <!-- source: internal/component/vpp/startcommand.go -- startVPPCommand.loadVPP -->
 
@@ -801,14 +823,23 @@ Ubuntu (Apport) ignores the crash, because the program is not on the disk. With 
 files that are gone: to read it, use the files of the VPP bundle of the same version.
 <!-- source: internal/component/vpp/startupconf.go -- vppLogPath, GenerateStartupConf -->
 
-**What is proven.** On 1 January 2027 Ze started VPP v26.06 this way on an amd64 Linux
-server, in a container without systemd, and the check after the start passed. These are
-not proven yet:
+**What is proven.** These were tested on amd64, with VPP v26.06 started from memory:
 
-- the start in `ze-vpp@<release>.service`, with traffic
+| Where | What was shown |
+|-------|----------------|
+| A Debian 13 guest with systemd | After the installation from the package, `ze-vpp@<release>.service` starts VPP. An upgrade of the package leaves VPP running, with the same process. The unit of the next release starts VPP from the new `ze` |
+| A container without systemd | The fast encryption engines are in use. 5 of 5 echoes cross an IPsec tunnel with AES-GCM, both ways. Ze refuses a VPP without its engines |
+
+These are not proven yet:
+
+- WireGuard
+- traffic through a VPP that runs in its systemd unit
+- that VPP goes on forwarding after Ze was killed
+- arm64, beyond a start in a container
 - a Red Hat system with SELinux
-- arm64 with systemd
 - a physical network card
+<!-- source: internal/le/test/qemu/vppunit.go -- upgradeCmd, nextReleaseCmd -->
+<!-- source: internal/le/test/deployment/vppevidencememory.go -- runMemoryTunnels -->
 
 If VPP does not start on such a host, [report it](https://github.com/ze-software/ze/issues)
 with the output of `ze doctor` and the log of VPP.
@@ -1110,8 +1141,10 @@ recreated later.
 <!-- source: internal/plugins/firewall/vpp/nat_events_linux.go -- natEventFollower, followNATInterfaceEvents -->
 
 Ze writes the required plugin entries into `startup.conf` automatically and
-restarts VPP when needed. Ze does not use a VPP that lacks a plugin
-the config needs, and `ze doctor` names the plugin and the feature.
+restarts VPP when needed. A VPP that ran already when Ze started can lack one of
+them: Ze replaces it when the firewall needs the plugin, and otherwise uses it with a
+warning ([When Ze restarts and VPP does not](#when-ze-restarts-and-vpp-does-not)).
+<!-- source: internal/component/vpp/runningvpp.go -- replaceForPlugins -->
 <!-- source: internal/plugins/firewall/vpp/register_startup.go -- init, aclPluginRequired, natPluginRequired -->
 <!-- source: internal/plugins/iface/vpp/register_startup.go -- init, vxlanPluginRequired, grePluginRequired -->
 <!-- source: internal/component/vpp/startup_lifecycle.go -- vppLifecycle.Install, startupReadyTimeout -->

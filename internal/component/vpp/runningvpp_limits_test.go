@@ -307,6 +307,38 @@ func TestSilentVPPLogNamesTheSocket(t *testing.T) {
 	})
 }
 
+// VALIDATES: the warning before Ze ends a silent VPP that only the start lock proves names
+// the process that holds the lock, also beside the start record of a VPP that ended.
+// PREVENTS: a warning about the process 0, or about one that is long gone.
+func TestSilentVPPLogNamesTheLockHolder(t *testing.T) {
+	for name, stale := range map[string]bool{"without a record": false, "beside an old record": true} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newOldVPPRig(t)
+				rig.holdLock(t)
+				rig.forgetRecord(t)
+				if stale {
+					ended := StartRecord{PID: oldVPPPID + 1, PidfdInode: checkTestInode + 1, ManifestSHA256: oldVPPDigest}
+					if err := writeStartRecordAtomic(rig.files.path(vppStartRecordFile), ended); err != nil {
+						t.Fatal(err)
+					}
+				}
+				before := logger()
+				t.Cleanup(func() { setVPPLogger(before) })
+				var log bytes.Buffer
+				setVPPLogger(slog.New(slog.NewTextHandler(&log, nil)))
+				rig.silentUntil = time.Now().Add(time.Hour)
+				if _, err := rig.m.settleOldVPP(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				if want := "(process 4711) did not answer"; !strings.Contains(log.String(), want) {
+					t.Errorf("the log does not say %q:\n%s", want, log.String())
+				}
+			})
+		})
+	}
+}
+
 // VALIDATES: AC-26: the plugin waits 60 seconds for old VPPs in all, however often its
 // manager looks at one.
 // PREVENTS: a ze that does not start, because each look gives the wait a new 60 seconds.

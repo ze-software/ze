@@ -210,6 +210,8 @@ type VPPManager struct {
 	unitTracker          *systemdUnitTracker
 	rmemWriteGuardMu     sync.Mutex
 	removeRmemWriteGuard func()
+	// outputNotCut says that the last limitVPPOutput failed, so that the log says it once.
+	outputNotCut atomic.Bool
 }
 
 // NewVPPManager creates a VPP lifecycle manager from parsed settings.
@@ -230,7 +232,7 @@ func NewVPPManager(settings *VPPSettings, confDir, vppBinary string) *VPPManager
 func NewVPPManagerCommand(settings *VPPSettings, confDir string, command []string) *VPPManager {
 	conn := NewConnector(settings.APISocket)
 	conn.SetRecoverySettings(settings.Recovery)
-	return &VPPManager{
+	m := &VPPManager{
 		settings:     settings,
 		dpdk:         newDPDKBinder(),
 		connector:    conn,
@@ -241,6 +243,8 @@ func NewVPPManagerCommand(settings *VPPSettings, confDir string, command []strin
 		history:      &lifecycleHistory{},
 		unitTracker:  newSystemdUnitTracker(),
 	}
+	conn.afterAnswer = m.limitVPPOutput
+	return m
 }
 
 func (m *VPPManager) activeLinkHold() *LinkHold {

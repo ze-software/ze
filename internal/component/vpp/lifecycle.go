@@ -643,8 +643,8 @@ const (
 // openVPPOutput opens the file that takes what the start command and VPP print, on a host
 // without systemd. VPP outlives a ze that is killed, so it MUST NOT print into something
 // that ends with ze: os.Stderr is a pipe that goroutines of ze read (crashlog.Init), and a
-// write to a pipe without a reader gives EPIPE and SIGPIPE. The caller closes it once VPP
-// has started.
+// write to a pipe without a reader gives EPIPE and SIGPIPE. It MUST be opened with O_APPEND,
+// because limitVPPOutput cuts it while VPP writes. The caller closes it once VPP has started.
 func (m *VPPManager) openVPPOutput() (*os.File, error) {
 	path := filepath.Join(m.confDir, vppOutputFile)
 	err := os.Rename(path, filepath.Join(m.confDir, vppOutputBeforeFile))

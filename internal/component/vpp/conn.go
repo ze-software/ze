@@ -38,6 +38,9 @@ type Connector struct {
 	lastReply     time.Time
 	nextLongRead  uint64
 	longReads     map[uint64]*longReadEntry
+	// afterAnswer runs in the health worker after each probe that VPP answered, and may be
+	// nil. It MUST be set before the first Connect, and MUST NOT block or call Close.
+	afterAnswer func()
 }
 
 // NewConnector creates a Connector for the given VPP API socket path.
