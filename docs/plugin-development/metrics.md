@@ -36,6 +36,17 @@ Each plugin follows the same three-step pattern used by bgp-rib and bgp-gr:
 | A label holds only values that Ze or its configuration lists. The sub-code of a BGP notification, which the peer sends, is not a label. The wording is the main session's | A label whose values another router chooses | plan/records/ruling-metric-series-always-present.md | 2027-01-01 |
 | Ze publishes no value "per second" beside a total, because Prometheus works it out from the total. The wording is the main session's | A rate that repeats a total that Ze publishes | plan/records/ruling-metric-series-always-present.md | 2027-01-01 |
 
+## Facts
+
+| Fact | Source | Status | Date |
+|------|--------|--------|------|
+| A collector of `client_golang` that describes no metric is unchecked: `Registry.Register` compares its label names and its help text with no other collector, and `Gather` checks no descriptor for it, so two lists of labels can stand under one name. | vendor/github.com/prometheus/client_golang/prometheus/registry.go Registry.Register, vendor/github.com/prometheus/client_golang/prometheus/registry.go Registry.Gather | verified: read both functions in the vendored source | 2027-01-01 |
+| For every collector, an unchecked one included, `client_golang` demands one help text and one kind for all metrics under a name, and refuses a second metric with the same name and the same labels. `Gather` then returns an error. | vendor/github.com/prometheus/client_golang/prometheus/registry.go processMetric, vendor/github.com/prometheus/client_golang/prometheus/registry.go checkMetricConsistency | verified: read both functions in the vendored source | 2027-01-01 |
+| `Gather` of `client_golang` takes the metrics of a collector from a channel that holds 1,000, and reads the value of each when it takes it out, so a value can change after the collector handed the metric over. | vendor/github.com/prometheus/client_golang/prometheus/registry.go capMetricChan, vendor/github.com/prometheus/client_golang/prometheus/registry.go processMetric | verified: read both in the vendored source | 2027-01-01 |
+| The page on functions of Prometheus says of `rate()` and `increase()` that breaks in monotonicity, such as counter resets due to target restarts, are automatically adjusted for. | https://prometheus.io/docs/prometheus/latest/querying/functions/ as-read-2027-01-01 rate | verified: the page was fetched and the sentence read | 2027-01-01 |
+| The data model page of Prometheus says that labels with an empty label value are considered equivalent to labels that do not exist. | https://prometheus.io/docs/concepts/data_model/ as-read-2027-01-01 labels | verified: the page was fetched and the sentence read | 2027-01-01 |
+| The default of `scrape_timeout` of Prometheus is 10 seconds. | https://prometheus.io/docs/prometheus/latest/configuration/configuration/ as-read-2027-01-01 scrape_timeout | verified: the page was fetched and the default read | 2027-01-01 |
+
 ## A Series Is Always Present
 
 Somebody who watches a metric has to see it change. So give each object all its
@@ -106,7 +117,9 @@ The rules:
    `about="traffic"` is `unreadable` in `ze_interface_state`, the bytes of that interface are
    not to be trusted. Something that is not configured has its state and no number.
 5. One name has one unit, because Prometheus adds up what stands under a name. A number that
-   only rises ends in `_total`.
+   only rises ends in `_total`, and holds what Ze counted. A count of the machine that has to
+   show what happened before Ze started, such as the errors of the memory, is a gauge and has no
+   `_total`.
 6. The words are those of the configuration. `network instance red` is `network_instance="red"`.
 7. The brackets hold no free text. The reason for a fault belongs in `ze show doctor`: each new
    text would be a new series.
@@ -114,8 +127,11 @@ The rules:
 Prometheus sorts the brackets by name when it shows them, so their order here is for the reader
 of this page.
 
-Two kinds of data cannot follow all of it:
+Three kinds of data cannot follow all of it:
 
+- A thing that there is only one of has no "which one", because there is nothing to tell apart.
+  Ze itself is such a target, and its word is `daemon`:
+  `ze_daemon_applies_total{about="interfaces",result="started"}`.
 - The Netdata-compatible OS metrics keep Netdata's names and labels, always (below). Whether Ze
   could read a group of them belongs in a metric of Ze's own beside them.
 - A list that nobody can know in advance, such as the traffic of each client address, gets its
