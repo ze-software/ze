@@ -1342,7 +1342,8 @@ echo DEB_NEXT_RELEASE_OK`
 	// the removal of the package still has one to stop.
 	stopWithZeCmd := `set -e
 unit=ze-vpp@` + vppUnitNextRel + `.service
-conf=/run/ze-vpp-stop/ze.conf
+conf=/run/ze-vpp-stop/candidate.conf
+cd /
 as_ze() { sudo -u ze -- env ZE_CONFIG_DIR=/etc/ze HOME=/etc/ze XDG_RUNTIME_DIR=/run/ze "$@"; }
 vpp_pid() { systemctl show --property=MainPID --value $unit; }
 ze_pid() { systemctl show --property=MainPID --value ze.service; }
@@ -1359,10 +1360,12 @@ sudo -u ze -- systemctl --no-ask-password stop $unit
 sudo sysctl -q -w net.core.rmem_max=67108864
 sudo install -d -o ze -g ze /run/ze-vpp-stop
 as_ze ze config list
-as_ze ze config cat ze.conf | sudo tee $conf >/dev/null
+name=$(as_ze ze config list | grep -oE '[A-Za-z0-9._-]+[.]conf' | head -n 1)
+test -n "$name"
+as_ze ze config cat "$name" | sudo tee $conf >/dev/null
 echo 'vpp { enabled true; }' | sudo tee -a $conf >/dev/null
 sudo systemctl stop ze.service
-as_ze ze config import --yes $conf
+as_ze ze config import --yes --name "$name" $conf
 sudo systemctl start ze.service
 used 0 start
 v=$(vpp_pid); z=$(ze_pid)

@@ -760,8 +760,10 @@ func (m *memoryTunnels) startCapture(phase string) error {
 		m.capture.stop()
 	}
 	file := vppMount + "/wire-" + phase + ".pcap"
+	// Without --immediate-mode the kernel keeps the last packets back for up to a second,
+	// and a capture that ends sooner has never seen them.
 	command, err := m.watch("tcpdump> ", vppPeerReadyLine, []string{"ip", ipNetns, fwWaitIPExec, ipsecTunnelNSWire,
-		"tcpdump", "-i", ipsecTunnelWanHostIf, "-n", "-U", "-Z", "root", "-w", file})
+		"tcpdump", "--immediate-mode", "-i", ipsecTunnelWanHostIf, "-n", "-U", "-Z", "root", "-w", file})
 	if err != nil {
 		return err
 	}
