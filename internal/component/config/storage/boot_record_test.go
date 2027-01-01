@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -198,6 +199,65 @@ func TestBootRecordWaitBound(t *testing.T) {
 	if !strings.Contains(err.Error(), "still recording the boot configuration") || !strings.Contains(err.Error(), "retry") {
 		t.Fatalf("refusal = %q, want cause and retry", err)
 	}
+}
+
+// TestBootRecordWaitBoundStartsWithTheRecord commits while ze still starts, so
+// the record has not begun, for longer than the bound of a slow disk. The time
+// is the bubble's.
+//
+// VALIDATES: the commit waits for the record to begin, and lands after it.
+// PREVENTS: a commit made during a slow plugin start refused with an answer
+// that blames the disk.
+func TestBootRecordWaitBoundStartsWithTheRecord(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		raw := CreateMemory()
+		defer func() { _ = raw.Close() }()
+		store := BindConfigSource(raw, "/etc/ze/router.conf", ConfigSourceFile)
+		record, err := DeferBootRecord(store, []byte("boot\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		committed := make(chan error, 1)
+		go commitForTest(store, committed)
+
+		select {
+		case err := <-committed:
+			t.Fatalf("commit ended before the record began: %v", err)
+		case <-time.After(7 * bootRecordWaitMax):
+		}
+		record.Start(func(Storage) error { return nil })
+		if err := <-committed; err != nil {
+			t.Fatalf("commit after the record: %v", err)
+		}
+		record.Wait()
+	})
+}
+
+// TestBootRecordAbandonRefusesWaitingWrites ends a start that never served
+// while a commit waits for the record.
+//
+// VALIDATES: the waiting commit is refused because ze is stopping.
+// PREVENTS: a stop that waits for an SSH session whose commit waits for the
+// record.
+func TestBootRecordAbandonRefusesWaitingWrites(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		raw := CreateMemory()
+		defer func() { _ = raw.Close() }()
+		store := BindConfigSource(raw, "/etc/ze/router.conf", ConfigSourceFile)
+		record, err := DeferBootRecord(store, []byte("boot\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		committed := make(chan error, 1)
+		go commitForTest(store, committed)
+		synctest.Wait()
+
+		record.Abandon()
+
+		if err := <-committed; !errors.Is(err, errBootRecordNotRun) {
+			t.Fatalf("commit after an abandoned record = %v, want errBootRecordNotRun", err)
+		}
+	})
 }
 
 // TestBootRecordFailureRefusesWrites: a failed record is kept: every later

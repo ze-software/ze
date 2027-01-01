@@ -574,12 +574,15 @@ func (s *Server) activateRoutingTargets(ctx context.Context, targets []routingAc
 		}
 		prevStart = clk.Now()
 		activated = true
-		err := sendRoutingActivateInstances(ctx, target.proc, claimed)
-		if err == nil {
+		if !boot {
+			if err := sendRoutingActivateInstances(ctx, target.proc, claimed); err != nil {
+				return err
+			}
 			continue
 		}
-		if !boot {
-			return err
+		err := s.sendBootRoutingActivate(ctx, target.proc, claimed)
+		if err == nil {
+			continue
 		}
 		if !endedWithoutAnswer(target.proc, err) {
 			return err
@@ -661,6 +664,38 @@ func sendRoutingActivateInstances(ctx context.Context, proc *process.Process, ne
 		return fmt.Errorf("routing activate %s: %w", proc.Name(), err)
 	}
 	return nil
+}
+
+// sendBootRoutingActivate is sendRoutingActivateInstances for the boot pass,
+// where no caller's deadline ends the wait for a plugin that never answers. Its
+// limit is the longest budget a plugin may declare, so no plugin that still
+// works within one is cut short. The configuration changes that wait for the
+// startup rely on this end (cmd/ze/hub/startup_wait.go). An answer, a refusal
+// and the end of ctx are returned as sendRoutingActivateInstances gives them.
+func (s *Server) sendBootRoutingActivate(ctx context.Context, proc *process.Process, networkInstances []string) error {
+	limit := s.bootActivateLimit
+	if limit <= 0 {
+		limit = transaction.MaxBudgetSeconds * time.Second
+	}
+	bounded, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	err := sendRoutingActivateInstances(bounded, proc, networkInstances)
+	if err == nil {
+		return nil
+	}
+	if _, answered := errors.AsType[*rpc.RPCCallError](err); answered {
+		return err
+	}
+	if ctx.Err() != nil {
+		return err
+	}
+	if bounded.Err() == nil {
+		return err
+	}
+	return opererr.Wrap(err,
+		"routing plugin \""+proc.Name()+"\" did not start its routing within "+limit.String(),
+		"ze does not start without a routing plugin that the configuration requires; the log lines of the plugin say what it waited for. What ended the wait",
+		"ze doctor")
 }
 
 // routingActivateHook answers the activation a config transaction runs for

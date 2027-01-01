@@ -135,6 +135,7 @@ type Server struct {
 	postStartupStarted       atomic.Bool                 // Replacements admitted during the initial fan-out owe the same callback.
 	clk                      clock.Clock                 // Clock for routing activation stagger waits; guarded by lifecycleMu.
 	routingStagger           time.Duration               // Start-to-start stagger between routing protocol activations; guarded by lifecycleMu.
+	bootActivateLimit        time.Duration               // Wait for one plugin's routing activation at boot; zero is the longest budget a plugin may declare. Set before Start.
 	onManagementReady        func(context.Context) error // Stage 2 management callback (after interfaces, before routing); guarded by lifecycleMu.
 	// postStartupHeld is true from HoldPostStartup until its release: the
 	// daemon-wide fan-out and every single delivery wait for the owner that

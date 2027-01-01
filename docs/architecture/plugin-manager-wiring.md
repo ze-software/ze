@@ -92,6 +92,41 @@ PluginManager does NOT:
 - Discover auto-load plugins (needs Stage 1 registration results)
 - Wire subscriptions, commands, or DirectBridge
 
+### What ends the startup
+
+The hub holds no time limit of its own over the startup. Each wait on a plugin
+has a limit in the plugin server, which knows what the plugin declared:
+
+| Wait | Limit |
+|------|-------|
+| A handshake stage | The stage timeout without progress in the tier, or the largest `apply-budget` the tier declared for the configure stage ([Process protocol](api/process-protocol.md), "Timeout") |
+| A declared initializer | The stage timeout or the plugin's own `apply-budget`, the larger one |
+| A routing activation at boot | 600 seconds, the longest budget a plugin may declare |
+
+A limit in the hub beside them would end a start that the server still allows.
+For example, `vpp` declares an `apply-budget` of 210 seconds. An operator who sets
+`ze.plugin.stage.timeout` to zero or less turns the first two limits off.
+
+The startup runner waits for the answer of the startup, so the startup is over when
+`Engine.Start` returns. The later `WaitForStartupComplete` call in
+`runYANGConfig` reads the published answer and waits for nothing.
+
+SSH serves after the interfaces are up, before the last plugin has started, so a
+commit, a `request reload` or a live restore can arrive during the startup. Each one
+waits for the answer of the startup, and applies its change after it. The wait ends
+earlier when the request itself ends. When the startup fails, the change is refused
+with the cause.
+
+No stop ends the startup. A signal and `request shutdown` wait until the startup has
+finished, and then stop Ze in order. A plugin cannot be canceled while it starts: an
+early stop would leave behind what it had begun, such as a running VPP.
+<!-- source: cmd/ze/hub/startup_wait.go -- waitStartedForChange -->
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+<!-- source: internal/component/plugin/server/startup_wire.go -- engineStartupSink.runStartupWire -->
+<!-- source: internal/component/plugin/server/routing_activate.go -- sendBootRoutingActivate -->
+<!-- test: cmd/ze/hub/startup_wait_test.go TestConfigChangeWaitsAsLongAsTheStartup, TestConfigChangeNamesTheStartupThatFailed, TestFailedStartRefusesAWaitingWrite -->
+<!-- test: internal/component/plugin/server/routing_activate_test.go TestBootRoutingActivateThatNeverAnswersEndsTheStartup -->
+
 ### Phase 2: Protocol Handshake (Server owns)
 
 Server receives spawned processes from PluginManager and runs the handshake:

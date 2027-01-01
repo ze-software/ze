@@ -89,11 +89,8 @@ func newLiveFilterRestoreFunc(s *pluginserver.Server, store storage.Storage, pat
 				leave()
 			}
 		}()
-		startupCtx, cancelStartup := context.WithTimeout(ctx, 30*time.Second)
-		startupErr := s.WaitForStartupComplete(startupCtx)
-		cancelStartup()
-		if startupErr != nil {
-			return "", stoodDownAnswer(ctx, fmt.Errorf("wait for filter restore participants: %w", startupErr))
+		if err := waitStartedForChange(ctx, s.WaitForStartupComplete); err != nil {
+			return "", stoodDownAnswer(ctx, err)
 		}
 		if !signalReloads.TryLock() {
 			return "", pluginserver.ErrReloadInProgress

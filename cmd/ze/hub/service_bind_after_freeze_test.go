@@ -129,9 +129,7 @@ func funcCalling(fset *token.FileSet, file *ast.File, callee string) (string, *a
 
 // directCallLines reports the lines of calls to name that run in body's own
 // flow. Closures are skipped: a call inside a FuncLit runs when that closure is
-// invoked, which says nothing about the order of body's statements. main.go's
-// reloadAfterCommitContext closure waits for startup too, and counting it would
-// make this ratchet green with the real wait moved anywhere at all.
+// invoked, which says nothing about the order of body's statements.
 func directCallLines(fset *token.FileSet, body *ast.BlockStmt, name string) []int {
 	var lines []int
 	ast.Inspect(body, func(n ast.Node) bool {

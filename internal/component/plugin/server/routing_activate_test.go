@@ -790,6 +790,56 @@ func TestBootRoutingActivateRefusalAbortsStartup(t *testing.T) {
 	assert.False(t, postStartupFired.Load(), "post-startup fan-out must not fire after routing activation refusal")
 }
 
+// TestBootRoutingActivateThatNeverAnswersEndsTheStartup boots a routing plugin
+// whose OnRoutingActivate never returns.
+//
+// VALIDATES: the startup ends at the limit of the activation, with an operator
+// error that names the plugin.
+// PREVENTS: a start that hangs for ever on one plugin, with every
+// configuration change waiting for it.
+func TestBootRoutingActivateThatNeverAnswersEndsTheStartup(t *testing.T) {
+	publishTestRIBDistanceSchema(t, false)
+	snap := registry.Snapshot()
+	registry.Reset()
+	t.Cleanup(func() { registry.Restore(snap) })
+
+	const name = "test-silent-activation"
+	release := make(chan struct{})
+	require.NoError(t, registerRoutingTestPlugin(&registry.Registration{
+		Name:            name,
+		Description:     "routing plugin that never answers its activation",
+		ConfigRoots:     []string{"ospf"},
+		RoutingDistance: registry.RoutingDistanceDecl{Key: "ospf"},
+		RunEngine: func(conn net.Conn) int {
+			p := sdk.NewWithConn(name, conn)
+			p.OnRoutingActivate(func(context.Context) error {
+				<-release
+				return nil
+			})
+			if err := p.Run(context.Background(), &sdk.Registration{
+				WantsConfig:        []string{"ospf"},
+				RoutingDistanceKey: "ospf",
+			}); err != nil {
+				return 1
+			}
+			return 0
+		},
+	}))
+	s, spawner := newBootTestServer(t, &ServerConfig{
+		ConfiguredPaths: []string{"ospf"},
+	}, map[string]any{"ospf": map[string]any{}})
+	// Registered after the server, so the plugin is free before the server's
+	// own cleanup joins it.
+	t.Cleanup(func() { close(release) })
+	s.bootActivateLimit = 50 * time.Millisecond
+
+	err := startBootTestServer(t, s, spawner)
+
+	refusal, ok := errors.AsType[*opererr.Error](err)
+	require.True(t, ok, "the startup must end with an operator error, got %v", err)
+	require.Contains(t, refusal.Problem(), "routing plugin \""+name+"\" did not start its routing within 50ms")
+}
+
 // TestRestartedRoutingPluginActivatesImmediately verifies that a single
 // mid-life routing plugin restart delivers SendRoutingActivate immediately
 // after Stage 5 runtime-ready with zero stagger wait.

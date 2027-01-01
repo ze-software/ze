@@ -723,8 +723,13 @@ Each boot phase records its plugins that wait for an activation, and whether
 each is optional (`recordBootRouting`), because a retired plugin leaves the
 process manager. The pass does not wait for a restart the failure policy owes. A
 restart that fails after the boot leaves the plugin down, with its stop
-recorded. A live plugin that answers with an error refuses the boot. In a reload,
-a plugin that ended refuses the reload too, whatever its policy.
+recorded. A live plugin that answers with an error refuses the boot. One that
+gives no answer within 600 seconds, the longest budget a plugin may declare,
+refuses it too, with an error that names the plugin (`sendBootRoutingActivate`).
+A plugin MUST NOT ask for a reload or a commit from its `OnRoutingActivate` handler
+and wait for the answer. A configuration change waits until the startup has finished,
+and the startup waits for the handler, so both wait until that limit ends the start.
+In a reload, a plugin that ended refuses the reload too, whatever its policy.
 
 `Process.BeginRoutingActivation` gives a single-bucket process one activation,
 and `Process.BeginRoutingActivationInstances` tracks per-bucket activations on
@@ -739,7 +744,7 @@ activation before they send.
 <!-- source: internal/core/ipc/yang/ze-plugin-callback.yang -- rpc routing-activate -->
 <!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks -->
 <!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateRoutingDistanceDecl -->
-<!-- source: internal/component/plugin/server/routing_activate.go -- activateBootRoutingPlugins, activateRoutingProcesses, activateRoutingTargets, ActivateRouting, recordBootRouting, judgeEndedAtBoot, endedWithoutAnswer, routingActivateHook -->
+<!-- source: internal/component/plugin/server/routing_activate.go -- activateBootRoutingPlugins, activateRoutingProcesses, activateRoutingTargets, ActivateRouting, recordBootRouting, judgeEndedAtBoot, endedWithoutAnswer, sendBootRoutingActivate, routingActivateHook -->
 <!-- source: internal/component/plugin/ipc/rpc.go -- PluginConn.SendRoutingActivate, PluginConn.SendRoutingActivateInstances -->
 <!-- source: internal/component/plugin/server/restart.go -- admitPeerDeclarationReplacement, activateReplacementRouting -->
 <!-- source: internal/component/plugin/process/peer_declarations.go -- RoutingActivationHeld, AdmitRoutingActivation, BeginRoutingActivation, BeginRoutingActivationInstances -->

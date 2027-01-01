@@ -232,6 +232,28 @@ func sighupReload(ctx context.Context, reloads *sync.Mutex, s *pluginserver.Serv
 	return nil
 }
 
+// newCommitReloadFunc builds the reload of a change the daemon wrote itself
+// (an SSH, web or API commit, an upload, a confirmed-commit revert), which the
+// hub binds to the configuration mutation owner. ready is the plugin startup
+// wait: SSH serves before the last plugin has started, so a commit can arrive
+// during the startup, and it then waits for it (waitStartedForChange). The
+// owner admits the reload through the shutdown gate, so ctx ends with the
+// daemon's stop.
+func newCommitReloadFunc(ready func(context.Context) error, s *pluginserver.Server, eng *engine.Engine, cp *zeconfig.Provider, store storage.Storage, configPath string, load func() (map[string]any, *zeconfig.Tree, []zePlugin.PluginConfig, error), lm *listenerMigrator) func(context.Context) error {
+	return func(ctx context.Context) error {
+		if err := waitStartedForChange(ctx, ready); err != nil {
+			return err
+		}
+		if err := doReloadContext(ctx, reloadSourceCommit, s, eng, cp, store, configPath, load, lm); err != nil {
+			return err
+		}
+		if gnmiReloadNotify != nil {
+			gnmiReloadNotify()
+		}
+		return nil
+	}
+}
+
 // newRequestReloadFunc builds the `request reload` handler the hub wires as the
 // plugin server's FullReloadFunc (ze-plugin:system-daemon-reload, sent by
 // `ze config edit --reload`). That RPC announces an edit the operator made to
@@ -251,10 +273,8 @@ func newRequestReloadFunc(gate *reloadGate, reloads *sync.Mutex, ready func(cont
 			return errDaemonStopping
 		}
 		defer leave()
-		startupCtx, startupCancel := context.WithTimeout(ctx, 30*time.Second)
-		defer startupCancel()
-		if err := ready(startupCtx); err != nil {
-			return stoodDownAnswer(ctx, fmt.Errorf("wait for plugin startup: %w", err))
+		if err := waitStartedForChange(ctx, ready); err != nil {
+			return stoodDownAnswer(ctx, err)
 		}
 		if !reloads.TryLock() {
 			return pluginserver.ErrReloadInProgress

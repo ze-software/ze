@@ -1377,6 +1377,12 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// concurrent stops; stopHooks.run alone can return during another drain.
 	var apiShutdowns []func(context.Context) error
 	stopAPI := sync.OnceFunc(func() {
+		// A start that ends before ze serves never runs its boot record. Every
+		// configuration write that waits for the record is refused first, so no
+		// SSH session holds the stop below.
+		if bootRecord != nil {
+			bootRecord.Abandon()
+		}
 		if len(apiShutdowns) > 0 {
 			apiCtx, apiCancel := context.WithTimeout(context.Background(), 3*time.Second)
 			for _, shutdown := range apiShutdowns {
@@ -1539,20 +1545,7 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 	// signalReloads serializes the signal reloads of this daemon: SIGHUP waits
 	// on it, request reload refuses while it is held (main_reload.go).
 	signalReloads := &sync.Mutex{}
-	reloadCommittedContext := func(ctx context.Context) error {
-		startupCtx, startupCancel := context.WithTimeout(ctx, 30*time.Second)
-		defer startupCancel()
-		if err := apiServer.WaitForStartupComplete(startupCtx); err != nil {
-			return fmt.Errorf("wait for plugin startup: %w", err)
-		}
-		if err := doReloadContext(ctx, reloadSourceCommit, apiServer, eng, configProvider, store, configPath, loadBoth, lm); err != nil {
-			return err
-		}
-		if gnmiReloadNotify != nil {
-			gnmiReloadNotify()
-		}
-		return nil
-	}
+	reloadCommittedContext := newCommitReloadFunc(apiServer.WaitForStartupComplete, apiServer, eng, configProvider, store, configPath, loadBoth, lm)
 	reloadAfterCommitContext := sessionMutations.Reload
 	reloadAfterCommit := func() error {
 		return reloadAfterCommitContext(context.Background())
@@ -2025,13 +2018,13 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 
 	fmt.Printf("Starting ze with config: %s\n", configPath)
 
-	// Wait for all plugins to complete startup (BGP reactor starts, peers connect, etc.)
-	// before signaling readiness. The test infrastructure polls ze.ready.file.
-	startupCtx, startupCancel := context.WithTimeout(context.Background(), 30*time.Second)
-	if err := apiServer.WaitForStartupComplete(startupCtx); err != nil {
+	// Read the answer of the plugin startup before the services bind and before
+	// signaling readiness. The test infrastructure polls ze.ready.file. The wait
+	// itself ended inside eng.Start, which joins the startup through the runner
+	// above, so this call returns at once and needs no limit.
+	if err := apiServer.WaitForStartupComplete(context.Background()); err != nil {
 		printPluginStartupFailure(err)
 		logStartupFailure("plugin startup", err)
-		startupCancel()
 		reloadCancel()
 		close(reloadCh)
 		<-reloadDone
@@ -2042,7 +2035,6 @@ func runYANGConfig(store storage.Storage, configPath string, data []byte, plugin
 		retainCleanupFailure("engine shutdown", stopEngineBounded(eng))
 		return 1
 	}
-	startupCancel()
 
 	// Build optional, compile-out-able services through the construction
 	// registry after plugin startup completes and the dispatcher command registry

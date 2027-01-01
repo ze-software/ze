@@ -330,6 +330,15 @@ wait ends at the latest 60 s after the stop began. Only
 then does teardown start, and BGP sends Cease (Administrative Shutdown) to every
 peer. With no drain-registered plugin the stop is as fast as it was.
 
+A stop that arrives while Ze still starts its plugins, for example while VPP reserves
+its memory, waits until they have started. Ze then stops as above. A second Ctrl+C
+changes nothing until then.
+
+You can log in over SSH before every plugin has started. A commit made then waits
+until they have, however long that takes, and is applied after that. When the start
+fails, the commit is refused.
+<!-- source: cmd/ze/hub/startup_wait.go -- waitStartedForChange -->
+
 `ze start` exits 0 after an ordinary clean stop. An intentional in-place restart
 exits 75 after teardown: the generated systemd unit marks it successful and
 forces restart, and gokrazy's normal supervision loop starts the next process.

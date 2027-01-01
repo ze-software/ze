@@ -1124,13 +1124,18 @@ configuration before they are durable. `Exists` agrees with `ReadFile` so a
 caller that creates a missing file, as the web server does at startup with a
 placeholder, never writes over the name the daemon boots from. Every config
 write takes the config lock of the bound name, and `configStore.AcquireLock`
-holds that lock back until the record lands, at most 30 seconds. Past the bound
+holds that lock back until the record lands. While Ze still starts its plugins
+the record has not begun, and the write waits with no limit of its own: the
+startup has its own limits ([what ends the
+startup](plugin-manager-wiring.md#what-ends-the-startup)). Once the record has
+begun, the write waits at most 30 seconds. Past the bound
 the write is refused with an error naming the slow disk and the retry. A failed
 record is logged at error level with its fix (`ze data check`, then restart),
 and every later write of the bound name returns that failure, while the daemon
 keeps running the configuration it loaded. Locks of other keys (runtime state,
 the SSH host key) never wait. The gate matches the store key the bound path
 resolves to, not its base name. A daemon that stops before it starts the record
+abandons it first (`BootRecord.Abandon`), so that no session holds the stop, and
 refuses a waiting write with "ze is stopping" and the retry, not the
 `ze data check` fix, because nothing failed.
 

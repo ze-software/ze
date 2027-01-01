@@ -12,10 +12,13 @@ import (
 	"time"
 )
 
-// bootRecordWaitMax bounds how long a config write waits for the boot record.
-// The record takes milliseconds on an idle disk; on a disk another writer
-// saturates each of its syncs can take seconds, and a writer then gets a
-// refusal it can retry rather than a session that hangs.
+// bootRecordWaitMax bounds how long a config write waits for a boot record that
+// has begun. Before that the daemon is still starting its plugins, which can
+// take minutes and has limits of its own, and no disk is slow: the write waits
+// until the record begins or the start ends (Abandon). The record takes
+// milliseconds on an idle disk; on a disk another writer saturates each of its
+// syncs can take seconds, and a writer then gets a refusal it can retry rather
+// than a session that hangs.
 var bootRecordWaitMax = 30 * time.Second
 
 // errBootRecordNotRun is what a waiter learns when the daemon stopped before
@@ -26,14 +29,15 @@ var errBootRecordNotRun = errors.New("the daemon stopped before it recorded its 
 // daemon serves, instead of before. Until the record lands, the bytes the daemon
 // booted from are the accepted configuration: a read of the bound name answers
 // them from memory, and a write to it (anything that takes the config lock)
-// waits for the record, at most bootRecordWaitMax.
+// waits for the record, at most bootRecordWaitMax once the record has begun.
 //
 // Lifecycle: DeferBootRecord arms it on the bound handle; Start runs the record
-// once in its own goroutine; Wait MUST be called before the handle closes.
-// Safe for concurrent use.
+// once in its own goroutine; a start that ends before it serves calls Abandon;
+// Wait MUST be called before the handle closes. Safe for concurrent use.
 type BootRecord struct {
-	bound   *configStore // the handle the record gates
-	content []byte       // the boot bytes, owned by the record
+	bound   *configStore  // the handle the record gates
+	content []byte        // the boot bytes, owned by the record
+	begun   chan struct{} // closed when the record starts to run
 	done    chan struct{}
 	once    sync.Once // closes done
 	started sync.Once // runs the record
@@ -41,7 +45,9 @@ type BootRecord struct {
 }
 
 // DeferBootRecord arms the boot record on the handle BindConfigSource returned.
-// The caller MUST call Start once it serves, and Wait before the handle closes.
+// The caller MUST call Start once it serves, or Abandon when it stops before
+// that, because a config write waits for one of the two with no limit. It MUST
+// call Wait before the handle closes.
 func DeferBootRecord(store Storage, content []byte) (*BootRecord, error) {
 	bound, ok := store.(*configStore)
 	if !ok {
@@ -50,6 +56,7 @@ func DeferBootRecord(store Storage, content []byte) (*BootRecord, error) {
 	record := &BootRecord{
 		bound:   bound,
 		content: slices.Clone(content),
+		begun:   make(chan struct{}),
 		done:    make(chan struct{}),
 	}
 	bound.boot.Store(record)
@@ -61,7 +68,10 @@ func DeferBootRecord(store Storage, content []byte) (*BootRecord, error) {
 // is kept: every later write to the bound name returns it.
 func (r *BootRecord) Start(record func(Storage) error) {
 	view := &configStore{Storage: r.bound.Storage, path: r.bound.path, mode: r.bound.mode}
-	r.started.Do(func() { go r.run(view, record) })
+	r.started.Do(func() {
+		close(r.begun)
+		go r.run(view, record)
+	})
 }
 
 // run is the record's one lifecycle step.
@@ -69,11 +79,18 @@ func (r *BootRecord) run(view Storage, record func(Storage) error) {
 	r.finish(record(view))
 }
 
-// Wait blocks until the record has returned. A record never started is
-// finished with errBootRecordNotRun, so no writer waits for it. MUST be called
-// before the store handle closes.
-func (r *BootRecord) Wait() {
+// Abandon finishes a record that never started with errBootRecordNotRun, so
+// every config write that waits for it is refused at once, and a later Start
+// runs nothing. It changes nothing once Start ran. A daemon that stops MUST
+// call it before it waits for a session that can hold such a write.
+func (r *BootRecord) Abandon() {
 	r.started.Do(func() { r.finish(errBootRecordNotRun) })
+}
+
+// Wait blocks until the record has returned. A record never started is
+// abandoned first. MUST be called before the store handle closes.
+func (r *BootRecord) Wait() {
+	r.Abandon()
 	<-r.done
 }
 
@@ -96,8 +113,13 @@ func (r *BootRecord) covers(path string) bool {
 }
 
 // await is the write gate: nil once the record landed, its failure if it
-// failed, and a refusal naming the cause when the bound expires first.
+// failed, and a refusal naming the cause when the bound expires first. The
+// bound runs from the later of the write and the begin of the record.
 func (r *BootRecord) await() error {
+	select {
+	case <-r.begun:
+	case <-r.done:
+	}
 	timer := time.NewTimer(bootRecordWaitMax)
 	defer timer.Stop()
 	select {
