@@ -2,34 +2,52 @@
 
 On 1 January 2027 Thomas settled what Ze does when the configuration names a network card
 that the machine does not have. The wording below is the main session's. Nothing is
-implemented.
+implemented. This version replaces the one of ec939b45fd, which refused the commit: he
+decided again after he saw what Junos and SR OS do.
 
 ## The principle
 
-The result is known at once: a card is there or it is not. Ze puts nothing on hold for a
-card that could come later, because nobody would then know what is going to happen.
+What runs is the configuration, applied to the cards that are present. The result is known
+at once: a card is there or it is not. No commit and no start waits for a card.
+
+The MAC address binds the configuration to the hardware. Other hardware needs another
+configuration.
 
 ## Settled
 
 | Situation | What Ze does |
 |---|---|
-| A card disappears while Ze runs | Ze detects it, removes everything that it had set up on that card, and reports a failure |
-| A commit while the card is missing | Ze refuses it and asks the operator to deactivate the configuration of that card. The rest can then be committed |
-| The operator puts a card back, or another one in its place | Nothing until the operator configures it again. That commit checks the card, and a card with another MAC address is refused until the configuration names the new one |
+| A commit while the card is missing | Ze accepts it and warns, naming the card. It sets up nothing for that card |
+| A tunnel, a VLAN or a bridge built on that card | The same: it is left out of every step, and the warning names it |
+| The card disappears while Ze runs | Ze removes everything that it had set up on the card, and raises an alarm |
+| The card is missing at a start | Ze starts without it, and raises the alarm |
+| The same card comes back, with the same MAC address | Ze sets it up by itself |
+| Another card, with another MAC address | It stays off with an error until the operator changes the configuration |
+
+## What other systems do
+
+Read on 1 January 2027 in the vendors' pages:
+
+- Junos keeps the configuration of an interface that is not present, and activates it when
+  the hardware is inserted ("Understanding Transient Interfaces", Junos 13.1, and "Device
+  Interfaces").
+- SR OS lets a provisioned slot stay empty, raises an alarm when the card is still missing
+  15 minutes after a boot, and keeps a card of another type than the configured one
+  offline with an error ("Deploying preprovisioned components", 25.7, and "Configuration
+  overview", 26.3).
+
+Neither says whether the commit warns.
 
 ## It changes
 
-- `plan/release/fixes/spec-iface-apply-on-device-appear.md`, which sets up a card, a
-  tunnel, a mirror and a bridge or bond member by itself when the device appears (its
-  goal, AC-1 to AC-3, AC-5 to AC-7, and C-2(b)).
-- The commit accepts a missing card today and leaves it out of each step
-  (`docs/architecture/iface/logical-name-resolution.md`).
+- `plan/release/fixes/spec-iface-apply-on-device-appear.md`. Its goal stands for the same
+  card. Its design for a tunnel must leave the tunnel, and what is built on it, out of
+  every step of the apply, and not only out of its creation.
+- A tunnel whose card is missing fails the commit and the setup of the interfaces today.
 
-## Not settled
+## For the design
 
-- The same card, with the same MAC address, that goes and comes back by itself within a
-  moment, as after a driver reset.
-- A start with a card missing. `plan/records/ruling-ze-always-starts.md` says that Ze
-  starts. The proposal is that it leaves out what needs the card and reports the failure.
+- An entry that names a card by its device name, with no MAC address, has only that name
+  to recognise the card by. Thomas has not been asked about it.
 - A cable that is unplugged is not a missing card. The proposal is that its configuration
-  stays and a commit is accepted.
+  stays.
