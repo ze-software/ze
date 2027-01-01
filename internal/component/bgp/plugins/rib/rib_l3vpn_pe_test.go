@@ -500,7 +500,7 @@ func TestL3VPNPEImportExportEndToEnd(t *testing.T) {
 	assert.NotZero(t, removedCount, "removing VRF must release its MPLS pop labels")
 }
 
-// VALIDATES: Spec 8b AC-2 and Assumption A-2 -- zero-copy attrpool.Handle sharing via
+// VALIDATES: Spec 8b AC-2 and Assumption A-2 -- zero-copy sharing of the stored attributes via
 // overrideEntryExtCommunities, OtherAttrs preservation across CE BGP <-> VPN via
 // `update hex attr set <raw> nhop set self`, RFC 4364 Section 4.3.1 CE RT strip and
 // allow-ce enforcement, non-RT extended community (SoO) preservation, synchronous label
@@ -578,7 +578,8 @@ func TestL3VPNPEZeroCopyAttributesAndCEBGP(t *testing.T) {
 	cePfx := netip.MustParsePrefix("10.70.0.0/24")
 	rp.dispatchStructured(vrfLeakUpdateEvent(t, "vrf-a", 21, 1, ceIP, ceIP, cePfx, ceExtras...))
 
-	// Zero-copy attrpool.Handle identity test directly on stored CE entry.
+	// The copy shares the stored attributes of the CE route, all but the one it replaces.
+	// The store holds each value once, so an equal value is the same stored value.
 	mgrA.peerMu.RLock()
 	cePeerRIB := mgrA.bgpPeers[21]
 	mgrA.peerMu.RUnlock()
@@ -586,20 +587,40 @@ func TestL3VPNPEZeroCopyAttributesAndCEBGP(t *testing.T) {
 	paths, _ := cePeerRIB.AppendPrefixPathsRetained(family.IPv4Unicast, cePfx, nil)
 	require.Len(t, paths, 1)
 	defer paths[0].Release()
-	origBundle := paths[0].Entry.GetBundle()
+	original := paths[0].Entry.Attributes()
 	cloned := paths[0].Entry.Clone()
 	require.NotNil(t, cloned)
 	defer cloned.Release()
 	expRT, err := attribute.ParseRouteTarget("65000:100")
 	require.NoError(t, err)
 	require.NoError(t, overrideEntryExtCommunities(cloned, []attribute.ExtendedCommunity{expRT}))
-	newBundle := cloned.GetBundle()
-	assert.Equal(t, paths[0].Entry.ASPath, cloned.ASPath, "AS_PATH handle must stay shared zero-copy")
-	assert.Equal(t, origBundle.Origin, newBundle.Origin, "ORIGIN handle must stay shared zero-copy")
-	assert.Equal(t, origBundle.Communities, newBundle.Communities, "COMMUNITIES handle must stay shared zero-copy")
-	assert.Equal(t, origBundle.LargeCommunities, newBundle.LargeCommunities, "LARGE_COMMUNITIES handle must stay shared zero-copy")
-	assert.Equal(t, origBundle.OtherAttrs, newBundle.OtherAttrs, "OtherAttrs handle must stay shared zero-copy")
-	assert.NotEqual(t, origBundle.ExtCommunities, newBundle.ExtCommunities)
+	replaced := cloned.Attributes()
+	require.True(t, cloned.HasASPath())
+	assert.Equal(t, paths[0].Entry.ASPathRef(), cloned.ASPathRef(), "AS_PATH must stay shared zero-copy")
+	originalOrigin, hasOrigin := original.Origin()
+	require.True(t, hasOrigin)
+	replacedOrigin, hasOrigin := replaced.Origin()
+	require.True(t, hasOrigin)
+	assert.Equal(t, originalOrigin, replacedOrigin, "ORIGIN must stay as it was")
+	for _, shared := range []struct {
+		name          string
+		before, after func() ([]byte, error)
+	}{
+		{"COMMUNITIES", original.Communities, replaced.Communities},
+		{"LARGE_COMMUNITIES", original.LargeCommunities, replaced.LargeCommunities},
+		{"OtherAttrs", original.OtherAttrs, replaced.OtherAttrs},
+	} {
+		before, readErr := shared.before()
+		require.NoError(t, readErr, shared.name)
+		after, readErr := shared.after()
+		require.NoError(t, readErr, shared.name)
+		assert.Equal(t, before, after, "%s must stay shared zero-copy", shared.name)
+	}
+	originalExt, err := original.ExtCommunities()
+	require.NoError(t, err)
+	replacedExt, err := replaced.ExtCommunities()
+	require.NoError(t, err)
+	assert.NotEqual(t, originalExt, replacedExt)
 
 	// Inspect originated VPNv4 `update hex` command in default:
 	defCmds := sink.commandsIn("")

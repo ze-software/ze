@@ -11,7 +11,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 )
@@ -79,18 +78,18 @@ func TestAttachSentCommunityDecoratesExportInput(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			sentHandle, err := pool.RibOut.Intern(tc.sent)
+			sentHandle, err := pool.StoreSent(tc.sent)
 			require.NoError(t, err)
-			entry := ribOutEntry{AttrHandle: sentHandle, InputKind: tc.kind, InputHandle: attrpool.InvalidHandle}
+			entry := ribOutEntry{AttrHandle: sentHandle, InputKind: tc.kind}
 			if tc.kind == ribOutInputDistinct {
-				entry.InputHandle, err = pool.RibOut.Intern(tc.input)
+				entry.InputHandle, err = pool.StoreSent(tc.input)
 				require.NoError(t, err)
 			}
 			t.Cleanup(func() { entry.release() })
 
 			require.True(t, attachSentCommunity(&entry, llgrStale))
 
-			sent, err := pool.RibOut.Get(entry.AttrHandle)
+			sent, err := pool.SentBlock(entry.AttrHandle)
 			require.NoError(t, err)
 			require.Equal(t, nativeAttrsWithCommunities(tc.sent, llgrStale), sent,
 				"the sent view carries LLGR_STALE")
@@ -115,14 +114,14 @@ func TestAttachSentCommunityDecoratesExportInput(t *testing.T) {
 // replay would then judge in place of refusing the route.
 func TestAttachSentCommunityInventsNoExportInput(t *testing.T) {
 	llgrStale := []byte{0xff, 0xff, 0x00, 0x06}
-	sentHandle, err := pool.RibOut.Intern(nativeSentAttrs())
+	sentHandle, err := pool.StoreSent(nativeSentAttrs())
 	require.NoError(t, err)
-	entry := ribOutEntry{AttrHandle: sentHandle, InputKind: ribOutInputUnrecorded, InputHandle: attrpool.InvalidHandle}
+	entry := ribOutEntry{AttrHandle: sentHandle, InputKind: ribOutInputUnrecorded}
 	t.Cleanup(func() { entry.release() })
 
 	require.True(t, attachSentCommunity(&entry, llgrStale))
 
-	sent, err := pool.RibOut.Get(entry.AttrHandle)
+	sent, err := pool.SentBlock(entry.AttrHandle)
 	require.NoError(t, err)
 	require.Equal(t, nativeAttrsWithCommunities(nativeSentAttrs(), llgrStale), sent)
 	require.Equal(t, ribOutInputUnrecorded, entry.InputKind)

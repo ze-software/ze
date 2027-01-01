@@ -40,9 +40,12 @@ func TestADDPathRelabelNeverUnbindsTheLabel(t *testing.T) {
 	bind := func(round int) {
 		peerRIB.Insert(fam, attrs[round%2], nlri)
 		label := uint32(100 + round%2)
-		h := pool.InternLabels([]uint32{label})
-		if !peerRIB.SetLabelsIfRouteExists(fam, nlri, h) {
-			_ = pool.Labels.Release(h)
+		ref, err := pool.InternLabels([]uint32{label})
+		if err != nil {
+			t.Error(err)
+		}
+		if !peerRIB.SetLabelsIfRouteExists(fam, nlri, ref) {
+			pool.ReleaseLabels(ref)
 			t.Error("the path was not stored when its labels were bound")
 		}
 	}
@@ -74,7 +77,7 @@ func watchPathLabels(wg *sync.WaitGroup, stop <-chan struct{}, peerRIB *storage.
 			return
 		default:
 		}
-		if !peerRIB.LookupLabels(fam, nlri).IsValid() {
+		if peerRIB.LookupLabels(fam, nlri).IsNone() {
 			*unbound++
 		}
 	}

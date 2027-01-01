@@ -10,7 +10,6 @@ import (
 	"slices"
 
 	"github.com/ze-software/ze/internal/component/bgp"
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
@@ -78,7 +77,7 @@ type pendingDesiredEntry struct {
 	inputKind      ribOutInputKind
 	inputRail      wireu.PrePolicyRail
 	inputASN4      bool
-	inputHandle    attrpool.Handle
+	inputHandle    pool.SentRef
 	inputMPNextHop string
 	inputMeta      map[string]any
 
@@ -101,10 +100,8 @@ func (p *pendingDesiredEntry) release() {
 		return
 	}
 	if p.inputKind == ribOutInputDistinct {
-		if p.inputHandle.IsValid() {
-			_ = pool.RibOut.Release(p.inputHandle)
-			p.inputHandle = attrpool.InvalidHandle
-		}
+		pool.ReleaseSent(p.inputHandle)
+		p.inputHandle = pool.SentRef{}
 	}
 }
 
@@ -120,7 +117,7 @@ func (p *pendingDesiredEntry) asRibOutEntry() ribOutEntry {
 	return ribOutEntry{
 		MsgID:              p.priorReceipt,
 		DestinationSession: p.destinationSession,
-		AttrHandle:         attrpool.InvalidHandle,
+		AttrHandle:         pool.SentRef{},
 		StaleLevel:         p.staleLevel,
 		ConfigStatic:       p.configStatic,
 		NextHopSelf:        p.nextHopSelf,
@@ -156,8 +153,8 @@ func (p *pendingDesiredEntry) clone() *pendingDesiredEntry {
 	}
 	cp := *p
 	if cp.inputKind == ribOutInputDistinct {
-		if cp.inputHandle.IsValid() {
-			_ = pool.RibOut.AddRef(cp.inputHandle)
+		if !cp.inputHandle.IsNone() {
+			_ = pool.RetainSent(cp.inputHandle)
 		}
 	}
 	return &cp
@@ -300,7 +297,7 @@ func pendingDesiredFromRibOut(destOwner, destSession uint64, fam family.Family, 
 		sourceAddPath:      entry.SourceAddPath,
 		inputRail:          entry.InputRail,
 		inputASN4:          entry.InputASN4,
-		inputHandle:        attrpool.InvalidHandle,
+		inputHandle:        pool.SentRef{},
 		inputMPNextHop:     entry.InputMPNextHop,
 		inputMeta:          entry.InputMeta,
 		priorReceipt:       entry.MsgID,
@@ -309,19 +306,19 @@ func pendingDesiredFromRibOut(destOwner, destSession uint64, fam family.Family, 
 	}
 	switch entry.InputKind {
 	case ribOutInputDistinct:
-		if !entry.InputHandle.IsValid() {
+		if entry.InputHandle.IsNone() {
 			return nil
 		}
 		pending.inputKind = ribOutInputDistinct
 		pending.inputHandle = entry.InputHandle
-		_ = pool.RibOut.AddRef(pending.inputHandle)
+		_ = pool.RetainSent(pending.inputHandle)
 	case ribOutInputSharesSent:
-		if entry.AttrHandle.IsValid() {
+		if entry.AttrHandle.IsNone() {
+			pending.inputKind = ribOutInputEmpty
+		} else {
 			pending.inputKind = ribOutInputDistinct
 			pending.inputHandle = entry.AttrHandle
-			_ = pool.RibOut.AddRef(pending.inputHandle)
-		} else {
-			pending.inputKind = ribOutInputEmpty
+			_ = pool.RetainSent(pending.inputHandle)
 		}
 	case ribOutInputEmpty:
 		pending.inputKind = ribOutInputEmpty
@@ -813,23 +810,24 @@ func (p *pendingDesiredEntry) attachStaleCommunity(community []byte, leastPrefer
 }
 
 // attachCommunity replaces the entry's export input with one that also holds
-// community. The new block is interned before the old reference is dropped, so
-// a false answer leaves the entry as it was. Snapshots taken by clone() own
-// their own reference and keep the bytes they were taken with.
+// community. The new block is stored and in the entry before the old reference
+// is dropped, so a false answer leaves the entry as it was. Snapshots taken by
+// clone() own their own reference and keep the bytes they were taken with.
 func (p *pendingDesiredEntry) attachCommunity(community []byte) bool {
 	block, changed, ok := p.asRibOutEntry().inputWithCommunity(community)
 	if !ok {
 		return false
 	}
 	if changed {
-		handle, err := pool.RibOut.Intern(block)
+		ref, err := pool.StoreSent(block)
 		// refuse-by-default: guards attachPhysicalSourceCommunityCommand -- false is a route it counts into the operator error it answers the GR plugin
 		if err != nil {
 			return false
 		}
-		p.release()
+		old := p.inputHandle // none unless the input was distinct
 		p.inputKind = ribOutInputDistinct
-		p.inputHandle = handle
+		p.inputHandle = ref
+		pool.ReleaseSent(old)
 	}
 	return true
 }

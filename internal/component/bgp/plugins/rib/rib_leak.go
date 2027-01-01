@@ -6,7 +6,6 @@
 package rib
 
 import (
-	"encoding/binary"
 	"hash/fnv"
 	"maps"
 	"net/netip"
@@ -289,8 +288,9 @@ func (r *RIBManager) captureLeakSnapshot(fam family.Family, pfx netip.Prefix, ne
 	}
 	var originAS uint32
 	var hasOriginAS bool
-	if newBest.ASPathHandle.IsValid() {
-		if data, err := pool.ASPath.Get(newBest.ASPathHandle); err == nil {
+	if newBest.entry.HasASPath() {
+		var room [storage.ASPathRoom]byte
+		if data, err := newBest.entry.AppendASPath(room[:0]); err == nil {
 			if asPath := formatASPath(data); len(asPath) > 0 {
 				originAS = asPath[len(asPath)-1]
 				hasOriginAS = true
@@ -343,36 +343,15 @@ func ribPolicyRouteFromLeak(snap *leakSnapshot) ribpolicy.Route {
 	}
 }
 
-// overrideEntryMED replaces the MED inside entry.Bundle while keeping ASPath
-// and all non-MED handles shared zero-copy with the source entry.
+// overrideEntryMED replaces the MED of entry while keeping its AS path
+// and every other attribute shared zero-copy with the source entry.
 func overrideEntryMED(entry *storage.RouteEntry, med uint32) error {
-	b := entry.GetBundle()
-	if b.HasMED() {
-		if data, err := pool.MED.Get(b.MED); err == nil {
-			if cur, ok := formatUint32Attr(data); ok && cur == med {
-				return nil
-			}
-		}
+	if cur, ok := entry.Attributes().MED(); ok && cur == med {
+		return nil
 	}
-	var medBuf [4]byte
-	binary.BigEndian.PutUint32(medBuf[:], med)
-	newMED, err := pool.MED.Intern(medBuf[:])
-	if err != nil {
+	if err := entry.ReplaceMED(med); err != nil {
 		return err
 	}
-	if err := b.AddRefInnerHandles(); err != nil {
-		_ = pool.MED.Release(newMED)
-		return err
-	}
-	if b.HasMED() {
-		_ = pool.MED.Release(b.MED)
-	}
-	b.MED = newMED
-	newBundle := storage.Bundles.Intern(b)
-	if entry.Bundle.IsValid() {
-		storage.Bundles.Release(entry.Bundle)
-	}
-	entry.Bundle = newBundle
 	if wireBytes, err := entry.ToWireBytes(); err == nil {
 		h := fnv.New64a()
 		_, _ = h.Write(wireBytes)
@@ -558,7 +537,8 @@ func (r *RIBManager) collectNativeBestLeaks() []leakSnapshot {
 		var originAS uint32
 		var hasOriginAS bool
 		if matched.Entry.HasASPath() {
-			if data, err := pool.ASPath.Get(matched.Entry.ASPath); err == nil {
+			var room [storage.ASPathRoom]byte
+			if data, err := matched.Entry.AppendASPath(room[:0]); err == nil {
 				if asPath := formatASPath(data); len(asPath) > 0 {
 					originAS = asPath[len(asPath)-1]
 					hasOriginAS = true
@@ -708,7 +688,7 @@ func (r *RIBManager) gatherLeakedCandidatesLocked(
 				retained.Release()
 				continue
 			}
-			if retained.GetBundle().HasOtherAttrs() {
+			if retained.Attributes().HasOtherAttrs() {
 				sid := entrySRv6SID(fam, storedPath{pfx: pfx, pathID: leak.pathID, addPath: leak.addPath, byPrefix: true}, retained)
 				if sid.IsValid() {
 					var sidDist igpcost.Distance
@@ -827,7 +807,7 @@ func (rp *ribPlugin) projectLeakChange(snap leakSnapshot) {
 	}
 
 	// Each target owns an independent clone so mutating MED on one target
-	// never mutates another target's or the source's Bundle handle.
+	// never mutates another target's or the source's attributes.
 	for i := range targets {
 		tr := &targets[i]
 		perTarget := snap

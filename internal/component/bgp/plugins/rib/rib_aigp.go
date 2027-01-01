@@ -8,7 +8,6 @@ import (
 	"encoding/binary"
 	"net/netip"
 
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
@@ -142,11 +141,11 @@ func newReselectKey(fam family.Family, nlri []byte, addPath bool, scratch []byte
 // entryAIGP reads the first metric from OtherAttrs' type/flags/uint16-length
 // storage framing. That framing differs from a BGP path-attribute header.
 func entryAIGP(entry storage.RouteEntry) (uint64, bool) {
-	bundle := entry.GetBundle()
-	if !bundle.HasOtherAttrs() {
+	stored := entry.Attributes()
+	if !stored.HasOtherAttrs() {
 		return 0, false
 	}
-	data, err := pool.OtherAttrs.Get(bundle.OtherAttrs)
+	data, err := stored.OtherAttrs()
 	if err != nil {
 		return 0, false
 	}

@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
@@ -236,14 +235,6 @@ func (r *RIBManager) collectReconcileExportLocalLocked(destinationOwner, session
 		return nil, 0
 	}
 
-	type pendingGroup struct {
-		key        groupKey
-		firstKey   ribOutKey
-		firstEntry ribOutEntry
-		prefixes   []string
-		minMsgID   uint64
-	}
-
 	groups := make(map[groupKey]*pendingGroup)
 	skippedUnrecorded := 0
 
@@ -319,17 +310,11 @@ func (r *RIBManager) collectReconcileExportLocalLocked(destinationOwner, session
 		return nil, skippedUnrecorded
 	}
 
-	decoded := make(map[attrpool.Handle]*Route)
+	readPendingGroups(groups)
 	result := make([]replayGroup, 0, len(groups))
 
 	for _, pg := range groups {
-		route, ok := decoded[pg.key.AttrHandle]
-		if !ok {
-			route = reconstructRoute(ribOutEntry{AttrHandle: pg.key.AttrHandle}, pg.key.Family, pg.firstKey)
-			decoded[pg.key.AttrHandle] = route
-		}
-
-		routeCopy := *route
+		routeCopy := *pg.route
 		routeCopy.Family = pg.key.Family
 		routeCopy.PathID = pg.key.PathID
 		routeCopy.AddPath = pg.key.AddPath
@@ -344,7 +329,7 @@ func (r *RIBManager) collectReconcileExportLocalLocked(destinationOwner, session
 		}
 		routeCopy.MsgID = pg.minMsgID
 		routeCopy.StaleLevel = pg.key.StaleLevel
-		if !pg.firstEntry.stampReplayInput(&routeCopy) {
+		if !pg.firstEntry.stampReadInput(&routeCopy, pg.input, pg.inputMeta, pg.inputReadable) {
 			skippedUnrecorded += len(pg.prefixes)
 			continue
 		}

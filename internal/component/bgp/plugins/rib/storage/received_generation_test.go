@@ -28,9 +28,13 @@ func TestInsertEntryRefreshesReceivedGeneration(t *testing.T) {
 			}
 			defer entry.Release()
 			entry.MsgID = 91
-			peer.InsertEntry(tc.fam, entry, fp, size, tc.nlri)
+			if err = peer.InsertEntry(tc.fam, entry, fp, size, tc.nlri); err != nil {
+				t.Fatal(err)
+			}
 			entry.MsgID = 92
-			peer.InsertEntry(tc.fam, entry, fp, size, tc.nlri)
+			if err = peer.InsertEntry(tc.fam, entry, fp, size, tc.nlri); err != nil {
+				t.Fatal(err)
+			}
 			got, ok := peer.Lookup(tc.fam, tc.nlri)
 			if !ok || got.MsgID != 92 {
 				t.Fatalf("new generation lost on fingerprint hit: found=%t MsgID=%d", ok, got.MsgID)

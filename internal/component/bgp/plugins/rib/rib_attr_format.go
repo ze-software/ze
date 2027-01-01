@@ -9,6 +9,7 @@ package rib
 import (
 	"encoding/hex"
 
+	"github.com/ze-software/ze/internal/component/bgp/attrtable"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/bgp/asn"
@@ -227,19 +228,21 @@ func writeStaleFact(row map[string]any, level uint8) {
 }
 
 // enrichRouteMapFromEntry adds path attributes from a pool-based RouteEntry to a route map.
-// Only adds attributes that are present (valid handle) — missing attributes are omitted.
+// Only adds attributes that are present — missing attributes are omitted.
 // Each attribute value is wrapped with RFC 4271 flag booleans. It writes path
 // attributes only: the route's stale marks are metadata (writeStaleFact).
 func enrichRouteMapFromEntry(routeMap map[string]any, entry storage.RouteEntry) {
-	b := entry.GetBundle()
+	mark := pool.Mark(attrtable.ReadShow)
+	defer mark.End()
+	b := entry.Attributes()
 	if b.HasNextHop() {
-		if data, err := pool.NextHop.Get(b.NextHop); err == nil {
+		if data, err := b.NextHop(); err == nil {
 			routeMap["next-hop"] = formatNextHop(data)
 		}
 	}
 	// RFC 5549 / RFC 8950: an IPv6 next-hop can only travel in MP_REACH_NLRI,
 	// because NEXT_HOP (type 3) is IPv4-only. attrparse.go interns type 3 alone
-	// into Bundle.NextHop and routes MP_REACH to OtherAttrs, so the branch above
+	// as NEXT_HOP and routes MP_REACH to OtherAttrs, so the branch above
 	// renders nothing for a native IPv6 route or an IPv4 NLRI with an extended
 	// next-hop. Recover it from the stored MP_REACH exactly as the forward path
 	// does in bestCandidateNextHopAddr (rib_bestchange.go).
@@ -248,36 +251,27 @@ func enrichRouteMapFromEntry(routeMap map[string]any, entry storage.RouteEntry) 
 			routeMap["next-hop"] = textbuf.StringAddr(addr)
 		}
 	}
-	if b.HasOrigin() {
-		if data, err := pool.Origin.Get(b.Origin); err == nil {
-			if origin := formatOrigin(data); origin != "" {
-				routeMap["origin"] = attrWithFlags(origin, attribute.FlagTransitive)
-			}
+	if stored, ok := b.Origin(); ok {
+		if origin := formatOrigin([]byte{byte(stored)}); origin != "" {
+			routeMap["origin"] = attrWithFlags(origin, attribute.FlagTransitive)
 		}
 	}
 	if entry.HasASPath() {
-		if data, err := pool.ASPath.Get(entry.ASPath); err == nil {
+		var room [storage.ASPathRoom]byte
+		if data, err := entry.AppendASPath(room[:0]); err == nil {
 			if asPath := formatASPath(data); asPath != nil {
 				routeMap["as-path"] = attrWithFlags(asPathList(asPath), attribute.FlagTransitive)
 			}
 		}
 	}
-	if b.HasMED() {
-		if data, err := pool.MED.Get(b.MED); err == nil {
-			if v, ok := formatUint32Attr(data); ok {
-				routeMap["med"] = attrWithFlags(v, attribute.FlagOptional)
-			}
-		}
+	if v, ok := b.MED(); ok {
+		routeMap["med"] = attrWithFlags(v, attribute.FlagOptional)
 	}
-	if b.HasLocalPref() {
-		if data, err := pool.LocalPref.Get(b.LocalPref); err == nil {
-			if v, ok := formatUint32Attr(data); ok {
-				routeMap["local-preference"] = attrWithFlags(v, attribute.FlagTransitive)
-			}
-		}
+	if v, ok := b.LocalPref(); ok {
+		routeMap["local-preference"] = attrWithFlags(v, attribute.FlagTransitive)
 	}
 	if b.HasCommunities() {
-		if data, err := pool.Communities.Get(b.Communities); err == nil {
+		if data, err := b.Communities(); err == nil {
 			if len(data) >= 4 && len(data)%4 == 0 {
 				cp := make([]byte, len(data))
 				copy(cp, data)
@@ -289,8 +283,8 @@ func enrichRouteMapFromEntry(routeMap map[string]any, entry storage.RouteEntry) 
 	// keys and in the text a sent route shows them (enrichRouteMapFromRoute).
 	// The row left them out, so a stored route's communities reached no
 	// reader, and `| match` had to read the pool behind the row to find one.
-	if b.LargeCommunities.IsValid() {
-		if data, err := pool.LargeCommunities.Get(b.LargeCommunities); err == nil {
+	if b.HasLargeCommunities() {
+		if data, err := b.LargeCommunities(); err == nil {
 			if len(data) >= largeCommunityOctets {
 				cp := make([]byte, len(data))
 				copy(cp, data)
@@ -298,8 +292,8 @@ func enrichRouteMapFromEntry(routeMap map[string]any, entry storage.RouteEntry) 
 			}
 		}
 	}
-	if b.ExtCommunities.IsValid() {
-		if data, err := pool.ExtCommunities.Get(b.ExtCommunities); err == nil {
+	if b.HasExtCommunities() {
+		if data, err := b.ExtCommunities(); err == nil {
 			if len(data) >= extCommunityOctets {
 				cp := make([]byte, len(data))
 				copy(cp, data)

@@ -14,8 +14,6 @@ import (
 	"net/netip"
 	"sync"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/family"
@@ -402,52 +400,27 @@ func isNonExportableLocRIBPath(p locrib.Path) bool {
 }
 
 func buildSyntheticLocalEntry(metric uint32, nh netip.Addr) (storage.RouteEntry, error) {
-	b := storage.NewBundle()
-	origH, err := pool.Origin.Intern([]byte{byte(attribute.OriginIGP)})
-	if err != nil {
-		return storage.RouteEntry{}, err
-	}
-	b.Origin = origH
-
-	if metric != 0 {
-		var medBuf [4]byte
-		binary.BigEndian.PutUint32(medBuf[:], metric)
-		medH, err := pool.MED.Intern(medBuf[:])
-		if err != nil {
-			b.Origin = attrpool.InvalidHandle
-			_ = pool.Origin.Release(origH)
-			return storage.RouteEntry{}, err
-		}
-		b.MED = medH
-	}
-
+	// Each attribute is its flags, its type, a length of one octet and the value.
+	var block [3 + 1 + 3 + 16 + 3 + 4]byte
+	wire := append(block[:0], 0x40, byte(attribute.AttrOrigin), 1, byte(attribute.OriginIGP))
 	if nh.IsValid() {
 		if nh.Is4() {
 			a := nh.As4()
-			nhH, err := pool.NextHop.Intern(a[:])
-			if err != nil {
-				releasePartialBundle(&b)
-				return storage.RouteEntry{}, err
-			}
-			b.NextHop = nhH
+			wire = append(wire, 0x40, byte(attribute.AttrNextHop), byte(len(a)))
+			wire = append(wire, a[:]...)
 		} else {
 			a := nh.As16()
-			nhH, err := pool.NextHop.Intern(a[:])
-			if err != nil {
-				releasePartialBundle(&b)
-				return storage.RouteEntry{}, err
-			}
-			b.NextHop = nhH
+			wire = append(wire, 0x40, byte(attribute.AttrNextHop), byte(len(a)))
+			wire = append(wire, a[:]...)
 		}
 	}
-
-	bh := storage.Bundles.Intern(b)
-	// Bundles.Intern holds its own refcounts or copies the bundle's handles.
-	// Note that NewBundle starts with each inner handle refcount=1 owned by entry;
-	// Bundle Interning keeps the handle values cleanly tracked under storage.Bundles.
-	entry := storage.RouteEntry{
-		Bundle: bh,
-		ASPath: attrpool.InvalidHandle,
+	if metric != 0 {
+		wire = append(wire, 0x80, byte(attribute.AttrMED), 4)
+		wire = binary.BigEndian.AppendUint32(wire, metric)
+	}
+	entry, err := storage.ParseAttributes(wire)
+	if err != nil {
+		return storage.RouteEntry{}, err
 	}
 	if wireBytes, err := entry.ToWireBytes(); err == nil {
 		h := fnv.New64a()
@@ -456,21 +429,6 @@ func buildSyntheticLocalEntry(metric uint32, nh netip.Addr) (storage.RouteEntry,
 		entry.AttrLen = uint32(len(wireBytes))
 	}
 	return entry, nil
-}
-
-func releasePartialBundle(b *storage.Bundle) {
-	if b.Origin.IsValid() {
-		_ = pool.Origin.Release(b.Origin)
-		b.Origin = attrpool.InvalidHandle
-	}
-	if b.MED.IsValid() {
-		_ = pool.MED.Release(b.MED)
-		b.MED = attrpool.InvalidHandle
-	}
-	if b.NextHop.IsValid() {
-		_ = pool.NextHop.Release(b.NextHop)
-		b.NextHop = attrpool.InvalidHandle
-	}
 }
 
 func (ctrl *l3vpnPEController) installNonBGPImportedRoute(vcfg *l3vpnVRFConfig, item vpnImportEntry) {

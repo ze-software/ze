@@ -36,7 +36,7 @@ func parseOutRouteKey(key string) (string, uint32) {
 // Used in tests that pre-populate ribOut maps.
 func testRibOutEntry(route *Route) ribOutEntry {
 	wireBytes := packTestRouteAttrs(route)
-	handle, _ := pool.RibOut.Intern(wireBytes)
+	handle, _ := pool.StoreSent(wireBytes)
 	return ribOutEntry{
 		MsgID:      route.MsgID,
 		AttrHandle: handle,

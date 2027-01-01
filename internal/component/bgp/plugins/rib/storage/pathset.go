@@ -5,10 +5,7 @@
 
 package storage
 
-import (
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
-)
+import "github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 
 // pathSet holds the per-path-id RouteEntry list for a single prefix under
 // RFC 7911 ADD-PATH. A non-ADD-PATH session does not use pathSet at all --
@@ -31,14 +28,14 @@ type pathSet struct {
 // pathEntry is one path of a prefix inside a pathSet: its path id, its route
 // data, and its MPLS label binding.
 //
-// labels is the path's own label handle (labeled unicast, SAFI 4), or
-// attrpool.InvalidHandle when the path carries none. It sits beside the
-// RouteEntry rather than in it, because sizeof_test guards RouteEntry and a
-// non-labeled family would pay for it on every route. The pair packs into the
-// eight bytes pathID alone would pad to, so it costs no memory.
+// labels names the path's own label stack (labeled unicast, SAFI 4), and its
+// zero value names none. It sits beside the RouteEntry rather than in it,
+// because sizeof_test guards RouteEntry and a non-labeled family would pay for
+// it on every route. The pair packs into the eight bytes pathID alone would pad
+// to, so it costs no memory.
 type pathEntry struct {
 	pathID uint32
-	labels attrpool.Handle
+	labels pool.LabelsRef
 	entry  RouteEntry
 }
 
@@ -65,7 +62,7 @@ func (s *pathSet) upsert(pathID uint32, entry RouteEntry) (RouteEntry, bool) {
 			return old, true
 		}
 	}
-	s.entries = append(s.entries, pathEntry{pathID: pathID, labels: attrpool.InvalidHandle, entry: entry})
+	s.entries = append(s.entries, pathEntry{pathID: pathID, entry: entry})
 	return RouteEntry{}, false
 }
 
@@ -86,41 +83,39 @@ func (s *pathSet) refresh(pathID uint32, messageID, sourcePolicyEpoch, sourceRec
 	}
 }
 
-// setLabels binds h to pathID, releasing the handle the path held before.
-// Returns false if the pathID is absent, so the caller still owns h.
+// setLabels binds ref to pathID, releasing the label stack the path held before.
+// Returns false if the pathID is absent, so the caller still owns ref.
 //
 // RFC 8277 Section 2.5: "If I1 is not the same as I2, U2 MUST be interpreted
 // as meaning that L2 is now bound to P at N1, but U2 MUST NOT be interpreted
 // as meaning that L1 is no longer bound to P at N1." Each path holds its own
-// handle, so binding one path's labels leaves every other path's in place.
-func (s *pathSet) setLabels(pathID uint32, h attrpool.Handle) bool {
+// reference, so binding one path's labels leaves every other path's in place.
+func (s *pathSet) setLabels(pathID uint32, ref pool.LabelsRef) bool {
 	for i := range s.entries {
 		if s.entries[i].pathID == pathID {
 			releaseLabels(&s.entries[i])
-			s.entries[i].labels = h
+			s.entries[i].labels = ref
 			return true
 		}
 	}
 	return false
 }
 
-// lookupLabels returns the label handle bound to pathID, or
-// attrpool.InvalidHandle when the path is absent or carries none.
-func (s *pathSet) lookupLabels(pathID uint32) attrpool.Handle {
+// lookupLabels returns the reference to the label stack bound to pathID. It
+// names none when the path is absent or carries no labels.
+func (s *pathSet) lookupLabels(pathID uint32) pool.LabelsRef {
 	for i := range s.entries {
 		if s.entries[i].pathID == pathID {
 			return s.entries[i].labels
 		}
 	}
-	return attrpool.InvalidHandle
+	return pool.LabelsRef{}
 }
 
-// releaseLabels releases e's label handle and leaves e with none.
+// releaseLabels releases e's label stack and leaves e with none.
 func releaseLabels(e *pathEntry) {
-	if e.labels.IsValid() {
-		_ = pool.Labels.Release(e.labels)
-	}
-	e.labels = attrpool.InvalidHandle
+	pool.ReleaseLabels(e.labels)
+	e.labels = pool.LabelsRef{}
 }
 
 // lookup returns the RouteEntry for pathID. Returns (zero, false) if absent.

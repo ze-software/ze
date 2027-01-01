@@ -10,7 +10,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/core/family"
 )
@@ -27,8 +26,9 @@ func TestAdvertiseCaptureLabelSlotReuseChangesRevision(t *testing.T) {
 	attrs := unicastAttrs(peer.As4(), 30, 100)
 	advertiseCapturePath(t, r, advertiseCaptureOwner, fam, cidr, attrs, 0, 0)
 	const oldLabel uint32 = 900001
-	old := pool.InternLabels([]uint32{oldLabel})
-	require.True(t, old.IsValid())
+	old, err := pool.InternLabels([]uint32{oldLabel})
+	require.NoError(t, err)
+	require.False(t, old.IsNone())
 	require.True(t, routes.SetLabelsIfRouteExists(fam, cidr, old))
 	_, changed := r.checkBestPathChange(fam, cidr, false, nil)
 	require.True(t, changed)
@@ -40,24 +40,25 @@ func TestAdvertiseCaptureLabelSlotReuseChangesRevision(t *testing.T) {
 	// Removing storage releases its label ref; the selected byte snapshot and
 	// bestPrev's copied label values do not own a pool reference.
 	routes.Remove(fam, cidr)
-	replacement := attrpool.InvalidHandle
+	var replacement pool.LabelsRef
 	var replacementLabel uint32
 	// Each candidate is released before the next. The finite label range
 	// crosses every shard while retaining at most one label-pool reference.
 	for label := uint32(1); label <= 4096; label++ {
-		handle := pool.InternLabels([]uint32{label})
-		require.True(t, handle.IsValid())
-		if handle == old {
-			replacement, replacementLabel = handle, label
+		candidate, err := pool.InternLabels([]uint32{label})
+		require.NoError(t, err)
+		require.False(t, candidate.IsNone())
+		if candidate == old {
+			replacement, replacementLabel = candidate, label
 			break
 		}
-		require.NoError(t, pool.Labels.Release(handle))
+		pool.ReleaseLabels(candidate)
 	}
-	require.True(t, replacement.IsValid(), "the regression must exercise actual production slot reuse")
+	require.False(t, replacement.IsNone(), "the regression must exercise actual production slot reuse")
 	transferred := false
 	t.Cleanup(func() {
 		if !transferred {
-			require.NoError(t, pool.Labels.Release(replacement))
+			pool.ReleaseLabels(replacement)
 		}
 	})
 	advertiseCapturePath(t, r, advertiseCaptureOwner, fam, cidr, attrs, 0, 0)

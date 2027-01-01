@@ -19,7 +19,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
@@ -994,7 +993,7 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 				refreshOwner: owner, refreshSession: session,
 			}
 			for i, msgID := range msgIDs {
-				handle, err := pool.RibOut.Intern([]byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 192, 0, 2, 1})
+				handle, err := pool.StoreSent([]byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 192, 0, 2, 1})
 				require.NoError(t, err)
 				pfx := netip.PrefixFrom(netip.AddrFrom4([4]byte{198, 51, byte(100 + i), 0}), 24)
 				r.ribOut.Set(owner, family.IPv4Unicast, ribOutKey{Prefix: pfx}, ribOutEntry{
@@ -1213,7 +1212,7 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 			r.peerUp[701] = true
 			r.peerMeta[701] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.69"), refreshOwner: 701, refreshSession: 41}
 			for i, ow := range owners {
-				handle, err := pool.RibOut.Intern([]byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 192, 0, 2, 1})
+				handle, err := pool.StoreSent([]byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 192, 0, 2, 1})
 				require.NoError(t, err)
 				addr := netip.AddrFrom4([4]byte{192, 0, 2, byte(70 + i)})
 				pfx := netip.PrefixFrom(netip.AddrFrom4([4]byte{198, 51, byte(101 + i), 0}), 24)
@@ -1370,7 +1369,7 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 				pfx := netip.MustParsePrefix("198.51.101.0/24")
 				entry := testRibOutGet(&r.ribOut, 702, family.IPv4Unicast, ribOutKey{Prefix: pfx})
 				entry.release()
-				entry.AttrHandle = attrpool.InvalidHandle
+				entry.AttrHandle = pool.SentRef{}
 				r.ribOut.Set(702, family.IPv4Unicast, ribOutKey{Prefix: pfx}, entry)
 				st, _, err := r.handleCommand(ownerExcludedResendCommand, "*", []string{"owner", "701", "family", "ipv4/unicast"})
 				require.Equal(t, statusError, st)
@@ -1406,9 +1405,9 @@ func TestRIBCommandFailureDeclarations(t *testing.T) {
 				d.mu.Lock()
 				d.failLocked(errors.New("selected worker fatal crash"))
 				d.mu.Unlock()
-				handle, err := pool.RibOut.Intern([]byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 192, 0, 2, 1})
+				handle, err := pool.StoreSent([]byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 192, 0, 2, 1})
 				require.NoError(t, err)
-				t.Cleanup(func() { _ = pool.RibOut.Release(handle) })
+				t.Cleanup(func() { pool.ReleaseSent(handle) })
 				r.peerUp[702] = true
 				r.peerMeta[702] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.70"), refreshOwner: 702, refreshSession: 42}
 				r.ribOut.Set(702, family.IPv4Unicast, ribOutKey{Prefix: netip.MustParsePrefix("198.51.101.0/24")}, ribOutEntry{

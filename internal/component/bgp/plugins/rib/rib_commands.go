@@ -24,7 +24,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
+	"github.com/ze-software/ze/internal/component/bgp/attrtable"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/component/bgp/ribinspect"
@@ -561,7 +561,7 @@ func (r *RIBManager) injectRoute(_ string, args []string) (string, any, error) {
 	// one route, so it reads the route clock once. Injecting the same route
 	// again is an equal re-announcement to storage.FamilyRIB.InsertAt, by its
 	// fingerprint or by its parsed attributes, so the stored time stays.
-	routes.InsertAt(fam, attrBytes, nlriBytes, r.routeClock.now())
+	routes.InsertAt(fam, attrBytes, nlriBytes, r.routeClock.now()) //nolint:errcheck // a refused route leaves the stored one, which the election reads
 	r.peerMu.Unlock()
 
 	r.reconcileBestPath(fam, nlriBytes)
@@ -2153,14 +2153,12 @@ func (r *RIBManager) gatherKeyCandidatesForLocked(fam family.Family, routeKey []
 // follow each gather or appendManualCandidatesLocked after the caller finishes
 // with the snapshots. The extracted scalar values remain available for the
 // show-best reason terminal, but no caller may compare or dereference
-// ASPathHandle after this release.
+// ASPathRef after this release.
 func releaseCandidates(candidates []*Candidate) {
 	for _, c := range candidates {
 		c.entry.Release()
-		if c.labelHandle.IsValid() {
-			_ = pool.Labels.Release(c.labelHandle)
-			c.labelHandle = attrpool.InvalidHandle
-		}
+		pool.ReleaseLabels(c.labelHandle)
+		c.labelHandle = pool.LabelsRef{}
 	}
 }
 
@@ -2240,7 +2238,7 @@ func (r *RIBManager) candidateAdmittedWithSelf(fam family.Family, peerRIB *stora
 	return false, selfNH
 }
 
-// extractCandidate builds a Candidate from a RouteEntry by reading pool handles.
+// extractCandidate builds a Candidate from the stored attributes of a RouteEntry.
 // Extracts attribute values needed for RFC 4271 §9.1.2 comparison.
 // owner is the exact containing source store; peerAddr and peerStr are its
 // observed address and cached canonical spelling. Passive fixtures can carry
@@ -2251,7 +2249,7 @@ func (r *RIBManager) extractCandidate(fam family.Family, owner uint64, peerAddr 
 	return &c
 }
 
-// extractCandidateInto populates dst from a RouteEntry by reading pool handles.
+// extractCandidateInto populates dst from the stored attributes of a RouteEntry.
 // Populating a caller-owned Candidate avoids a heap allocation when admission
 // rejects the candidate before it joins the returned slice.
 func (r *RIBManager) extractCandidateInto(dst *Candidate, fam family.Family, owner uint64, peerAddr netip.Addr, peerStr string, entry storage.RouteEntry) {
@@ -2274,45 +2272,51 @@ func (r *RIBManager) extractCandidateInto(dst *Candidate, fam family.Family, own
 		dst.LocalASN = meta.LocalASN
 	}
 
-	b := entry.GetBundle()
+	// The distance to the next hop can wait for an answer of the engine, so it
+	// is asked for once the marked read of the route has ended.
+	// RFC 7311 Sections 4.1 and 4.2 use the selected family's next hop,
+	// including MP_REACH_NLRI, with the received metric kept separate.
+	if nextHop := r.readCandidateAttributes(dst, fam, owner, &entry); nextHop.IsValid() {
+		if distance := r.igpDistance(nextHop); distance.Resolved {
+			dst.IGPCost = distance.Cost
+		}
+	}
+}
+
+// readCandidateAttributes fills dst from the stored attributes of entry, and
+// answers with the next hop that entry advertises for fam. It is one marked
+// read, so it MUST NOT do anything that can wait.
+func (r *RIBManager) readCandidateAttributes(dst *Candidate, fam family.Family, owner uint64, entry *storage.RouteEntry) netip.Addr {
+	mark := pool.Mark(attrtable.ReadElection)
+	defer mark.End()
+
+	b := entry.Attributes()
 	// RFC 7611 Section 3: record ACCEPT_OWN community presence for VPN-IP selection.
 	dst.HasAcceptOwn = entryHasAcceptOwn(b)
 
-	if b.HasLocalPref() {
-		if data, err := pool.LocalPref.Get(b.LocalPref); err == nil {
-			if v, ok := formatUint32Attr(data); ok {
-				dst.LocalPref = v
-			}
-		}
+	if v, ok := b.LocalPref(); ok {
+		dst.LocalPref = v
 	}
 
 	if entry.HasASPath() {
-		dst.ASPathHandle = entry.ASPath
-		if data, err := pool.ASPath.Get(entry.ASPath); err == nil {
-			dst.ASPathLen = asPathLength(data)
-			dst.FirstAS = firstASInPath(data)
+		dst.ASPathRef = entry.ASPathRef()
+		if facts, err := entry.ASPathFacts(); err == nil {
+			dst.ASPathLen = facts.Length
+			dst.FirstAS = facts.FirstAS
 		}
 	}
 
-	if b.HasOrigin() {
-		if data, err := pool.Origin.Get(b.Origin); err == nil && len(data) > 0 {
-			dst.Origin = attribute.Origin(data[0])
-		}
+	if origin, ok := b.Origin(); ok {
+		dst.Origin = origin
 	}
 
-	if b.HasMED() {
-		if data, err := pool.MED.Get(b.MED); err == nil {
-			if v, ok := formatUint32Attr(data); ok {
-				dst.MED = v
-			}
-		}
+	if v, ok := b.MED(); ok {
+		dst.MED = v
 	}
 
 	if b.HasOriginatorID() {
-		if data, err := pool.OriginatorID.Get(b.OriginatorID); err == nil {
-			if addr, ok := netip.AddrFromSlice(data); ok {
-				dst.OriginatorIP = addr
-			}
+		if id, err := b.OriginatorID(); err == nil {
+			dst.OriginatorIP = id
 		}
 	}
 	// RFC 4271 Section 9.1.2.2 (f): "prefer the route received from the peer
@@ -2332,12 +2336,12 @@ func (r *RIBManager) extractCandidateInto(dst *Candidate, fam family.Family, own
 	// carry the CLUSTER_LIST attribute." Absent leaves the field at its zero
 	// value, which is the answer the RFC gives rather than "unknown".
 	if b.HasClusterList() {
-		// The handle was valid one call ago, so a Get failure here is a pool
-		// defect rather than a wire condition. Leaving the count at zero would
+		// The route carries the attribute, so a failure to read it is a
+		// defect of the store rather than a wire condition. Leaving the count at zero would
 		// say "no CLUSTER_LIST" and win the step outright, so a value this
 		// speaker cannot read saturates and loses it instead.
 		dst.ClusterListEntries = clusterListEntriesMax
-		if data, err := pool.ClusterList.Get(b.ClusterList); err == nil {
+		if data, err := b.ClusterList(); err == nil {
 			dst.ClusterListEntries = clusterListEntries(data)
 		}
 	}
@@ -2352,15 +2356,8 @@ func (r *RIBManager) extractCandidateInto(dst *Candidate, fam family.Family, own
 	// Restart Capability to a neighbor", which the GR ingress step checked.
 	dst.StaleLevel = storage.AdvertisedStaleLevel(entry.StaleLevel, entry.ReceivedLLGRStale)
 
-	dst.AIGP, dst.HasAIGP = entryAIGP(entry)
-
-	// RFC 7311 Sections 4.1 and 4.2 use the selected family's next hop,
-	// including MP_REACH_NLRI, with the received metric kept separate.
-	if nextHop := entryNextHopAddr(fam, entry); nextHop.IsValid() {
-		if distance := r.igpDistance(nextHop); distance.Resolved {
-			dst.IGPCost = distance.Cost
-		}
-	}
+	dst.AIGP, dst.HasAIGP = entryAIGP(*entry)
+	return entryNextHopAddr(fam, *entry)
 }
 
 const (

@@ -102,7 +102,7 @@ func partialMRTStore(t *testing.T, routes *storage.PeerRIB, attrs, nlri []byte) 
 	entry.Release()
 	require.NotNil(t, clone)
 	defer clone.Release()
-	routes.InsertEntry(family.IPv4Unicast, *clone, fingerprint, length, nlri)
+	require.NoError(t, routes.InsertEntry(family.IPv4Unicast, *clone, fingerprint, length, nlri))
 }
 
 func partialMRTAttributes(flags [4]byte) []byte {

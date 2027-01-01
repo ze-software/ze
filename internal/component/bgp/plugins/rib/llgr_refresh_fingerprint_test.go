@@ -34,7 +34,7 @@ func TestLLGRRefreshReplacesMutatedAttributes(t *testing.T) {
 	if !found {
 		t.Fatal("retained route missing before refresh")
 	}
-	if !stale.GetBundle().HasCommunities() {
+	if !stale.Attributes().HasCommunities() {
 		t.Fatal("LLGR mutation did not attach its community")
 	}
 	peer.Insert(family.IPv4Unicast, concatBytes(testWireOriginIGP, testWireASPath65001, testWireNextHop), nlri)
@@ -45,7 +45,7 @@ func TestLLGRRefreshReplacesMutatedAttributes(t *testing.T) {
 	if fresh.StaleLevel != storage.StaleLevelFresh {
 		t.Fatalf("refreshed route level=%d", fresh.StaleLevel)
 	}
-	if fresh.GetBundle().HasCommunities() {
+	if fresh.Attributes().HasCommunities() {
 		t.Fatal("original-wire fingerprint kept LLGR_STALE on the fresh UPDATE")
 	}
 	control, found := peer.Lookup(family.IPv6Unicast, []byte{32, 0x20, 0x01, 0x0d, 0xb8})
@@ -93,8 +93,11 @@ func TestLLGRRefreshFingerprintStorageModes(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					peer.InsertEntry(tc.fam, entry, fingerprint, length, tc.nlri)
+					err = peer.InsertEntry(tc.fam, entry, fingerprint, length, tc.nlri)
 					entry.Release()
+					if err != nil {
+						t.Fatal(err)
+					}
 				} else {
 					peer.Insert(tc.fam, attrs, tc.nlri)
 				}
@@ -102,7 +105,7 @@ func TestLLGRRefreshFingerprintStorageModes(t *testing.T) {
 				if !found {
 					t.Fatal("refreshed route missing")
 				}
-				if fresh.GetBundle().HasCommunities() {
+				if fresh.Attributes().HasCommunities() {
 					t.Fatalf("parsed=%t: original wire retained locally attached community", parsed)
 				}
 				if fresh.StaleLevel != storage.StaleLevelFresh {

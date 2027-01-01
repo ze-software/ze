@@ -245,7 +245,7 @@ func TestInitialReplayUsesReceivedPolicyEpoch(t *testing.T) {
 					r.peerMeta[101] = &peerMetadata{Address: source}
 					entry.MsgID = 81
 					entry.SourcePolicyEpoch = 21
-					received.InsertEntry(fam, entry, fingerprint, size, raw)
+					require.NoError(t, received.InsertEntry(fam, entry, fingerprint, size, raw))
 					entry.MsgID = 82
 					entry.SourcePolicyEpoch = 22
 					retained := entry.Clone()
@@ -256,7 +256,7 @@ func TestInitialReplayUsesReceivedPolicyEpoch(t *testing.T) {
 					if !fingerprintHit {
 						fingerprint ^= 1 // Reach the equal-handle branch instead.
 					}
-					received.InsertEntry(fam, *retained, fingerprint, size, raw)
+					require.NoError(t, received.InsertEntry(fam, *retained, fingerprint, size, raw))
 
 					event := nativeSentEvent(t, destination, 201, 101, fam, []byte{24, 192, 0, 2}, nativeSentAttrs(), false, false)
 					event.MsgID = 91

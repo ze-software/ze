@@ -330,7 +330,7 @@ func TestRefreshMalformedMPNextHopRecordsNoInput(t *testing.T) {
 			entries := mpHopEntries(t, r, family.IPv6Unicast)
 			require.Len(t, entries, 2, "the sent routes are still stored")
 			for key, entry := range entries {
-				require.True(t, entry.AttrHandle.IsValid(), "%v: the sent view is kept", key)
+				require.False(t, entry.AttrHandle.IsNone(), "%v: the sent view is kept", key)
 				require.Equal(t, ribOutInputUnrecorded, entry.InputKind, "%v: no input is recorded", key)
 				require.Empty(t, entry.InputMPNextHop, "%v: no next-hop field is recorded", key)
 			}

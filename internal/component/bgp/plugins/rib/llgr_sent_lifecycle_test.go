@@ -88,7 +88,7 @@ func TestLLGRSentLifecycleOwnership(t *testing.T) {
 						t.Fatal(err)
 					}
 					entry := testRibOutGet(&r.ribOut, 201, tc.fam, key)
-					wire, err := pool.RibOut.Get(entry.AttrHandle)
+					wire, err := pool.SentBlock(entry.AttrHandle)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -106,7 +106,7 @@ func TestLLGRSentLifecycleOwnership(t *testing.T) {
 					if !bytes.Equal(wire, wantAttrs) {
 						t.Fatal("decoration changed unrelated wire attributes")
 					}
-					unchanged, err := pool.RibOut.Get(original)
+					unchanged, err := pool.SentBlock(original)
 					if err != nil || !bytes.Equal(unchanged, attrs) {
 						t.Fatal("mutation damaged shared attributes")
 					}
@@ -180,14 +180,14 @@ func TestLLGRSentLifecycleOwnership(t *testing.T) {
 					t.Fatal("purge removed another path's refreshed ownership")
 				}
 				if operation != "no-llgr" {
-					if _, err := pool.RibOut.Get(removedHandle); err == nil {
+					if _, err := pool.SentBlock(removedHandle); err == nil {
 						t.Fatal("purged decorated attribute reference leaked")
 					}
 				}
 				if r.ribOut.FamilyLen(202, tc.fam) != 1 {
 					t.Fatal("purge removed another source's advertisement")
 				}
-				if wire, err := pool.RibOut.Get(original); err != nil || !bytes.Equal(wire, attrs) {
+				if wire, err := pool.SentBlock(original); err != nil || !bytes.Equal(wire, attrs) {
 					t.Fatal("purge released another destination's shared attributes")
 				}
 				// Late replay feedback is not authority to recreate removed ownership.
@@ -399,7 +399,7 @@ func TestLLGRLifecycleScopeKeepsFreshProjection(t *testing.T) {
 			if before.InputKind != ribOutInputDistinct {
 				t.Fatalf("fresh path stored no distinct export input: %+v", before)
 			}
-			if input, err := pool.RibOut.Get(before.InputHandle); err != nil || !bytes.Equal(input, nativeSentAttrs()) {
+			if input, err := pool.SentBlock(before.InputHandle); err != nil || !bytes.Equal(input, nativeSentAttrs()) {
 				t.Fatalf("fresh path's export input = % x (%v), want % x", input, err, nativeSentAttrs())
 			}
 			after, present := r.ribOut.Get(201, fam, freshKey)
@@ -413,7 +413,7 @@ func TestLLGRLifecycleScopeKeepsFreshProjection(t *testing.T) {
 			if operation == "attach" {
 				wantWrites = 0
 				decorated := testRibOutGet(&r.ribOut, 201, fam, staleKey)
-				data, err := pool.RibOut.Get(decorated.AttrHandle)
+				data, err := pool.SentBlock(decorated.AttrHandle)
 				if err != nil || !bytes.Contains(data, []byte{255, 255, 0, 6}) {
 					t.Fatal("matching stale received path was not decorated")
 				}

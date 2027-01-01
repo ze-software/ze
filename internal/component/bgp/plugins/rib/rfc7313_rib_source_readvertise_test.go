@@ -126,7 +126,7 @@ func resendFixture(t *testing.T) *RIBManager {
 // receipt. A zero source is a route that Ze originates.
 func resendRow(t *testing.T, r *RIBManager, destination, source, connection uint64, prefix string, receipt uint64) {
 	t.Helper()
-	handle, err := pool.RibOut.Intern([]byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 192, 0, 2, 1})
+	handle, err := pool.StoreSent([]byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 192, 0, 2, 1})
 	require.NoError(t, err)
 	parsed := netip.MustParsePrefix(prefix)
 	fam := family.IPv4Unicast

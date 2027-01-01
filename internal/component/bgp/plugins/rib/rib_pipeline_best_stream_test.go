@@ -24,7 +24,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -337,8 +336,7 @@ func TestBestPathRowsReleaseWhenTheWalkStops(t *testing.T) {
 	first := []byte{32, 10, 0, 0, 0}
 	entry, ok := peerRIB.Lookup(fam, first)
 	require.True(t, ok)
-	handle := entry.ASPath
-	require.True(t, handle.IsValid())
+	require.True(t, entry.HasASPath())
 
 	rows := 0
 	for range bestRecords(t, r).Rows {
@@ -350,7 +348,8 @@ func TestBestPathRowsReleaseWhenTheWalkStops(t *testing.T) {
 	// The RIB gives back its own reference. Nothing else may be holding one.
 	require.True(t, peerRIB.Remove(fam, first))
 
-	_, err := pool.ASPath.Get(handle)
+	// entry came from Lookup and holds no reference, so it reads nothing now.
+	_, err := entry.AppendASPath(nil)
 	require.Error(t, err, "the walk kept a reference to a row it had already handed over")
 }
 
@@ -413,8 +412,7 @@ func TestBestPathRowsLastFilterReleasesItsRing(t *testing.T) {
 	first := []byte{32, 10, 0, 0, 0}
 	entry, ok := peerRIB.Lookup(fam, first)
 	require.True(t, ok)
-	handle := entry.ASPath
-	require.True(t, handle.IsValid())
+	require.True(t, entry.HasASPath())
 
 	func() {
 		source := newBestSource(r, "*", nil)
@@ -436,7 +434,8 @@ func TestBestPathRowsLastFilterReleasesItsRing(t *testing.T) {
 	// The RIB gives back its own reference. Nothing else may be holding one.
 	require.True(t, peerRIB.Remove(fam, first))
 
-	_, err := pool.ASPath.Get(handle)
+	// entry came from Lookup and holds no reference, so it reads nothing now.
+	_, err := entry.AppendASPath(nil)
 	require.Error(t, err, "`last N` kept a reference to a row the walk had finished with")
 }
 

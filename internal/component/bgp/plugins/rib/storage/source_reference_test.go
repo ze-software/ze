@@ -50,7 +50,7 @@ func TestSourceReferenceStorageRefresh(t *testing.T) {
 				entry.SourceReceipt = 7
 				entry.SetSourceReference(first)
 				first.Release()
-				rib.InsertEntry(raw, entry, fp, attrLen)
+				require.NoError(t, rib.InsertEntry(raw, entry, fp, attrLen))
 				require.Equal(t, int64(2), first.References())
 				stored, found := rib.lookupEntry(raw)
 				require.True(t, found)
@@ -62,7 +62,7 @@ func TestSourceReferenceStorageRefresh(t *testing.T) {
 				second.Release()
 				// Zero fingerprint takes parsed equality rather than the quick
 				// fingerprint branch; both must replace the original reference.
-				rib.InsertEntry(raw, entry, 0, attrLen)
+				require.NoError(t, rib.InsertEntry(raw, entry, 0, attrLen))
 				require.Equal(t, int64(1), first.References(), "only the owned transaction snapshot retains the old source")
 				require.Equal(t, int64(2), second.References())
 				pinned.Release()
@@ -71,7 +71,7 @@ func TestSourceReferenceStorageRefresh(t *testing.T) {
 				entry.SourceReceipt = 9
 				entry.SetSourceReference(third)
 				third.Release()
-				rib.InsertEntry(raw, entry, fp, attrLen)
+				require.NoError(t, rib.InsertEntry(raw, entry, fp, attrLen))
 				require.Zero(t, second.References(), "fingerprint refresh also replaces ownership")
 				rib.Insert(attrs, raw)
 				require.Equal(t, int64(1), third.References(), "raw insertion owns no authorized source")

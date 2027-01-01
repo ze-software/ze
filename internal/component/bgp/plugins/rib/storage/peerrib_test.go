@@ -221,9 +221,9 @@ func TestPeerRIB_InsertEntry(t *testing.T) {
 	nlri2 := []byte{24, 10, 0, 1}
 	nlri3 := []byte{24, 10, 0, 2}
 
-	rib.InsertEntry(family.IPv4Unicast, entry, fp, attrLen, nlri1)
-	rib.InsertEntry(family.IPv4Unicast, entry, fp, attrLen, nlri2)
-	rib.InsertEntry(family.IPv4Unicast, entry, fp, attrLen, nlri3)
+	require.NoError(t, rib.InsertEntry(family.IPv4Unicast, entry, fp, attrLen, nlri1))
+	require.NoError(t, rib.InsertEntry(family.IPv4Unicast, entry, fp, attrLen, nlri2))
+	require.NoError(t, rib.InsertEntry(family.IPv4Unicast, entry, fp, attrLen, nlri3))
 	entry.Release()
 
 	assert.Equal(t, 3, rib.Len())
@@ -271,9 +271,10 @@ func TestPeerRIBRetainedPathsSurviveReplacement(t *testing.T) {
 				rib.Insert(tc.fam, attrs, wire)
 				oldLabels := []uint32{1048570, 1048569}
 				if tc.labeled {
-					h := pool.InternLabels(oldLabels)
-					if !rib.SetLabelsIfRouteExists(tc.fam, wire, h) {
-						_ = pool.Labels.Release(h)
+					ref, err := pool.InternLabels(oldLabels)
+					require.NoError(t, err)
+					if !rib.SetLabelsIfRouteExists(tc.fam, wire, ref) {
+						pool.ReleaseLabels(ref)
 						t.Fatal("could not attach labels")
 					}
 				}
@@ -307,9 +308,10 @@ func TestPeerRIBRetainedPathsSurviveReplacement(t *testing.T) {
 				require.True(t, rib.Remove(tc.fam, wire))
 				rib.Insert(tc.fam, []byte{0x40, 1, 1, 2}, wire)
 				if tc.labeled {
-					h := pool.InternLabels([]uint32{1048568})
-					if !rib.SetLabelsIfRouteExists(tc.fam, wire, h) {
-						_ = pool.Labels.Release(h)
+					ref, err := pool.InternLabels([]uint32{1048568})
+					require.NoError(t, err)
+					if !rib.SetLabelsIfRouteExists(tc.fam, wire, ref) {
+						pool.ReleaseLabels(ref)
 						t.Fatal("could not attach replacement labels")
 					}
 				}
@@ -331,8 +333,7 @@ func TestPeerRIBRetainedPathsSurviveReplacement(t *testing.T) {
 				_, err = pool.NextHop.Get(nextHop)
 				require.Error(t, err, "final snapshot must release bundle attributes")
 				if tc.labeled {
-					_, err = pool.Labels.Get(labels)
-					require.Error(t, err, "final snapshot must release label side-data")
+					require.Error(t, pool.RetainLabels(labels), "final snapshot must release label side-data")
 				}
 			})
 		}

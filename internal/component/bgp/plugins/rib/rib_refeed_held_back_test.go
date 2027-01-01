@@ -30,7 +30,7 @@ func TestRefeedLocalGoesOnPastHeldBackRow(t *testing.T) {
 			r, first := ownerExcludedSingleAuxFixture(t)
 			second := testRibOutGet(&r.ribOut, 702, family.IPv4Unicast, first)
 			// The attributes of the fixture's row, with a pool reference of its own.
-			handle, err := pool.RibOut.Intern([]byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 192, 0, 2, 1})
+			handle, err := pool.StoreSent([]byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 192, 0, 2, 1})
 			require.NoError(t, err)
 			second.AttrHandle, second.MsgID = handle, 1703
 			r.ribOut.Set(702, family.IPv4Unicast, ribOutKey{Prefix: netip.MustParsePrefix("198.51.102.0/24")}, second)

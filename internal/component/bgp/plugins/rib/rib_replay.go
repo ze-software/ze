@@ -19,10 +19,12 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/component/bgp"
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
+	"github.com/ze-software/ze/internal/component/bgp/attrtable"
+	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/component/bgp/textparse"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/family"
@@ -51,10 +53,50 @@ type replayGroup struct {
 	SourcePolicyEpoch uint64
 }
 
+// pendingGroup is a replay group while its routes are collected. It names stored
+// blocks and holds none of them, so it ends with the peerMu hold it was made in.
+type pendingGroup struct {
+	key      groupKey
+	firstKey ribOutKey
+	// firstEntry answers the group's export input: every entry of a group has the
+	// same one, because the input is part of the group key. A drain replay needs no
+	// input and leaves it zero.
+	firstEntry ribOutEntry
+	prefixes   []string
+	minMsgID   uint64
+
+	// What readPendingGroups read from the stored blocks. The route is shared by
+	// every group of one sent block. The input belongs to this group alone, and
+	// inputReadable is false when there is none to replay (ribOutEntry.replayInput).
+	route         *Route
+	input         wireu.PrePolicyInput
+	inputMeta     map[string]any
+	inputReadable bool
+}
+
+// readPendingGroups reads the stored blocks of one batch, each sent block once.
+// Nothing in it waits or writes a log line, because it is one marked read. The
+// caller MUST hold peerMu from before it collected groups, which keeps every
+// block they name.
+func readPendingGroups(groups map[groupKey]*pendingGroup) {
+	mark := pool.Mark(attrtable.ReadReplay)
+	defer mark.End()
+	decoded := make(map[pool.SentRef]*Route)
+	for _, pg := range groups {
+		route, ok := decoded[pg.key.AttrHandle]
+		if !ok {
+			route = reconstructRoute(ribOutEntry{AttrHandle: pg.key.AttrHandle}, pg.key.Family, pg.firstKey)
+			decoded[pg.key.AttrHandle] = route
+		}
+		pg.route = route
+		pg.input, pg.inputMeta, pg.inputReadable = pg.firstEntry.replayInput()
+	}
+}
+
 // groupKey identifies a unique attribute group for replay batching.
 type groupKey struct {
 	Family        family.Family
-	AttrHandle    attrpool.Handle
+	AttrHandle    pool.SentRef
 	PathID        uint32
 	StaleLevel    uint8
 	AddPath       bool
@@ -181,16 +223,6 @@ func (r *RIBManager) collectGroupedRibOutRoutesFiltered(destinationOwner uint64,
 		return nil, nil
 	}
 
-	type pendingGroup struct {
-		key      groupKey
-		firstKey ribOutKey
-		// firstEntry answers the group's export input: every entry of a group
-		// has the same one, because the input is part of the group key.
-		firstEntry ribOutEntry
-		prefixes   []string
-		minMsgID   uint64
-	}
-
 	groups := make(map[groupKey]*pendingGroup)
 	hasFilter := filterFam != (family.Family{})
 
@@ -269,18 +301,11 @@ func (r *RIBManager) collectGroupedRibOutRoutesFiltered(destinationOwner uint64,
 		return nil, nil
 	}
 
-	decoded := make(map[attrpool.Handle]*Route)
+	readPendingGroups(groups)
 	result := make([]replayGroup, 0, len(groups))
 
 	for _, pg := range groups {
-		route, ok := decoded[pg.key.AttrHandle]
-		if !ok {
-			route = reconstructRoute(ribOutEntry{AttrHandle: pg.key.AttrHandle},
-				pg.key.Family, pg.firstKey)
-			decoded[pg.key.AttrHandle] = route
-		}
-
-		routeCopy := *route
+		routeCopy := *pg.route
 		routeCopy.Family = pg.key.Family
 		routeCopy.PathID = pg.key.PathID
 		routeCopy.AddPath = pg.key.AddPath
@@ -295,10 +320,9 @@ func (r *RIBManager) collectGroupedRibOutRoutesFiltered(destinationOwner uint64,
 		}
 		routeCopy.MsgID = pg.minMsgID
 		routeCopy.StaleLevel = pg.key.StaleLevel
-		// The decoded route is shared by every group of one sent block; the
-		// export input belongs to this group alone. A group whose recorded
-		// input cannot be read is left out (stampReplayInput logs it).
-		if !pg.firstEntry.stampReplayInput(&routeCopy) {
+		// A group whose recorded input cannot be read is left out
+		// (stampReadInput logs it).
+		if !pg.firstEntry.stampReadInput(&routeCopy, pg.input, pg.inputMeta, pg.inputReadable) {
 			if leftOut == nil {
 				leftOut = make(map[family.Family]int)
 			}
@@ -1080,6 +1104,9 @@ func (r *RIBManager) collectDirectRefeedRowsLocked(owner, session uint64, fam fa
 		return cmp.Compare(a.entry.MsgID, b.entry.MsgID)
 	})
 	routes := make([]*Route, 0, len(candidates))
+	// peerMu keeps every block the candidates name, from before this mark.
+	mark := pool.Mark(attrtable.ReadReplay)
+	defer mark.End()
 	for i := range candidates {
 		cand := &candidates[i]
 		route := reconstructRoute(cand.entry, fam, cand.key)

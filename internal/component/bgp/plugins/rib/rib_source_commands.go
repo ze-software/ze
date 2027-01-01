@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -536,11 +535,11 @@ func (r *RIBManager) deletePhysicalSourceCommunityCommand(_ string, args []strin
 		if entry.StaleLevel == storage.StaleLevelFresh {
 			return false
 		}
-		bundle := entry.GetBundle()
-		if !bundle.HasCommunities() {
+		stored := entry.Attributes()
+		if !stored.HasCommunities() {
 			return false
 		}
-		data, lookupErr := pool.Communities.Get(bundle.Communities)
+		data, lookupErr := stored.Communities()
 		if lookupErr != nil {
 			if unavailable == nil {
 				unavailable = opererr.Wrap(lookupErr, "An original community attribute could not be read", "The cleanup cannot decide whether this route carries the requested community", "ze request reload")

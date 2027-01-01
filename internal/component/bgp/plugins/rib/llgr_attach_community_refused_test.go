@@ -30,7 +30,7 @@ func unwalkableSentAttrs() []byte {
 // the entry as stored after the swap.
 func breakSentCopy(t *testing.T, s *ribOutStore, owner uint64, fam family.Family, key ribOutKey) ribOutEntry {
 	t.Helper()
-	broken, err := pool.RibOut.Intern(unwalkableSentAttrs())
+	broken, err := pool.StoreSent(unwalkableSentAttrs())
 	require.NoError(t, err)
 	entry, present := s.Get(owner, fam, key)
 	require.True(t, present, "the sent copy to break is stored")
@@ -91,13 +91,13 @@ func TestAttachCommunityReportsUndecoratedSentCopy(t *testing.T) {
 	require.Equal(t, "ze request bgp rib purge-stale 192.0.2.10 ipv4/unicast", refusal.Fix())
 
 	decorated := testRibOutGet(&r.ribOut, 201, fam, key)
-	sent, err := pool.RibOut.Get(decorated.AttrHandle)
+	sent, err := pool.SentBlock(decorated.AttrHandle)
 	require.NoError(t, err)
 	require.Equal(t, nativeAttrsWithCommunities(nativeSentAttrs(), []byte{0xff, 0xff, 0, 6}), sent,
 		"the copy that could take the community is decorated")
 	require.Equal(t, storage.DepreferenceThreshold, decorated.StaleLevel)
 	require.Equal(t, missed, testRibOutGet(&r.ribOut, 203, fam, key), "the missed copy is left as it was")
-	unchanged, err := pool.RibOut.Get(missed.AttrHandle)
+	unchanged, err := pool.SentBlock(missed.AttrHandle)
 	require.NoError(t, err)
 	require.True(t, bytes.Equal(unwalkableSentAttrs(), unchanged))
 }

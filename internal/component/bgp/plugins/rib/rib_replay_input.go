@@ -8,7 +8,7 @@ import (
 	"encoding/hex"
 	"reflect"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
+	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -17,10 +17,11 @@ import (
 // replayInputKey is what an entry's export input adds to the identity of its
 // replay group. One replay request carries one input, so two entries that
 // share a sent block and differ in what export policy read are two groups.
-// The zero key is an entry that recorded no input.
+// The zero key is an entry that recorded no input. It names a block and does not
+// hold it, so it is good only under the peerMu hold it was made in.
 type replayInputKey struct {
 	kind      ribOutInputKind
-	handle    attrpool.Handle
+	handle    pool.SentRef
 	rail      wireu.PrePolicyRail
 	asn4      bool
 	mpNextHop string
@@ -32,7 +33,7 @@ type replayInputKey struct {
 }
 
 // replayInputKey answers the entry's contribution to its replay group key.
-// Only a distinct input names a handle: every other kind reads its bytes
+// Only a distinct input names a block: every other kind reads its bytes
 // through the sent view, which the group key already holds.
 func (e ribOutEntry) replayInputKey() replayInputKey {
 	if e.InputKind == ribOutInputUnrecorded {
@@ -82,13 +83,19 @@ func (e ribOutEntry) replayInput() (input wireu.PrePolicyInput, meta map[string]
 // under the source session it can verify, and a replay with no source would
 // have to pass the originate gate, which never judged this route.
 func (e ribOutEntry) stampReplayInput(route *Route) bool {
+	input, meta, readable := e.replayInput()
+	return e.stampReadInput(route, input, meta, readable)
+}
+
+// stampReadInput is stampReplayInput for an input that replayInput already read.
+// It can write a log line, so a marked read MUST end before it.
+func (e ribOutEntry) stampReadInput(route *Route, input wireu.PrePolicyInput, meta map[string]any, readable bool) bool {
 	if e.InputKind == ribOutInputUnrecorded {
 		logger().Warn("route left out of the replay: its sent record has no recorded export input, and replaying the sent attributes would apply export policy to them a second time",
 			"family", route.Family.String(), "prefix", route.Prefix, "sent-message", route.MsgID,
 			"code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
 		return false
 	}
-	input, meta, readable := e.replayInput()
 	if !readable {
 		logger().Warn("route left out of the replay: its recorded export input cannot be read back from the attribute pool, and replaying the sent attributes would apply export policy to them a second time",
 			"family", route.Family.String(), "prefix", route.Prefix, "sent-message", route.MsgID,

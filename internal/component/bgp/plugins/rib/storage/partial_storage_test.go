@@ -150,7 +150,7 @@ func partialStorageInsert(t *testing.T, rib *FamilyRIB, parsed bool, attrs, key 
 	entry, fingerprint, length, err := ParseRouteEntry(attrs)
 	require.NoError(t, err)
 	defer entry.Release()
-	rib.InsertEntry(key, entry, fingerprint, length)
+	require.NoError(t, rib.InsertEntry(key, entry, fingerprint, length))
 }
 
 func partialStorageExpectRoute(t *testing.T, rib *FamilyRIB, key, expected []byte) {

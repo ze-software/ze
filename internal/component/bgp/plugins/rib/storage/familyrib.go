@@ -4,6 +4,7 @@
 package storage
 
 import (
+	"errors"
 	"net/netip"
 
 	"github.com/ze-software/ze/internal/component/bgp/attrpool"
@@ -45,13 +46,13 @@ type FamilyRIB struct {
 	fam         family.Family
 	addPath     bool
 	cidr        bool
-	labeled     bool                          // SAFI 4: labels stored as side-data
-	direct      *store.Store[RouteEntry]      // cidr && !addPath
-	multi       *store.Store[pathSet]         // cidr && addPath
-	opaque      map[string]RouteEntry         // !cidr && !addPath
-	opaqueMulti map[string]pathSet            // !cidr && addPath: keyed by the route without its path id
-	wire        map[opaquePath]string         // !cidr: the wire route of each path whose route key drops fields (labels, ESI)
-	labels      *store.Store[attrpool.Handle] // labeled && cidr && !addPath: parallel BART for label handles; under ADD-PATH each pathEntry holds its own
+	labeled     bool                         // SAFI 4: labels stored as side-data
+	direct      *store.Store[RouteEntry]     // cidr && !addPath
+	multi       *store.Store[pathSet]        // cidr && addPath
+	opaque      map[string]RouteEntry        // !cidr && !addPath
+	opaqueMulti map[string]pathSet           // !cidr && addPath: keyed by the route without its path id
+	wire        map[opaquePath]string        // !cidr: the wire route of each path whose route key drops fields (labels, ESI)
+	labels      *store.Store[pool.LabelsRef] // labeled && cidr && !addPath: parallel BART for label stacks; under ADD-PATH each pathEntry holds its own
 }
 
 // newFamilyRIB creates a FamilyRIB for the given address family.
@@ -76,7 +77,7 @@ func newFamilyRIB(fam family.Family, addPath bool) *FamilyRIB {
 		r.direct = store.NewStore[RouteEntry](fam)
 	}
 	if r.labeled && r.cidr && !addPath {
-		r.labels = store.NewStore[attrpool.Handle](fam)
+		r.labels = store.NewStore[pool.LabelsRef](fam)
 	}
 	return r
 }
@@ -161,9 +162,16 @@ func (r *FamilyRIB) buildNLRIBytes(pathID uint32, pfx netip.Prefix, buf []byte) 
 // Insert stores the route with no change time (RouteTimeUnrecorded), so the
 // route has no age. A caller that holds the route clock reading of the message
 // it is storing calls InsertAt.
-func (r *FamilyRIB) Insert(attrBytes, nlriBytes []byte) {
-	r.InsertAt(attrBytes, nlriBytes, RouteTimeUnrecorded)
+//
+// Insert reports whether the route is stored. A caller that needs the reason of
+// a refusal calls InsertAt.
+func (r *FamilyRIB) Insert(attrBytes, nlriBytes []byte) bool {
+	return r.InsertAt(attrBytes, nlriBytes, RouteTimeUnrecorded) == nil
 }
+
+// errNLRINamesNoRoute answers for NLRI bytes that hold no route of the family:
+// too short for their own framing, or not a prefix.
+var errNLRINamesNoRoute = errors.New("the NLRI names no route of its address family")
 
 // InsertAt is Insert for a caller that holds changedAt, the route clock
 // reading of the message being stored. changedAt is written on a route this
@@ -171,47 +179,51 @@ func (r *FamilyRIB) Insert(attrBytes, nlriBytes []byte) {
 // the stored entry and so its ChangedAt: every equal branch below, the
 // fingerprint fast path and entriesEqual alike, writes oldEntry back and never
 // the new entry.
-func (r *FamilyRIB) InsertAt(attrBytes, nlriBytes []byte, changedAt RouteTime) {
+//
+// An error says that the announced route is not stored: its NLRI names no
+// route, its attributes do not parse, or a value of it could not be stored. The
+// path it would have replaced is then still there, as it was.
+func (r *FamilyRIB) InsertAt(attrBytes, nlriBytes []byte, changedAt RouteTime) error {
 	fp := attrFingerprint(attrBytes)
 	attrLen := uint32(len(attrBytes))
 
 	if !r.cidr {
 		pathID, key, route, ok := r.opaqueRouteKey(nlriBytes, false)
 		if !ok {
-			return
+			return errNLRINamesNoRoute
 		}
 		if r.insertOpaqueNoOp(pathID, key, route, fp, attrLen, 0, 0, 0, nil) {
-			return
+			return nil
 		}
 		newEntry, err := ParseAttributes(attrBytes)
 		if err != nil {
-			return
+			return err
 		}
 		newEntry.AttrFingerprint = fp
 		newEntry.AttrLen = attrLen
 		newEntry.ChangedAt = changedAt
 		r.insertOpaque(pathID, key, route, newEntry)
-		return
+		return nil
 	}
 
 	pathID, pfx, ok := r.parseNLRIKey(nlriBytes)
 	if !ok {
-		return
+		return errNLRINamesNoRoute
 	}
 
 	if r.addPath {
 		if r.insertMultiNoOp(pfx, pathID, fp, attrLen, 0, 0, 0, nil) {
-			return
+			return nil
 		}
 		newEntry, err := ParseAttributes(attrBytes)
 		if err != nil {
-			return
+			return err
 		}
 		newEntry.AttrFingerprint = fp
 		newEntry.AttrLen = attrLen
 		newEntry.ChangedAt = changedAt
 		r.insertMulti(pfx, pathID, newEntry)
-		return
+		return nil
 	}
 
 	if oldEntry, exists := r.direct.Lookup(pfx); exists {
@@ -228,13 +240,13 @@ func (r *FamilyRIB) InsertAt(attrBytes, nlriBytes []byte, changedAt RouteTime) {
 				oldEntry.StaleLevel = StaleLevelFresh
 				r.direct.Insert(pfx, oldEntry)
 			}
-			return
+			return nil
 		}
 	}
 
 	newEntry, err := ParseAttributes(attrBytes)
 	if err != nil {
-		return
+		return err
 	}
 	newEntry.AttrFingerprint = fp
 	newEntry.AttrLen = attrLen
@@ -255,11 +267,12 @@ func (r *FamilyRIB) InsertAt(attrBytes, nlriBytes []byte, changedAt RouteTime) {
 				r.direct.Insert(pfx, oldEntry)
 			}
 			newEntry.Release()
-			return
+			return nil
 		}
 		oldEntry.Release()
 	}
 	r.direct.Insert(pfx, newEntry)
+	return nil
 }
 
 // InsertEntry adds a route using a caller-owned pre-parsed RouteEntry.
@@ -273,38 +286,40 @@ func (r *FamilyRIB) InsertAt(attrBytes, nlriBytes []byte, changedAt RouteTime) {
 // or replaces. A re-announcement with equal attributes keeps the stored entry
 // and so its ChangedAt: every equal branch below copies the received identity
 // onto oldEntry field by field and never copies the time.
-func (r *FamilyRIB) InsertEntry(nlriBytes []byte, entry RouteEntry, fp uint64, attrLen uint32) {
+//
+// An error says what it says for InsertAt, and the caller still owns entry.
+func (r *FamilyRIB) InsertEntry(nlriBytes []byte, entry RouteEntry, fp uint64, attrLen uint32) error {
 	if !r.cidr {
 		pathID, key, route, ok := r.opaqueRouteKey(nlriBytes, false)
 		if !ok {
-			return
+			return errNLRINamesNoRoute
 		}
 		if r.insertOpaqueNoOp(pathID, key, route, fp, attrLen, entry.MsgID, entry.SourcePolicyEpoch, entry.SourceReceipt, entry.source) {
-			return
+			return nil
 		}
 		clone := entry
 		if err := clone.AddRef(); err != nil {
-			return
+			return err
 		}
 		r.insertOpaque(pathID, key, route, clone)
-		return
+		return nil
 	}
 
 	pathID, pfx, ok := r.parseNLRIKey(nlriBytes)
 	if !ok {
-		return
+		return errNLRINamesNoRoute
 	}
 
 	if r.addPath {
 		if r.insertMultiNoOp(pfx, pathID, fp, attrLen, entry.MsgID, entry.SourcePolicyEpoch, entry.SourceReceipt, entry.source) {
-			return
+			return nil
 		}
 		clone := entry
 		if err := clone.AddRef(); err != nil {
-			return
+			return err
 		}
 		r.insertMulti(pfx, pathID, clone)
-		return
+		return nil
 	}
 
 	if oldEntry, exists := r.direct.Lookup(pfx); exists {
@@ -320,13 +335,13 @@ func (r *FamilyRIB) InsertEntry(nlriBytes []byte, entry RouteEntry, fp uint64, a
 				oldEntry.SourceReceipt = entry.SourceReceipt
 				r.direct.Insert(pfx, oldEntry)
 			}
-			return
+			return nil
 		}
 	}
 
 	clone := entry
 	if err := clone.AddRef(); err != nil {
-		return
+		return err
 	}
 
 	if oldEntry, exists := r.direct.Lookup(pfx); exists {
@@ -343,11 +358,12 @@ func (r *FamilyRIB) InsertEntry(nlriBytes []byte, entry RouteEntry, fp uint64, a
 				r.direct.Insert(pfx, oldEntry)
 			}
 			clone.Release()
-			return
+			return nil
 		}
 		oldEntry.Release()
 	}
 	r.direct.Insert(pfx, clone)
+	return nil
 }
 
 // insertMulti upserts newEntry at pathID within the pathSet for pfx.
@@ -508,8 +524,8 @@ func (r *FamilyRIB) lookupPrefixPath(pathID uint32, pfx netip.Prefix) (RouteEntr
 type PrefixPath struct {
 	PathID uint32
 	// Labels belongs to a retained snapshot returned by PeerRIB's append
-	// operations. It is InvalidHandle when the path has no label side-data.
-	Labels attrpool.Handle
+	// operations. It names none when the path has no label side-data.
+	Labels pool.LabelsRef
 	Entry  RouteEntry
 	Route  string
 }
@@ -519,10 +535,8 @@ type PrefixPath struct {
 // once, or transfer both Entry and Labels to another owner.
 func (p *PrefixPath) Release() {
 	p.Entry.Release()
-	if p.Labels.IsValid() {
-		_ = pool.Labels.Release(p.Labels)
-		p.Labels = attrpool.InvalidHandle
-	}
+	pool.ReleaseLabels(p.Labels)
+	p.Labels = pool.LabelsRef{}
 }
 
 // retain pins one snapshot while PeerRIB.mu is held. A failed acquisition
@@ -531,11 +545,13 @@ func (p *PrefixPath) retain() bool {
 	if err := p.Entry.AddRef(); err != nil {
 		return false
 	}
-	if p.Labels.IsValid() {
-		if err := pool.Labels.AddRef(p.Labels); err != nil {
-			p.Entry.Release()
-			return false
-		}
+	if p.Labels.IsNone() {
+		return true
+	}
+	// refuse-by-default: guards appendPrefixPathsRetained -- a path that cannot be held is left out of the snapshot.
+	if err := pool.RetainLabels(p.Labels); err != nil {
+		p.Entry.Release()
+		return false
 	}
 	return true
 }
@@ -774,10 +790,8 @@ func (r *FamilyRIB) Release() {
 		r.multi.Reset()
 	}
 	if r.labels != nil {
-		r.labels.Iterate(func(_ netip.Prefix, h attrpool.Handle) bool {
-			if h.IsValid() {
-				_ = pool.Labels.Release(h)
-			}
+		r.labels.Iterate(func(_ netip.Prefix, ref pool.LabelsRef) bool {
+			pool.ReleaseLabels(ref)
 			return true
 		})
 		r.labels.Reset()
@@ -854,62 +868,65 @@ func (r *FamilyRIB) HasAddPath() bool { return r.addPath }
 // isLabeled returns whether this is a labeled unicast family (SAFI 4).
 func (r *FamilyRIB) isLabeled() bool { return r.labeled }
 
-// SetLabels binds the MPLS label handle h to the path (pathID, pfx), as
-// side-data beside its RouteEntry, and releases the handle that path held
+// SetLabels binds the MPLS label stack ref names to the path (pathID, pfx), as
+// side-data beside its RouteEntry, and releases the one that path held
 // before. Without ADD-PATH, pathID is ignored and the prefix holds one binding.
 // Returns false when the family is not labeled or, under ADD-PATH, the path is
-// not stored: the caller then still owns h.
-func (r *FamilyRIB) SetLabels(pathID uint32, pfx netip.Prefix, h attrpool.Handle) bool {
+// not stored: the caller then still owns ref.
+func (r *FamilyRIB) SetLabels(pathID uint32, pfx netip.Prefix, ref pool.LabelsRef) bool {
 	if !r.labeled {
 		return false
 	}
 	if r.labels != nil {
-		if old, exists := r.labels.Lookup(pfx); exists && old.IsValid() {
-			_ = pool.Labels.Release(old)
+		if old, exists := r.labels.Lookup(pfx); exists {
+			pool.ReleaseLabels(old)
 		}
-		r.labels.Insert(pfx, h)
+		r.labels.Insert(pfx, ref)
 		return true
 	}
 	if r.multi == nil {
 		return false
 	}
 	bound := false
-	r.multi.Modify(pfx, func(ps *pathSet) { bound = ps.setLabels(pathID, h) })
+	r.multi.Modify(pfx, func(ps *pathSet) { bound = ps.setLabels(pathID, ref) })
 	return bound
 }
 
-// LookupLabels returns the label handle bound to the path (pathID, pfx), or
-// InvalidHandle. Without ADD-PATH, pathID is ignored.
-func (r *FamilyRIB) LookupLabels(pathID uint32, pfx netip.Prefix) attrpool.Handle {
+// LookupLabels returns the reference to the label stack bound to the path
+// (pathID, pfx), which names none for a path without labels and for one that is
+// not stored. Without ADD-PATH, pathID is ignored.
+func (r *FamilyRIB) LookupLabels(pathID uint32, pfx netip.Prefix) pool.LabelsRef {
 	if !r.labeled {
-		return attrpool.InvalidHandle
+		return pool.LabelsRef{}
 	}
 	if r.labels != nil {
-		h, ok := r.labels.Lookup(pfx)
+		ref, ok := r.labels.Lookup(pfx)
+		// refuse-by-default: guards IterateWire -- a path with no labels bound has no labeled NLRI, and is left out.
 		if !ok {
-			return attrpool.InvalidHandle
+			return pool.LabelsRef{}
 		}
-		return h
+		return ref
 	}
 	if r.multi == nil {
-		return attrpool.InvalidHandle
+		return pool.LabelsRef{}
 	}
 	ps, exists := r.multi.Lookup(pfx)
+	// refuse-by-default: guards IterateWire -- a path with no labels bound has no labeled NLRI, and is left out.
 	if !exists {
-		return attrpool.InvalidHandle
+		return pool.LabelsRef{}
 	}
 	return ps.lookupLabels(pathID)
 }
 
 // removePrefixLabels deletes and releases the one label binding a prefix holds
 // without ADD-PATH. Under ADD-PATH r.labels is nil and pathSet releases each
-// path's handle with the path.
+// path's labels with the path.
 func (r *FamilyRIB) removePrefixLabels(pfx netip.Prefix) {
 	if r.labels == nil {
 		return
 	}
-	if old, exists := r.labels.Lookup(pfx); exists && old.IsValid() {
-		_ = pool.Labels.Release(old)
+	if old, exists := r.labels.Lookup(pfx); exists {
+		pool.ReleaseLabels(old)
 	}
 	r.labels.Delete(pfx)
 }

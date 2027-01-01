@@ -9,7 +9,6 @@ import (
 	"encoding/binary"
 	"fmt"
 
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/family"
@@ -53,11 +52,11 @@ func extractAcceptOwnConfig(bgp map[string]any) (bool, error) {
 
 // entryHasAcceptOwn reports whether b carries the RFC 7611 ACCEPT_OWN
 // well-known community (0xFFFF0001).
-func entryHasAcceptOwn(b storage.Bundle) bool {
+func entryHasAcceptOwn(b storage.Attributes) bool {
 	if !b.HasCommunities() {
 		return false
 	}
-	data, err := pool.Communities.Get(b.Communities)
+	data, err := b.Communities()
 	if err != nil {
 		panic("BUG: rib: valid communities handle missing from pool: " + err.Error())
 	}

@@ -254,7 +254,7 @@ func TestReplayRetiredSessionCauseSettlesAsNonDelivery(t *testing.T) {
 			}
 			r.peerMu.Unlock()
 
-			handle, err := pool.RibOut.Intern(prePolicyInputAttrs)
+			handle, err := pool.StoreSent(prePolicyInputAttrs)
 			require.NoError(t, err)
 			pending := &pendingDesiredEntry{
 				destinationOwner: destOwner, destinationSession: destSession,

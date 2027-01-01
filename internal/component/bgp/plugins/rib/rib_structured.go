@@ -14,7 +14,6 @@ import (
 	"net/netip"
 	"sync"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
@@ -355,9 +354,9 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 			}
 			for _, wirePrefix := range prefixes {
 				if haveParsed {
-					peerRIB.InsertEntry(ipv4Family, parsed, fp, attrLen, wirePrefix)
+					peerRIB.InsertEntry(ipv4Family, parsed, fp, attrLen, wirePrefix) //nolint:errcheck // a refused route leaves the stored one, which the election reads
 				} else {
-					peerRIB.InsertAt(ipv4Family, attrBytes, wirePrefix, changedAt)
+					peerRIB.InsertAt(ipv4Family, attrBytes, wirePrefix, changedAt) //nolint:errcheck // a refused route leaves the stored one, which the election reads
 				}
 				peerRIB.ModifyFamilyEntry(ipv4Family, wirePrefix, func(entry *storage.RouteEntry) {
 					entry.MsgID = msg.MessageID
@@ -405,9 +404,9 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 						}
 					} else {
 						if haveParsed {
-							peerRIB.InsertEntry(fam, parsed, fp, attrLen, wirePrefix)
+							peerRIB.InsertEntry(fam, parsed, fp, attrLen, wirePrefix) //nolint:errcheck // a refused route leaves the stored one, which the election reads
 						} else {
-							peerRIB.InsertAt(fam, attrBytes, wirePrefix, changedAt)
+							peerRIB.InsertAt(fam, attrBytes, wirePrefix, changedAt) //nolint:errcheck // a refused route leaves the stored one, which the election reads
 						}
 						peerRIB.ModifyFamilyEntry(fam, wirePrefix, func(entry *storage.RouteEntry) {
 							entry.MsgID = msg.MessageID
@@ -651,21 +650,23 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 	sourceOwner := msg.SourceOwner
 	localOrigin := msg.SourceLocal
 
-	// Intern wire attribute bytes once for the entire UPDATE. When the
+	// Store wire attribute bytes once for the entire UPDATE. When the
 	// stop-drain rewrite modified the wire body, UndrainedAttrs carries the
 	// undrained egress attribute block U so ribOut retains U while the wire
-	// body stays untouched for BMP and MRT.
-	attrHandle := attrpool.InvalidHandle
+	// body stays untouched for BMP and MRT. The reference is given back when every
+	// entry has its own; the export input's goes with the deferred input.release.
+	var sentRef pool.SentRef
 	if len(msg.UndrainedAttrs) > 0 {
-		attrHandle, _ = pool.RibOut.Intern(msg.UndrainedAttrs)
+		sentRef, _ = pool.StoreSent(msg.UndrainedAttrs)
 	} else if msg.AttrsWire != nil {
 		if packed := msg.AttrsWire.Packed(); len(packed) > 0 {
-			attrHandle, _ = pool.RibOut.Intern(packed)
+			sentRef, _ = pool.StoreSent(packed)
 		}
 	}
+	defer pool.ReleaseSent(sentRef)
 
-	// The export input beside the sent view, interned before peerMu too. AttrHandle
-	// holds the packed sent attributes, so a shared input is their non-MP part.
+	// The export input beside the sent view, stored before peerMu too. AttrHandle
+	// names the packed sent attributes, so a shared input is their non-MP part.
 	input := r.newSentInput(se.PeerAddress, msg.PrePolicy, false, se.Meta)
 	defer input.release()
 
@@ -706,7 +707,7 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 	nlriData, err := wu.NLRI()
 	if err == nil && len(nlriData) > 0 {
 		addPath := ctx != nil && ctx.AddPath(ipv4Family)
-		template := ribOutEntry{MsgID: msgID, DestinationSession: se.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, NextHopSelf: nextHopSelf, Selected: selected, DirectOrigin: directOrigin, SourceMessageID: msg.SourceMessageID,
+		template := ribOutEntry{MsgID: msgID, DestinationSession: se.DestinationSession, AttrHandle: sentRef, ConfigStatic: configStatic, NextHopSelf: nextHopSelf, Selected: selected, DirectOrigin: directOrigin, SourceMessageID: msg.SourceMessageID,
 			SourcePolicyEpoch: msg.SourcePolicyEpoch,
 			SourceID:          msg.SourceID, SourceOwner: sourceOwner, SourceConnectionID: msg.SourceConnectionID, LocalOrigin: localOrigin, StaleLevel: staleLevel}
 		input.stamp(&template, ipv4Family)
@@ -725,19 +726,13 @@ func (r *RIBManager) handleSentStructured(se *rpc.StructuredEvent) {
 			if fam == ipv4Family {
 				ordinal = ipv4Ordinal
 			}
-			template := ribOutEntry{MsgID: msgID, DestinationSession: se.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, NextHopSelf: nextHopSelf, Selected: selected, DirectOrigin: directOrigin, SourceMessageID: msg.SourceMessageID,
+			template := ribOutEntry{MsgID: msgID, DestinationSession: se.DestinationSession, AttrHandle: sentRef, ConfigStatic: configStatic, NextHopSelf: nextHopSelf, Selected: selected, DirectOrigin: directOrigin, SourceMessageID: msg.SourceMessageID,
 				SourcePolicyEpoch: msg.SourcePolicyEpoch,
 				SourceID:          msg.SourceID, SourceOwner: sourceOwner, SourceConnectionID: msg.SourceConnectionID, LocalOrigin: localOrigin, StaleLevel: staleLevel}
 			input.stamp(&template, fam)
 			r.storeSentEntries(destinationOwner, fam, nlriBytes, addPath,
 				template, sourcePeer, replay, recovery, sourcePaths, ordinal)
 		}
-	}
-
-	// Release the initial intern ref (each stored entry holds its own AddRef;
-	// the export input's is released by the deferred input.release).
-	if attrHandle.IsValid() {
-		_ = pool.RibOut.Release(attrHandle)
 	}
 }
 
@@ -1078,7 +1073,7 @@ func (r *RIBManager) insertLabeled(peerRIB *storage.PeerRIB, fam family.Family, 
 	// handler: this is the fallback for an UPDATE whose attributes were not
 	// parsed once, which already parses them again for each route, and the
 	// parsed path (insertLabeledEntry) carries the handler's one reading.
-	peerRIB.InsertAt(fam, attrBytes, cidrBytes, r.routeClock.now())
+	peerRIB.InsertAt(fam, attrBytes, cidrBytes, r.routeClock.now()) //nolint:errcheck // a refused route leaves the stored one, which the election reads
 	peerRIB.ModifyFamilyEntry(fam, cidrBytes, func(stored *storage.RouteEntry) {
 		stored.MsgID = message
 		stored.SourcePolicyEpoch = sourcePolicyEpoch
@@ -1086,14 +1081,26 @@ func (r *RIBManager) insertLabeled(peerRIB *storage.PeerRIB, fam family.Family, 
 		stored.SetSourceReference(source)
 		stored.ReceivedLLGRStale = receivedStale
 	})
-	labelHandle := pool.InternLabels(labels)
-	if !peerRIB.SetLabelsIfRouteExists(fam, cidrBytes, labelHandle) {
-		if labelHandle.IsValid() {
-			_ = pool.Labels.Release(labelHandle)
-		}
+	if !bindLabels(peerRIB, fam, cidrBytes, labels) {
 		return
 	}
 	*affected = append(*affected, affectedPrefix{fam: fam, nlriBytes: cidrBytes, addPath: addPath})
+}
+
+// bindLabels stores the label stack of a received route beside the route, and
+// reports whether the route was there to take it. A stack that cannot be stored
+// leaves the route with no labels, which the log names.
+func bindLabels(peerRIB *storage.PeerRIB, fam family.Family, cidrBytes []byte, labels []uint32) bool {
+	ref, err := pool.InternLabels(labels)
+	if err != nil {
+		logger().Warn("bgp rib: the label stack of a received route could not be stored, so the route has no labels",
+			"code", diagnostic.CodeDoctorInternalDefect, "peer", peerRIB.PeerAddr(), "family", fam.String(), "labels", labels, "error", err)
+	}
+	if peerRIB.SetLabelsIfRouteExists(fam, cidrBytes, ref) {
+		return true
+	}
+	pool.ReleaseLabels(ref)
+	return false
 }
 
 // receivedLLGRStaleFromMeta reads the stale level the GR ingress step wrote for
@@ -1121,15 +1128,11 @@ func (r *RIBManager) insertLabeledEntry(peerRIB *storage.PeerRIB, fam family.Fam
 	if err != nil || len(cidrBytes) == 0 {
 		return
 	}
-	peerRIB.InsertEntry(fam, entry, fp, attrLen, cidrBytes)
+	peerRIB.InsertEntry(fam, entry, fp, attrLen, cidrBytes) //nolint:errcheck // a refused route leaves the stored one, which the election reads
 	peerRIB.ModifyFamilyEntry(fam, cidrBytes, func(stored *storage.RouteEntry) {
 		stored.ReceivedLLGRStale = receivedStale
 	})
-	labelHandle := pool.InternLabels(labels)
-	if !peerRIB.SetLabelsIfRouteExists(fam, cidrBytes, labelHandle) {
-		if labelHandle.IsValid() {
-			_ = pool.Labels.Release(labelHandle)
-		}
+	if !bindLabels(peerRIB, fam, cidrBytes, labels) {
 		return
 	}
 	*affected = append(*affected, affectedPrefix{fam: fam, nlriBytes: cidrBytes, addPath: addPath})

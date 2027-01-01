@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/component/bgp/drainverdict"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
@@ -217,13 +216,6 @@ func (r *RIBManager) collectGroupedRibOutRoutesForDrainLocked(destinationOwner, 
 		return nil
 	}
 
-	type pendingGroup struct {
-		key      groupKey
-		firstKey ribOutKey
-		prefixes []string
-		minMsgID uint64
-	}
-
 	groups := make(map[groupKey]*pendingGroup)
 
 	r.ribOut.RangePeer(destinationOwner, func(fam family.Family, key ribOutKey, entry ribOutEntry) bool {
@@ -275,17 +267,11 @@ func (r *RIBManager) collectGroupedRibOutRoutesForDrainLocked(destinationOwner, 
 		return nil
 	}
 
-	decoded := make(map[attrpool.Handle]*Route)
+	readPendingGroups(groups)
 	result := make([]replayGroup, 0, len(groups))
 
 	for _, pg := range groups {
-		route, ok := decoded[pg.key.AttrHandle]
-		if !ok {
-			route = reconstructRoute(ribOutEntry{AttrHandle: pg.key.AttrHandle}, pg.key.Family, pg.firstKey)
-			decoded[pg.key.AttrHandle] = route
-		}
-
-		routeCopy := *route
+		routeCopy := *pg.route
 		routeCopy.Family = pg.key.Family
 		routeCopy.PathID = pg.key.PathID
 		routeCopy.AddPath = pg.key.AddPath

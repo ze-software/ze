@@ -156,7 +156,9 @@ func BenchmarkRIBInsertUniqueSharedAttrs(b *testing.B) {
 			b.Fatal(err)
 		}
 		for _, nlri := range nlris {
-			rib.InsertEntry(nlri, entry, fp, attrLen)
+			if err := rib.InsertEntry(nlri, entry, fp, attrLen); err != nil {
+				b.Fatal(err)
+			}
 		}
 		entry.Release()
 		rib.Release()
@@ -184,7 +186,9 @@ func BenchmarkRIBInsertReplaceSharedAttrs(b *testing.B) {
 	// Seed with attrsA.
 	entryA, fpA, alA, _ := ParseRouteEntry(attrsA)
 	for _, nlri := range nlris {
-		rib.InsertEntry(nlri, entryA, fpA, alA)
+		if err := rib.InsertEntry(nlri, entryA, fpA, alA); err != nil {
+			b.Fatal(err)
+		}
 	}
 	entryA.Release()
 
@@ -197,7 +201,9 @@ func BenchmarkRIBInsertReplaceSharedAttrs(b *testing.B) {
 			b.Fatal(err)
 		}
 		for _, nlri := range nlris {
-			rib.InsertEntry(nlri, entry, fp, attrLen)
+			if err := rib.InsertEntry(nlri, entry, fp, attrLen); err != nil {
+				b.Fatal(err)
+			}
 		}
 		entry.Release()
 	}

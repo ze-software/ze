@@ -31,13 +31,13 @@ func TestSourceReceiptStorageRefresh(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(entry.Release)
 			entry.MsgID, entry.SourcePolicyEpoch, entry.SourceReceipt = 19, 29, 39
-			peer.InsertEntry(tc.fam, entry, fp, size, tc.raw)
+			require.NoError(t, peer.InsertEntry(tc.fam, entry, fp, size, tc.raw))
 			got, found := peer.Lookup(tc.fam, tc.raw)
 			require.True(t, found)
 			require.Equal(t, uint64(39), got.SourceReceipt)
 			for _, fingerprint := range []uint64{fp, 0} {
 				entry.SourceReceipt++
-				peer.InsertEntry(tc.fam, entry, fingerprint, size, tc.raw)
+				require.NoError(t, peer.InsertEntry(tc.fam, entry, fingerprint, size, tc.raw))
 				got, found = peer.Lookup(tc.fam, tc.raw)
 				require.True(t, found)
 				require.Equal(t, entry.SourceReceipt, got.SourceReceipt, "equal attributes must not preserve the previous session")
@@ -45,7 +45,7 @@ func TestSourceReceiptStorageRefresh(t *testing.T) {
 				require.Equal(t, uint64(29), got.SourcePolicyEpoch)
 			}
 			entry.SourceReceipt = 0
-			peer.InsertEntry(tc.fam, entry, fp, size, tc.raw)
+			require.NoError(t, peer.InsertEntry(tc.fam, entry, fp, size, tc.raw))
 			got, found = peer.Lookup(tc.fam, tc.raw)
 			require.True(t, found)
 			require.Zero(t, got.SourceReceipt, "an unrecorded producer cannot inherit authority")
@@ -82,7 +82,7 @@ func TestSourceReceiptRawInsertIsUnrecorded(t *testing.T) {
 		entry, fp, size, err := ParseRouteEntry(attrs)
 		require.NoError(t, err)
 		entry.SourceReceipt = 67
-		peer.InsertEntry(family.IPv4Unicast, entry, fp, size, raw)
+		require.NoError(t, peer.InsertEntry(family.IPv4Unicast, entry, fp, size, raw))
 		entry.Release()
 		peer.Insert(family.IPv4Unicast, attrs, raw)
 		got, found := peer.Lookup(family.IPv4Unicast, raw)

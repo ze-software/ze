@@ -134,7 +134,7 @@ func TestRIBShutdownJoinsReadersBeforeSourceRelease(t *testing.T) {
 	entry := storage.NewRouteEntry()
 	entry.SetSourceReference(ref)
 	routes := storage.NewPeerRIB(peer.String())
-	routes.InsertEntry(family.IPv4Unicast, entry, 0, 0, []byte{24, 198, 18, 152})
+	require.NoError(t, routes.InsertEntry(family.IPv4Unicast, entry, 0, 0, []byte{24, 198, 18, 152}))
 	entry.Release()
 	ref.Release()
 	r.bgpPeers[701] = routes

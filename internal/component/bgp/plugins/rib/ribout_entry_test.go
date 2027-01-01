@@ -40,9 +40,9 @@ func TestPackEventAttrs_AllFields(t *testing.T) {
 	packed := packEventAttrs(event, "10.0.0.1")
 	require.NotEmpty(t, packed)
 
-	handle, err := pool.RibOut.Intern(packed)
+	handle, err := pool.StoreSent(packed)
 	require.NoError(t, err)
-	defer func() { _ = pool.RibOut.Release(handle) }()
+	defer pool.ReleaseSent(handle)
 
 	entry := ribOutEntry{MsgID: 1, AttrHandle: handle}
 	route := reconstructRoute(entry, family.IPv4Unicast, ribOutKey{Prefix: netip.MustParsePrefix("10.0.0.0/24")})
@@ -75,9 +75,9 @@ func TestPackEventAttrs_ASPathOver255(t *testing.T) {
 	packed := packEventAttrs(event, "")
 	require.NotEmpty(t, packed)
 
-	handle, err := pool.RibOut.Intern(packed)
+	handle, err := pool.StoreSent(packed)
 	require.NoError(t, err)
-	defer func() { _ = pool.RibOut.Release(handle) }()
+	defer pool.ReleaseSent(handle)
 
 	entry := ribOutEntry{MsgID: 1, AttrHandle: handle}
 	route := reconstructRoute(entry, family.IPv4Unicast, ribOutKey{Prefix: netip.MustParsePrefix("10.0.0.0/24")})
@@ -199,9 +199,9 @@ func TestPackEventAttrs_IPv6NextHopNotPacked(t *testing.T) {
 	}
 
 	packed := packEventAttrs(event, "2001:db8::1")
-	handle, err := pool.RibOut.Intern(packed)
+	handle, err := pool.StoreSent(packed)
 	require.NoError(t, err)
-	defer func() { _ = pool.RibOut.Release(handle) }()
+	defer pool.ReleaseSent(handle)
 
 	entry := ribOutEntry{MsgID: 1, AttrHandle: handle}
 	route := reconstructRoute(entry, family.IPv6Unicast, ribOutKey{Prefix: netip.MustParsePrefix("2001:db8::/32")})

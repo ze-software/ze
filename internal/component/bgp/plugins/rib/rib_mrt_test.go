@@ -19,6 +19,15 @@ func mustInternMRT(t *testing.T, p *attrpool.Pool, data []byte) attrpool.Handle 
 	return h
 }
 
+// storedMRTRoute stores a route that carries attrs, each a whole path attribute,
+// in the order given. The caller MUST release it.
+func storedMRTRoute(t *testing.T, attrs ...[]byte) storage.RouteEntry {
+	t.Helper()
+	entry, err := storage.ParseAttributes(concatBytes(attrs...))
+	require.NoError(t, err)
+	return entry
+}
+
 func TestReconstructWireAttrs_RoundTrip(t *testing.T) {
 	originVal := []byte{0x00}
 	aspathVal := []byte{0x02, 0x01, 0x00, 0x00, 0xFD, 0xE9}
@@ -54,8 +63,7 @@ func TestReconstructWireAttrs_RoundTrip(t *testing.T) {
 }
 
 func TestReconstructWireAttrs_EmptyEntry(t *testing.T) {
-	entry := storage.NewRouteEntry()
-	entry.Bundle = storage.Bundles.Intern(storage.NewBundle())
+	entry := storedMRTRoute(t)
 	defer entry.Release()
 
 	wire := reconstructWireAttrs(entry, nil)
@@ -68,14 +76,8 @@ func TestReconstructWireAttrs_ExtendedLength(t *testing.T) {
 		bigCommunity[i] = byte(i)
 	}
 
-	b := storage.NewBundle()
-	b.Communities = mustInternMRT(t, pool.Communities, bigCommunity)
-	bundleH := storage.Bundles.Intern(b)
-
-	entry := storage.RouteEntry{
-		Bundle: bundleH,
-		ASPath: attrpool.InvalidHandle,
-	}
+	// COMMUNITIES with a two-octet length of 300.
+	entry := storedMRTRoute(t, append([]byte{0xD0, 8, 0x01, 0x2C}, bigCommunity...))
 	defer entry.Release()
 
 	wire := reconstructWireAttrs(entry, nil)
@@ -90,16 +92,42 @@ func TestReconstructWireAttrs_ExtendedLength(t *testing.T) {
 	assert.Equal(t, bigCommunity, value)
 }
 
-func TestReconstructWireAttrs_AttributeOrder(t *testing.T) {
-	b := storage.NewBundle()
-	b.Origin = mustInternMRT(t, pool.Origin, []byte{0x00})
-	b.NextHop = mustInternMRT(t, pool.NextHop, []byte{10, 0, 0, 1})
-	b.MED = mustInternMRT(t, pool.MED, []byte{0, 0, 0, 10})
-	b.LocalPref = mustInternMRT(t, pool.LocalPref, []byte{0, 0, 0, 100})
-	bundleH := storage.Bundles.Intern(b)
-	aspathH := mustInternMRT(t, pool.ASPath, []byte{0x02, 0x01, 0x00, 0x00, 0xFD, 0xE9})
+// TestReconstructWireAttrs_ValueGrownPastOneOctetLength attaches a community to
+// a route whose COMMUNITIES arrived with a one-octet length of 252.
+//
+// VALIDATES: the writer sets Extended Length from the length of the stored value.
+// PREVENTS: a writer that repeats the received flags, and so states a length of 0
+// for a value of 256 octets.
+func TestReconstructWireAttrs_ValueGrownPastOneOctetLength(t *testing.T) {
+	received := make([]byte, 0, 252)
+	for i := range byte(63) {
+		received = append(received, 0xFD, 0xE8, 0x00, i)
+	}
+	entry := storedMRTRoute(t, append([]byte{0xC0, 8, 252}, received...))
+	defer entry.Release()
+	attached := []byte{0xFF, 0xFF, 0x00, 0x06}
+	require.True(t, newTestRIBManager(t).attachCommunity(&entry, attached))
 
-	entry := storage.RouteEntry{Bundle: bundleH, ASPath: aspathH}
+	wire := reconstructWireAttrs(entry, nil)
+
+	iter := attribute.NewAttrIterator(wire)
+	code, flags, value, ok := iter.Next()
+	require.True(t, ok)
+	assert.Equal(t, attribute.AttrCommunity, code)
+	assert.True(t, flags&attribute.FlagExtLength != 0, "256 octets need a two-octet length")
+	assert.Equal(t, 256, len(value))
+	assert.Equal(t, append(received, attached...), value)
+}
+
+func TestReconstructWireAttrs_AttributeOrder(t *testing.T) {
+	// The attributes arrive in the reverse order, so the order below is the writer's.
+	entry := storedMRTRoute(t,
+		[]byte{0x40, 5, 4, 0, 0, 0, 100},
+		[]byte{0x80, 4, 4, 0, 0, 0, 10},
+		[]byte{0x40, 3, 4, 10, 0, 0, 1},
+		[]byte{0x40, 2, 6, 0x02, 0x01, 0x00, 0x00, 0xFD, 0xE9},
+		[]byte{0x40, 1, 1, 0x00},
+	)
 	defer entry.Release()
 
 	wire := reconstructWireAttrs(entry, nil)

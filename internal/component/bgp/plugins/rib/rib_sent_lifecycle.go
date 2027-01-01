@@ -276,12 +276,13 @@ func (r *RIBManager) attachSentSourceCommunityLocked(source uint64, fam family.F
 // RFC 9494 Section 4.2: "The helper router MUST attach the LLGR_STALE community to the stale routes being retained."
 // RFC 9494 Section 4.3: "The LLGR_STALE community MUST NOT be removed when the route is further advertised."
 //
-// Each view replaces one owned reference to a deduplicated immutable blob; the
-// bytes pool.RibOut.Get returns are never written. Both replacements are
-// interned before either view moves, so a false answer leaves the entry as it
-// was. True with neither view moved means both already held the community.
+// Each view replaces one owned reference to a deduplicated immutable block; the
+// bytes pool.SentBlock returns are never written. Both replacements are stored
+// before either view moves, so a false answer leaves the entry as it was, and an
+// old block is released only once the new one took its place. True with neither
+// view moved means both already held the community.
 func attachSentCommunity(entry *ribOutEntry, community []byte) bool {
-	sent, err := pool.RibOut.Get(entry.AttrHandle)
+	sent, err := pool.SentBlock(entry.AttrHandle)
 	if err != nil {
 		return false
 	}
@@ -293,28 +294,28 @@ func attachSentCommunity(entry *ribOutEntry, community []byte) bool {
 	if !ok {
 		return false
 	}
-	sentHandle, inputHandle := entry.AttrHandle, entry.InputHandle
+	sentRef, inputRef := entry.AttrHandle, entry.InputHandle
 	if sentChanged {
-		sentHandle, err = pool.RibOut.Intern(sentBlock)
+		sentRef, err = pool.StoreSent(sentBlock)
 		if err != nil {
 			return false
 		}
 	}
 	if inputChanged {
-		inputHandle, err = pool.RibOut.Intern(inputBlock)
+		inputRef, err = pool.StoreSent(inputBlock)
 		// refuse-by-default: guards attachPhysicalSourceCommunityCommand -- false is a copy it counts into the operator error it answers the GR plugin
 		if err != nil {
 			if sentChanged {
-				_ = pool.RibOut.Release(sentHandle)
+				pool.ReleaseSent(sentRef)
 			}
 			return false
 		}
 	}
 	if sentChanged {
-		entry.replaceSentHandle(sentHandle)
+		entry.replaceSentHandle(sentRef)
 	}
 	if inputChanged {
-		entry.replaceInputHandle(inputHandle)
+		entry.replaceInputHandle(inputRef)
 	}
 	return true
 }

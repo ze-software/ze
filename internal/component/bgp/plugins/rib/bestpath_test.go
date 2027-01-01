@@ -1,6 +1,7 @@
 package rib
 
 import (
+	"encoding/binary"
 	"math"
 	"net/netip"
 	"testing"
@@ -8,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
+	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 )
 
 // TestSelectBestExplain_Empty verifies nil candidates yields nil explanation.
@@ -627,7 +628,7 @@ func TestASPathLength(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := asPathLength(tt.data)
+			got := storage.JudgeASPath(tt.data).Length
 			if got != tt.want {
 				t.Errorf("asPathLength = %d, want %d", got, tt.want)
 			}
@@ -678,7 +679,7 @@ func TestFirstASInPath(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := firstASInPath(tt.data)
+			got := storage.JudgeASPath(tt.data).FirstAS
 			if got != tt.want {
 				t.Errorf("firstASInPath = %d, want %d", got, tt.want)
 			}
@@ -902,21 +903,38 @@ func TestComparePair_BothDeprefDifferentLevels(t *testing.T) {
 
 // --- SelectMultipath tests (cmd-3 phase 3) ---------------------------------
 
+// storedPathRef stores a route whose AS_PATH is one AS_SEQUENCE of asns, and
+// answers with the reference to that path. The route is held until the test
+// ends, so two references are equal exactly when their paths are.
+func storedPathRef(t *testing.T, asns ...uint32) storage.ASPathRef {
+	t.Helper()
+	path := []byte{2, byte(len(asns))}
+	for _, asn := range asns {
+		path = binary.BigEndian.AppendUint32(path, asn)
+	}
+	entry, err := storage.ParseAttributes(append([]byte{0x40, 2, byte(len(path))}, path...))
+	require.NoError(t, err)
+	t.Cleanup(entry.Release)
+	ref := entry.ASPathRef()
+	require.False(t, ref.IsNone())
+	return ref
+}
+
 // twoEqualCostCandidates builds two candidates that tie through every
-// non-tiebreaker step (LOCAL_PREF, AS_PATH len+handle, Origin, MED, eBGP/iBGP)
+// non-tiebreaker step (LOCAL_PREF, AS_PATH len+content, Origin, MED, eBGP/iBGP)
 // and differ only by PeerAddr, so the primary-vs-sibling choice is decided by
-// the final address tiebreak. Both share the same AS_PATH pool handle so the
+// the final address tiebreak. Both name the same stored AS_PATH so the
 // default (relaxASPath=false) content check passes.
-func twoEqualCostCandidates(handle attrpool.Handle) (*Candidate, *Candidate) {
+func twoEqualCostCandidates(path storage.ASPathRef) (*Candidate, *Candidate) {
 	a := &Candidate{
 		PeerAddr: "10.0.0.1", PeerIP: netip.MustParseAddr("10.0.0.1"), PeerASN: 65001, LocalASN: 65000,
 		LocalPref: 100, ASPathLen: 3, FirstAS: 65001, Origin: OriginIGP, MED: 50,
-		ASPathHandle: handle,
+		ASPathRef: path,
 	}
 	b := &Candidate{
 		PeerAddr: "10.0.0.2", PeerIP: netip.MustParseAddr("10.0.0.2"), PeerASN: 65001, LocalASN: 65000,
 		LocalPref: 100, ASPathLen: 3, FirstAS: 65001, Origin: OriginIGP, MED: 50,
-		ASPathHandle: handle,
+		ASPathRef: path,
 	}
 	return a, b
 }
@@ -928,7 +946,7 @@ func twoEqualCostCandidates(handle attrpool.Handle) (*Candidate, *Candidate) {
 // PREVENTS: Accidental ECMP when bgp/multipath is absent or maximum-paths=1.
 func TestSelectMultipath_DisabledByDefault(t *testing.T) {
 	t.Parallel()
-	a, b := twoEqualCostCandidates(attrpool.Handle(42))
+	a, b := twoEqualCostCandidates(storedPathRef(t, 65001, 65011, 65021))
 
 	// maxPaths = 0 and maxPaths = 1 must behave identically: single best, no siblings.
 	for _, mp := range []uint32{0, 1} {
@@ -945,7 +963,7 @@ func TestSelectMultipath_DisabledByDefault(t *testing.T) {
 // PREVENTS: Multipath silently dropping equal-cost candidates.
 func TestSelectMultipath_TwoEqualCost(t *testing.T) {
 	t.Parallel()
-	a, b := twoEqualCostCandidates(attrpool.Handle(42))
+	a, b := twoEqualCostCandidates(storedPathRef(t, 65001, 65011, 65021))
 
 	primary, siblings := SelectMultipath([]*Candidate{a, b}, 4, false)
 	require.NotNil(t, primary)
@@ -961,7 +979,7 @@ func TestSelectMultipath_TwoEqualCost(t *testing.T) {
 // PREVENTS: Out-of-bounds allocation when maxPaths exceeds candidate count.
 func TestSelectMultipath_FewerAvailable(t *testing.T) {
 	t.Parallel()
-	a, b := twoEqualCostCandidates(attrpool.Handle(42))
+	a, b := twoEqualCostCandidates(storedPathRef(t, 65001, 65011, 65021))
 
 	primary, siblings := SelectMultipath([]*Candidate{a, b}, 16, false)
 	require.NotNil(t, primary)
@@ -976,12 +994,12 @@ func TestSelectMultipath_FewerAvailable(t *testing.T) {
 // PREVENTS: Multipath set exceeding the configured ECMP budget.
 func TestSelectMultipath_CappedAtMaxPaths(t *testing.T) {
 	t.Parallel()
-	h := attrpool.Handle(42)
+	h := storedPathRef(t, 65001, 65011, 65021)
 	cands := []*Candidate{
-		{PeerAddr: "10.0.0.1", PeerIP: netip.MustParseAddr("10.0.0.1"), PeerASN: 65001, LocalASN: 65000, LocalPref: 100, ASPathLen: 3, FirstAS: 65001, Origin: OriginIGP, ASPathHandle: h},
-		{PeerAddr: "10.0.0.2", PeerIP: netip.MustParseAddr("10.0.0.2"), PeerASN: 65001, LocalASN: 65000, LocalPref: 100, ASPathLen: 3, FirstAS: 65001, Origin: OriginIGP, ASPathHandle: h},
-		{PeerAddr: "10.0.0.3", PeerIP: netip.MustParseAddr("10.0.0.3"), PeerASN: 65001, LocalASN: 65000, LocalPref: 100, ASPathLen: 3, FirstAS: 65001, Origin: OriginIGP, ASPathHandle: h},
-		{PeerAddr: "10.0.0.4", PeerIP: netip.MustParseAddr("10.0.0.4"), PeerASN: 65001, LocalASN: 65000, LocalPref: 100, ASPathLen: 3, FirstAS: 65001, Origin: OriginIGP, ASPathHandle: h},
+		{PeerAddr: "10.0.0.1", PeerIP: netip.MustParseAddr("10.0.0.1"), PeerASN: 65001, LocalASN: 65000, LocalPref: 100, ASPathLen: 3, FirstAS: 65001, Origin: OriginIGP, ASPathRef: h},
+		{PeerAddr: "10.0.0.2", PeerIP: netip.MustParseAddr("10.0.0.2"), PeerASN: 65001, LocalASN: 65000, LocalPref: 100, ASPathLen: 3, FirstAS: 65001, Origin: OriginIGP, ASPathRef: h},
+		{PeerAddr: "10.0.0.3", PeerIP: netip.MustParseAddr("10.0.0.3"), PeerASN: 65001, LocalASN: 65000, LocalPref: 100, ASPathLen: 3, FirstAS: 65001, Origin: OriginIGP, ASPathRef: h},
+		{PeerAddr: "10.0.0.4", PeerIP: netip.MustParseAddr("10.0.0.4"), PeerASN: 65001, LocalASN: 65000, LocalPref: 100, ASPathLen: 3, FirstAS: 65001, Origin: OriginIGP, ASPathRef: h},
 	}
 
 	primary, siblings := SelectMultipath(cands, 3, false)
@@ -1001,12 +1019,12 @@ func TestSelectMultipath_DifferentASPathContent(t *testing.T) {
 	a := &Candidate{
 		PeerAddr: "10.0.0.1", PeerIP: netip.MustParseAddr("10.0.0.1"), PeerASN: 65001, LocalASN: 65000,
 		LocalPref: 100, ASPathLen: 3, FirstAS: 65001, Origin: OriginIGP,
-		ASPathHandle: attrpool.Handle(42),
+		ASPathRef: storedPathRef(t, 65001, 65011, 65021),
 	}
 	b := &Candidate{
 		PeerAddr: "10.0.0.2", PeerIP: netip.MustParseAddr("10.0.0.2"), PeerASN: 65001, LocalASN: 65000,
 		LocalPref: 100, ASPathLen: 3, FirstAS: 65001, Origin: OriginIGP,
-		ASPathHandle: attrpool.Handle(99),
+		ASPathRef: storedPathRef(t, 65001, 65011, 65022),
 	}
 
 	primary, siblings := SelectMultipath([]*Candidate{a, b}, 4, false)
@@ -1026,12 +1044,12 @@ func TestSelectMultipath_RelaxASPath(t *testing.T) {
 	a := &Candidate{
 		PeerAddr: "10.0.0.1", PeerIP: netip.MustParseAddr("10.0.0.1"), PeerASN: 65001, LocalASN: 65000,
 		LocalPref: 100, ASPathLen: 3, FirstAS: 65001, Origin: OriginIGP,
-		ASPathHandle: attrpool.Handle(42),
+		ASPathRef: storedPathRef(t, 65001, 65011, 65021),
 	}
 	b := &Candidate{
 		PeerAddr: "10.0.0.2", PeerIP: netip.MustParseAddr("10.0.0.2"), PeerASN: 65002, LocalASN: 65000,
 		LocalPref: 100, ASPathLen: 3, FirstAS: 65002, Origin: OriginIGP,
-		ASPathHandle: attrpool.Handle(99),
+		ASPathRef: storedPathRef(t, 65001, 65011, 65022),
 	}
 
 	primary, siblings := SelectMultipath([]*Candidate{a, b}, 4, true)
@@ -1081,9 +1099,9 @@ func TestSelectMultipath_EBGPvsIBGP(t *testing.T) {
 // PREVENTS: Routes with same neighbor but different MED being multipathed.
 func TestSelectMultipath_MEDMismatchSameNeighbor(t *testing.T) {
 	t.Parallel()
-	h := attrpool.Handle(42)
-	a := &Candidate{PeerAddr: "10.0.0.1", PeerIP: netip.MustParseAddr("10.0.0.1"), PeerASN: 65001, LocalASN: 65000, LocalPref: 100, ASPathLen: 3, FirstAS: 65001, Origin: OriginIGP, MED: 100, ASPathHandle: h}
-	b := &Candidate{PeerAddr: "10.0.0.2", PeerIP: netip.MustParseAddr("10.0.0.2"), PeerASN: 65001, LocalASN: 65000, LocalPref: 100, ASPathLen: 3, FirstAS: 65001, Origin: OriginIGP, MED: 200, ASPathHandle: h}
+	h := storedPathRef(t, 65001, 65011, 65021)
+	a := &Candidate{PeerAddr: "10.0.0.1", PeerIP: netip.MustParseAddr("10.0.0.1"), PeerASN: 65001, LocalASN: 65000, LocalPref: 100, ASPathLen: 3, FirstAS: 65001, Origin: OriginIGP, MED: 100, ASPathRef: h}
+	b := &Candidate{PeerAddr: "10.0.0.2", PeerIP: netip.MustParseAddr("10.0.0.2"), PeerASN: 65001, LocalASN: 65000, LocalPref: 100, ASPathLen: 3, FirstAS: 65001, Origin: OriginIGP, MED: 200, ASPathRef: h}
 
 	primary, siblings := SelectMultipath([]*Candidate{a, b}, 4, false)
 	require.NotNil(t, primary)
@@ -1101,9 +1119,9 @@ func TestSelectMultipath_MEDMismatchSameNeighbor(t *testing.T) {
 // of unrelated MEDs they happen to carry.
 func TestSelectMultipath_DifferentNeighborIgnoresMED(t *testing.T) {
 	t.Parallel()
-	h := attrpool.Handle(42)
-	a := &Candidate{PeerAddr: "10.0.0.1", PeerIP: netip.MustParseAddr("10.0.0.1"), PeerASN: 65001, LocalASN: 65000, LocalPref: 100, ASPathLen: 3, FirstAS: 65001, Origin: OriginIGP, MED: 100, ASPathHandle: h}
-	b := &Candidate{PeerAddr: "10.0.0.2", PeerIP: netip.MustParseAddr("10.0.0.2"), PeerASN: 65002, LocalASN: 65000, LocalPref: 100, ASPathLen: 3, FirstAS: 65002, Origin: OriginIGP, MED: 999, ASPathHandle: h}
+	h := storedPathRef(t, 65001, 65011, 65021)
+	a := &Candidate{PeerAddr: "10.0.0.1", PeerIP: netip.MustParseAddr("10.0.0.1"), PeerASN: 65001, LocalASN: 65000, LocalPref: 100, ASPathLen: 3, FirstAS: 65001, Origin: OriginIGP, MED: 100, ASPathRef: h}
+	b := &Candidate{PeerAddr: "10.0.0.2", PeerIP: netip.MustParseAddr("10.0.0.2"), PeerASN: 65002, LocalASN: 65000, LocalPref: 100, ASPathLen: 3, FirstAS: 65002, Origin: OriginIGP, MED: 999, ASPathRef: h}
 
 	primary, siblings := SelectMultipath([]*Candidate{a, b}, 4, false)
 	require.NotNil(t, primary)

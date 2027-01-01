@@ -1320,29 +1320,30 @@ func (r *RIBManager) handleSent(event *Event) {
 	localOrigin, _ := event.RouteMeta[bgptypes.SourceLocalMeta].(bool)
 
 	// Full events carry native bytes even when the family has no text projection.
-	// Intern wire bytes BEFORE acquiring peerMu to maintain lock ordering
-	// (pool.RibOut.mu must not be acquired under peerMu).
-	// When the stop-drain rewrite modified the wire body, the sent event carries
-	// the undrained egress attribute block U in undrained-attributes; ribOut
-	// interns U so replays always start from U while BMP/MRT keep the wire bytes.
+	// Store wire bytes BEFORE acquiring peerMu, so that no block is stored under
+	// that lock. When the stop-drain rewrite modified the wire body, the sent event
+	// carries the undrained egress attribute block U in undrained-attributes; ribOut
+	// stores U so replays always start from U while BMP/MRT keep the wire bytes.
 	rawHex := event.GetRawAttributesHex()
-	attrHandle := attrpool.InvalidHandle
+	var sentRef pool.SentRef
 	undrainedBytes, undrainedErr := event.GetUndrainedAttributesBytes()
 	if undrainedErr == nil && len(undrainedBytes) > 0 {
-		attrHandle, _ = pool.RibOut.Intern(undrainedBytes)
+		sentRef, _ = pool.StoreSent(undrainedBytes)
 	}
-	if !attrHandle.IsValid() && rawHex != "" {
+	if sentRef.IsNone() && rawHex != "" {
 		if rawBytes, err := hex.DecodeString(rawHex); err == nil {
-			attrHandle, _ = pool.RibOut.Intern(rawBytes)
+			sentRef, _ = pool.StoreSent(rawBytes)
 		}
 	}
-	if !attrHandle.IsValid() {
+	if sentRef.IsNone() {
 		nextHop := firstAddNextHop(event)
 		if packed := packEventAttrs(event, nextHop); len(packed) > 0 {
-			attrHandle, _ = pool.RibOut.Intern(packed)
+			sentRef, _ = pool.StoreSent(packed)
 		}
 	}
-	// The export input beside the sent view, interned before peerMu too. An
+	// Every entry stored below takes a reference of its own.
+	defer pool.ReleaseSent(sentRef)
+	// The export input beside the sent view, stored before peerMu too. An
 	// absent raw.attributes (and undrained-attributes) is an empty sent block,
 	// so an input that shares it is empty: packEventAttrs above is a display
 	// reconstruction, never input.
@@ -1389,7 +1390,7 @@ func (r *RIBManager) handleSent(event *Event) {
 			warnSentRawUndecodable(address, fam, err)
 			continue
 		}
-		template := ribOutEntry{MsgID: msgID, DestinationSession: event.DestinationSession, AttrHandle: attrHandle, ConfigStatic: configStatic, NextHopSelf: nextHopSelf, Selected: selected, DirectOrigin: directOrigin, SourceMessageID: sourceMessageID,
+		template := ribOutEntry{MsgID: msgID, DestinationSession: event.DestinationSession, AttrHandle: sentRef, ConfigStatic: configStatic, NextHopSelf: nextHopSelf, Selected: selected, DirectOrigin: directOrigin, SourceMessageID: sourceMessageID,
 			SourcePolicyEpoch: event.SourcePolicyEpoch,
 			NextHop:           sentFamilyNextHop(event, fam), SourceID: sourceID, SourceOwner: sourceOwner, SourceConnectionID: sentSourceConnection(event.RouteMeta),
 			LocalOrigin: localOrigin, StaleLevel: staleLevel}
@@ -1425,7 +1426,7 @@ func (r *RIBManager) handleSent(event *Event) {
 					stored := ribOutEntry{
 						MsgID:              msgID,
 						DestinationSession: event.DestinationSession,
-						AttrHandle:         attrHandle,
+						AttrHandle:         sentRef,
 						ConfigStatic:       configStatic,
 						NextHopSelf:        nextHopSelf,
 						Selected:           selected,
@@ -1489,9 +1490,6 @@ func (r *RIBManager) handleSent(event *Event) {
 				// The plugin action set is open; unknown actions leave routes unchanged.
 			}
 		}
-	}
-	if attrHandle.IsValid() {
-		_ = pool.RibOut.Release(attrHandle)
 	}
 }
 
@@ -1841,7 +1839,7 @@ func (r *RIBManager) insertPoolNLRIs(peerRIB *storage.PeerRIB, fam family.Family
 			r.insertLabeledEntry(peerRIB, fam, parsed, fp, attrLen, wirePrefix, addPath, receivedStale, &prefixes)
 			continue
 		}
-		peerRIB.InsertEntry(fam, parsed, fp, attrLen, wirePrefix)
+		peerRIB.InsertEntry(fam, parsed, fp, attrLen, wirePrefix) //nolint:errcheck // a refused route leaves the stored one, which the election reads
 		peerRIB.ModifyFamilyEntry(fam, wirePrefix, func(entry *storage.RouteEntry) {
 			entry.MsgID = msgID
 			entry.SourcePolicyEpoch = sourcePolicyEpoch

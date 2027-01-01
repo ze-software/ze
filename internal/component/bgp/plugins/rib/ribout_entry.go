@@ -4,7 +4,7 @@
 // Related: rib_replay.go — collectGroupedRibOutRoutes, collectGroupedRibOutRoutesForFamily
 //
 // ribOutEntry replaces *Route in ribOut maps. Wire attribute bytes are
-// deduplicated in pool.RibOut; full Route is reconstructed on demand for
+// stored once (pool.StoreSent); full Route is reconstructed on demand for
 // replay, show, and refresh operations.
 
 package rib
@@ -17,7 +17,6 @@ import (
 
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
@@ -36,7 +35,7 @@ type ribOutKey struct {
 }
 
 // ribOutEntry is a compact per-peer per-route record for Adj-RIB-Out.
-// Wire attribute bytes live in pool.RibOut (shared across peers).
+// Wire attribute bytes are stored once and shared across peers (pool.SentRef).
 // NativeNLRI owns the exact advertised bytes, including any ADD-PATH identifier;
 // it is empty for CIDR entries, whose wire representation is derived on replay.
 // SourcePeer is authoritative for this destination, not for other peers carrying
@@ -44,7 +43,7 @@ type ribOutKey struct {
 type ribOutEntry struct {
 	MsgID              uint64
 	DestinationSession uint64 // original actual SENT session; no authority by itself
-	AttrHandle         attrpool.Handle
+	AttrHandle         pool.SentRef
 	StaleLevel         uint8
 	ConfigStatic       bool
 	NextHopSelf        bool
@@ -78,7 +77,7 @@ type ribOutEntry struct {
 	InputKind   ribOutInputKind
 	InputRail   wireu.PrePolicyRail
 	InputASN4   bool
-	InputHandle attrpool.Handle
+	InputHandle pool.SentRef
 	// InputMPNextHop is the input MP_REACH_NLRI's AFI, SAFI, length and
 	// next-hop octets; empty for a legacy input section. Shared, immutable.
 	InputMPNextHop string
@@ -126,20 +125,20 @@ func ribOutRouteKeyForAction(fam family.Family, raw []byte, addPath, withdraw bo
 	return key, true
 }
 
-// release decrements the entry's pool references: the sent view and a distinct
+// release gives the entry's references back: the sent view and a distinct
 // export input. Safe to call on zero-value entries.
 func (e ribOutEntry) release() {
-	if e.AttrHandle.IsValid() {
-		_ = pool.RibOut.Release(e.AttrHandle)
-	}
+	pool.ReleaseSent(e.AttrHandle)
 	// Only a distinct input owns InputHandle (ribOutEntry.addRefs).
 	if e.InputKind == ribOutInputDistinct {
-		_ = pool.RibOut.Release(e.InputHandle)
+		pool.ReleaseSent(e.InputHandle)
 	}
 }
 
-// reconstructRoute rebuilds a full *Route from the compact entry, the pool,
-// and the map keys. Called only on infrequent paths (replay, show, refresh).
+// reconstructRoute rebuilds a full *Route from the compact entry, its stored
+// block, and the map keys. Called only on infrequent paths (replay, show,
+// refresh). The caller MUST hold a reference to the block, or the lock that keeps
+// the entry in its store, until it returns. The route keeps none of the block.
 func reconstructRoute(entry ribOutEntry, fam family.Family, key ribOutKey) *Route {
 	route := &Route{
 		MsgID:             entry.MsgID,
@@ -158,7 +157,7 @@ func reconstructRoute(entry ribOutEntry, fam family.Family, key ribOutKey) *Rout
 		route.Prefix = route.RawNLRI
 	}
 
-	wireBytes, err := pool.RibOut.Get(entry.AttrHandle)
+	wireBytes, err := pool.SentBlock(entry.AttrHandle)
 	if err != nil || len(wireBytes) == 0 {
 		return route
 	}

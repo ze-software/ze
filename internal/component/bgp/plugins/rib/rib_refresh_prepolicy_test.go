@@ -139,7 +139,7 @@ func TestRefreshReplaysPrePolicyAttributes(t *testing.T) {
 			sendPrePolicy(t, r, structured, 10, distinct)
 			entries := prePolicyEntries(t, r)
 			for _, entry := range entries {
-				if entry.InputKind != ribOutInputDistinct || !entry.InputHandle.IsValid() {
+				if entry.InputKind != ribOutInputDistinct || entry.InputHandle.IsNone() {
 					t.Fatalf("distinct input stored as kind %d handle %v", entry.InputKind, entry.InputHandle)
 				}
 				if entry.InputHandle != entries[0].InputHandle {
@@ -167,7 +167,7 @@ func TestRefreshReplaysPrePolicyAttributes(t *testing.T) {
 			// Replacing both entries with an equal input frees the distinct one.
 			sendPrePolicy(t, r, structured, 11, shared)
 			for _, entry := range prePolicyEntries(t, r) {
-				if entry.InputKind != ribOutInputSharesSent || entry.InputHandle.IsValid() || entry.InputASN4 {
+				if entry.InputKind != ribOutInputSharesSent || !entry.InputHandle.IsNone() || entry.InputASN4 {
 					t.Fatalf("shared input stored as kind %d handle %v asn4 %v", entry.InputKind, entry.InputHandle, entry.InputASN4)
 				}
 				got, ok := entry.prePolicyAttributes()
@@ -182,7 +182,7 @@ func TestRefreshReplaysPrePolicyAttributes(t *testing.T) {
 			sendPrePolicy(t, r, structured, 12, empty)
 			for _, entry := range prePolicyEntries(t, r) {
 				got, ok := entry.prePolicyAttributes()
-				if entry.InputKind != ribOutInputEmpty || entry.InputHandle.IsValid() || !ok || got == nil || len(got) != 0 {
+				if entry.InputKind != ribOutInputEmpty || !entry.InputHandle.IsNone() || !ok || got == nil || len(got) != 0 {
 					t.Fatalf("empty input stored as kind %d handle %v read % x %v", entry.InputKind, entry.InputHandle, got, ok)
 				}
 			}
@@ -243,7 +243,7 @@ func installTestReceivedRoute(t *testing.T, r *RIBManager, sourceOwner, sourceCo
 	require.NoError(t, err)
 	defer parsed.Release()
 	parsed.MsgID = msgID
-	peerRIB.InsertEntry(family.IPv4Unicast, parsed, fp, attrLen, wirePrefix)
+	require.NoError(t, peerRIB.InsertEntry(family.IPv4Unicast, parsed, fp, attrLen, wirePrefix))
 	peerRIB.ModifyFamilyEntry(family.IPv4Unicast, wirePrefix, func(e *storage.RouteEntry) {
 		e.MsgID = msgID
 	})
@@ -609,7 +609,7 @@ func TestRefreshPolicyDenialAndRestorationFeedback(t *testing.T) {
 		r.peerUp[destOwner] = true
 		r.peerMeta[destOwner] = &peerMetadata{Address: destAddr, Session: destSession, refreshOwner: destOwner, refreshSession: destSession}
 		r.peerMu.Unlock()
-		pendingHandle, err := pool.RibOut.Intern(prePolicyInputAttrs)
+		pendingHandle, err := pool.StoreSent(prePolicyInputAttrs)
 		require.NoError(t, err)
 		pending := &pendingDesiredEntry{
 			destinationOwner: destOwner, destinationSession: destSession,
@@ -679,7 +679,7 @@ func TestRefreshPolicyDenialAndRestorationFeedback(t *testing.T) {
 		}, seenActions)
 
 		// Cut gap on W -> refuses old W and switches to renew; sustained churn hits 8-attempt cap.
-		cutHandle, err := pool.RibOut.Intern(prePolicyInputAttrs)
+		cutHandle, err := pool.StoreSent(prePolicyInputAttrs)
 		require.NoError(t, err)
 		pendingCut := &pendingDesiredEntry{
 			destinationOwner: destOwner, destinationSession: destSession,

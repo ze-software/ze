@@ -77,7 +77,7 @@ func newSourcePolicyFixture(t *testing.T) *sourcePolicyFixture {
 	for _, raw := range [][]byte{{24, 10, 1, 0}, {24, 10, 2, 0}} {
 		r.bgpPeers[sourcePolicyPeerOwner].ModifyFamilyEntry(family.IPv4Unicast, raw, func(entry *storage.RouteEntry) { entry.SourcePolicyEpoch = 5 })
 	}
-	handle, err := pool.RibOut.Intern(nativeSentAttrs())
+	handle, err := pool.StoreSent(nativeSentAttrs())
 	require.NoError(t, err)
 	r.ribOut.Set(sourcePolicyDestinationPeerOwner, family.IPv4Unicast,
 		ribOutKey{Prefix: netip.MustParsePrefix("10.1.0.0/24")},

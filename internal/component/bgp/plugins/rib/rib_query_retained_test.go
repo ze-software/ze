@@ -151,7 +151,7 @@ func TestLLGRExpiryBeforeOutputJoin(t *testing.T) {
 		mark(41, "ipv4/unicast", 2)
 		grSourceCommandRoute(t, r, address, 1270, 42, 8272, 72, nil)
 		entry := grSourceCommandRead(t, r, 1270, 72)
-		r.bgpPeers[1270].InsertEntry(family.IPv6Unicast, entry, 0, 0, []byte{32, 0x20, 1, 0x0d, 0xb8})
+		require.NoError(t, r.bgpPeers[1270].InsertEntry(family.IPv6Unicast, entry, 0, 0, []byte{32, 0x20, 1, 0x0d, 0xb8}))
 		grSourceCommandRun(t, r, "retain-routes", 1270, 42, "on-down", "families", "ipv4/unicast", "ipv6/unicast")
 		mark(42, "ipv4/unicast", 2)
 		mark(42, "ipv6/unicast", 3)
@@ -272,7 +272,7 @@ func TestPerFamilyPurgeStalePrunesFamilyExpiryAndRecomputesExpiresAt(t *testing.
 		address := netip.MustParseAddr("192.0.2.252")
 		grSourceCommandRoute(t, r, address, 1271, 41, 8271, 71, nil)
 		entry := grSourceCommandRead(t, r, 1271, 71)
-		r.bgpPeers[1271].InsertEntry(family.IPv6Unicast, entry, 0, 0, []byte{32, 0x20, 1, 0x0d, 0xb8})
+		require.NoError(t, r.bgpPeers[1271].InsertEntry(family.IPv6Unicast, entry, 0, 0, []byte{32, 0x20, 1, 0x0d, 0xb8}))
 		grSourceCommandRun(t, r, "retain-routes", 1271, 41, "on-down", "families", "ipv4/unicast", "ipv6/unicast")
 
 		start := time.Now()

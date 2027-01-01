@@ -14,8 +14,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/component/bgp/route"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
@@ -25,47 +23,27 @@ import (
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
-// overrideEntryExtCommunities replaces ExtendedCommunities inside entry.Bundle
+// overrideEntryExtCommunities replaces the extended communities of entry
 // while keeping ASPath, Origin, LocalPref, MED, Communities, LargeCommunities,
 // OtherAttrs, and retained Partial flags shared zero-copy with the source entry.
 func overrideEntryExtCommunities(entry *storage.RouteEntry, ecs []attribute.ExtendedCommunity) error {
-	b := entry.GetBundle()
-	newEC := attrpool.InvalidHandle
+	var packed []byte
 	if len(ecs) > 0 {
 		var stack [64]byte
 		need := len(ecs) * 8
-		var buf []byte
 		if need <= len(stack) {
-			buf = stack[:need]
+			packed = stack[:need]
 		} else {
 			// pool-fallback: extended community list exceeds 8 entries (64 bytes); packed once for pool interning.
-			buf = make([]byte, need)
+			packed = make([]byte, need)
 		}
 		for i, ec := range ecs {
-			copy(buf[i*8:], ec[:])
+			copy(packed[i*8:], ec[:])
 		}
-		interned, err := pool.ExtCommunities.Intern(buf)
-		if err != nil {
-			return err
-		}
-		newEC = interned
 	}
-
-	if err := b.AddRefInnerHandles(); err != nil {
-		if newEC.IsValid() {
-			_ = pool.ExtCommunities.Release(newEC)
-		}
+	if err := entry.ReplaceExtCommunities(packed); err != nil {
 		return err
 	}
-	if b.ExtCommunities.IsValid() {
-		_ = pool.ExtCommunities.Release(b.ExtCommunities)
-	}
-	b.ExtCommunities = newEC
-	newBundle := storage.Bundles.Intern(b)
-	if entry.Bundle.IsValid() {
-		storage.Bundles.Release(entry.Bundle)
-	}
-	entry.Bundle = newBundle
 	if wireBytes, err := entry.ToWireBytes(); err == nil {
 		h := fnv.New64a()
 		_, _ = h.Write(wireBytes)
@@ -90,9 +68,9 @@ func sanitizeCEExtCommunities(entry *storage.RouteEntry, allowCE, exportRTs []at
 	seen := make(map[attribute.ExtendedCommunity]struct{}, len(exportRTs)+4)
 
 	if entry != nil {
-		b := entry.GetBundle()
-		if b.ExtCommunities.IsValid() {
-			if data, err := pool.ExtCommunities.Get(b.ExtCommunities); err == nil {
+		b := entry.Attributes()
+		if b.HasExtCommunities() {
+			if data, err := b.ExtCommunities(); err == nil {
 				for off := 0; off+8 <= len(data); off += 8 {
 					var ec attribute.ExtendedCommunity
 					copy(ec[:], data[off:off+8])

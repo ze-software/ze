@@ -64,7 +64,7 @@ func storeReceivedPath(t *testing.T, r *RIBManager, fam family.Family, addPath b
 		routes.SetAddPath(fam, addPath)
 		r.bgpPeers[resendSource] = routes
 	}
-	routes.InsertEntry(fam, entry, fingerprint, size, path.raw)
+	require.NoError(t, routes.InsertEntry(fam, entry, fingerprint, size, path.raw))
 	routes.ModifyFamilyAll(fam, func(stored *storage.RouteEntry) { stored.StaleLevel = storage.DepreferenceThreshold })
 }
 

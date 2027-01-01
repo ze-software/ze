@@ -9,7 +9,6 @@ import (
 	"encoding/binary"
 	"slices"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/nlrisplit"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
 	"github.com/ze-software/ze/internal/core/family"
@@ -283,7 +282,7 @@ func (r *FamilyRIB) appendKeyPathsRetained(key []byte, dst []PrefixPath) []Prefi
 	identity := string(key)
 	if !r.addPath {
 		if entry, ok := r.opaque[identity]; ok {
-			path := PrefixPath{Entry: entry, Route: r.routeNLRI(0, identity), Labels: attrpool.InvalidHandle}
+			path := PrefixPath{Entry: entry, Route: r.routeNLRI(0, identity)}
 			if path.retain() {
 				dst = append(dst, path)
 			}
@@ -298,7 +297,7 @@ func (r *FamilyRIB) appendKeyPathsRetained(key []byte, dst []PrefixPath) []Prefi
 		entry := &ps.entries[i]
 		path := PrefixPath{
 			PathID: entry.pathID, Entry: entry.entry,
-			Route: r.routeNLRI(entry.pathID, identity), Labels: attrpool.InvalidHandle,
+			Route: r.routeNLRI(entry.pathID, identity),
 		}
 		if path.retain() {
 			dst = append(dst, path)

@@ -21,7 +21,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	bgpredist "github.com/ze-software/ze/internal/component/bgp/redistribute"
@@ -1711,8 +1710,9 @@ func (r *RIBManager) checkRouteBestChangeLocked(sh *bestPrevShard, fam family.Fa
 		}
 	}
 	var asPath []uint32
-	if !sameBest && newBest.ASPathHandle.IsValid() {
-		if data, err := pool.ASPath.Get(newBest.ASPathHandle); err == nil {
+	if !sameBest && newBest.entry.HasASPath() {
+		var room [storage.ASPathRoom]byte
+		if data, err := newBest.entry.AppendASPath(room[:0]); err == nil {
 			asPath = formatASPath(data)
 		}
 	}
@@ -1993,14 +1993,15 @@ func storedAttributes(entry *storage.RouteEntry) ([]byte, error) {
 	return attrs, nil
 }
 
-// storedASPath formats the AS_PATH a pool handle names. An invalid handle is a
-// route with no AS_PATH attribute, which is an answer; a valid handle the pool
-// cannot resolve is not, and ok is false.
-func storedASPath(handle attrpool.Handle) (asPath []uint32, ok bool) {
-	if !handle.IsValid() {
+// storedASPath formats the AS_PATH of a stored route, which the caller MUST
+// hold. A route with no AS_PATH attribute is an answer. A path that cannot be
+// read is not, and ok is false.
+func storedASPath(entry *storage.RouteEntry) (asPath []uint32, ok bool) {
+	if !entry.HasASPath() {
 		return nil, true
 	}
-	data, err := pool.ASPath.Get(handle)
+	var room [storage.ASPathRoom]byte
+	data, err := entry.AppendASPath(room[:0])
 	if err != nil {
 		return nil, false
 	}
@@ -2031,7 +2032,7 @@ func (r *RIBManager) replayPath(fam family.Family, pfx netip.Prefix, routeKey []
 			return nil, nil, 0, 0, false
 		}
 		defer entry.Release()
-		asPath, held = storedASPath(entry.ASPath)
+		asPath, held = storedASPath(&entry)
 		if held {
 			var attrsErr error
 			attrs, attrsErr = storedAttributes(&entry)
@@ -2047,7 +2048,7 @@ func (r *RIBManager) replayPath(fam family.Family, pfx netip.Prefix, routeKey []
 			return nil, nil, 0, 0, false
 		}
 		defer entry.Release()
-		asPath, held = storedASPath(entry.ASPath)
+		asPath, held = storedASPath(&entry)
 		if held {
 			var attrsErr error
 			attrs, attrsErr = storedAttributes(&entry)
@@ -2075,7 +2076,7 @@ func (r *RIBManager) replayPath(fam family.Family, pfx netip.Prefix, routeKey []
 	for i := range paths {
 		path := &paths[i]
 		if !held && path.PathID == pathID {
-			asPath, held = storedASPath(path.Entry.ASPath)
+			asPath, held = storedASPath(&path.Entry)
 			if held {
 				var attrsErr error
 				attrs, attrsErr = storedAttributes(&path.Entry)
@@ -2225,7 +2226,7 @@ func candidatePath(c *Candidate, cidr bool, pfx netip.Prefix) storedPath {
 // missing answer: only a VPN NLRI carries a label field a SID is transposed
 // into (nlrisplit.TranspositionLabel), and a VPN route is never CIDR.
 func entrySRv6SID(fam family.Family, p storedPath, entry storage.RouteEntry) netip.Addr {
-	b := entry.GetBundle()
+	b := entry.Attributes()
 	if !b.HasOtherAttrs() {
 		return netip.Addr{}
 	}
@@ -2305,11 +2306,11 @@ var srv6UnreadableLogged atomic.Bool
 // would answer the question are the ones missing: it fails closed, and the
 // first such failure in the process is logged.
 func isSRv6Ineligible(fam family.Family, entry storage.RouteEntry) bool {
-	b := entry.GetBundle()
+	b := entry.Attributes()
 	if !b.HasOtherAttrs() {
 		return false
 	}
-	data, err := pool.OtherAttrs.Get(b.OtherAttrs)
+	data, err := b.OtherAttrs()
 	// refuse-by-default: guards candidateAdmissionExclusion -- unreadable OtherAttrs fails closed by excluding the path (ineligible=true) and raising CodeDoctorInternalDefect (RFC 9252 Section 7)
 	if err != nil {
 		if srv6UnreadableLogged.CompareAndSwap(false, true) {
@@ -2321,7 +2322,7 @@ func isSRv6Ineligible(fam family.Family, entry storage.RouteEntry) bool {
 				Str(fam.String()).Str(": ").Err(err).String()
 			reportErr := raiseTransientIssue(issues, diagnostic.CodeDoctorInternalDefect, fam.String(), msg, fixShowErrors)
 			logger().Error("rib: path excluded from best-path, its attributes cannot be read to judge its SRv6 SID (RFC 9252 Section 7)",
-				"code", diagnostic.CodeDoctorInternalDefect, "family", fam.String(), "handle", b.OtherAttrs, "error", err, issuequeue.Outcome(reportErr))
+				"code", diagnostic.CodeDoctorInternalDefect, "family", fam.String(), "error", err, issuequeue.Outcome(reportErr))
 		}
 		return true
 	}
@@ -2368,8 +2369,8 @@ func prefixSIDHasSRv6TLVs(prefixSIDValue []byte) bool {
 // extractSRv6SIDResultFromOtherAttrs finds PrefixSID (code 40) in OtherAttrs and
 // extracts the SRv6 SID for fam with transposition parameters.
 // OtherAttrs format: [type(1)][flags(1)][length(2)][value(n)]...
-func extractSRv6SIDResultFromOtherAttrs(fam family.Family, b storage.Bundle) pool.SRv6SIDResult {
-	data, err := pool.OtherAttrs.Get(b.OtherAttrs)
+func extractSRv6SIDResultFromOtherAttrs(fam family.Family, b storage.Attributes) pool.SRv6SIDResult {
+	data, err := b.OtherAttrs()
 	// refuse-by-default: guards candidateAdmissionExclusion -- unreadable OtherAttrs fails closed by excluding the path (ineligible=true) and raising CodeDoctorInternalDefect (RFC 9252 Section 7)
 	if err != nil {
 		return pool.SRv6SIDResult{}
@@ -2415,10 +2416,10 @@ func entryNextHopAddr(fam family.Family, entry storage.RouteEntry) netip.Addr {
 	if ribevents.IsFlowSpec(fam) {
 		return netip.Addr{}
 	}
-	b := entry.GetBundle()
+	b := entry.Attributes()
 	if fam == family.IPv4Unicast {
 		if b.HasNextHop() {
-			data, err := pool.NextHop.Get(b.NextHop)
+			data, err := b.NextHop()
 			if err == nil {
 				if a := parseNextHopAddr(data); a.IsValid() {
 					return a
@@ -2441,8 +2442,8 @@ func entryNextHopAddr(fam family.Family, entry storage.RouteEntry) netip.Addr {
 // OtherAttrs format: [type(1)][flags(1)][length_16bit(2)][value(n)]...
 // MP_REACH value: AFI(2) + SAFI(1) + NH_len(1) + NH(variable) + ...
 // The SAFI in that value selects the next-hop encoding; see mpNextHopAddr.
-func extractMPNextHopAddr(b storage.Bundle) netip.Addr {
-	data, err := pool.OtherAttrs.Get(b.OtherAttrs)
+func extractMPNextHopAddr(b storage.Attributes) netip.Addr {
+	data, err := b.OtherAttrs()
 	// refuse-by-default: guards candidateAdmissionExclusion -- unreadable OtherAttrs fails closed by excluding the path (ineligible=true) and raising CodeDoctorInternalDefect (RFC 9252 Section 7)
 	if err != nil {
 		return netip.Addr{}

@@ -287,7 +287,7 @@ func (r *RIBManager) applyInjectedUpdate(peerRIB *storage.PeerRIB, wu *wireu.Wir
 	if nlriErr == nil && len(nlriData) > 0 && nlrisplit.Supported(ipv4Family) {
 		prefixes, _ := nlrisplit.Split(ipv4Family, nlriData, false)
 		for _, wirePrefix := range prefixes {
-			peerRIB.InsertAt(ipv4Family, attrBytes, wirePrefix, changedAt)
+			peerRIB.InsertAt(ipv4Family, attrBytes, wirePrefix, changedAt) //nolint:errcheck // a refused route leaves the stored one
 		}
 	}
 
@@ -299,7 +299,7 @@ func (r *RIBManager) applyInjectedUpdate(peerRIB *storage.PeerRIB, wu *wireu.Wir
 			if len(nlriBytes) > 0 {
 				prefixes, _ := nlrisplit.Split(fam, nlriBytes, false)
 				for _, wirePrefix := range prefixes {
-					peerRIB.InsertAt(fam, attrBytes, wirePrefix, changedAt)
+					peerRIB.InsertAt(fam, attrBytes, wirePrefix, changedAt) //nolint:errcheck // a refused route leaves the stored one
 				}
 			}
 		}

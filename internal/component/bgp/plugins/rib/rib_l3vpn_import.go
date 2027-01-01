@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sync/atomic"
 
+	"github.com/ze-software/ze/internal/component/bgp/attrtable"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
@@ -277,11 +278,11 @@ func extractEntryRouteTargets(entry *storage.RouteEntry) ([]attribute.ExtendedCo
 	if entry == nil {
 		return nil, true
 	}
-	b := entry.GetBundle()
-	if !b.ExtCommunities.IsValid() {
+	b := entry.Attributes()
+	if !b.HasExtCommunities() {
 		return nil, true
 	}
-	data, err := pool.ExtCommunities.Get(b.ExtCommunities)
+	data, err := b.ExtCommunities()
 	if err != nil {
 		return nil, false
 	}
@@ -1006,11 +1007,11 @@ func (ctrl *l3vpnPEController) clearVRFCEOriginations(vrfName string) {
 }
 
 func stripAllRTOverride(entry *storage.RouteEntry) error {
-	b := entry.GetBundle()
-	if !b.ExtCommunities.IsValid() {
+	b := entry.Attributes()
+	if !b.HasExtCommunities() {
 		return nil
 	}
-	data, err := pool.ExtCommunities.Get(b.ExtCommunities)
+	data, err := b.ExtCommunities()
 	if err != nil {
 		return err
 	}
@@ -1096,47 +1097,39 @@ func selectBestFromVPNEntries(items []vpnImportEntry) (*vpnImportEntry, bool) {
 }
 
 func extractCandidateFromImported(item *vpnImportEntry) *Candidate {
+	mark := pool.Mark(attrtable.ReadElection)
+	defer mark.End()
 	var c Candidate
-	b := item.entry.GetBundle()
+	b := item.entry.Attributes()
 	c.PeerAddr = item.peerAddr
 	c.PeerIP = item.peerIP
 	c.PeerASN = item.peerASN
 	c.LocalASN = item.localASN
 	// RFC 4271 Section 9.1.2: default LOCAL_PREF is 100 when absent.
 	c.LocalPref = 100
-	if b.HasLocalPref() {
-		if data, err := pool.LocalPref.Get(b.LocalPref); err == nil {
-			if lp, ok := formatUint32Attr(data); ok {
-				c.LocalPref = lp
-			}
-		}
+	if lp, ok := b.LocalPref(); ok {
+		c.LocalPref = lp
 	}
-	if b.HasOrigin() {
-		if data, err := pool.Origin.Get(b.Origin); err == nil {
-			if len(data) == 1 {
-				c.Origin = attribute.Origin(data[0])
-			}
-		}
+	if origin, ok := b.Origin(); ok {
+		c.Origin = origin
 	}
-	c.ASPathHandle = item.entry.ASPath
-	if item.entry.ASPath.IsValid() {
-		if data, err := pool.ASPath.Get(item.entry.ASPath); err == nil {
-			c.ASPathLen = asPathLength(data)
-			c.FirstAS = firstASInPath(data)
+	c.ASPathRef = item.entry.ASPathRef()
+	if item.entry.HasASPath() {
+		if facts, err := item.entry.ASPathFacts(); err == nil {
+			c.ASPathLen = facts.Length
+			c.FirstAS = facts.FirstAS
 		}
 	}
 	c.MED = item.med
 	c.AIGP = item.aigp
 	c.HasAIGP = item.hasAIGP
 	if b.HasOriginatorID() {
-		if data, err := pool.OriginatorID.Get(b.OriginatorID); err == nil {
-			if len(data) == 4 {
-				c.OriginatorIP = netip.AddrFrom4([4]byte(data))
-			}
+		if id, err := b.OriginatorID(); err == nil {
+			c.OriginatorIP = id
 		}
 	}
 	if b.HasClusterList() {
-		if data, err := pool.ClusterList.Get(b.ClusterList); err == nil {
+		if data, err := b.ClusterList(); err == nil {
 			c.ClusterListEntries = uint16(len(data) / 4)
 		}
 	}

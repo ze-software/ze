@@ -339,9 +339,9 @@ func TestFamilyRIB_InsertEntry_CIDR(t *testing.T) {
 	defer ribNew.Release()
 	entry, fp, attrLen, err := ParseRouteEntry(attrs)
 	require.NoError(t, err)
-	ribNew.InsertEntry(nlri1, entry, fp, attrLen)
-	ribNew.InsertEntry(nlri2, entry, fp, attrLen)
-	ribNew.InsertEntry(nlri3, entry, fp, attrLen)
+	require.NoError(t, ribNew.InsertEntry(nlri1, entry, fp, attrLen))
+	require.NoError(t, ribNew.InsertEntry(nlri2, entry, fp, attrLen))
+	require.NoError(t, ribNew.InsertEntry(nlri3, entry, fp, attrLen))
 	entry.Release()
 
 	assert.Equal(t, ribOld.Len(), ribNew.Len())
@@ -369,7 +369,7 @@ func TestFamilyRIB_InsertEntry_NoOpFingerprint(t *testing.T) {
 	// First insert.
 	entry1, fp1, al1, err := ParseRouteEntry(attrs)
 	require.NoError(t, err)
-	rib.InsertEntry(nlri, entry1, fp1, al1)
+	require.NoError(t, rib.InsertEntry(nlri, entry1, fp1, al1))
 	entry1.Release()
 
 	e1, ok := rib.lookupEntry(nlri)
@@ -379,7 +379,7 @@ func TestFamilyRIB_InsertEntry_NoOpFingerprint(t *testing.T) {
 	// Second insert with same attrs should be a no-op.
 	entry2, fp2, al2, err := ParseRouteEntry(attrs)
 	require.NoError(t, err)
-	rib.InsertEntry(nlri, entry2, fp2, al2)
+	require.NoError(t, rib.InsertEntry(nlri, entry2, fp2, al2))
 	entry2.Release()
 
 	e2, ok := rib.lookupEntry(nlri)
@@ -399,7 +399,7 @@ func TestFamilyRIB_InsertEntry_Replace(t *testing.T) {
 
 	entryA, fpA, alA, err := ParseRouteEntry(attrsA)
 	require.NoError(t, err)
-	rib.InsertEntry(nlri, entryA, fpA, alA)
+	require.NoError(t, rib.InsertEntry(nlri, entryA, fpA, alA))
 	entryA.Release()
 
 	e1, _ := rib.lookupEntry(nlri)
@@ -407,7 +407,7 @@ func TestFamilyRIB_InsertEntry_Replace(t *testing.T) {
 
 	entryB, fpB, alB, err := ParseRouteEntry(attrsB)
 	require.NoError(t, err)
-	rib.InsertEntry(nlri, entryB, fpB, alB)
+	require.NoError(t, rib.InsertEntry(nlri, entryB, fpB, alB))
 	entryB.Release()
 
 	e2, ok := rib.lookupEntry(nlri)
@@ -427,8 +427,8 @@ func TestFamilyRIB_InsertEntry_Opaque(t *testing.T) {
 
 	entry, fp, attrLen, err := ParseRouteEntry(attrs)
 	require.NoError(t, err)
-	rib.InsertEntry(nlri1, entry, fp, attrLen)
-	rib.InsertEntry(nlri2, entry, fp, attrLen)
+	require.NoError(t, rib.InsertEntry(nlri1, entry, fp, attrLen))
+	require.NoError(t, rib.InsertEntry(nlri2, entry, fp, attrLen))
 	entry.Release()
 
 	assert.Equal(t, 2, rib.Len())

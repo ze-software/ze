@@ -8,6 +8,7 @@ package rib
 import (
 	"encoding/json"
 
+	"github.com/ze-software/ze/internal/component/bgp/attrtable"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/core/diagnostic"
@@ -163,15 +164,9 @@ func routeRowAttributes(item *RouteItem) map[string]any {
 // writes `metric` null.
 func routeMED(item *RouteItem) (uint32, bool) {
 	if item.HasInEntry {
-		bundle := item.InEntry.GetBundle()
-		if !bundle.HasMED() {
-			return 0, false
-		}
-		data, err := pool.MED.Get(bundle.MED)
-		if err != nil {
-			return 0, false
-		}
-		return formatUint32Attr(data)
+		mark := pool.Mark(attrtable.ReadShow)
+		defer mark.End()
+		return item.InEntry.Attributes().MED()
 	}
 	if item.OutRoute != nil {
 		if item.OutRoute.MED != nil {

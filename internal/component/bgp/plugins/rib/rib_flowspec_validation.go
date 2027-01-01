@@ -7,7 +7,6 @@ import (
 	"encoding/binary"
 	"net/netip"
 
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/nlri/flowspec"
@@ -183,15 +182,16 @@ func flowSpecUnicastPrefix(fam family.Family, raw []byte, addPath bool) (flowSpe
 // flowSpecOriginator deliberately uses the transport address as fallback.
 // Candidate.OriginatorIP serves BGP tie-breaking and falls back to Router ID.
 func flowSpecOriginator(peer netip.Addr, entry storage.RouteEntry) netip.Addr {
-	bundle := entry.GetBundle()
-	if !bundle.HasOriginatorID() {
+	stored := entry.Attributes()
+	if !stored.HasOriginatorID() {
 		return peer
 	}
-	raw, err := pool.OriginatorID.Get(bundle.OriginatorID)
-	if err != nil || len(raw) != 4 {
+	originator, err := stored.OriginatorID()
+	// refuse-by-default: guards flowSpecAuthorized -- an invalid address matches no originator, so an unreadable one authorizes no rule
+	if err != nil {
 		return netip.Addr{}
 	}
-	return netip.AddrFrom4([4]byte(raw))
+	return originator
 }
 
 // flowSpecASPath reads the canonical four-octet AS_PATH. Empty/confederation-only
@@ -203,7 +203,8 @@ func flowSpecASPath(entry storage.RouteEntry) (first, last uint32, local, valid 
 	if !entry.HasASPath() {
 		return 0, 0, false, false
 	}
-	raw, err := pool.ASPath.Get(entry.ASPath)
+	var room [storage.ASPathRoom]byte
+	raw, err := entry.AppendASPath(room[:0])
 	if err != nil {
 		return 0, 0, false, false
 	}
@@ -275,7 +276,12 @@ func flowSpecAuthorized(flow *flowSpecRoute, unicast []flowSpecUnicast) bool {
 	}
 	// An empty external path does not establish membership in a confederation.
 	if external && flow.localDomain && flow.candidate.ASPathLen == 0 {
-		data, _ := pool.ASPath.Get(flow.entry.ASPath)
+		// A path that is absent or cannot be read establishes none either.
+		var room [storage.ASPathRoom]byte
+		data, err := flow.entry.AppendASPath(room[:0])
+		if err != nil {
+			return false
+		}
 		if len(data) == 0 {
 			return false
 		}
@@ -380,11 +386,11 @@ func (r *RIBManager) flowSpecPath(key ribevents.ValidationRoute) (ribevents.Flow
 // of pooled storage. Malformed or unavailable attributes cannot become a
 // no-action rule at the firewall consumer.
 func flowSpecIPv6Communities(entry storage.RouteEntry) ([]byte, bool) {
-	bundle := entry.GetBundle()
-	if !bundle.HasOtherAttrs() {
+	stored := entry.Attributes()
+	if !stored.HasOtherAttrs() {
 		return nil, true
 	}
-	data, err := pool.OtherAttrs.Get(bundle.OtherAttrs)
+	data, err := stored.OtherAttrs()
 	if err != nil {
 		return nil, false
 	}
@@ -594,9 +600,9 @@ func (r *RIBManager) reconcileFlowSpecs() {
 	}
 	for rule, flow := range winners {
 		var communities []byte
-		bundle := flow.entry.GetBundle()
-		if bundle.ExtCommunities.IsValid() {
-			data, err := pool.ExtCommunities.Get(bundle.ExtCommunities)
+		stored := flow.entry.Attributes()
+		if stored.HasExtCommunities() {
+			data, err := stored.ExtCommunities()
 			if err != nil {
 				continue
 			}

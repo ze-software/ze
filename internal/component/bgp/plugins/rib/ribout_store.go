@@ -7,7 +7,6 @@ import (
 	"encoding/binary"
 	"net/netip"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/core/family"
@@ -77,8 +76,8 @@ type cidr6PrefixOnly struct {
 type cidrOutEntry struct {
 	msgID           uint64
 	sourceMessageID uint64
-	attrHandle      attrpool.Handle
-	inputHandle     attrpool.Handle
+	attrHandle      pool.SentRef
+	inputHandle     pool.SentRef
 	provID          uint32
 	sourcePath      uint32
 	flags           uint16
@@ -182,11 +181,9 @@ type ribOutCIDRKey interface {
 }
 
 func releaseCIDRHandles(ce cidrOutEntry) {
-	if ce.attrHandle.IsValid() {
-		_ = pool.RibOut.Release(ce.attrHandle)
-	}
+	pool.ReleaseSent(ce.attrHandle)
 	if ce.inputKind == ribOutInputDistinct {
-		_ = pool.RibOut.Release(ce.inputHandle)
+		pool.ReleaseSent(ce.inputHandle)
 	}
 }
 

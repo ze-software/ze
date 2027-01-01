@@ -609,7 +609,7 @@ func TestInjectRFC5549ExtendedNextHop(t *testing.T) {
 	entry, found := r.ribInPool[bgpProtocolID]["10.0.0.1"].Lookup(ipv4Uni, nlri)
 	require.True(t, found, "injected route must be stored")
 
-	nh := extractMPNextHopAddr(entry.GetBundle())
+	nh := extractMPNextHopAddr(entry.Attributes())
 	assert.Equal(t, "2001:db8::1", nh.String(), "stored MP_REACH must carry the IPv6 extended next-hop")
 }
 
@@ -631,7 +631,7 @@ func TestInjectIPv6NextHopNativeFamily(t *testing.T) {
 	entry, found := r.ribInPool[bgpProtocolID]["10.0.0.1"].Lookup(ipv6Uni, nlri)
 	require.True(t, found, "injected route must be stored")
 
-	nh := extractMPNextHopAddr(entry.GetBundle())
+	nh := extractMPNextHopAddr(entry.Attributes())
 	assert.Equal(t, "2001:db8::2", nh.String(), "stored MP_REACH must carry the IPv6 next-hop")
 }
 

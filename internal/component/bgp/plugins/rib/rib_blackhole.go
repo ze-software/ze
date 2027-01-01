@@ -12,7 +12,6 @@ import (
 
 	"github.com/ze-software/ze/internal/component/bgp/blackholecfg"
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/rib/routetype"
@@ -163,11 +162,11 @@ func (r *RIBManager) peerGroupName(peerOwner uint64) string {
 // entryCarriesBlackhole reports whether the retained winning snapshot carries a
 // configured BLACKHOLE community. The caller MUST retain entry through this read.
 func entryCarriesBlackhole(entry storage.RouteEntry, want []attribute.Community) bool {
-	b := entry.GetBundle()
+	b := entry.Attributes()
 	if !b.HasCommunities() {
 		return false
 	}
-	data, err := pool.Communities.Get(b.Communities)
+	data, err := b.Communities()
 	if err != nil {
 		return false
 	}

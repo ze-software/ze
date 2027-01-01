@@ -10,7 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
+	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/core/family"
 )
 
@@ -102,34 +102,36 @@ func (r *PeerRIB) SetAddPath(fam family.Family, enabled bool) {
 // Creates the family RIB if it doesn't exist.
 // The route is stored with no change time and so has no age
 // (FamilyRIB.Insert); a caller that holds the reading of the message it is
-// storing calls InsertAt.
-func (r *PeerRIB) Insert(fam family.Family, attrBytes, nlriBytes []byte) {
-	r.InsertAt(fam, attrBytes, nlriBytes, RouteTimeUnrecorded)
+// storing calls InsertAt. It reports whether the route is stored.
+func (r *PeerRIB) Insert(fam family.Family, attrBytes, nlriBytes []byte) bool {
+	return r.InsertAt(fam, attrBytes, nlriBytes, RouteTimeUnrecorded) == nil
 }
 
 // InsertAt is Insert for a caller that holds changedAt, the route clock
 // reading of the message being stored. The reading is written on a route this
 // call stores new or replaces, and an equal re-announcement keeps the stored
-// one (FamilyRIB.InsertAt).
-func (r *PeerRIB) InsertAt(fam family.Family, attrBytes, nlriBytes []byte, changedAt RouteTime) {
+// one. An error says that the announced route is not stored
+// (FamilyRIB.InsertAt).
+func (r *PeerRIB) InsertAt(fam family.Family, attrBytes, nlriBytes []byte, changedAt RouteTime) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	rib := r.getOrCreateFamily(fam)
-	rib.InsertAt(attrBytes, nlriBytes, changedAt)
+	return rib.InsertAt(attrBytes, nlriBytes, changedAt)
 }
 
 // InsertEntry adds an NLRI using a pre-parsed RouteEntry.
 // The caller parsed attributes once via ParseRouteEntry and reuses the same
 // entry for each NLRI in the UPDATE. InsertEntry takes its own reference
 // via AddRef internally. entry.ChangedAt is the reading of the message, kept
-// or stored as FamilyRIB.InsertEntry states.
-func (r *PeerRIB) InsertEntry(fam family.Family, entry RouteEntry, fp uint64, attrLen uint32, nlriBytes []byte) {
+// or stored as FamilyRIB.InsertEntry states. An error says that the announced
+// route is not stored (FamilyRIB.InsertAt).
+func (r *PeerRIB) InsertEntry(fam family.Family, entry RouteEntry, fp uint64, attrLen uint32, nlriBytes []byte) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	rib := r.getOrCreateFamily(fam)
-	rib.InsertEntry(nlriBytes, entry, fp, attrLen)
+	return rib.InsertEntry(nlriBytes, entry, fp, attrLen)
 }
 
 // Remove removes the path an NLRI in announcement framing names, the form
@@ -700,9 +702,9 @@ func (r *PeerRIB) StaleCount() int {
 // SetLabelsIfRouteExists stores MPLS labels as side-data for a CIDR NLRI
 // (label-stripped), on the path the NLRI's path id names under ADD-PATH.
 // Returns false if the family does not exist, is not labeled, the NLRI bytes
-// are malformed, or under ADD-PATH the path is not stored, so the caller can
-// release the handle on failure.
-func (r *PeerRIB) SetLabelsIfRouteExists(fam family.Family, nlriBytes []byte, h attrpool.Handle) bool {
+// are malformed, or under ADD-PATH the path is not stored: the caller then
+// still owns ref and releases it.
+func (r *PeerRIB) SetLabelsIfRouteExists(fam family.Family, nlriBytes []byte, ref pool.LabelsRef) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -714,24 +716,25 @@ func (r *PeerRIB) SetLabelsIfRouteExists(fam family.Family, nlriBytes []byte, h 
 	if !ok {
 		return false
 	}
-	return rib.SetLabels(pathID, pfx, h)
+	return rib.SetLabels(pathID, pfx, ref)
 }
 
-// LookupLabels returns the MPLS label handle for a CIDR NLRI, of the path the
-// NLRI's path id names under ADD-PATH, or InvalidHandle.
-func (r *PeerRIB) LookupLabels(fam family.Family, nlriBytes []byte) attrpool.Handle {
+// LookupLabels returns the reference to the MPLS label stack of a CIDR NLRI, of
+// the path the NLRI's path id names under ADD-PATH. It names none for a path
+// without labels and for one that is not stored.
+func (r *PeerRIB) LookupLabels(fam family.Family, nlriBytes []byte) pool.LabelsRef {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
 	rib, exists := r.families[fam]
 	if !exists || !rib.isLabeled() {
-		return attrpool.InvalidHandle
+		return pool.LabelsRef{}
 	}
 	pathID, pfx, ok := rib.parseNLRIKey(nlriBytes)
-	if !ok {
-		return attrpool.InvalidHandle
+	if ok {
+		return rib.LookupLabels(pathID, pfx)
 	}
-	return rib.LookupLabels(pathID, pfx)
+	return pool.LabelsRef{}
 }
 
 // getOrCreateFamily returns the FamilyRIB, creating if needed.

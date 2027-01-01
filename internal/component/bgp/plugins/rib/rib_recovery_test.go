@@ -79,7 +79,7 @@ func recoveryStoredPath(t *testing.T, r *RIBManager, peer netip.Addr, owner, rec
 	}
 	r.peerMeta[owner] = &peerMetadata{Address: peer, ConnectionID: 41}
 	r.peerUp[owner] = true
-	routes.InsertEntry(fam, entry, fingerprint, size, raw)
+	require.NoError(t, routes.InsertEntry(fam, entry, fingerprint, size, raw))
 }
 
 // recoverySources lists the survivors' sources in answer order.

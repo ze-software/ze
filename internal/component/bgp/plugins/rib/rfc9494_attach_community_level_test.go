@@ -69,7 +69,7 @@ func attachLevelRIB(t *testing.T, mark func(t *testing.T, r *RIBManager)) *RIBMa
 		entry.MsgID = message
 		entry.SourceReceipt = attachLevelReceipt
 		entry.SetSourceReference(reference)
-		received.InsertEntry(family.IPv4Unicast, entry, 0, uint32(len(attrs)), attachLevelNLRI(prefix))
+		require.NoError(t, received.InsertEntry(family.IPv4Unicast, entry, 0, uint32(len(attrs)), attachLevelNLRI(prefix)))
 		entry.Release()
 		reference.Release()
 
@@ -117,7 +117,7 @@ func requireAttachLevel(t *testing.T, r *RIBManager, prefix byte, level uint8, c
 	copied, found := r.ribOut.Get(attachLevelDestination, family.IPv4Unicast, attachLevelSentKey(prefix))
 	require.True(t, found, "sent copy")
 	require.Equal(t, level, copied.StaleLevel, "sent copy's stale level")
-	wire, err := pool.RibOut.Get(copied.AttrHandle)
+	wire, err := pool.SentBlock(copied.AttrHandle)
 	require.NoError(t, err)
 	want := packTestRouteAttrs(&Route{NextHop: "192.0.2.9"})
 	if communities != nil {

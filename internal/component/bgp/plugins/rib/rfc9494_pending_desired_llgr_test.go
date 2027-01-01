@@ -116,7 +116,7 @@ func pendingLLGRRow(t *testing.T, r *RIBManager, pk replayPendingKey) (level uin
 // replacePendingLLGRInput makes attrs the export input of a pending row.
 func replacePendingLLGRInput(t *testing.T, r *RIBManager, pk replayPendingKey, attrs []byte) {
 	t.Helper()
-	handle, err := pool.RibOut.Intern(attrs)
+	handle, err := pool.StoreSent(attrs)
 	require.NoError(t, err)
 	r.peerMu.Lock()
 	defer r.peerMu.Unlock()
@@ -325,12 +325,12 @@ func TestPendingDesiredRestoreDuringLLGRCarriesLLGRStale(t *testing.T) {
 		// connection run once more, and policy permits the route.
 		sent, present := r.ribOut.Get(attachLevelDestination, family.IPv4Unicast, pk.entry.key)
 		require.True(t, present)
-		plain, err := pool.RibOut.Intern(packTestRouteAttrs(&Route{NextHop: "192.0.2.9"}))
+		plain, err := pool.StoreSent(packTestRouteAttrs(&Route{NextHop: "192.0.2.9"}))
 		require.NoError(t, err)
 		sent.AttrHandle, sent.StaleLevel = plain, storage.StaleLevelFresh
 		sent.SourceConnectionID, sent.SourceMessageID = connection, message
 		storePendingLLGR(t, r, pk.entry.key, sent)
-		require.NoError(t, pool.RibOut.Release(plain))
+		pool.ReleaseSent(plain)
 		markPendingLLGR(t, r, "2")
 		attachPendingLLGR(t, r, "ffff0006")
 
@@ -368,7 +368,7 @@ func TestPendingDesiredAttachCountsAndReleases(t *testing.T) {
 		row, found := r.lookupPendingDesiredLocked(pk)
 		require.True(t, found, "the pending row is kept")
 		require.Equal(t, uint8(1), row.staleLevel)
-		stored, err := pool.RibOut.Get(row.inputHandle)
+		stored, err := pool.SentBlock(row.inputHandle)
 		require.NoError(t, err)
 		require.Equal(t, unwalkableSentAttrs(), stored)
 	})

@@ -13,8 +13,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/component/policy"
@@ -440,14 +438,14 @@ func TestVRFLeakZeroCopyAndLocRIBNextHopTableID(t *testing.T) {
 	require.True(t, ok, "route must be leaked into red")
 	t.Cleanup(leakedEntry.Release)
 
-	assert.Equal(t, srcEntry.Bundle, leakedEntry.Bundle, "leaked route must share exact Bundle handle zero-copy")
-	assert.Equal(t, srcEntry.ASPath, leakedEntry.ASPath, "leaked route must share exact ASPath handle zero-copy")
+	assert.Equal(t, srcEntry.Attributes(), leakedEntry.Attributes(), "leaked route must share the stored attributes zero-copy")
+	assert.Equal(t, srcEntry.ASPathRef(), leakedEntry.ASPathRef(), "leaked route must share the stored AS_PATH zero-copy")
 	// Source PeerRIB (1) + red vrfLeakStore (1) + srcEntry retained above (1) + leakedEntry retained above (1) = 4.
 	require.Eventually(t, func() bool {
-		return storage.Bundles.RefCount(srcEntry.Bundle) == 4
+		return srcEntry.AttributeReferences() == 4
 	}, time.Second, 5*time.Millisecond, "quiescent refcount: PeerRIB + red vrfLeakStore + srcEntry + leakedEntry = 4")
-	_, getASPathErr := pool.ASPath.Get(srcEntry.ASPath)
-	assert.NoError(t, getASPathErr)
+	_, readASPathErr := srcEntry.AppendASPath(nil)
+	assert.NoError(t, readASPathErr)
 
 	// red resolves nhDefault ONLY via source table 254 and stamps NextHopTableID = 254 in locRed.
 	assert.False(t, redMgr.igpDistance(nhDefault).Resolved, "red's own table 1011 must not contain nhDefault")
@@ -473,12 +471,14 @@ func TestVRFLeakZeroCopyAndLocRIBNextHopTableID(t *testing.T) {
 	require.True(t, hasItem)
 	assert.Equal(t, pfxFromDefault.String(), item.Prefix)
 	require.True(t, item.HasInEntry)
-	b := item.InEntry.GetBundle()
-	assert.True(t, b.HasLocalPref())
-	assert.True(t, b.HasMED())
+	b := item.InEntry.Attributes()
+	_, hasLocalPref := b.LocalPref()
+	assert.True(t, hasLocalPref)
+	_, hasMED := b.MED()
+	assert.True(t, hasMED)
 	assert.True(t, b.HasCommunities())
-	assert.True(t, b.LargeCommunities.IsValid())
-	assert.True(t, b.ExtCommunities.IsValid())
+	assert.True(t, b.HasLargeCommunities())
+	assert.True(t, b.HasExtCommunities())
 	bs.release()
 
 	// Reverse direction simultaneously (red -> default) stamps NextHopTableID = tableRed.
@@ -512,10 +512,10 @@ func TestVRFLeakZeroCopyAndLocRIBNextHopTableID(t *testing.T) {
 	}, time.Second, 5*time.Millisecond, "red Loc-RIB withdraws leaked route")
 	// Only srcEntry retained by this test remains (1).
 	require.Eventually(t, func() bool {
-		return storage.Bundles.RefCount(srcEntry.Bundle) == 1
+		return srcEntry.AttributeReferences() == 1
 	}, time.Second, 5*time.Millisecond, "quiescent refcount after withdraw: srcEntry hold = 1")
-	_, afterWithdrawErr := pool.ASPath.Get(srcEntry.ASPath)
-	assert.NoError(t, afterWithdrawErr, "source ASPath handle must remain live while source entry holds its ref")
+	_, afterWithdrawErr := srcEntry.AppendASPath(nil)
+	assert.NoError(t, afterWithdrawErr, "source AS_PATH must remain readable while source entry holds its ref")
 }
 
 // TestVRFLeakPerFamilyFiltersAndSets verifies per-family ipv4/ipv6 matching,
@@ -640,10 +640,9 @@ func TestVRFLeakPerFamilyFiltersAndSets(t *testing.T) {
 	require.True(t, leakOK)
 	defer leakedEntry.Release()
 
-	assert.Equal(t, srcEntry.ASPath, leakedEntry.ASPath, "ASPath must remain shared zero-copy even when MED Set rewrites Bundle")
-	medData, err := pool.MED.Get(leakedEntry.GetBundle().MED)
-	require.NoError(t, err)
-	medVal, ok := formatUint32Attr(medData)
+	require.True(t, leakedEntry.HasASPath())
+	assert.Equal(t, srcEntry.ASPathRef(), leakedEntry.ASPathRef(), "AS_PATH must remain shared zero-copy even when MED Set rewrites the other attributes")
+	medVal, ok := leakedEntry.Attributes().MED()
 	require.True(t, ok)
 	assert.Equal(t, uint32(77), medVal)
 }
@@ -968,6 +967,6 @@ func TestVRFLeakLiveReloadAndTeardown(t *testing.T) {
 	assert.False(t, redExists)
 	assert.False(t, locRed.Inspect(family.IPv4Unicast, pfxB, func(locrib.PathGroup) {}))
 	require.Eventually(t, func() bool {
-		return storage.Bundles.RefCount(baseEntryA.Bundle) == 3
-	}, time.Second, 5*time.Millisecond, "quiescent refcount: PeerRIB pfxA + PeerRIB pfxB (shared bundle) + baseEntryA hold = 3")
+		return baseEntryA.AttributeReferences() == 3
+	}, time.Second, 5*time.Millisecond, "quiescent refcount: PeerRIB pfxA + PeerRIB pfxB (shared attributes) + baseEntryA hold = 3")
 }

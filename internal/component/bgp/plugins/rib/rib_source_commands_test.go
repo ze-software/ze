@@ -348,7 +348,7 @@ func grSourceCommandRoute(t *testing.T, r *RIBManager, address netip.Addr, owner
 	}
 	r.peerMeta[owner] = &peerMetadata{Address: address, ConnectionID: connection, Session: receipt, PeerASN: 65001, LocalASN: 65000}
 	r.peerMu.Unlock()
-	routes.InsertEntry(family.IPv4Unicast, entry, 0, uint32(len(attrs)), []byte{8, prefix})
+	require.NoError(t, routes.InsertEntry(family.IPv4Unicast, entry, 0, uint32(len(attrs)), []byte{8, prefix}))
 }
 
 func grSourceCommandRun(t *testing.T, r *RIBManager, action string, owner, connection uint64, rest ...string) {

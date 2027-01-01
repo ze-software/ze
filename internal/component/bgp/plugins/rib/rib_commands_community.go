@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net/netip"
 
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/family"
@@ -244,9 +243,9 @@ func (r *RIBManager) deleteWithCommunityCommand(args []string) (string, any, err
 			if entry.StaleLevel == storage.StaleLevelFresh {
 				return false
 			}
-			eb := entry.GetBundle()
+			eb := entry.Attributes()
 			if eb.HasCommunities() {
-				if data, getErr := pool.Communities.Get(eb.Communities); getErr == nil {
+				if data, getErr := eb.Communities(); getErr == nil {
 					return containsCommunity(data, commBytes)
 				}
 			}
@@ -323,14 +322,14 @@ func containsCommunity(data, community []byte) bool {
 
 // attachCommunity appends a 4-byte community to a route's community attribute.
 // If no community attribute exists, creates one. Idempotent: skips if already present.
-// Pool handles are updated: old handle released, new handle interned.
+// The changed value is stored before the old one is released.
 // Returns true on success (or already present).
 func (r *RIBManager) attachCommunity(entry *storage.RouteEntry, comm []byte) bool {
-	b := entry.GetBundle()
+	b := entry.Attributes()
 	var newData []byte
 
 	if b.HasCommunities() {
-		oldData, err := pool.Communities.Get(b.Communities)
+		oldData, err := b.Communities()
 		if err != nil {
 			return false
 		}
@@ -345,31 +344,11 @@ func (r *RIBManager) attachCommunity(entry *storage.RouteEntry, comm []byte) boo
 		copy(newData, comm)
 	}
 
-	newCommHandle, err := pool.Communities.Intern(newData)
 	// refuse-by-default: guards attachCommunityCommand -- false is a route it counts into the operator error it answers
-	if err != nil {
+	if err := entry.ReplaceCommunities(newData); err != nil {
 		return false
 	}
-
-	// AddRef the old bundle's 12 handles (we need fresh refs for Bundles.Intern).
-	// Communities gets AddRef'd here too, but we immediately release it since
-	// newCommHandle already carries a fresh ref from the Intern above.
-	// refuse-by-default: guards attachCommunityCommand -- false is a route it counts into the operator error it answers
-	if err := b.AddRefInnerHandles(); err != nil {
-		_ = pool.Communities.Release(newCommHandle)
-		return false
-	}
-	if b.HasCommunities() {
-		_ = pool.Communities.Release(b.Communities)
-	}
-
-	newBundle := b
-	newBundle.Communities = newCommHandle
-
-	newBundleHandle := storage.Bundles.Intern(newBundle)
-	storage.Bundles.Release(entry.Bundle)
-	entry.Bundle = newBundleHandle
-	// This owned bundle no longer describes the received bytes, so a fresh identical
+	// These attributes no longer describe the received bytes, so a fresh identical
 	// UPDATE MUST replace it.
 	entry.NoteAttachedCommunity(comm)
 	return true

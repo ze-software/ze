@@ -37,7 +37,7 @@ func ownerExcludedResendFixture(t *testing.T) *RIBManager {
 		{702, 42, "192.0.2.70", "198.51.101.0/24"},
 		{703, 43, "192.0.2.71", "198.51.102.0/24"},
 	} {
-		handle, err := pool.RibOut.Intern([]byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 192, 0, 2, 1})
+		handle, err := pool.StoreSent([]byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 192, 0, 2, 1})
 		require.NoError(t, err)
 		r.peerUp[item.owner] = true
 		r.peerMeta[item.owner] = &peerMetadata{Address: netip.MustParseAddr(item.address), refreshOwner: item.owner, refreshSession: item.session}
@@ -226,7 +226,7 @@ func ownerExcludedSingleAuxFixture(t *testing.T) (*RIBManager, ribOutKey) {
 	t.Helper()
 	family.RegisterTestFamilies()
 	r := newTestRIBManager(t)
-	handle, err := pool.RibOut.Intern([]byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 192, 0, 2, 1})
+	handle, err := pool.StoreSent([]byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 192, 0, 2, 1})
 	require.NoError(t, err)
 	r.peerUp[701] = true
 	r.peerMeta[701] = &peerMetadata{Address: netip.MustParseAddr("192.0.2.69"), refreshOwner: 701, refreshSession: 41}

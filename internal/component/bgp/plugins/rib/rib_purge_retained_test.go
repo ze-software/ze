@@ -30,7 +30,7 @@ func retainedByGR(t *testing.T) *RIBManager {
 	r, _ := sourceLeaseTestRIB(t, true)
 	grSourceCommandRoute(t, r, netip.MustParseAddr(purgedPeer), purgedOwner, purgedConnection, 8361, 71, nil)
 	entry := grSourceCommandRead(t, r, purgedOwner, 71)
-	r.bgpPeers[purgedOwner].InsertEntry(family.IPv6Unicast, entry, 0, 0, []byte{32, 0x20, 1, 0x0d, 0xb8})
+	require.NoError(t, r.bgpPeers[purgedOwner].InsertEntry(family.IPv6Unicast, entry, 0, 0, []byte{32, 0x20, 1, 0x0d, 0xb8}))
 	grSourceCommandRun(t, r, "retain-routes", purgedOwner, purgedConnection, "on-down", "families", "ipv4/unicast", "ipv6/unicast")
 	grSourceCommandRun(t, r, "mark-stale", purgedOwner, purgedConnection, "restart-time", "120")
 	return r

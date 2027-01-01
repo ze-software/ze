@@ -113,23 +113,23 @@
     "rid": "RFC9494-4.3-2",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/rib/rfc9494_pending_desired_llgr_test.go::TestPendingDesiredRestoreDuringLLGRCarriesLLGRStale",
-    "unit-sha": "4105727fbe200d1d",
+    "unit-sha": "d6b8c6a91832e6d0",
     "claim-sha": "9a9c439c69c32093",
     "route": "mutant",
-    "producer": "internal/component/bgp/plugins/rib/rib_replay_pending.go::attachPendingSourceCommunityLocked",
-    "producer-sha": "985b751ac0aaba2f",
-    "break": "line 759: \"==\" -\u003e \"!=\""
+    "producer": "internal/component/bgp/plugins/rib/rib_replay_pending.go::attachStaleCommunity",
+    "producer-sha": "e3e5dcab76c2d3a8",
+    "break": "line 800: \"if p.staleLevel == storage.StaleLevelFresh {\" -\u003e \"if p.staleLevel != storage.StaleLevelFresh {\""
   },
   {
     "rid": "RFC9494-4.3-2",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/rib/rfc9494_pending_desired_llgr_test.go::TestPendingDesiredRestoreDuringLLGRCarriesLLGRStale",
-    "unit-sha": "4105727fbe200d1d",
+    "unit-sha": "d6b8c6a91832e6d0",
     "claim-sha": "1c2f5447d470cfe1",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/rib/rib_replay_pending.go::eachPendingSourceLocked",
-    "producer-sha": "2a2668e938be8588",
-    "break": "line 731: \"!source.matchesSent(\u0026asSent)\" -\u003e \"!source.matchesSent(\u0026asSent) \u0026\u0026 false\""
+    "producer-sha": "4f420313f777d91a",
+    "break": "line 738: \"if source.matchesSent(\u0026asSent) {\" -\u003e \"if source.matchesSent(\u0026asSent) || true {\""
   },
   {
     "rid": "RFC9494-4.3-2",

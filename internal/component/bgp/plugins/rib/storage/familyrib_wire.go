@@ -9,7 +9,6 @@ import (
 	"encoding/binary"
 	"net/netip"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/core/bgp/nlri"
 	"github.com/ze-software/ze/internal/core/family"
@@ -119,9 +118,9 @@ func (r *FamilyRIB) labelsApart() bool {
 // (IterateWire says when that happens) and for a dst too short. dst MUST hold
 // labeledWireOctetsMax octets. It allocates nothing for a stack of at most
 // nlri.LabeledNLRILabelsMax labels, the most a received NLRI can carry.
-func (r *FamilyRIB) labeledWireNLRI(dst []byte, pathID uint32, pfx netip.Prefix, h attrpool.Handle) ([]byte, bool) {
+func (r *FamilyRIB) labeledWireNLRI(dst []byte, pathID uint32, pfx netip.Prefix, ref pool.LabelsRef) ([]byte, bool) {
 	var stack [nlri.LabeledNLRILabelsMax]uint32
-	labels := pool.AppendLabels(stack[:0], h)
+	labels := pool.AppendLabels(stack[:0], ref)
 	var key [prefixNLRIOctetsMax]byte
 	prefixNLRI := store.PrefixToNLRIInto(pfx, key[:])
 	head := 0

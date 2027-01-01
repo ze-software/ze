@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 )
 
 // RFC 4271 Section 9.1.2.2 c), neighborAS for an IBGP-learned aggregate:
@@ -17,7 +19,7 @@ import (
 //	 AS_SET, it is the local AS."
 //
 // Each candidate's FirstAS and ASPathLen are read from AS_PATH wire bytes by
-// firstASInPath and asPathLength, the functions extractCandidate uses, so the
+// storage.JudgeASPath, which the facts that extractCandidate reads come from, so the
 // segment type reaches the MED step the way it does in production. Every path
 // below counts 1 (an AS_SET counts 1, RFC 4271 Section 9.1.2.2 a), so the
 // AS_PATH length step ties and the comparison reaches MED.
@@ -25,8 +27,9 @@ import (
 // aggregateCandidate is an IBGP-learned candidate (helper ibgpMEDCandidate)
 // whose AS_PATH is the given wire bytes.
 func aggregateCandidate(peer string, path []byte, med uint32, igpCost uint64) *Candidate {
-	c := ibgpMEDCandidate(peer, firstASInPath(path), med, igpCost)
-	c.ASPathLen = asPathLength(path)
+	facts := storage.JudgeASPath(path)
+	c := ibgpMEDCandidate(peer, facts.FirstAS, med, igpCost)
+	c.ASPathLen = facts.Length
 	return c
 }
 

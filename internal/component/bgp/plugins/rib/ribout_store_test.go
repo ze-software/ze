@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/core/family"
@@ -76,10 +75,18 @@ func TestRibOutStoreCompactSizes(t *testing.T) {
 func TestRibOutStoreRoundTrip(t *testing.T) {
 	var s ribOutStore
 
+	sentRef, err := pool.StoreSent([]byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 198, 51, 100, 42})
+	require.NoError(t, err)
+	t.Cleanup(func() { pool.ReleaseSent(sentRef) })
+	inputRef, err := pool.StoreSent([]byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 198, 51, 100, 43})
+	require.NoError(t, err)
+	t.Cleanup(func() { pool.ReleaseSent(inputRef) })
+	require.NotEqual(t, sentRef, inputRef, "two blocks have two references, so a swap of the fields shows")
+
 	fullCIDR := ribOutEntry{
 		MsgID:              1001,
 		DestinationSession: 2002,
-		AttrHandle:         attrpool.Handle(42),
+		AttrHandle:         sentRef,
 		StaleLevel:         2,
 		ConfigStatic:       true,
 		NextHopSelf:        true,
@@ -99,7 +106,7 @@ func TestRibOutStoreRoundTrip(t *testing.T) {
 		InputKind:          ribOutInputDistinct,
 		InputRail:          wireu.PrePolicyRailAnnounce,
 		InputASN4:          true,
-		InputHandle:        attrpool.Handle(99),
+		InputHandle:        inputRef,
 		InputMPNextHop:     "\x00\x02\x01\x10\x20\x01\x0d\xb8\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01",
 	}
 
@@ -243,9 +250,9 @@ func TestRibOutStoreReclaimAndProvenanceReuse(t *testing.T) {
 // leaking slots when a destination peer is retired.
 // PREVENTS: Attribute pool leaks on peer removal.
 func TestRibOutStoreReleaseAndDeletePeer(t *testing.T) {
-	sentHandle, err := pool.RibOut.Intern([]byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 198, 51, 100, 99})
+	sentHandle, err := pool.StoreSent([]byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 198, 51, 100, 99})
 	require.NoError(t, err)
-	inputHandle, err := pool.RibOut.Intern([]byte{0x40, 1, 1, 2, 0x40, 2, 0, 0x40, 3, 4, 198, 51, 100, 98})
+	inputHandle, err := pool.StoreSent([]byte{0x40, 1, 1, 2, 0x40, 2, 0, 0x40, 3, 4, 198, 51, 100, 98})
 	require.NoError(t, err)
 
 	var s ribOutStore
@@ -258,9 +265,9 @@ func TestRibOutStoreReleaseAndDeletePeer(t *testing.T) {
 	s.ReleaseAndDeletePeer(42)
 
 	assert.False(t, s.HasPeer(42))
-	_, err = pool.RibOut.Get(sentHandle)
+	_, err = pool.SentBlock(sentHandle)
 	assert.Error(t, err, "sent AttrHandle must be released")
-	_, err = pool.RibOut.Get(inputHandle)
+	_, err = pool.SentBlock(inputHandle)
 	assert.Error(t, err, "distinct InputHandle must be released")
 }
 
@@ -340,9 +347,9 @@ func TestStoreSentEntriesIPv4ZeroAlloc(t *testing.T) {
 	r := newTestRIBManager(t)
 	t.Cleanup(func() { r.ribOut.ReleaseAll() })
 
-	handle, err := pool.RibOut.Intern([]byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 192, 0, 2, 1})
+	handle, err := pool.StoreSent([]byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 192, 0, 2, 1})
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = pool.RibOut.Release(handle) })
+	t.Cleanup(func() { pool.ReleaseSent(handle) })
 
 	fam := family.IPv4Unicast
 	raw := []byte{24, 198, 51, 100}

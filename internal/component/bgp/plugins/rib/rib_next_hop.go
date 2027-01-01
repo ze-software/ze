@@ -10,7 +10,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
@@ -51,7 +50,7 @@ func (r *RIBManager) candidateNextHopResolved(fam family.Family, prefix netip.Pr
 //
 // Caller MUST hold peerMu.RLock (for peerGroupName lookup).
 func (r *RIBManager) candidateSRv6SIDResolved(fam family.Family, prefix netip.Prefix, nlri []byte, c *Candidate) (sid netip.Addr, resolved, looped bool) {
-	if !c.entry.GetBundle().HasOtherAttrs() {
+	if !c.entry.Attributes().HasOtherAttrs() {
 		return netip.Addr{}, true, false
 	}
 	var sp storedPath
@@ -224,13 +223,9 @@ func (r *RIBManager) entryNextHopResolved(fam family.Family, prefix netip.Prefix
 		return true
 	}
 	var med uint32
-	b := entry.GetBundle()
-	if b.HasMED() {
-		if data, err := pool.MED.Get(b.MED); err == nil {
-			if v, ok := formatUint32Attr(data); ok {
-				med = v
-			}
-		}
+	b := entry.Attributes()
+	if v, ok := b.MED(); ok {
+		med = v
 	}
 	aigp, hasAIGP := entryAIGP(entry)
 	if cacheOnly {
@@ -254,7 +249,7 @@ func (r *RIBManager) entrySRv6SIDResolvedCached(fam family.Family, prefix netip.
 }
 
 func (r *RIBManager) entrySRv6SIDResolved(fam family.Family, prefix netip.Prefix, nlri []byte, addPath bool, peerAddr, groupName string, isEBGP bool, entry storage.RouteEntry, cacheOnly bool) bool {
-	b := entry.GetBundle()
+	b := entry.Attributes()
 	if !b.HasOtherAttrs() {
 		return true
 	}
@@ -272,12 +267,8 @@ func (r *RIBManager) entrySRv6SIDResolved(fam family.Family, prefix netip.Prefix
 		return true
 	}
 	var med uint32
-	if b.HasMED() {
-		if data, err := pool.MED.Get(b.MED); err == nil {
-			if v, ok := formatUint32Attr(data); ok {
-				med = v
-			}
-		}
+	if v, ok := b.MED(); ok {
+		med = v
 	}
 	aigp, hasAIGP := entryAIGP(entry)
 	if cacheOnly {

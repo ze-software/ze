@@ -153,11 +153,11 @@ func TestSentNativeIdentityRetainsLatestWire(t *testing.T) {
 	r.peerMeta[202] = &peerMetadata{Address: other}
 	fam := family.Family{AFI: family.AFIL2VPN, SAFI: family.SAFIEVPN}
 	raw := append([]byte{0, 0, 0, 0}, nativeEVPNRoute()...)
-	handle, err := pool.RibOut.Intern(nativeSentAttrs())
+	handle, err := pool.StoreSent(nativeSentAttrs())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = pool.RibOut.Release(handle) }()
+	defer pool.ReleaseSent(handle)
 	entry := ribOutEntry{AttrHandle: handle, InputKind: ribOutInputSharesSent, InputRail: wireu.PrePolicyRailAnnounce, InputASN4: true}
 	r.storeSentEntries(201, fam, raw, true, entry, "192.0.2.10", false, false, nil, 0)
 	r.storeSentEntries(202, fam, raw, true, entry, "192.0.2.10", false, false, nil, 0)

@@ -17,7 +17,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
@@ -932,11 +931,11 @@ func (r *RIBManager) ceRouteTargetsAllowed(entry storage.RouteEntry) bool {
 	if len(*allowPtr) == 0 {
 		return true
 	}
-	b := entry.GetBundle()
-	if !b.ExtCommunities.IsValid() {
+	b := entry.Attributes()
+	if !b.HasExtCommunities() {
 		return true
 	}
-	data, err := pool.ExtCommunities.Get(b.ExtCommunities)
+	data, err := b.ExtCommunities()
 	// refuse-by-default: guards candidateAdmissionExclusion -- unreadable EXT_COMMUNITIES fails closed when allow-ce is configured
 	if err != nil {
 		return false

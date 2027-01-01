@@ -60,14 +60,14 @@ func routeAgePaths() []routeAgePath {
 func (p routeAgePath) announce(t *testing.T, rib *FamilyRIB, attrs []byte, changedAt RouteTime) {
 	t.Helper()
 	if !p.parsed {
-		rib.InsertAt(attrs, p.nlri, changedAt)
+		require.NoError(t, rib.InsertAt(attrs, p.nlri, changedAt))
 		return
 	}
 	entry, fp, attrLen, err := ParseRouteEntry(attrs)
 	require.NoError(t, err)
 	entry.ChangedAt = changedAt
 	entry.MsgID = uint64(changedAt)
-	rib.InsertEntry(p.nlri, entry, fp, attrLen)
+	require.NoError(t, rib.InsertEntry(p.nlri, entry, fp, attrLen))
 	entry.Release()
 }
 
@@ -129,18 +129,18 @@ func TestRouteAgeKeptOnEqualAnnounce(t *testing.T) {
 	attrs := concat(wireOriginIGP, wireASPath65001, wireNextHop)
 	prefix := []byte{24, 10, 0, 0}
 
-	rib.InsertAt(family.IPv4Unicast, attrs, prefix, routeTimeInsert)
+	require.NoError(t, rib.InsertAt(family.IPv4Unicast, attrs, prefix, routeTimeInsert))
 	entry, ok := rib.Lookup(family.IPv4Unicast, prefix)
 	require.True(t, ok)
 	assert.Equal(t, routeTimeInsert, entry.ChangedAt, "the first insert writes the reading")
 
-	rib.InsertAt(family.IPv4Unicast, attrs, prefix, routeTimeReplay)
+	require.NoError(t, rib.InsertAt(family.IPv4Unicast, attrs, prefix, routeTimeReplay))
 	entry, ok = rib.Lookup(family.IPv4Unicast, prefix)
 	require.True(t, ok)
 	assert.Equal(t, routeTimeInsert, entry.ChangedAt, "an equal re-announcement keeps the reading")
 
 	changed := concat(wireOriginIGP, wireASPath65001, wireNextHop, wireLocalPref100)
-	rib.InsertAt(family.IPv4Unicast, changed, prefix, routeTimeReplaced)
+	require.NoError(t, rib.InsertAt(family.IPv4Unicast, changed, prefix, routeTimeReplaced))
 	entry, ok = rib.Lookup(family.IPv4Unicast, prefix)
 	require.True(t, ok)
 	assert.Equal(t, routeTimeReplaced, entry.ChangedAt, "a changed attribute writes the new reading")

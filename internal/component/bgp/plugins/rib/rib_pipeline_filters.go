@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/bgp/attrtable"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
@@ -77,15 +78,10 @@ func parseRPKILimitState(value string) (ribevents.RouteValidationState, bool) {
 func routeOriginMatch(want attribute.Origin) func(RouteItem) bool {
 	return func(item RouteItem) bool {
 		if item.HasInEntry {
-			b := item.InEntry.GetBundle()
-			if !b.HasOrigin() {
-				return false
-			}
-			data, err := pool.Origin.Get(b.Origin)
-			if err != nil {
-				return false
-			}
-			return attrmatch.MatchOriginWire(data, want)
+			mark := pool.Mark(attrtable.ReadFilter)
+			defer mark.End()
+			origin, present := item.InEntry.Attributes().Origin()
+			return attrmatch.MatchOrigin(origin, present, want)
 		}
 		if item.OutRoute != nil {
 			if item.OutRoute.Origin == nil {

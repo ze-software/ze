@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/bgp/attrtable"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/component/bgp/ribinspect"
@@ -288,7 +289,7 @@ func (s *inboundSource) Next() (RouteItem, bool) {
 			}
 			var rawNLRI []byte
 			if !identified {
-				if entry.GetBundle().HasOtherAttrs() {
+				if entry.Attributes().HasOtherAttrs() {
 					rawNLRI = slices.Clone(nlriBytes)
 				}
 			}
@@ -684,14 +685,17 @@ func (f *pathFilter) getASPath(item *RouteItem) []uint32 {
 }
 
 // extractASPathFromItem extracts the AS path from a RouteItem as []uint32.
-// For InEntry (adj-rib-in): reads from pool storage via formatASPath.
+// For InEntry (adj-rib-in): reads the stored path via formatASPath.
 // For OutRoute (adj-rib-out): reads the ASPath field directly.
 func extractASPathFromItem(item *RouteItem) []uint32 {
 	if item.OutRoute != nil {
 		return item.OutRoute.ASPath
 	}
 	if item.HasInEntry && item.InEntry.HasASPath() {
-		if data, err := pool.ASPath.Get(item.InEntry.ASPath); err == nil {
+		mark := pool.Mark(attrtable.ReadFilter)
+		defer mark.End()
+		var room [storage.ASPathRoom]byte
+		if data, err := item.InEntry.AppendASPath(room[:0]); err == nil {
 			return formatASPath(data)
 		}
 	}
@@ -789,9 +793,11 @@ func (f *communityFilter) hasCommunity(item *RouteItem) bool {
 		return slices.Contains(item.OutRoute.Communities, f.community)
 	}
 	if item.HasInEntry {
-		ib := item.InEntry.GetBundle()
+		mark := pool.Mark(attrtable.ReadFilter)
+		defer mark.End()
+		ib := item.InEntry.Attributes()
 		if ib.HasCommunities() {
-			if data, err := pool.Communities.Get(ib.Communities); err == nil {
+			if data, err := ib.Communities(); err == nil {
 				return attrmatch.WireContainsCommunity(data, f.community)
 			}
 		}
@@ -1647,9 +1653,11 @@ func routeNextHopMatch(addr netip.Addr) func(RouteItem) bool {
 // value showRow lifts into core `next-hop`.
 func itemNextHopAddr(item *RouteItem) netip.Addr {
 	if item.HasInEntry {
-		b := item.InEntry.GetBundle()
+		mark := pool.Mark(attrtable.ReadFilter)
+		defer mark.End()
+		b := item.InEntry.Attributes()
 		if b.HasNextHop() {
-			if data, err := pool.NextHop.Get(b.NextHop); err == nil {
+			if data, err := b.NextHop(); err == nil {
 				if addr := parseNextHopAddr(data); addr.IsValid() {
 					return addr
 				}

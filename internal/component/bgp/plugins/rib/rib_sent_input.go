@@ -6,7 +6,6 @@ package rib
 
 import (
 	"github.com/ze-software/ze/internal/component/bgp"
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/policyview"
 	"github.com/ze-software/ze/internal/component/bgp/wireu"
@@ -24,10 +23,10 @@ const (
 	// MP_REACH_NLRI and MP_UNREACH_NLRI excluded, so AttrHandle serves both
 	// views and the entry holds no second reference.
 	ribOutInputSharesSent
-	// ribOutInputDistinct: InputHandle holds the distinct, nonempty input, one
-	// pool reference per entry.
+	// ribOutInputDistinct: InputHandle names the distinct, nonempty input, one
+	// reference per entry.
 	ribOutInputDistinct
-	// ribOutInputEmpty: the input attribute block was empty. No handle.
+	// ribOutInputEmpty: the input attribute block was empty. No reference.
 	ribOutInputEmpty
 )
 
@@ -37,13 +36,14 @@ const (
 	attrFlagExtLength = 0x10
 )
 
-// sentInput is one sent event's export input, interned once and stamped onto
-// every entry the event stores. MUST be built before peerMu is taken
-// (pool.RibOut.mu is never acquired under peerMu), and MUST be released after
-// the last entry is stored: each entry takes its own reference.
+// sentInput is one sent event's export input, stored once and stamped onto
+// every entry the event stores. MUST be built before peerMu is taken, so that
+// the block is not stored under that lock, and MUST be released after the last
+// entry is stored: each entry takes its own reference.
 type sentInput struct {
-	kind      ribOutInputKind
-	handle    attrpool.Handle
+	kind ribOutInputKind
+	// handle names the block of a distinct input, and none for any other kind.
+	handle    pool.SentRef
 	rail      wireu.PrePolicyRail
 	asn4      bool
 	mpNextHop string
@@ -88,8 +88,8 @@ func (r *RIBManager) newSentInput(peer string, input wireu.PrePolicyInput, sentA
 	case len(input.Attributes) == 0:
 		result.kind = ribOutInputEmpty
 	default:
-		handle, err := pool.RibOut.Intern(input.Attributes)
-		// An input the pool cannot hold is stored as no input, which a refresh
+		ref, err := pool.StoreSent(input.Attributes)
+		// An input that cannot be stored is recorded as no input, which a refresh
 		// refuses rather than judge the sent bytes.
 		// refuse-by-default: guards prePolicyAttributes -- Unrecorded makes it refuse
 		if err != nil {
@@ -99,7 +99,7 @@ func (r *RIBManager) newSentInput(peer string, input wireu.PrePolicyInput, sentA
 			return sentInput{}
 		}
 		result.kind = ribOutInputDistinct
-		result.handle = handle
+		result.handle = ref
 	}
 	return result
 }
@@ -107,12 +107,11 @@ func (r *RIBManager) newSentInput(peer string, input wireu.PrePolicyInput, sentA
 // stamp writes the input onto entry, a template for routes of fam. Only a
 // route of the input MP_REACH_NLRI's family carries its next-hop field; a body
 // NLRI route is a legacy section. stamp takes no reference: the code that
-// stores each entry MUST AddRef its InputHandle as it does its AttrHandle.
-// Only a distinct input names a handle; every other kind stores InvalidHandle,
-// because the zero handle is a valid handle of pool 0.
+// stores each entry MUST take them with addRefs. Only a distinct input names a
+// block of its own.
 func (in sentInput) stamp(entry *ribOutEntry, fam family.Family) {
 	entry.InputKind = in.kind
-	entry.InputHandle = attrpool.InvalidHandle
+	entry.InputHandle = pool.SentRef{}
 	if in.kind == ribOutInputDistinct {
 		entry.InputHandle = in.handle
 	}
@@ -125,42 +124,41 @@ func (in sentInput) stamp(entry *ribOutEntry, fam family.Family) {
 	}
 }
 
-// addRefs takes the stored entry's own pool references, on its sent view and
-// its distinct input. Called once per entry stored into ribOut, which then
-// owns what release drops.
+// addRefs takes the stored entry's own references, on its sent view and its
+// distinct input. Called once per entry stored into ribOut, which then owns what
+// release drops.
 func (e ribOutEntry) addRefs() {
-	if e.AttrHandle.IsValid() {
-		_ = pool.RibOut.AddRef(e.AttrHandle)
+	if !e.AttrHandle.IsNone() {
+		_ = pool.RetainSent(e.AttrHandle)
 	}
-	// The kind, not the handle, says the entry owns an input reference: the
-	// zero handle is a valid handle of pool 0, and every other kind leaves it.
+	// The kind says whether the entry owns an input reference.
 	if e.InputKind == ribOutInputDistinct {
-		_ = pool.RibOut.AddRef(e.InputHandle)
+		_ = pool.RetainSent(e.InputHandle)
 	}
 }
 
-// replaceSentHandle makes handle, whose reference the caller hands over, the
-// entry's sent view, and drops the reference of the view it replaces. An input
+// replaceSentHandle makes ref, which the caller hands over, the entry's sent
+// view, and then drops the reference of the view it replaces. An input
 // that shares the sent view (SharesSent) follows it to the new view: the one
 // caller replaces the view to attach a community to the retained route
 // (attachSentCommunity), and that community belongs to the input as well.
-func (e *ribOutEntry) replaceSentHandle(handle attrpool.Handle) {
+func (e *ribOutEntry) replaceSentHandle(ref pool.SentRef) {
 	old := e.AttrHandle
-	e.AttrHandle = handle
-	if old.IsValid() {
-		_ = pool.RibOut.Release(old)
-	}
+	e.AttrHandle = ref
+	pool.ReleaseSent(old)
 }
 
-// replaceInputHandle makes handle, whose reference the caller hands over, the
-// entry's distinct export input, and drops the reference of a distinct input
-// it replaces. An entry whose input was empty becomes a distinct one.
-func (e *ribOutEntry) replaceInputHandle(handle attrpool.Handle) {
+// replaceInputHandle makes ref, which the caller hands over, the entry's distinct
+// export input, and then drops the reference of a distinct input it replaces. An
+// entry whose input was empty becomes a distinct one.
+func (e *ribOutEntry) replaceInputHandle(ref pool.SentRef) {
+	var old pool.SentRef
 	if e.InputKind == ribOutInputDistinct {
-		_ = pool.RibOut.Release(e.InputHandle)
+		old = e.InputHandle
 	}
 	e.InputKind = ribOutInputDistinct
-	e.InputHandle = handle
+	e.InputHandle = ref
+	pool.ReleaseSent(old)
 }
 
 // inputWithCommunity answers the entry's own export input block with community
@@ -177,7 +175,7 @@ func (e ribOutEntry) inputWithCommunity(community []byte) (block []byte, changed
 	case ribOutInputEmpty:
 		return blockWithCommunity(nil, community)
 	case ribOutInputDistinct:
-		stored, err := pool.RibOut.Get(e.InputHandle)
+		stored, err := pool.SentBlock(e.InputHandle)
 		if err != nil {
 			return nil, false, false
 		}
@@ -187,13 +185,9 @@ func (e ribOutEntry) inputWithCommunity(community []byte) (block []byte, changed
 	return nil, false, false
 }
 
-// release drops the event's intern reference. MUST be called once, after
-// every entry is stamped.
-func (in sentInput) release() {
-	if in.kind == ribOutInputDistinct {
-		_ = pool.RibOut.Release(in.handle)
-	}
-}
+// release drops the event's own reference. MUST be called once, after every entry
+// is stored.
+func (in sentInput) release() { pool.ReleaseSent(in.handle) }
 
 // policyMetadataSnapshot answers the registered policy metadata of a route (the
 // fields policyview.MetadataNamed knows), each in its registered kind, and nil
@@ -265,18 +259,18 @@ func (e ribOutEntry) prePolicyAttributes() ([]byte, bool) {
 	case ribOutInputEmpty:
 		return []byte{}, true
 	case ribOutInputDistinct:
-		stored, err := pool.RibOut.Get(e.InputHandle)
+		stored, err := pool.SentBlock(e.InputHandle)
 		if err != nil {
 			return nil, false
 		}
 		// A pending desired entry keeps a shared input by its sent view's
-		// handle (pendingDesiredFromRibOut), and that view may carry MP attributes.
+		// reference (pendingDesiredFromRibOut), and that view may carry MP attributes.
 		return nonMPAttributes(stored)
 	case ribOutInputSharesSent:
-		if !e.AttrHandle.IsValid() {
+		if e.AttrHandle.IsNone() {
 			return []byte{}, true
 		}
-		stored, err := pool.RibOut.Get(e.AttrHandle)
+		stored, err := pool.SentBlock(e.AttrHandle)
 		if err != nil {
 			return nil, false
 		}

@@ -18,15 +18,13 @@ import (
 	"net/netip"
 	"slices"
 
-	"github.com/ze-software/ze/internal/core/rib/igpcost"
-
-	"github.com/ze-software/ze/internal/core/bgp/routeaction"
-	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
-
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
+	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
+	"github.com/ze-software/ze/internal/core/bgp/routeaction"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/internal/core/rib/igpcost"
+	ribpolicy "github.com/ze-software/ze/internal/core/rib/policy"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -104,7 +102,7 @@ const (
 
 // Candidate holds extracted attribute values for best-path comparison.
 // Gathered candidates also own their immutable entry and label snapshot until
-// releaseCandidates; directly extracted candidates only borrow ASPathHandle.
+// releaseCandidates; directly extracted candidates only borrow ASPathRef.
 // candidateOrigin records which existing input population supplied a snapshot.
 // Zero is unrecorded and never admits a candidate to ordinary learned output.
 type candidateOrigin uint8
@@ -135,7 +133,9 @@ type Candidate struct {
 	OriginatorIP       netip.Addr       // ORIGINATOR_ID or Router ID (RFC 4456, zero-alloc comparison)
 	ClusterListEntries uint16           // CLUSTER_ID count in the CLUSTER_LIST (RFC 4456 Section 9; 0 when the attribute is absent)
 	StaleLevel         uint8            // Route staleness level (0=fresh; plugin-defined higher levels)
-	ASPathHandle       attrpool.Handle  // AS_PATH pool handle (for content-equal multipath comparison)
+	// ASPathRef names the stored AS_PATH, which multipath compares for equality.
+	// It is good while the candidate holds its route.
+	ASPathRef storage.ASPathRef
 	// PathID is the RFC 7911 Path Identifier the path was received under, and
 	// AddPath says whether the peer's family is stored with ADD-PATH. Together
 	// with the prefix they name the winning path. Its attributes and label
@@ -151,7 +151,7 @@ type Candidate struct {
 	// Ownership transfers here from a retained storage.PrefixPath during gather.
 	// Other Candidate constructors carry extracted comparison values only.
 	entry       storage.RouteEntry
-	labelHandle attrpool.Handle
+	labelHandle pool.LabelsRef
 	origin      candidateOrigin
 	// storeOwner identifies the containing observation for forwarding/show
 	// only. It MUST NOT replace PeerOwner or create a source receipt.
@@ -230,7 +230,7 @@ func SelectBest(candidates []*Candidate) *Candidate {
 //   - maxPaths:     configured maximum-paths (from bgp/multipath); 0 and 1
 //     both mean "single best, no multipath" and the siblings slice is nil.
 //   - relaxASPath:  when false, a sibling must have byte-identical AS_PATH
-//     to the primary (checked via the attrpool handle). When true, matching
+//     to the primary (checked via ASPathRef). When true, matching
 //     AS_PATH length is sufficient -- the Cisco "as-path multipath-relax"
 //     behavior.
 //
@@ -294,11 +294,10 @@ func compareCandidateAfterMED(a, b *Candidate) int {
 // and interior distance. Router ID, CLUSTER_LIST length and peer address
 // distinguish paths the earlier steps already found equal-cost.
 //
-// relaxASPath == false requires byte-identical AS_PATH. Because the attrpool
-// deduplicates identical byte sequences to the same handle, two candidates
-// with byte-equal paths have ASPathHandle == ASPathHandle and the check is
-// O(1). When either handle is invalid (AS_PATH attribute absent from the
-// route entry) the comparison falls back to length-only.
+// relaxASPath == false requires byte-identical AS_PATH. Each distinct path is
+// stored once, so two held candidates with byte-equal paths have equal
+// ASPathRef and the check is O(1). When either names no path (AS_PATH absent
+// from the route entry) the comparison falls back to length-only.
 func multipathEqual(a, b *Candidate, relaxASPath bool) bool {
 	if a.leakedFromTable != b.leakedFromTable {
 		return false
@@ -318,8 +317,8 @@ func multipathEqual(a, b *Candidate, relaxASPath bool) bool {
 	if a.ASPathLen != b.ASPathLen {
 		return false
 	}
-	if !relaxASPath && a.ASPathHandle.IsValid() && b.ASPathHandle.IsValid() {
-		if a.ASPathHandle != b.ASPathHandle {
+	if !relaxASPath && !a.ASPathRef.IsNone() && !b.ASPathRef.IsNone() {
+		if a.ASPathRef != b.ASPathRef {
 			return false
 		}
 	}
@@ -784,31 +783,6 @@ func compareAIGP(a, b *Candidate) int {
 	return 0
 }
 
-// asPathLength counts the number of ASes in an AS_PATH attribute value.
-// RFC 4271 §9.1.2.2(a): AS_SET counts as 1 regardless of how many ASes it contains.
-// Assumes 4-byte ASNs (ASN4 capability negotiated).
-func asPathLength(data []byte) int {
-	if len(data) == 0 {
-		return 0
-	}
-	length := 0
-	offset := 0
-	for offset+2 <= len(data) {
-		segType := data[offset]
-		count := int(data[offset+1])
-		offset += 2
-		if segType == 1 {
-			// AS_SET: entire set counts as 1.
-			length++
-		} else {
-			// AS_SEQUENCE (type 2) or other: each AS counts.
-			length += count
-		}
-		offset += count * 4 // skip AS values (4 bytes each)
-	}
-	return length
-}
-
 // neighborAS is the neighbor AS the MED step compares, or 0 when it is unknown.
 //
 // RFC 4271 Section 9.1.2.2 (c): "If the route is learned via IBGP, and the other IBGP
@@ -842,31 +816,6 @@ func sameNeighborAS(a, b *Candidate) bool {
 		return false
 	}
 	return neighbor == neighborAS(b)
-}
-
-// firstASInPath extracts the first AS number from an AS_PATH attribute value.
-// Used for MED comparison: MED is only compared between routes from the same neighbor AS.
-// Returns 0 if the path is empty or truncated, or begins with an AS_SET.
-func firstASInPath(data []byte) uint32 {
-	// Minimum: type(1) + count(1) + one 4-byte ASN = 6 bytes.
-	if len(data) < 6 {
-		return 0
-	}
-	// RFC 4271 Section 9.1.2.2 (c): "If the route is learned via IBGP, and the
-	// other IBGP speaker ... (b) created the route by aggregation and the
-	// AS_PATH attribute of the aggregate route is either empty or begins with
-	// an AS_SET, it is the local AS." An AS_SET is unordered, so its first
-	// member names no neighbor AS: answer 0, which neighborAS turns into the
-	// local AS for an IBGP route and into "no neighbor AS" (no MED comparison)
-	// for an EBGP one.
-	if attribute.ASPathSegmentType(data[0]) == attribute.ASSet {
-		return 0
-	}
-	count := data[1]
-	if count == 0 {
-		return 0
-	}
-	return uint32(data[2])<<24 | uint32(data[3])<<16 | uint32(data[4])<<8 | uint32(data[5])
 }
 
 // clusterIDOctets is the width of one CLUSTER_ID in a CLUSTER_LIST value.

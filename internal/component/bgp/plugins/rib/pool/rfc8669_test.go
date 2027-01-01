@@ -22,11 +22,11 @@ import (
 //
 // VALIDATES: RFC 8669 §4.1 — "the label NLRI defines the outbound label". ze splits the
 // label stack off the received NLRI (nlrisplit.ExtractLabels), interns it as side data on
-// the peer RIB (InternLabels, from rib_structured.go insertLabeled) and resolves it back
-// for the winning path (ResolveLabels, from rib_bestchange.go lookupLabelsForBest), which
-// the kernel FIB turns into the MPLS encapsulation pushed toward the next hop
-// (internal/plugins/fib/kernel/nexthop_linux.go:75). The label that comes out is the
-// label that came in, unmodified.
+// the peer RIB (InternLabels, from rib_structured.go bindLabels) and resolves it back
+// for the winning path (ResolveLabels, from rib_bestchange.go checkRouteBestChangeLocked),
+// which the kernel FIB turns into the MPLS encapsulation pushed toward the next hop
+// (buildMPLSEncap in internal/plugins/fib/kernel/nexthop_linux.go). The label that comes
+// out is the label that came in, unmodified.
 // PREVENTS: a label mangled by the 20-bit-in-24-bit shift on the way to the data plane,
 // which would blackhole every labeled-unicast route while looking healthy in the RIB.
 //
@@ -52,13 +52,16 @@ func TestRFC8669NLRILabelIsTheOutboundLabel(t *testing.T) {
 		t.Fatalf("ExtractLabels() cidr = %v, want %v", cidr, want)
 	}
 
-	h := InternLabels(labels)
-	if !h.IsValid() {
-		t.Fatal("InternLabels() must return a valid handle for a one-label stack")
+	ref, err := InternLabels(labels)
+	if err != nil {
+		t.Fatalf("InternLabels() error = %v", err)
 	}
-	defer func() { _ = Labels.Release(h) }()
+	if ref.IsNone() {
+		t.Fatal("InternLabels() must return a reference for a one-label stack")
+	}
+	defer ReleaseLabels(ref)
 
-	got := ResolveLabels(h)
+	got := ResolveLabels(ref)
 	if len(got) != 1 || got[0] != label {
 		t.Errorf("ResolveLabels() = %v, want [%d]: the NLRI label must reach the FIB unchanged", got, label)
 	}

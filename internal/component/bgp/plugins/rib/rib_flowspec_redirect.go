@@ -9,7 +9,6 @@ import (
 	"net/netip"
 
 	"github.com/ze-software/ze/internal/component/bgp/configjson"
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/family"
@@ -109,15 +108,18 @@ func flowSpecRedirectLevel(level map[string]any, inherited bool, where string) (
 // redirect-to-VRF voids) or no IPv4 or IPv6 address in the MP_REACH next hop,
 // the two cases where the draft ignores the community anyway.
 func flowSpecRedirectTarget(entry storage.RouteEntry) netip.Addr {
-	bundle := entry.GetBundle()
-	if !bundle.ExtCommunities.IsValid() || !bundle.HasOtherAttrs() {
+	stored := entry.Attributes()
+	if !stored.HasExtCommunities() {
 		return netip.Addr{}
 	}
-	communities, err := pool.ExtCommunities.Get(bundle.ExtCommunities)
+	if !stored.HasOtherAttrs() {
+		return netip.Addr{}
+	}
+	communities, err := stored.ExtCommunities()
 	if err != nil || !attribute.FlowSpecRedirectsToNextHop(communities) {
 		return netip.Addr{}
 	}
-	return flowSpecMPNextHop(bundle)
+	return flowSpecMPNextHop(stored)
 }
 
 // flowSpecMPNextHop reads the MP_REACH_NLRI next hop of a stored FlowSpec
@@ -131,8 +133,8 @@ func flowSpecRedirectTarget(entry storage.RouteEntry) netip.Addr {
 // containing one or more flow-spec NLRI does not have a valid IPv4 or IPv6
 // address in its next-hop field, or the length of the next-hop is 0, then the
 // redirect-to-IP extended community, if present, should be ignored."
-func flowSpecMPNextHop(bundle storage.Bundle) netip.Addr {
-	data, err := pool.OtherAttrs.Get(bundle.OtherAttrs)
+func flowSpecMPNextHop(stored storage.Attributes) netip.Addr {
+	data, err := stored.OtherAttrs()
 	if err != nil {
 		return netip.Addr{}
 	}

@@ -8,11 +8,10 @@ import (
 	"log/slog"
 	"sync/atomic"
 
-	"github.com/ze-software/ze/internal/component/bgp/attrpool"
-	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/diagnostic"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -228,7 +227,8 @@ func mrtPrefixFamily(fam family.Family) bool {
 	return fam.AFI == family.AFIIPv4 || fam.AFI == family.AFIIPv6
 }
 
-// reconstructWireAttrs rebuilds full BGP path attribute bytes from pooled handles.
+// reconstructWireAttrs rebuilds full BGP path attribute bytes of a stored route. The
+// caller MUST hold the route for the whole call.
 // buf is a reusable buffer (caller passes buf[:0] to reuse capacity).
 // The shared flag accessors keep the snapshot faithful to RFC 4271 Section 5:
 // "If a path with a recognized, transitive optional attribute is accepted and
@@ -236,53 +236,30 @@ func mrtPrefixFamily(fam family.Family) bool {
 // octet is set to 1 by some previous AS, it MUST NOT be set back to 0 by the
 // current AS." Snapshot framing and buffer ownership remain this writer's.
 func reconstructWireAttrs(entry storage.RouteEntry, buf []byte) []byte {
-	b := entry.GetBundle()
-
-	type attr struct {
-		code  uint8
-		flags uint8
-		data  []byte
-	}
-	var attrs []attr
-
-	appendIfValid := func(code uint8, flags uint8, p *attrpool.Pool, h attrpool.Handle) {
-		if !h.IsValid() {
-			return
-		}
-		data, err := p.Get(h)
-		if err != nil {
-			return
-		}
-		attrs = append(attrs, attr{code: code, flags: flags, data: data})
+	err := entry.EachAttribute(func(code attribute.AttributeCode, flags byte, value []byte) {
+		buf = appendWireAttr(buf, uint8(code), flags, value)
+	})
+	if err != nil {
+		logUnreadAttribute(err)
 	}
 
-	appendIfValid(1, 0x40, pool.Origin, b.Origin)
-	if entry.HasASPath() {
-		appendIfValid(2, 0x40, pool.ASPath, entry.ASPath)
-	}
-	appendIfValid(3, 0x40, pool.NextHop, b.NextHop)
-	appendIfValid(4, 0x80, pool.MED, b.MED)
-	appendIfValid(5, 0x40, pool.LocalPref, b.LocalPref)
-	appendIfValid(6, 0x40, pool.AtomicAggregate, b.AtomicAggregate)
-	appendIfValid(7, entry.AggregatorFlags(), pool.Aggregator, b.Aggregator)
-	appendIfValid(8, entry.CommunityFlags(), pool.Communities, b.Communities)
-	appendIfValid(9, 0x80, pool.OriginatorID, b.OriginatorID)
-	appendIfValid(10, 0x80, pool.ClusterList, b.ClusterList)
-	appendIfValid(16, entry.ExtCommunityFlags(), pool.ExtCommunities, b.ExtCommunities)
-	appendIfValid(32, entry.LargeCommunityFlags(), pool.LargeCommunities, b.LargeCommunities)
-
-	for _, a := range attrs {
-		buf = appendWireAttr(buf, a.code, a.flags, a.data)
-	}
-
+	b := entry.Attributes()
 	if b.HasOtherAttrs() {
-		data, err := pool.OtherAttrs.Get(b.OtherAttrs)
-		if err == nil {
-			buf = appendOtherAttrsWireForMRT(buf, data)
+		data, err := b.OtherAttrs()
+		if err != nil {
+			logUnreadAttribute(err)
+			return buf
 		}
+		buf = appendOtherAttrsWireForMRT(buf, data)
 	}
 
 	return buf
+}
+
+// logUnreadAttribute says that a rebuilt route lacks an attribute the RIB stores.
+func logUnreadAttribute(err error) {
+	logger().Error("bgp-rib: a stored attribute cannot be read, and is left out of the rebuilt route",
+		"code", diagnostic.CodeDoctorInternalDefect, "error", err)
 }
 
 // abbreviateMPReachForMRT strips AFI, SAFI, Reserved, and NLRI from a wire
