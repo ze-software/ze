@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | skeleton |
+| Status | ready |
 | Scope | config |
 | Priority | P1 |
 | Subsystem | bgp |
@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-31 |
+| Updated | 2027-01-01 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -59,7 +59,7 @@ a removed or restarted session never leaks a late in-flight evaluation into
 
 **Out of scope:**
 - Re-evaluating previously accepted routes already in `bgp-adj-rib-in` / Loc-RIB when an ordinary non-falling import policy edits an unrelated term (`docs/guide/bgp-policy.md`, "Reload behavior").
-- Export-side permanent rollback leaks and third-party export `bgp:filter-definition-changed` omissions (see `### HEAD Reconciliation (2026-12-31)` Q-7 and Choice `C-3`).
+- Export-side permanent rollback leaks and third-party export `bgp:filter-definition-changed` omissions (`### HEAD Reconciliation (2026-12-31)` Q-7; split into a separate follow-up release fix spec per Thomas's 2026-12-31 `C-3(a)` approval).
 
 ### HEAD Reconciliation (2026-12-31)
 
@@ -72,8 +72,8 @@ Read-only verification against current `HEAD` established:
 5. **Q-2 and Q-3 resolved (exact import filter census):** Five in-tree plugins (6 filters) judge or modify imports from plugin configuration: `bgp-filter-irr` (`default` / `<AS-SET>`, reject+modify, the only plugin holding `commitWindow` until `config-complete`), `bgp-filter-family` (`<name>`, reject+modify+teardown, installs at `config-apply`), `bgp-filter-remove-private-as` (`<name>`, modify only, installs at `config-apply`), `bgp-filter-community` (`ingress` & `relation`, modify only, installs at `config-apply`), and `bgp-role` (`otc-ingress` reject+modify AND `upstream-asn` reject only, both installed at `config-apply` by `roleConfigTx`). Drift correction: `bgp-gr:llgr-ingress` reads **no** plugin config (only engine fact `llgr-advertised` and `route.Raw()`), and the 5 pure-data policy plugins (`filter_prefix`, `filter_aspath`, `filter_aspath_length`, `filter_community_match`, `filter_path_asn`) compile directly into the chain closure (no gap). Modify-only filters still cause cross-commit phantom accepts via `policyview` read-after-set with downstream statements, and modifying filters cannot intersect two configs like `bgp-filter-irr`'s `commitWindow`.
 6. **Q-5 resolved (`sdk_filter_worker.go`, `feea6dd174`):** External Go SDK plugins now execute `filter-update` on a dedicated `filterWorker` goroutine (`filterQueueDepth = 16`) independent of `eventLoop` (`config-*`). Internal `DirectBridge.CallFilterSlot` runs on the session read goroutine with zero `r.mu`, `peer.mu`, or server reload locks held. Three deadlock rules remain mandatory: (a) never wait while any plugin RPC or `EmitEvent` is open (single-threaded non-Go plugins deadlock until `FilterUpdateTimeout`); (b) external queue + exchange latency is up to `5s` admission + `25s` across 5 unsplit 64-route batches = `30s` unsplit (more on frame split), exceeding BGP's `30s` default apply budget; (c) AC-1's phrasing (*"holding its answer until the commit completes"*) deadlocks Candidate A against itself, whereas Candidate B never blocks commits.
 7. **Q-6 resolved (orphaned-route bug confirmed on `HEAD`):** When a commit removes/restarts a peer (`P1` -> `P2` at same address/name), `completeRemovals` stops `S1` without waiting for `S1.admissionActive == 0` (`ExternalCaller.CallFilter` takes no `context.Context`) and emits `ReasonPeerRemoved`, deleting `sourceLive[O1]` in `bgp-adj-rib-in` and `peerMeta[O1]` in `bgp-rib` without a tombstone. When the slow filter later answers `accept`, `notifyOneMessage` does not check `captured.tearingDown`, `peer.stopping`, or `peer.removed`; it enqueues the late UPDATE to `deliverChan`, which `DeliveryGraph` routes by `(address, name)` to `P2`'s subscribers, permanently re-creating orphaned routes under `O1` in `bgp-adj-rib-in` and Loc-RIB (whose trailing `announceDown` is then ignored because `O1` was missing / `Session == 0`). Guarding `notifyOneMessage` on teardown/removal fixes this cleanly under any candidate.
-8. **Q-7 resolved (export rollback leak discovered on `HEAD`):** Committed export filter edits reconcile via `runExportReconcileWorker` (`phase: "commit"`), but if a commit loosens an export filter at Phase 5a (`config-apply`) and rolls back after sending speculative UPDATEs, `DefinitionTx.Rollback` emits `phase: "rollback"` (`enqueue = false` in `reactor_filter_events.go`) and `CompleteExportReconcileTx(txID, false)` discards pending entries, leaving those routes permanently advertised on the wire. Third-party export filters omitting `bgp:filter-definition-changed` also miss reconciliation. Surfaced as Choice `C-3`.
-9. **Multi-VRF alignment:** `bgp/reactor` and `bgp-filter-irr` are VRF-aware across `default` and named network instances (`Option B2`), whereas `restore_admission.go` still iterates only `r.peers` and `r.dynamicGroups`. The mechanism implemented here MUST cover every network instance.
+8. **Q-7 resolved (export rollback leak discovered on `HEAD`):** Committed export filter edits reconcile via `runExportReconcileWorker` (`phase: "commit"`), but if a commit loosens an export filter at Phase 5a (`config-apply`) and rolls back after sending speculative UPDATEs, `DefinitionTx.Rollback` emits `phase: "rollback"` (`enqueue = false` in `reactor_filter_events.go`) and `CompleteExportReconcileTx(txID, false)` discards pending entries, leaving those routes permanently advertised on the wire. Third-party export filters omitting `bgp:filter-definition-changed` also miss reconciliation. Per Thomas's 2026-12-31 approval (`C-3(a)`), this is split into a separate follow-up release fix spec rather than folded here.
+9. **Multi-VRF alignment:** `bgp/reactor` and `bgp-filter-irr` are VRF-aware across `default` and named network instances (`Option B2`), whereas `restore_admission.go` still iterates only `r.peers` and `r.dynamicGroups`. Because settled `C-1(a)` brackets the shared reload seqlock/generation fence globally on `Reactor`, it covers every network instance uniformly without touching `restore_admission.go`.
 
 ## Required Reading
 
@@ -96,7 +96,7 @@ Read-only verification against current `HEAD` established:
 
 **Key insights:**
 - Every received UPDATE's import evaluation runs inside `beginFrameAdmission` / `endAdmission` (`A-1` confirmed), giving a single choke point in `bgp/reactor`.
-- Waiting inside `config-complete` cannot refuse a commit because candidate publication happens *before* `completeBatches` in `finishWithLock`; conversely, bumping/fencing a reload generation in `plugin/server` across `apply -> completeBatches` (Candidate B, `C-1(a)`) or pausing pre-apply before `runOperationPath` (Candidate A2, `C-1(b)`) cleanly avoids alphabetical `config-complete` races and covers every VRF, filter plugin, and rollback path without importing `bgp` into `plugin`.
+- Waiting inside `config-complete` cannot refuse a commit because candidate publication happens *before* `completeBatches` in `finishWithLock`; under settled `C-1(a)` (Candidate B), bumping/fencing a reload generation in `plugin/server` across `config-apply -> completeBatches` / `rollback` cleanly avoids alphabetical `config-complete` races and covers every VRF, filter plugin, and rollback path without importing `bgp` into `plugin`.
 - `filter_irr`'s multi-config `commitWindow` cannot generalize to modify-only filters (`filter_community`, `filter_remove_private_as`) or non-Go third-party plugins.
 
 ## Current Behavior (MANDATORY)
@@ -109,7 +109,7 @@ Read-only verification against current `HEAD` established:
 - [ ] `internal/component/bgp/reactor/peer_removal.go` - `removalLocked` / `completeRemovals` stops `Session` (`Teardown`, `stopAdmission`, `ReasonPeerRemoved`) without waiting for `admissionActive == 0`
 - [ ] `internal/component/bgp/reactor/reactor_notify.go` - `notifyOneMessage` does not re-check `captured.tearingDown`, `peer.stopping`, or `peer.removed` after `runIngressPolicyChainMeta` returns, causing Q-6 orphaned routes on peer removal/restart
 - [ ] `internal/component/bgp/reactor/session_flow.go` - `PauseAdmission`, `beginFrameAdmission`, `endAdmission`, `stopAdmission`
-- [ ] `internal/component/bgp/reactor/restore_admission.go` - `HoldRestoreImports` pauses affected peers in `default` instance only (needs multi-VRF parity if Candidate A2 is selected)
+- [ ] `internal/component/bgp/reactor/restore_admission.go` - `HoldRestoreImports` pauses affected peers in `default` instance only (unchanged under settled `C-1(a)`)
 - [ ] `internal/component/bgp/reactor/source_policy_reload.go` - `prepareImportInvalidation`, `CheckSourcePolicyTx`, `CompleteSourcePolicyTx` (bounded wait + operation commit refusal precedent for D-2 falling-import transitions)
 - [ ] `internal/component/bgp/reactor/reactor_filter_events.go` - `onFilterDefinitionChanged` handles export policies only; `phase: "rollback"` bumps watermark with `enqueue = false`
 - [ ] `internal/component/bgp/policychain/external.go` - `judgeExternal` invokes `route.Caller.CallFilter` with no `context.Context` (returns `decl.OnError` on transport error)
@@ -157,13 +157,13 @@ Worst-case unsplit wait once admitted is `5` exchanges (`1` running + `4` queued
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| Session admission counter | `internal/component/bgp/reactor/session_flow.go` `beginFrameAdmission`, `endAdmission`, `PauseAdmission` | Counts the running UPDATE evaluation on a session and lets a caller pause new ones | extends: `beginFrameAdmission` / `endAdmission` already fence every received UPDATE (`A-1`), used by both `C-1(a)` (fence check) and `C-1(b)` (`PauseAdmission`) |
-| Restore import hold | `internal/component/bgp/reactor/restore_admission.go` `HoldRestoreImports` | Pauses peers referencing filter owners (default instance only) across restore cutover | extends if `C-1(b)` is chosen (generalized to all VRFs and normal commits); unchanged under `C-1(a)` |
+| Session admission counter | `internal/component/bgp/reactor/session_flow.go` `beginFrameAdmission`, `endAdmission`, `PauseAdmission` | Counts the running UPDATE evaluation on a session and lets a caller pause new ones | extends: `beginFrameAdmission` / `endAdmission` already fence every received UPDATE (`A-1`), preserving admission tracking around the generation-fenced `notifyOneMessage` loop under `C-1(a)` |
+| Restore import hold | `internal/component/bgp/reactor/restore_admission.go` `HoldRestoreImports` | Pauses peers referencing filter owners (default instance only) across restore cutover | does not apply to normal filter commits (remains unchanged for live restore `AC-7` under settled `C-1(a)`) |
 | Server -> Reactor interface bridge | `internal/component/plugin/server/restore_reload.go` `restoreImportHolder`, `reload_tx.go` `BindConfigTransaction` | Coordinates BGP reactor hooks from `plugin/server` without `plugin -> bgp` package imports | extends: adds narrow reload-generation / import-fence methods on `s.Reactor()` |
 | Import invalidation | `internal/component/bgp/reactor/source_policy_reload.go` `prepareImportInvalidation`, `CheckSourcePolicyTx` | Pauses one session on falling import decision (`D-2`) and fails commit if budget expires | does not apply to general filter commits (not invoked on third-party or `policy/<type>` edits), remains unchanged for D-2 |
 | IRR commit window | `internal/component/bgp/plugins/filter_irr/window.go` `commitWindow`, `snapshot.go` `rulingOf` | Keeps prior IRR configs in play from `config-apply` through `config-complete` | does not extend to other filters (cannot intersect modifying filters or non-Go external plugins); remains for `bgp-filter-irr` |
 | Dedicated SDK filter worker | `pkg/plugin/sdk/sdk_filter_worker.go` `filterWorker` | Runs external `filter-update` batches on a separate goroutine from `eventLoop` (`config-*`) | does not apply as a cross-commit guard, but prevents Go SDK `filter-update`/`config-*` self-deadlock (`Q-5`) |
-| Export reconciliation | `internal/component/bgp/reactor/reactor_filter_events.go` `onFilterDefinitionChanged` | Re-evaluates sent routes on committed export filter edits (`phase: "commit"`) | does not apply to inbound acceptance; `phase: "rollback"` permanent leak split to Choice `C-3` |
+| Export reconciliation | `internal/component/bgp/reactor/reactor_filter_events.go` `onFilterDefinitionChanged` | Re-evaluates sent routes on committed export filter edits (`phase: "commit"`) | does not apply to inbound acceptance; `phase: "rollback"` permanent leak split to a separate follow-up release fix spec per `C-3(a)` |
 
 ## Design documents
 
@@ -222,10 +222,10 @@ Worst-case unsplit wait once admitted is `5` exchanges (`1` running + `4` queued
 | `docs/architecture/api/architecture.md` | Design decisions | `## Subsystems changed` | "An origin NLRI that carries an explicit" | agrees | Unaffected by inbound cross-commit policy fencing and peer-removal teardown guard. |
 | `docs/architecture/api/architecture.md` | Design decisions | `## Subsystems changed` | "The dissemination role" | agrees | Unaffected by inbound cross-commit policy fencing and peer-removal teardown guard. |
 | `docs/architecture/api/architecture.md` | Design decisions | `## Subsystems changed` | "An API config" | agrees | Unaffected by inbound cross-commit policy fencing and peer-removal teardown guard. |
-| `docs/architecture/api/process-protocol.md` | Design decisions | `## Subsystems changed` | "Every engine operation names the message it carries or" | agrees | Unaffected (`filter-update` event/profile contracts unchanged under Recommended `C-1(a)`/`C-1(b)`). |
-| `docs/architecture/api/process-protocol.md` | Design decisions | `## Subsystems changed` | "Engine-to-plugin event delivery never drops events on queue overflow; endpoints expect eve" | agrees | Unaffected (`filter-update` event/profile contracts unchanged under Recommended `C-1(a)`/`C-1(b)`). |
-| `docs/architecture/api/process-protocol.md` | Design decisions | `## Subsystems changed` | "At boot, a plugin that only an optional dependency edge loads (one the config does not nam" | agrees | Unaffected (`filter-update` event/profile contracts unchanged under Recommended `C-1(a)`/`C-1(b)`). |
-| `docs/architecture/api/process-protocol.md` | Design decisions | `## Subsystems changed` | "Narrow exception to the 2026-11-23 bus-filter profile rule:" | agrees | Unaffected (`filter-update` event/profile contracts unchanged under Recommended `C-1(a)`/`C-1(b)`). |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `## Subsystems changed` | "Every engine operation names the message it carries or" | agrees | Unaffected (`filter-update` event/profile contracts unchanged under settled `C-1(a)`). |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `## Subsystems changed` | "Engine-to-plugin event delivery never drops events on queue overflow; endpoints expect eve" | agrees | Unaffected (`filter-update` event/profile contracts unchanged under settled `C-1(a)`). |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `## Subsystems changed` | "At boot, a plugin that only an optional dependency edge loads (one the config does not nam" | agrees | Unaffected (`filter-update` event/profile contracts unchanged under settled `C-1(a)`). |
+| `docs/architecture/api/process-protocol.md` | Design decisions | `## Subsystems changed` | "Narrow exception to the 2026-11-23 bus-filter profile rule:" | agrees | Unaffected (`filter-update` event/profile contracts unchanged under settled `C-1(a)`). |
 | `docs/architecture/behavior/peer-lifecycle.md` | Design decisions | `## Subsystems changed` | "should treat process" | agrees | Unaffected by inbound cross-commit policy fencing and peer-removal teardown guard. |
 | `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "The pipe wins: a command path names the subject and stops; scope, presentation and format" | agrees | Unaffected by inbound cross-commit policy fencing and peer-removal teardown guard. |
 | `docs/architecture/api/commands.md` | Design decisions | `## Subsystems changed` | "A pipe operation works on the answer of the command before it. It may narrow that answer," | agrees | Unaffected by inbound cross-commit policy fencing and peer-removal teardown guard. |
@@ -384,7 +384,7 @@ Worst-case unsplit wait once admitted is `5` exchanges (`1` running + `4` queued
 | `docs/architecture/plugin/feature-gates.md` | Design decisions | `## Subsystems changed` | "is a dependent gate of" | agrees | Unaffected by inbound cross-commit policy fencing and peer-removal teardown guard. |
 | `docs/architecture/plugin/feature-gates.md` | Design decisions | `## Subsystems changed` | "Every shipped optional feature is default-on and compile-out-able: it lives in" | agrees | Unaffected by inbound cross-commit policy fencing and peer-removal teardown guard. |
 | `docs/architecture/bgp/filter-irr.md` | The decisions | `internal/component/bgp/reactor` | "An UPDATE that waits on a separate-process filter of the old chain while the whole commit completes" | agrees | This spec eliminates the documented `R-6` limit; Phase 4 updates this paragraph once implemented. |
-| `docs/architecture/behavior/peer-lifecycle.md` | Captured-session admission stops | `internal/component/bgp/reactor` | "`Session.PauseAdmission(ctx, reserve)` returns an owned receipt only after no semantic admission is active." | agrees | Extended cleanly if `C-1(b)` is chosen; unaffected and preserved on fast path under `C-1(a)`. |
+| `docs/architecture/behavior/peer-lifecycle.md` | Captured-session admission stops | `internal/component/bgp/reactor` | "`Session.PauseAdmission(ctx, reserve)` returns an owned receipt only after no semantic admission is active." | agrees | Preserved untouched (`C-1(a)` uses an atomic generation fence on `notifyOneMessage` rather than `PauseAdmission` for normal commits). |
 | `docs/architecture/behavior/peer-lifecycle.md` | Configuration restore admission | `internal/component/bgp/reactor` | "Live restore selects peers from both the running and candidate import policies." | agrees | `HoldRestoreImports` restore path remains untouched (`AC-7`) and informs multi-VRF parity. |
 | `standards/rfc/short/rfc8212.md` | Compliance Checklist | `internal/component/bgp/reactor` | "[RFC8212-3-1] [SHALL NOT] Routes contained in an Adj-RIB-In associated with an EBGP peer SHALL NOT be considered eligible in the Decision Process if no explicit Import Policy has been applied. (§3)" | agrees | Server fence ensures unconfigured-import EBGP denials cannot be bypassed mid-commit (`AC-1..AC-4`). |
 | `standards/rfc/short/rfc4271.md` | Compliance Checklist | `internal/component/bgp/reactor` | "[RFC4271-9.2-8] [SHALL] Any routes in the Loc-RIB marked as unfeasible SHALL be removed (§9.2)" | agrees | `Q-6` teardown guard prevents delayed post-removal evaluations from leaving orphaned unfeasible routes in Loc-RIB (`AC-9`). |
@@ -398,72 +398,69 @@ Worst-case unsplit wait once admitted is `5` exchanges (`1` running + `4` queued
 ### Transformation Path
 1. **Steady state (no commit in flight):**
    - `Session` opens `beginFrameAdmission(true)` -> `notifyOneMessage` -> `runIngressPolicyChainMeta` reads generation `g0 = gen.Load()` before reading `ImportPolicy` -> evaluates chain (`CallFilter` internal `DirectBridge` or external `filterBatcher`) -> checks `captured.tearingDown` / `peer.removed` and generation fence (`g0 == gen.Load()`, with reload-active flag false) -> admits routes to `deliverChan`. Zero locks and zero allocations added on fast path.
-2. **Recommended `C-1(a)` (Server-fenced generation seqlock + re-evaluation):**
-   - `plugin/server` brackets **every** config apply window on `s.Reactor()` (`BeginImportConfigWindow` before Phase 5a section applies start; `EndImportConfigWindow` strictly **after** outer publication + before `completeBatches` `config-complete(true)` on accept, and strictly **after** reverse coarse section rollback + before `completeRolledBack` / `completeBatchesBounded(false)` `config-complete(false)` on rollback), advancing an odd/even monotonic `importGeneration`.
-   - Any UPDATE whose `g0` was odd (reload active) OR differs from `gen.Load()` after `runIngressPolicyChainMeta` completes discards that speculative result (does not forward to `recentUpdates`, RS fast path, or `deliverChan`), waits briefly for any in-flight `odd` generation to finish (bounded by HoldTimer reserve / retry cap), and re-runs `runIngressPolicyChainMeta` against the settled consistent chain and filter configs.
-3. **Alternative `C-1(b)` (Candidate A2: pre-apply pause across all VRFs):**
-   - `plugin/server` takes an admission hold on affected peers across all network instances before Phase 5a `config-apply` starts (after verify succeeds) and holds through rollback/completion; if timeout hits, outcome follows `C-2`.
-4. **Alternative `C-1(c)` (Candidate C: wire generation ID in `filter-update` + versioned `sdk.ConfigTx`):**
-   - `FilterUpdateInput` carries transaction/config generation; filters keep versioned snapshots until `config-complete`.
+2. **Settled `C-1(a)` + `C-2(a)` (Server-fenced generation seqlock + re-evaluation + fail-closed retry cap):**
+   - `plugin/server` brackets **every** config apply window on `s.Reactor()` (`BeginImportConfigWindow` before Phase 5a section applies start; `EndImportConfigWindow` strictly **after** outer publication + before `completeBatches` `config-complete(true)` on accept, and strictly **after** reverse coarse section rollback + before `completeRolledBack` / `completeBatchesBounded(false)` `config-complete(false)` on rollback), advancing an odd/even monotonic `importGeneration` across all VRFs.
+   - Any UPDATE whose `g0` was odd (reload active) OR differs from `gen.Load()` after `runIngressPolicyChainMeta` completes discards that speculative result (does not forward to `recentUpdates`, RS fast path, or `deliverChan`), waits briefly for any in-flight `odd` generation to finish (bounded by `HoldBudget` reserve and `maxCrossCommitRetries`), and re-runs `runIngressPolicyChainMeta` against the settled consistent chain and filter configs.
+   - If `maxCrossCommitRetries` or `HoldBudget` reserve exhausts across back-to-back reloads (`C-2(a)`), `notifyOneMessage` fails closed (drops/rejects that UPDATE cleanly without tearing down the Established BGP session). After any passing chain run, `notifyOneMessage` checks `captured.tearingDown`, `peer.stopping`, and `peer.removed` (`Q-6`) before touching `recentUpdates` or `deliverChan`.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
 | `plugin/server` -> `bgp/reactor` | Narrow interface type-asserted on `s.Reactor()` (zero `plugin -> bgp` import) | No (design phase) |
-| Engine <-> Plugin (`filter-update`) | Existing `DirectBridge` slot / `FilterUpdateBatchInput` RPC (unchanged under `C-1(a)`/`C-1(b)`; carries generation only under `C-1(c)`) | No |
+| Engine <-> Plugin (`filter-update`) | Existing `DirectBridge` slot / `FilterUpdateBatchInput` RPC (unchanged under settled `C-1(a)`) | No |
 | Engine <-> Plugin (`config-*`) | Existing transaction verify/apply/rollback/complete sequence (ordered around `BeginImportConfigWindow`/`EndImportConfigWindow`) | No |
 
 ### Changed-Wire Census
 
-Exhaustive repo-wide search for `filter-update` / `FilterUpdate` / `OnFilter` across Go, Python, `.ci`, YANG, and docs (`HEAD`):
-- **Schema & Public API (`pkg/`):** `internal/core/ipc/yang/ze-plugin-callback.yang` (`rpc filter-update`), `internal/core/ipc/yang/ze-plugin-engine.yang` (`FilterDecl`), `pkg/plugin/rpc/types.go` (`FilterUpdateInput`, `FilterUpdateOutput`, `FilterUpdateBatchInput`, `FilterUpdateBatchOutput`), `pkg/plugin/rpc/filter_batch_size.go` (`JSONSizeBound` positional struct literal), `pkg/plugin/rpc/filter_slot.go`, `pkg/plugin/sdk/sdk_callbacks.go` (`answerFilterBatch`), `pkg/plugin/sdk/sdk_filter_worker.go` (`filterWorker`), `pkg/plugin/sdk/filter_conformance.go`.
+**Search evidence:** scope `internal/`, `pkg/`, `examples/plugin/`, `test/`, `docs/plugin-development/` (Go, YANG, Python, `.ci`, and Markdown); terms `filter-update`, `FilterUpdate`, `OnFilter`. Positive controls and exact site census:
+- **Schema & Public API (`pkg/`):** `internal/core/ipc/yang/ze-plugin-callback.yang` (`rpc filter-update`), `internal/core/ipc/yang/ze-plugin-engine.yang` (`FilterDecl`), `pkg/plugin/rpc/types.go` (`FilterUpdateInput`, `FilterUpdateOutput`, `FilterUpdateBatchInput`, `FilterUpdateBatchOutput`), `pkg/plugin/rpc/filter_batch_size.go` (`JSONSizeBound`), `pkg/plugin/rpc/filter_slot.go`, `pkg/plugin/sdk/sdk_callbacks.go` (`answerFilterBatch`), `pkg/plugin/sdk/sdk_filter_worker.go` (`filterWorker`), `pkg/plugin/sdk/filter_conformance.go`.
 - **Engine Writers:** `internal/component/bgp/policychain/external.go` (`judgeExternal`), `internal/component/bgp/reactor/filter_library.go` (`CallFilter`), `internal/component/plugin/server/server.go` (`CallFilterUpdate`), `internal/component/plugin/ipc/filter_slot.go`, `internal/component/plugin/ipc/filter_batch.go`, `internal/component/plugin/ipc/filter_batch_bytes.go`.
 - **In-Tree Plugin Readers (7):** `filter_irr`, `filter_family`, `filter_remove_private_as`, `filter_community`, `role`, `gr`, `rs`.
 - **Examples, Interop, Fixtures & `.ci` Tests:** **0** occurrences in `examples/plugin/`; **1** inline Python doc example (`docs/plugin-development.md` `Watch`); **9** Python external plugin `.ci` tests under `test/plugin/filter-wire-*.ci`; **14** Go fixtures under `internal/test/fixture/`; `internal/test/plugins/fakefilter/fakefilter.go`; `internal/test/plugins/filterwirecases/filter.go`; **3** interop helpers (`internal/le/interoplab/bgp/`).
-- **Verdict:** Under `C-1(a)` (Recommended) and `C-1(b)`, **zero** wire schemas, `pkg/plugin/rpc` structs, or non-Go wire parsers change (`filter-update` bytes on the wire are unchanged). Only `C-1(c)` mutates `FilterUpdateInput` / `ze-plugin-callback.yang` and impacts all listed writers/readers.
+- **No wire changes:** under settled `C-1(a)` (Candidate B generation seqlock), **zero** wire schemas, `pkg/plugin/rpc` structs, or non-Go wire parsers change (`filter-update` bytes on the wire remain identical).
 
 ### Integration Points
 - `internal/component/plugin/server/reload_tx.go`, `reload_compensation.go`, `reload.go` -> new `s.Reactor()` narrow interface methods (`importCommitFencer`) bracketing apply and rollback/completion.
 - `internal/component/bgp/reactor/reactor.go`, `filter_ordered.go`, `reactor_notify.go`, `peer_settings_apply.go` -> atomic reload seqlock/generation fence + `Q-6` post-chain teardown/removal guard.
-- `internal/component/bgp/plugin/register.go` -> `reactorAPIAdapter` implementing the narrow server interface across all VRF instances.
+- `internal/component/bgp/reactor/reactor_api.go` -> `reactorAPIAdapter` implementing the narrow server interface across all VRF instances.
 
 ### Architectural Verification
-
-| Gate | Requirement | Status |
-|------|-------------|--------|
-| `plugin -> bgp` boundary | `internal/component/plugin` MUST NOT import `internal/component/bgp`; coordinate solely via interface assertion on `s.Reactor()` | Verified in design (`./le arch tier check` after impl) |
-| Lock order | Never acquire `r.mu` or wait on a plugin inside `r.mu` or inside an open plugin callback / `EmitEvent` (`reactor_filter_events.go`) | Verified in design |
-| Multi-VRF (`Option B2`) | Covers `default` and all named `network/instance/*` VRFs uniformly | Verified in design |
-| Zero steady-state fast-path overhead | Atomic generation load in `notifyOneMessage`/`runIngressPolicyChainMeta` only when no reload runs (0 locks, 0 allocs) | Benchmark in `AC-8` |
+| Check | Holds? | Evidence |
+|-------|--------|----------|
+| No bypassed layers (data flows through the intended path) | Yes | Every received UPDATE enters `beginFrameAdmission`/`notifyOneMessage` (`A-1`), and every config apply/rollback flows through `plugin/server` reload brackets (`A-3`) |
+| No unintended coupling (components stay isolated) | Yes | `internal/component/plugin` MUST NOT import `internal/component/bgp`; coordinates solely via narrow `importCommitFencer` interface assertion on `s.Reactor()` matching `restoreImportHolder` |
+| No duplicated functionality (extends existing, does not recreate) | Yes | Reuses `beginFrameAdmission`/`endAdmission` and `plugin/server` -> `s.Reactor()` interface assertion pattern; no per-plugin `commitWindow` copies |
+| Zero-copy preserved where applicable (refs, not copies) | Yes | Fast-path `notifyOneMessage` / `runIngressPolicyChainMeta` reads one atomic `uint64` load (`0` locks, `0` allocs/op) and `filter-update` wire bytes stay unchanged |
+| Registration over hardcoding, outbound (`ai/rules/plugins.md`) | Yes | No per-plugin/filter switch or registry change needed; `plugin/server` brackets all reload participants uniformly |
+| Registration over hardcoding, inbound (`ai/rules/principles.md`) | Yes | Searched `internal/component/plugin/server/` (`reload.go`, `reload_tx.go`, `reload_compensation.go`, `restore_reload.go`) and `internal/component/bgp/reactor/`; fencing applies generically to every filter plugin (internal, external Go SDK, third-party wire) without naming individual plugins |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Every import evaluation of a received UPDATE runs inside `beginFrameAdmission` / `endAdmission` | Exhaustive trace: `runIngressPolicyChainMeta` (`filter_ordered.go`) has sole prod caller `notifyOneMessage`, reached for `TypeUPDATE` only from `dispatchFrame` (`session_read.go`) or `readAndProcessCoalesced` (`session_coalesce.go`) | An unguarded entry point would bypass re-evaluation or `PauseAdmission` | Unit test verifying `admissionActive == 1` across both coalesced and non-coalesced readers | confirmed by source |
+| A-1 | Every import evaluation of a received UPDATE runs inside `beginFrameAdmission` / `endAdmission` | Exhaustive trace: `runIngressPolicyChainMeta` (`filter_ordered.go`) has sole prod caller `notifyOneMessage`, reached for `TypeUPDATE` only from `dispatchFrame` (`session_read.go`) or `readAndProcessCoalesced` (`session_coalesce.go`) | An unguarded entry point would bypass re-evaluation | Unit test verifying `admissionActive == 1` across both coalesced and non-coalesced readers | confirmed by source |
 | A-2 | Forward `placeZone3Nodes` applies non-routing filters before BGP (`Phase 5a` -> `5b`), whereas rollback reverses order (`BGP` before filters) | Verified in `solver.go`, `executor.go` (`rollbackApplied`), and `reload_compensation.go` (`restoreReload`) | Any rollback window assumption assuming filter rollback precedes BGP fails | Unit/functional test covering in-flight evaluation across rollback (`AC-2`) | confirmed by source |
 | A-3 | A commit can mutate a filter plugin without running BGP's `OnConfigVerify`, `OnConfigApply`, or `OnConfigOperationCommit` (third-party root or `policy/<type>`) | Verified in `reload.go` (`appendDecomposingPlugins`), `orchestrator.go`, `executor_ack.go` (`owners(ops)`) | Placing the fence in BGP apply/operation-commit would silently miss third-party and `policy/<type>` filters | Functional `.ci` tests covering standalone third-party root and `bgp-filter-family` (`AC-1`, `AC-4`) | confirmed by source |
-| A-4 | Under `C-1(a)` (Candidate B), re-evaluated filters are pure functions or idempotent across aborted evaluations (only held/rejected side-effects re-apply cleanly on the winning pass) | Audited 6 import plugins: `filter_family`, `filter_remove_private_as`, `filter_community`, `role` are pure per-UPDATE; `filter_irr` holds/drops per-prefix in `readmitter` cleanly on retry; `bgp-gr:llgr-ingress` is stateless | Third-party external filter counting routes may increment counters twice on commit-crossing UPDATEs | Document double-evaluation possibility for cross-commit retries in `docs/plugin-development/protocol.md` (`AC-5`) | verified for in-tree plugins |
+| A-4 | Under settled `C-1(a)` (Candidate B), re-evaluated filters are pure functions or idempotent across aborted evaluations (only held/rejected side-effects re-apply cleanly on the winning pass) | Audited 6 import plugins: `filter_family`, `filter_remove_private_as`, `filter_community`, `role` are pure per-UPDATE; `filter_irr` holds/drops per-prefix in `readmitter` cleanly on retry; `bgp-gr:llgr-ingress` is stateless | Third-party external filter counting routes may increment counters twice on commit-crossing UPDATEs | Document double-evaluation possibility for cross-commit retries in `docs/plugin-development/protocol.md` (`AC-5`) | verified for in-tree plugins |
 | A-5 | `finishWithLock` completes all `config-apply` / rollback steps before `sendTransactionReceipt(..., accepted)` lets plugins retire old `commitWindow` state | Verified in `reload_tx.go`, `reload_compensation.go`, `filter_irr/window.go` | Early dropping of old `commitWindow` before fence settles reopens race | Functional test `import-evaluation-crosses-commit` / `rollback` | confirmed by source |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-1 | Under `C-1(b)` (Candidate A2), a hung third-party filter blocks commits (including its own removal) for `25-30s+` (`filterBatcher`) | Slow commit latency on slow filter | Recommend `C-1(a)` (Candidate B: commits never wait on slow filters); if `C-1(b)` chosen, govern timeout outcome via `C-2` |
-| R-2 | Under `C-1(a)` (Candidate B), back-to-back commits cause unbounded re-evaluation retries or HoldTimer expiry | Retry loop on rapid config pushes | Cap retries per UPDATE (`maxCrossCommitRetries`) and wait/re-check under bounded session `HoldBudget` reserve; handle exhaustion per `C-2` |
-| R-3 | Waiting inside an open plugin callback or `EmitEvent` deadlocks single-threaded non-Go external plugins (`Q-5`) | Filter times out at `5s` during commit | Fence/wait strictly in `plugin/server` *outside* all plugin RPC calls, never under `r.mu` or `onFilterDefinitionChanged` |
-| R-4 | Slow filter returns after `completeRemovals` stops `P1` and installs `P2` at same address, leaking orphaned routes under `O1` (`Q-6`) | Orphaned routes remain in `bgp-adj-rib-in` / `bgp-rib` after peer restart | Guard `notifyOneMessage` after `runIngressPolicyChainMeta` (`captured.tearingDown`, `peer.stopping`, `peer.removed`) so late evaluations are discarded (`AC-9`) |
-| R-5 | Fix closes the gap for `bgp-filter-irr` only while leaving `filter_community`, `filter_family`, `filter_remove_private_as`, `role:otc-ingress`, `role:upstream-asn`, or non-Go filters vulnerable | Tests only exercise `bgp-filter-irr` | `AC-3` and `AC-4` explicitly test modifying filters (`filter_community`, `filter_remove_private_as`), `filter_family`, `bgp-role`, and Python external filter |
-| R-6 | Default-only iteration misses named VRFs (`network/instance/*`) as `restore_admission.go` does today | VRF peer misses cross-commit guard | Test a named VRF peer alongside `default` (`AC-4`) |
-| R-7 | Rolled-back export filter changes leak speculative routes (`Q-7`) | Peer retains route sent during failed commit apply | Track via Choice `C-3` (`phase: "rollback"` reconciliation) |
+| R-1 | Under `C-1(a)` (Candidate B), back-to-back commits cause unbounded re-evaluation retries or HoldTimer expiry | Retry loop on rapid config pushes | Cap retries per UPDATE (`maxCrossCommitRetries`) and wait/re-check under bounded session `HoldBudget` reserve; fail closed without dropping BGP session (`C-2(a)`) |
+| R-2 | Waiting inside an open plugin callback or `EmitEvent` deadlocks single-threaded non-Go external plugins (`Q-5`) | Filter times out at `5s` during commit | Fence/wait strictly in `plugin/server` *outside* all plugin RPC calls, never under `r.mu` or `onFilterDefinitionChanged` |
+| R-3 | Slow filter returns after `completeRemovals` stops `P1` and installs `P2` at same address, leaking orphaned routes under `O1` (`Q-6`) | Orphaned routes remain in `bgp-adj-rib-in` / `bgp-rib` after peer restart | Guard `notifyOneMessage` after `runIngressPolicyChainMeta` (`captured.tearingDown`, `peer.stopping`, `peer.removed`) so late evaluations are discarded (`AC-9`) |
+| R-4 | Fix closes the gap for `bgp-filter-irr` only while leaving `filter_community`, `filter_family`, `filter_remove_private_as`, `role:otc-ingress`, `role:upstream-asn`, or non-Go filters vulnerable | Tests only exercise `bgp-filter-irr` | `AC-3` and `AC-4` explicitly test modifying filters (`filter_community`, `filter_remove_private_as`), `filter_family`, `bgp-role`, and Python external filter |
+| R-5 | Default-only iteration misses named VRFs (`network/instance/*`) as `restore_admission.go` does today | VRF peer misses cross-commit guard | Server-fenced generation seqlock on `Reactor` is global across all VRFs; test a named VRF peer alongside `default` (`AC-4`) |
+| R-6 | Rolled-back export filter changes (`Q-7`) remain out of scope here | Peer retains speculative route sent during failed commit apply | Split to a separate follow-up release fix spec per `C-3(a)` |
 
 ## Blast Radius
 
 | Question | Answer |
 |----------|--------|
 | What breaks if this is wrong? | Cross-commit mixed route admission, deadlocked/hung config commits, HoldTimer session flaps, or orphaned Loc-RIB routes after peer removal (`Q-6`) |
-| How is it reverted? | Single revertable commit under `C-1(a)`/`C-1(b)` (no wire format migration); `C-1(c)` would require reverting wire protocol and SDK versions |
+| How is it reverted? | Single revertable commit under `C-1(a)` (zero wire format or SDK changes) |
 | Who else touches this path? | `spec-irr-policy-per-session` (closed), `spec-config-restore-filter-inputs` (closed), `plan/post-release/features/spec-irr-filtering-both-directions.md` (no overlap on commit boundary) |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
@@ -475,25 +472,25 @@ Exhaustive repo-wide search for `filter-update` / `FilterUpdate` / `OnFilter` ac
 
 ## Acceptance Criteria
 
-*(Final timeout/retry-exhaustion detail in `AC-6` and optional export rollback coverage follow Thomas's decisions `C-1`, `C-2`, and `C-3`.)*
-
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
 | AC-1 | Task example (`acme-check` + `bgp-filter-irr`), commit drops IRR filtering and adds `NO-TEST-NETS` while `198.51.100.0/24` (rejected by old IRR and new `NO-TEST-NETS`) and `203.0.113.0/24` (permitted by both) are held in `acme-check` across the commit | `198.51.100.0/24` is refused and absent from `bgp-adj-rib-in` and `bgp-rib`; `203.0.113.0/24` is accepted under a single consistent configuration | `203.0.113.0/24`: both old and new configurations accept it whole |
 | AC-2 | Same commit aborted/rolled back by a later participant (or outer publication failure) while both prefixes wait in `acme-check` | Both routes are evaluated whole under the restored previous configuration; neither uncommitted half takes effect, and the session stays Established | Routes the previous configuration accepts whole (`203.0.113.0/24` under `AS-LON`; `198.51.100.0/24` rejected) |
 | AC-3 | Import chain `[ P1 P2 ]` stays unchanged in `bgp`, while one commit tightens `P1` and loosens `P2` (both reject-type e.g. `bgp-role:upstream-asn` and modify+statement e.g. `bgp-filter-community:ingress` + downstream community deny) while a route waits after `P1` | Route is admitted only if either old whole config or new whole config accepts it; mixed `(old P1, new P2)` verdict is rejected | Routes accepted whole by old config alone or new config alone |
 | AC-4 | Each config-driven import filter plugin (`bgp-filter-irr`, `bgp-filter-family`, `bgp-filter-remove-private-as`, `bgp-filter-community`, `bgp-role:otc-ingress`, `bgp-role:upstream-asn`) plus a named-VRF peer (`network/instance/blue`) | Both internal `DirectBridge` and `process separate` external modes reject mixed cross-commit routes identically | Routes accepted whole by one complete configuration |
-| AC-5 | Third-party external filters built on `pkg/plugin/sdk` AND written in Python directly speaking the wire protocol (`ze-plugin-callback:filter-update`) | Protected across commits (zero wire change under `C-1(a)`/`C-1(b)`), and `docs/plugin-development/protocol.md` + `docs/plugin-development/handlers.md` document the exact commit/re-evaluation contract | Routes accepted whole by one complete configuration |
-| AC-6 | Commit changes one peer's import filter while a slow external filter holds an UPDATE; another peer runs an independent policy; commit completes or exceeds retry/wait bound | Touched Established session stays Established (`2026-12-01` ruling), untouched peers continue admitting UPDATEs unblocked, and timeout/retry exhaustion resolves per `C-2` without hanging `ze` | Untouched peers' valid routes; routes admitted once the settled config permits them |
+| AC-5 | Third-party external filters built on `pkg/plugin/sdk` AND written in Python directly speaking the wire protocol (`ze-plugin-callback:filter-update`) | Protected across commits (zero wire change under `C-1(a)`), and `docs/plugin-development/protocol.md` + `docs/plugin-development/handlers.md` document the exact commit/re-evaluation contract | Routes accepted whole by one complete configuration |
+| AC-6 | Commit changes one peer's import filter while a slow external filter holds an UPDATE; another peer runs an independent policy; commit completes or back-to-back reloads exhaust retry/HoldBudget bound | Touched Established session stays Established (`2026-12-01` ruling), untouched peers continue admitting UPDATEs unblocked, and retry-cap or `HoldBudget` reserve exhaustion (`C-2(a)`) fails closed by rejecting the crossing UPDATE without dropping the session or hanging `ze` | Untouched peers' valid routes; routes admitted once the settled config permits them |
 | AC-7 | Live filter-input restore (`HoldRestoreImports`, `restoreCutover`) with an active import-filter change | Existing restore hold, HoldTimer completion bounds, and rollback recovery behave identically to HEAD | Routes accepted by the restored configuration |
 | AC-8 | Steady-state accepted UPDATEs benchmarked before and after when no commit is running | Zero new mutexes taken and zero heap allocations added per UPDATE in `notifyOneMessage` / `runIngressPolicyChainMeta` | Steady-state allocations equal baseline (`0 allocs/op` delta) |
 | AC-9 | Commit deletes or replaces peer `P1` with `P2` at the same address/name (`completeRemovals`) while `P1`'s `S1` is blocked in a slow import filter that later returns `accept` (`Q-6`) | `S1`'s late evaluation is discarded in `notifyOneMessage` before `recentUpdates`/RS fast path/`deliverChan`; zero orphaned routes under `O1` appear in `bgp-adj-rib-in` or `bgp-rib`, while `P2` operates cleanly | Routes freshly received on `P2`'s new session (`O2`, `C2`) admitted by `P2`'s policy |
 
 ## End-to-End User Stories
 
-1. As a BGP operator, when I atomically opt a peer out of IRR filtering and add a stricter prefix-list or `NO-TEST-NETS` filter statement in one `commit`, no in-flight route passes both checks piecemeal and leaks into my Loc-RIB.
-2. As a BGP operator modifying multiple `policy` or third-party filter settings in one commit, if a later participant rejects the commit and rolls it back, my Established BGP peers stay up and never admit a route only half-judged by the aborted config.
-3. As a BGP operator restarting or re-creating a peer over a config reload while a slow external filter is evaluating a route, that stale evaluation never leaves phantom routes orphaned in `show bgp rib`.
+| # | User does | Path through system | Test proving it works |
+|---|-----------|--------------------|-----------------------|
+| 1 | Atomically opt a peer out of IRR filtering and add a stricter filter statement (`NO-TEST-NETS`) in one `commit` | `plugin/server` `BeginImportConfigWindow` -> `notifyOneMessage` seqlock retry after `EndImportConfigWindow` -> settled chain (`acme-check` + `bgp-filter-irr` + `NO-TEST-NETS`) | `test/reload/import-evaluation-crosses-commit.ci` |
+| 2 | Modify multiple `policy` or third-party filter settings in a commit that a later participant rejects and rolls back | `EndImportConfigWindow` after coarse filter rollback -> `notifyOneMessage` discards uncommitted window verdict -> re-evaluates under restored policy while keeping BGP Established | `test/reload/import-evaluation-crosses-rollback.ci` |
+| 3 | Restart or recreate a peer across a reload while a slow external filter is evaluating a route | `completeRemovals` marks teardown/removal -> `notifyOneMessage` discards late `runIngressPolicyChainMeta` result before `deliverChan` (`Q-6`) | `test/reload/import-evaluation-dropped-on-peer-restart.ci` |
 
 ## 🧪 TDD Test Plan
 
@@ -502,7 +499,7 @@ Exhaustive repo-wide search for `filter-update` / `FilterUpdate` / `OnFilter` ac
 |------|-----------|--------|
 | `TestImportEvaluationCrossesReloadWindowReEvaluates` | `notifyOneMessage` discards stale verdict when reload generation moved or commit active (`C-1(a)`) and re-evaluates under settled policy (`AC-1`, `AC-3`) | planned |
 | `TestImportEvaluationCrossesRollbackWindow` | Reload opened then aborted/rolled back discards uncommitted verdict (`AC-2`) | planned |
-| `TestImportEvaluationRetryCapFailsClosedWithoutTeardown` | Rapid back-to-back reloads hitting retry cap settle per `C-2` without dropping Established session (`AC-6`) | planned |
+| `TestImportEvaluationRetryCapFailsClosedWithoutTeardown` | Rapid back-to-back reloads hitting `maxCrossCommitRetries` / `HoldBudget` exhaustion settle fail-closed without dropping Established session (`C-2(a)`, `AC-6`) | planned |
 | `TestNotifyOneMessageDropsLateResultAfterPeerRemovalOrTeardown` | Removed/restarted `P1 -> P2` session discards delayed `runIngressPolicyChainMeta` accept before `deliverChan`, leaving zero `O1` orphans in `bgp-adj-rib-in`/`bgp-rib` (`AC-9`) | planned |
 | `TestAllReceivedUpdatesEnterFrameAdmission` | Verifies `admissionActive == 1` across coalesced and non-coalesced readers (`A-1`) | planned |
 | `BenchmarkSteadyStateImportEvaluationNoCommit` | Proves zero extra allocations when no commit is active (`AC-8`) | planned |
@@ -510,8 +507,8 @@ Exhaustive repo-wide search for `filter-update` / `FilterUpdate` / `OnFilter` ac
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
 |-------|-------|------------|---------------|---------------|
-| `maxCrossCommitRetries` (if `C-1(a)` chosen) | `1..16` (exact constant settled in design impl) | max constant (retries and succeeds) | `0` (clamp/reject at compile constant check) | cap + `1` settles per `C-2` |
-| `HoldBudget` pause/wait reserve (if `C-1(b)` or bounded wait) | `1ms..HoldBudget.Expires` | `HoldBudget.Expires - 1ms` | `0` (refused by `PauseAdmission`) | `> HoldBudget.Expires` (clamped/refused at `Check`) |
+| `maxCrossCommitRetries` (`C-1(a)`) | `1..16` (exact constant settled in Phase 2) | `maxCrossCommitRetries` (retries and succeeds) | `0` (refused/clamped at compile-time check) | `maxCrossCommitRetries + 1` (fails closed without session drop per `C-2(a)`) |
+| `HoldBudget` wait reserve | `1ms..HoldBudget.Expires` | `HoldBudget.Expires - 1ms` | `0` (no wait past expired budget) | `> HoldBudget.Expires` (clamped; fails closed per `C-2(a)`) |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
@@ -521,20 +518,18 @@ Exhaustive repo-wide search for `filter-update` / `FilterUpdate` / `OnFilter` ac
 | `import-two-filters-change-in-one-commit` | `test/reload/import-two-filters-change-in-one-commit.ci` | `AC-3` + `AC-4` (in-chain modifying `bgp-filter-community` + statement, unchanged chain list in `bgp`, internal + separate process + VRF) | planned |
 | `import-evaluation-dropped-on-peer-restart` | `test/reload/import-evaluation-dropped-on-peer-restart.ci` | `AC-9` (commit replaces peer while slow external filter holds route; verifies zero orphaned Loc-RIB routes) | planned |
 
-### Interop Tests (Scope: protocol)
-No wire message toward BGP peers changes under any candidate `C-1(a..c)` (`C-1(a)`/`C-1(b)` keep internal reload coordination only; `AC-6` forbids `NOTIFICATION` teardown on live commits). Therefore no new FRR/BIRD interop scenario is owed unless `C-2(b)` adds `ROUTE-REFRESH` or `C-3(b)` folds export rollback wire verification (`bgp-export-filter-rollback-frr`).
+### Interop Tests (Scope: config)
+No wire message toward BGP peers changes under settled `C-1(a)` + `C-2(a)` + `C-3(a)` (`AC-6` forbids `NOTIFICATION` teardown on live commits, and `C-2(a)` omits `ROUTE-REFRESH`). Therefore no FRR/BIRD interop scenario is owed.
 
 ## Subsystems changed
-- `internal/component/bgp/reactor` - Commit-window import generation fence / re-evaluation loop (or VRF-wide `PauseAdmission` under `C-1(b)`), plus `Q-6` post-chain teardown/removal guard in `notifyOneMessage`
+- `internal/component/bgp/reactor` - Server-fenced generation seqlock / bounded re-evaluation loop (`C-1(a)`, fail-closed per `C-2(a)`), plus `Q-6` post-chain teardown/removal guard in `notifyOneMessage`
 - `internal/component/plugin/server` - Bracket reload apply/rollback/completion around `s.Reactor()` narrow interface (`importCommitFencer`) before `sendTransactionReceipt` / rollback completion
 - `test/reload` - End-to-end functional `.ci` tests covering commit, rollback, two-filter chain mutation, VRF, Python plugin, and peer-restart orphan prevention
-
-*(Conditional under `C-1(c)` only: `pkg/plugin/rpc`, `pkg/plugin/sdk`, `internal/core/ipc/yang`, `internal/component/plugin/ipc`, `internal/component/bgp/policychain`.)*
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
 |-------------------|----------|---------------|
-| YANG schema (new RPCs/config) | N-A | No new config knobs or RPCs under `C-1(a)`/`C-1(b)` (`C-1(c)` would edit `internal/core/ipc/yang/ze-plugin-callback.yang`) |
+| YANG schema (new RPCs/config) | N-A | No new config knobs or RPCs under settled `C-1(a)` |
 | YANG validation constraints | N-A | No new config leaves |
 | YANG custom validators | N-A | No new config leaves |
 | CLI commands/flags | N-A | No new CLI verbs |
@@ -544,7 +539,7 @@ No wire message toward BGP peers changes under any candidate `C-1(a..c)` (`C-1(a
 | Pipe completeness | N-A | No new `show` / pipe commands |
 | Env var registration | N-A | No new `ze.*` env variables |
 | Doctor check for runtime dependencies | N-A | No new binary, socket, path, or runtime dependency |
-| Doctor code per problem class | Yes | Check `doctor` log/diagnostic code if retry cap exhaustion (`C-1(a)`) or wait timeout (`C-1(b)`) emits a `Warn`/`report` finding; `internal/component/bgp/reactor/` |
+| Doctor code per problem class | Yes | Register/emit a diagnostic warning or doctor code if `maxCrossCommitRetries` / `HoldBudget` exhaustion drops a crossing UPDATE under `C-2(a)` (`internal/component/bgp/reactor/`) |
 | Prometheus counters/metrics | No | Existing filter/session counters suffice unless retry counter is added during implementation |
 | BGP family surface (new SAFI / capability / attribute) | N-A | No new BGP family, capability, or attribute |
 
@@ -554,10 +549,10 @@ No wire message toward BGP peers changes under any candidate `C-1(a..c)` (`C-1(a
 | 1 | New user-facing feature, or a feature's scope, evidence or level changed? | No | `features/irr-bgp-import-filtering.md` checked (no R-6 limit text; optionally add `.ci` test references to `Real-path tests`) |
 | 2 | Config syntax changed? | No | Zero config syntax changes |
 | 3 | CLI command added/changed? | No | Zero CLI command changes |
-| 4 | API/RPC added/changed? | N-A | No RPC change under `C-1(a)`/`C-1(b)`; `docs/architecture/api/process-protocol.md` only if `C-1(c)` chosen |
+| 4 | API/RPC added/changed? | N-A | No RPC change under settled `C-1(a)` |
 | 5 | Plugin added/changed? | No | No plugins added or removed |
 | 6 | Has a user guide page? | Yes | `docs/guide/irr-filtering.md` ("While a commit applies" -- retire the R-6 cross-commit exception text) |
-| 7 | Wire format changed? | N-A | Unchanged under `C-1(a)`/`C-1(b)`; `docs/plugin-development/protocol.md` wire batch only if `C-1(c)` chosen |
+| 7 | Wire format changed? | N-A | `filter-update` wire bytes unchanged under settled `C-1(a)` |
 | 8 | Plugin SDK/protocol changed? | Yes | `docs/plugin-development/protocol.md` & `docs/plugin-development/handlers.md` (document cross-commit evaluation/re-evaluation contract per `AC-5`) |
 | 9 | RFC behavior implemented, changed, or newly proven? | N-A | `Scope: config`; enforces existing RFC 4271 Section 9 + RFC 8212 Section 3 invariants |
 | 10 | Test infrastructure changed? | No | Uses existing `test/reload/` runner untouched |
@@ -565,7 +560,7 @@ No wire message toward BGP peers changes under any candidate `C-1(a..c)` (`C-1(a
 | 12 | Internal architecture changed? | Yes | `docs/architecture/bgp/filter-irr.md` (retire R-6 limit paragraph), `docs/architecture/behavior/peer-lifecycle.md`, `docs/architecture/config/transaction-protocol.md` |
 | 13 | Route metadata keys added/changed? | No | Zero route metadata key changes |
 | 14 | Prometheus counters added/changed? | No | No new metrics planned |
-| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | Unchanged under `C-1(a)`/`C-1(b)` |
+| 15 | Registered plugin, event type, send type, command, capability, or inventory changed? | No | Unchanged under settled `C-1(a)` |
 | 16 | Any changed source file referenced by existing doc source anchors? | Yes | Run `./le spec citation anchors` before implementing and keep `<!-- source: ... -->` lines accurate across `peer-lifecycle.md` and `transaction-protocol.md` |
 | 17 | Existing docs show config/CLI/API examples for this area? | Yes | Verify `docs/guide/irr-filtering.md` and `docs/plugin-development.md` examples stay accurate |
 
@@ -576,17 +571,15 @@ No wire message toward BGP peers changes under any candidate `C-1(a..c)` (`C-1(a
 | User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/irr-filtering.md` ("While a commit applies") | Explicitly warns operators of the R-6 cross-commit exception and manual two-commit workaround; replace with guaranteed cross-commit consistency | Phase 4 |
 | Developer documentation (`docs/plugin-development/`) | `docs/plugin-development/protocol.md`, `docs/plugin-development/handlers.md` | Does not document cross-commit evaluation/re-evaluation contract (`AC-5`) | Phase 4 |
 | Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `none: rg -n -i "filter-update\|commitWindow\|crosses" website/` | No affected website copy | - |
-| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `none: rg -n -i "commit window\|mixed configuration\|cross-commit" docs/comparison.md website/compare/` | No affected comparison claim (`C-1(c)` would affect `External filter RPC` text) | - |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `none: rg -n -i "commit window\|mixed configuration\|cross-commit" docs/comparison.md website/compare/` | No affected comparison claim (`filter-update` RPC unchanged under `C-1(a)`) | - |
 | Wiki (`../wiki/`) | Unavailable in sandbox (`../wiki/.git` inaccessible); sync `docs/guide/irr-filtering.md` and `docs/plugin-development/*.md` downstream | Update wiki mirror during release doc sync | wiki sync |
 
 ## Design presentation
 
-*(Presented with open Choices `C-1..C-3` for Thomas; `Status` remains `skeleton` until answered and judged by `ze-design-judge`.)*
-
 ### What changes
-1. Under Recommended **`C-1(a)` (Candidate B, server-fenced generation seqlock + re-evaluation)**: `internal/component/plugin/server` brackets every config transaction (`Phase 5a` pre-apply through outer publication/`config-complete`, and through coarse section rollback on aborted commits) via a narrow interface on `s.Reactor()`, advancing an odd/even monotonic reload generation across all VRFs. Before `runIngressPolicyChainMeta` reads `ImportPolicy`, `notifyOneMessage` snapshots the generation; if the reload was active (`odd`) or the generation changed before completion, `notifyOneMessage` discards the mixed verdict without entering `recentUpdates` or `deliverChan` and re-evaluates once the settled configuration is installed (bounded retry / Wait-free on non-overlapping peers, failing closed per `C-2(a)` if exhausted).
-2. Unconditionally across every choice (**`Q-6` teardown guard**): `notifyOneMessage` verifies `captured.tearingDown`, `peer.stopping`, and `peer.removed` after `runIngressPolicyChainMeta` returns so a late evaluation from a deleted/restarted peer (`P1 -> P2`) never leaks orphaned routes under old `PeerOwner` into `bgp-adj-rib-in` or `bgp-rib`.
-3. Under **`C-1(b)` (Candidate A2)** instead: `plugin/server` pauses affected VRF peers pre-apply (`HoldRestoreImports` generalized across all network instances) before `Phase 5a` applies and releases after `config-complete` / rollback, with timeout outcome chosen in `C-2`.
+1. **Settled `C-1(a)` + `C-2(a)` (Candidate B, server-fenced generation seqlock + re-evaluation, fail-closed on exhaustion):** `internal/component/plugin/server` brackets every config transaction (`Phase 5a` pre-apply through outer publication/`config-complete`, and through coarse section rollback on aborted commits) via a narrow `importCommitFencer` interface on `s.Reactor()`, advancing an odd/even monotonic reload generation across all VRFs. Before `runIngressPolicyChainMeta` reads `ImportPolicy`, `notifyOneMessage` snapshots the generation; if the reload was active (`odd`) or the generation changed before completion, `notifyOneMessage` discards the mixed verdict without entering `recentUpdates` or `deliverChan` and re-evaluates once the settled configuration is installed (bounded by `maxCrossCommitRetries` / `HoldBudget` reserve; if exhausted across back-to-back reloads, fails closed by rejecting the crossing UPDATE without dropping the Established BGP session).
+2. **`Q-6` teardown guard:** `notifyOneMessage` verifies `captured.tearingDown`, `peer.stopping`, and `peer.removed` after `runIngressPolicyChainMeta` returns so a late evaluation from a deleted/restarted peer (`P1 -> P2`) never leaks orphaned routes under old `PeerOwner` into `bgp-adj-rib-in` or `bgp-rib`.
+3. **`C-3(a)` export rollback split:** Export-side permanent rollback leaks (`phase: "rollback"` in `reactor_filter_events.go`) and third-party export `bgp:filter-definition-changed` documentation remain outside this P1 spec and will be tracked in a separate follow-up release fix spec (not created while `./le spec wip > 0`).
 
 ### Before and after
 1. **Commit opting out IRR + adding `NO-TEST-NETS` (`acme-check` slow):**
@@ -606,6 +599,10 @@ No wire message toward BGP peers changes under any candidate `C-1(a..c)` (`C-1(a
 
 | Alternative | Why set aside |
 |-------------|---------------|
+| (`C-1(b)`) Candidate A2 (pre-apply VRF-wide admission pause before `Phase 5a` applies) | Delays commits up to `25-30s+` on slow external filters (can breach BGP `30s` apply budget and tight `HoldTimer`s) and pauses incoming peer UPDATEs during commit (rejected by Thomas, 2026-12-31) |
+| (`C-1(c)`) Candidate C (protocol generation in `FilterUpdateInput` + `sdk.ConfigTx` versioning) | Mutates published wire contract `ze-plugin-callback:filter-update` / `pkg/plugin/rpc` and forces non-Go external plugins to retain old configs (rejected by Thomas, 2026-12-31) |
+| (`C-2(b)`) Send `ROUTE-REFRESH` alongside fail-closed drop when `maxCrossCommitRetries` / `HoldBudget` exhausts | Unnecessary complexity and ineffective if peer lacks RFC 2918 capability; fail-closed drop without session teardown suffices (rejected by Thomas, 2026-12-31) |
+| (`C-3(b)`) Fold export rollback reconciliation (`phase: "rollback"` leak and third-party export `bgp:filter-definition-changed` gap) into this spec | Keeps this P1 release fix focused on inbound cross-commit acceptance and `Q-6` teardown guard; export rollback reconciliation splits to a separate follow-up release fix spec (approved by Thomas, 2026-12-31) |
 | Candidate A1 (wait after `config-apply` without pausing pre-apply or holding all filters until `config-complete`) | Leaves `filter_community`, `filter_family`, `filter_remove_private_as`, `role`, and non-Go filters applying at `config-apply` while old evaluations already ran, and `completeBatches` runs *after* irreversible candidate publication |
 | Intersecting old + new configs inside `sdk.ConfigTx` / `DefinitionTx` (`filter_irr`-style `commitWindow`) | Only works for pure accept/reject predicates (`Q-3` modify-only filters cannot AND two configs) and fails completely for non-Go third-party plugins |
 | Candidate D (drop crossing evaluation and send `ROUTE-REFRESH`) | Drops valid routes when peer does not negotiate RFC 2918 Route Refresh |
@@ -620,18 +617,16 @@ No wire message toward BGP peers changes under any candidate `C-1(a..c)` (`C-1(a
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| C-1 | Core mechanism across all import filters (Ze built-in + Go SDK + non-Go external) and rollbacks | **(a) Recommended (Candidate B -- generation seqlock + re-evaluate):** Server brackets `config-apply -> completeBatches`/`rollback` across all VRFs via a narrow `s.Reactor()` interface; `notifyOneMessage` snapshots generation and re-evaluates on overlap. Zero wire changes (`filter-update` untouched), zero plugin multi-config state, works for modify-only and Python external filters, never blocks commits on a hung filter. Trade-off: an UPDATE crossing a commit is sent to filters twice. **(b) (Candidate A2 -- pre-apply VRF-wide admission pause):** Pause affected peers (`HoldRestoreImports`-style) across all VRFs before `Phase 5a` applies through `config-complete`/rollback. Zero double-evaluation and zero wire changes, but delays commits up to `25-30s+` on slow external filters (can breach BGP `30s` apply budget and tight `HoldTimer`s) and pauses incoming peer UPDATEs during commit. **(c) (Candidate C -- protocol generation + `sdk.ConfigTx` versioning):** Add generation ID to `FilterUpdateInput` (`ze-plugin-callback.yang`) and version every Go/third-party filter config until `config-complete`. Zero double-evaluation and zero commit wait, but changes the published wire contract and requires non-Go plugins to retain old configs | |
-| C-2 | Exhausted wait / retry-cap outcome (`Q-4` -- no standing ruling settles this; ending session forbidden by `2026-12-01`) | If **`C-1(a)` (Candidate B)**: when back-to-back commits exhaust `maxCrossCommitRetries` or `HoldBudget` reserve expires mid-reload: **(a) Recommended:** fail-closed (drop/reject that UPDATE cleanly without dropping the BGP session); **(b)** fail-closed plus `ROUTE-REFRESH` when negotiated. If **`C-1(b)` (Candidate A2)**: when pausing/draining hits the commit deadline or `HoldBudget` reserve: **(a)** refuse the commit and roll back (keeps reloads fail-closed, but a hung third-party filter blocks commits removing it for `25-30s+`); **(b)** complete the commit and discard the late evaluation (unblocks filter-removal commits, keeps session up per `2026-12-01`) | |
-| C-3 | Rolled-back export filter leak & third-party export notice doc gap (`Q-7`) | Auditing HEAD showed committed export edits reconcile (`phase: "commit"`), but loosening an export filter at `Phase 5a` and then rolling back permanently leaks speculative UPDATEs on the wire because `phase: "rollback"` sets `enqueue = false` (`reactor_filter_events.go`) and `CompleteExportReconcileTx(txID, false)` discards pending entries; third-party export filters also lack `bgp:filter-definition-changed` guidance in `docs/plugin-development/`. **(a) Recommended:** keep this P1 spec focused on inbound acceptance + `Q-6` teardown guard, and open a dedicated release fix spec for export rollback reconciliation; **(b)** fold the export rollback fix into this spec | |
+| C-1 | Core mechanism across all import filters (Ze built-in + Go SDK + non-Go external) and rollbacks | **(a) Recommended (Candidate B -- generation seqlock + re-evaluate):** Server brackets `config-apply -> completeBatches`/`rollback` across all VRFs via a narrow `s.Reactor()` interface; `notifyOneMessage` snapshots generation and re-evaluates on overlap. Zero wire changes (`filter-update` untouched), zero plugin multi-config state, works for modify-only and Python external filters, never blocks commits on a hung filter. Trade-off: an UPDATE crossing a commit is sent to filters twice. **(b) (Candidate A2 -- pre-apply VRF-wide admission pause):** Pause affected peers (`HoldRestoreImports`-style) across all VRFs before `Phase 5a` applies through `config-complete`/rollback. Zero double-evaluation and zero wire changes, but delays commits up to `25-30s+` on slow external filters (can breach BGP `30s` apply budget and tight `HoldTimer`s) and pauses incoming peer UPDATEs during commit. **(c) (Candidate C -- protocol generation + `sdk.ConfigTx` versioning):** Add generation ID to `FilterUpdateInput` (`ze-plugin-callback.yang`) and version every Go/third-party filter config until `config-complete`. Zero double-evaluation and zero commit wait, but changes the published wire contract and requires non-Go plugins to retain old configs | **(a) Approved (Thomas, 2026-12-31)** |
+| C-2 | Exhausted wait / retry-cap outcome (`Q-4` -- no standing ruling settles this; ending session forbidden by `2026-12-01`) | When back-to-back commits exhaust `maxCrossCommitRetries` or `HoldBudget` reserve expires mid-reload under `C-1(a)`: **(a) Recommended:** fail-closed (drop/reject that UPDATE cleanly without dropping the BGP session); **(b)** fail-closed plus `ROUTE-REFRESH` when negotiated. | **(a) Approved (Thomas, 2026-12-31)** |
+| C-3 | Rolled-back export filter leak & third-party export notice doc gap (`Q-7`) | Auditing HEAD showed committed export edits reconcile (`phase: "commit"`), but loosening an export filter at `Phase 5a` and then rolling back permanently leaks speculative UPDATEs on the wire because `phase: "rollback"` sets `enqueue = false` (`reactor_filter_events.go`) and `CompleteExportReconcileTx(txID, false)` discards pending entries; third-party export filters also lack `bgp:filter-definition-changed` guidance in `docs/plugin-development/`. **(a) Recommended:** keep this P1 spec focused on inbound acceptance + `Q-6` teardown guard, and track export rollback reconciliation in a separate follow-up release fix spec; **(b)** fold the export rollback fix into this spec | **(a) Approved (Thomas, 2026-12-31)** *(separate follow-up release fix spec recorded here; file creation deferred while `./le spec wip > 0`)* |
 
 ## Implementation Steps
 
-*(Steps below target Recommended `C-1(a)` + `C-2(a)` + `C-3(a)` and adjust cleanly if Thomas chooses `(b)`/`(c)`.)*
-
-1. **Phase: Wiring (MANDATORY FIRST)** -- Add narrow `importCommitFencer` interface methods on `s.Reactor()` in `internal/component/plugin/server/`, implement them on `reactorAPIAdapter` in `internal/component/bgp/plugin/` backed by atomic `importGeneration` / reload window state on `Reactor` across all network instances, and write failing unit/wiring tests (`TestImportEvaluationCrossesReloadWindowReEvaluates`, `TestNotifyOneMessageDropsLateResultAfterPeerRemovalOrTeardown`).
-2. **Phase: Reactor Fence, Re-Evaluation & Q-6 Guard** -- Update `runIngressPolicyChainMeta` and `notifyOneMessage` (`internal/component/bgp/reactor/`) to snapshot `importGeneration`, retry settled re-evaluation under bounded `maxCrossCommitRetries` / `HoldBudget` reserve on overlap, fail-closed per `C-2`, drop late evaluations when `captured.tearingDown` / `peer.stopping` / `peer.removed` is set (`Q-6`), and benchmark steady-state zero-alloc path (`AC-8`).
-3. **Phase: Server Bracketing Across Commit & Rollback** -- Wire `BeginImportConfigWindow` / `EndImportConfigWindow` in `internal/component/plugin/server/` around every config transaction (`runOperationPath`, coarse section reload, `completeRolledBack`, `restoreReload`, and before `completeBatches` calls `sendTransactionReceipt`), verifying zero `r.mu` or plugin-RPC lock cycles (`Q-5`).
-4. **Phase: Functional Tests & Documentation** -- Author and prove `test/reload/import-evaluation-crosses-commit.ci`, `test/reload/import-evaluation-crosses-rollback.ci`, `test/reload/import-two-filters-change-in-one-commit.ci`, and `test/reload/import-evaluation-dropped-on-peer-restart.ci` across internal, `process separate`, VRF, and Python external filters; update `docs/guide/irr-filtering.md`, `docs/architecture/bgp/filter-irr.md`, `docs/architecture/behavior/peer-lifecycle.md`, `docs/architecture/config/transaction-protocol.md`, `docs/plugin-development/protocol.md`, and `docs/plugin-development/handlers.md`.
+1. **Phase 1: Wiring (MANDATORY FIRST)** -- Add narrow `importCommitFencer` interface methods on `s.Reactor()` in `internal/component/plugin/server/`, implement them on `reactorAPIAdapter` (`internal/component/bgp/reactor/reactor_api.go`) backed by atomic `importGeneration` / reload window state on `Reactor` across all network instances, and write failing unit/wiring tests (`TestImportEvaluationCrossesReloadWindowReEvaluates`, `TestNotifyOneMessageDropsLateResultAfterPeerRemovalOrTeardown`).
+2. **Phase 2: Reactor Fence, Re-Evaluation & Q-6 Guard** -- Update `runIngressPolicyChainMeta` and `notifyOneMessage` (`internal/component/bgp/reactor/`) to snapshot `importGeneration`, retry settled re-evaluation under bounded `maxCrossCommitRetries` / `HoldBudget` reserve on overlap, fail closed by dropping/rejecting the crossing UPDATE without dropping the BGP session (`C-2(a)`), drop late evaluations when `captured.tearingDown` / `peer.stopping` / `peer.removed` is set (`Q-6`), and benchmark steady-state zero-alloc path (`AC-8`).
+3. **Phase 3: Server Bracketing Across Commit & Rollback** -- Wire `BeginImportConfigWindow` / `EndImportConfigWindow` in `internal/component/plugin/server/` around every config transaction (`runOperationPath`, coarse section reload, `completeRolledBack`, `restoreReload`, and before `completeBatches` calls `sendTransactionReceipt`), verifying zero `r.mu` or plugin-RPC lock cycles (`Q-5`).
+4. **Phase 4: Functional Tests & Documentation** -- Author and prove `test/reload/import-evaluation-crosses-commit.ci`, `test/reload/import-evaluation-crosses-rollback.ci`, `test/reload/import-two-filters-change-in-one-commit.ci`, and `test/reload/import-evaluation-dropped-on-peer-restart.ci` across internal, `process separate`, VRF, and Python external filters; update `docs/guide/irr-filtering.md`, `docs/architecture/bgp/filter-irr.md`, `docs/architecture/behavior/peer-lifecycle.md`, `docs/architecture/config/transaction-protocol.md`, `docs/plugin-development/protocol.md`, and `docs/plugin-development/handlers.md`.
 
 ### Critical Review Checklist
 
@@ -642,8 +637,8 @@ No wire message toward BGP peers changes under any candidate `C-1(a..c)` (`C-1(a
 | Correctness | Rollback ordering inverse (`A-2`) protected end-to-end until after coarse filter `config-rollback` finishes |
 | Naming | Zero `plugin -> bgp` package imports; narrow `s.Reactor()` interface follows `restoreImportHolder` |
 | Data flow | Steady-state UPDATE path takes zero new locks and makes zero new allocations (`AC-8`) |
-| Operator errors and doctor codes | Retry-cap exhaustion or pause refusal names the peer, transaction state, and recovery action (`ai/rules/user-facing-errors.md`) |
-| Rule: No wait inside `r.mu` or plugin callbacks | Wait/retry happens in `notifyOneMessage` outside `r.mu` and `peer.mu` (or between plugin RPCs in `plugin/server`) |
+| Operator errors and doctor codes | Retry-cap exhaustion (`C-2(a)`) names the peer, transaction state, and fail-closed action (`ai/rules/user-facing-errors.md`) |
+| Rule: No wait inside `r.mu` or plugin callbacks | Wait/retry happens in `notifyOneMessage` outside `r.mu` and `peer.mu` (`Q-5`) |
 
 ### Deliverables Checklist
 
@@ -659,8 +654,8 @@ No wire message toward BGP peers changes under any candidate `C-1(a..c)` (`C-1(a
 
 | Check | What to look for |
 |-------|-----------------|
-| Fail-closed bypass under churn | Retry/timeout exhaustion (`C-2`) MUST never fall back to admitting an unverified or mixed-config UPDATE |
-| Resource / retry bounding | Bounded `maxCrossCommitRetries` prevents CPU/infinite retry loops under rapid consecutive commits (`R-2`) |
+| Fail-closed bypass under churn | Retry/HoldBudget exhaustion (`C-2(a)`) MUST never fall back to admitting an unverified or mixed-config UPDATE |
+| Resource / retry bounding | Bounded `maxCrossCommitRetries` prevents CPU/infinite retry loops under rapid consecutive commits (`R-1`) |
 | Peer removal / teardown race | Late slow-filter responses for a deleted peer MUST NOT poison `bgp-adj-rib-in` or Loc-RIB (`Q-6`) |
 
 ### Failure Routing
@@ -676,7 +671,7 @@ No wire message toward BGP peers changes under any candidate `C-1(a..c)` (`C-1(a
 
 ## Design Insights
 - Separating `config-apply` / `config-rollback` from `sendTransactionReceipt` in `internal/component/plugin/server` is strictly stronger than hooks inside `bgp` apply/commit because third-party filter root commits and `policy/<type>` edits do not run BGP operation commit (`A-3`), and rollback restores coarse filters *after* BGP (`A-2`).
-- Auditing `Q-6` uncovered a silent permanent Loc-RIB orphan leak (`P1 -> P2` restart during a slow external filter) that requires guarding `notifyOneMessage` regardless of which `C-1` option Thomas picks.
+- Auditing `Q-6` uncovered a silent permanent Loc-RIB orphan leak (`P1 -> P2` restart during a slow external filter) that is fixed unconditionally by guarding `notifyOneMessage` regardless of retry/reload state.
 
 ## Owned journal rows
 | Class file | Date | Surface (short) |
@@ -691,7 +686,7 @@ No wire message toward BGP peers changes under any candidate `C-1(a..c)` (`C-1(a
 
 ## Known Limitations
 - Under `C-1(a)` (Candidate B), an external filter that tracks stateful per-evaluation counters sees one crossing UPDATE evaluated twice (once discarded, once settled).
-- Rolled-back export filter reconciliation (`Q-7`) stays outside this spec under Choice `C-3(a)` and will be tracked in its own release fix spec if kept separate.
+- Rolled-back export filter reconciliation (`Q-7`) stays outside this spec under settled `C-3(a)` and will be tracked in its own follow-up release fix spec.
 
 ## RFC Documentation (Scope: config)
 
@@ -717,7 +712,7 @@ No wire message toward BGP peers changes under any candidate `C-1(a..c)` (`C-1(a
 - [ ] Integration Checklist and Documentation Update Checklist answered Yes/No/N-A with evidence
 
 ### Goal Gates (MUST pass)
-- [ ] AC-1..AC-9 all demonstrated (per `C-1..C-3` decisions)
+- [ ] AC-1..AC-9 all demonstrated (per settled `C-1(a)`, `C-2(a)`, `C-3(a)`)
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
 - [ ] Targeted tests pass in main checkout (`./le test unit pkg path ./internal/component/bgp/reactor/ vet`, `./le test unit pkg path ./internal/component/plugin/server/ vet`, `./le arch tier check`, `./le test functional reload ...`) -- no `./le verify`
@@ -733,7 +728,7 @@ No wire message toward BGP peers changes under any candidate `C-1(a..c)` (`C-1(a
 - [ ] Tests PASS (paste output)
 - [ ] Boundary tests for all numeric inputs
 - [ ] Functional `.ci` tests for end-to-end behavior
-- [ ] Interop tests: N-A unless `C-2(b)` or `C-3(b)` introduces wire-visible `ROUTE-REFRESH`/export changes
+- [ ] Interop tests: N-A (no wire-visible changes under settled `C-1(a)` + `C-2(a)` + `C-3(a)`)
 
 ### Closure
 - [ ] Append `plan/templates/TEMPLATE-CLOSURE.md` and complete every section in it
