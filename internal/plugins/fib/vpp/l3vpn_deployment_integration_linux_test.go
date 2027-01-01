@@ -38,7 +38,7 @@ import (
 
 const (
 	vppL3VPNDeploymentImage = "ze-vpp-deployment:latest"
-	vppL3VPNCLISocket       = "/run/vpp/cli.sock"
+	vppL3VPNCLISocket       = vppcomp.DefaultCLISocket
 
 	vppL3VPNTableID   uint32 = 1000
 	vppL3VPNLabelV4   uint32 = 80000
@@ -79,7 +79,7 @@ func TestVPPL3VPNDeployment(t *testing.T) {
 	startupPath := filepath.Join(sockDir, "startup.conf")
 	settings := &vppcomp.VPPSettings{
 		Enabled:   true,
-		APISocket: "/run/vpp/api.sock",
+		APISocket: vppcomp.DefaultAPISocket,
 		Memory: vppcomp.MemorySettings{
 			MainHeap:     "256M",
 			HugepageSize: "default",
@@ -87,7 +87,7 @@ func TestVPPL3VPNDeployment(t *testing.T) {
 		},
 		Stats: vppcomp.StatsSettings{
 			SegmentSize:  "64M",
-			SocketPath:   "/run/vpp/stats.sock",
+			SocketPath:   vppcomp.DefaultStatsSocket,
 			PollInterval: 30,
 		},
 		LCP: vppcomp.LCPSettings{
@@ -120,11 +120,11 @@ func TestVPPL3VPNDeployment(t *testing.T) {
 		Image:        vppL3VPNDeploymentImage,
 		Capabilities: []string{"NET_ADMIN", "SYS_ADMIN", "IPC_LOCK"},
 		Mounts: []interoplab.Mount{
-			{Source: sockDir, Target: "/run/vpp"},
-			{Source: sockDir, Target: "/var/log/vpp"},
+			{Source: sockDir, Target: vppcomp.DefaultRunDir},
+			{Source: sockDir, Target: "/var/log/ze-vpp"},
 		},
 		Entrypoint: "/usr/bin/vpp",
-		Command:    []string{"-c", "/run/vpp/startup.conf"},
+		Command:    []string{"-c", vppcomp.DefaultRunDir + "/startup.conf"},
 	}); err != nil {
 		t.Fatalf("start %s: %v. Fix: `./le build vpp deployment` builds the image", vppL3VPNDeploymentImage, err)
 	}
@@ -148,7 +148,7 @@ func TestVPPL3VPNDeployment(t *testing.T) {
 	apiSock := filepath.Join(sockDir, "api.sock")
 	cliSock := filepath.Join(sockDir, "cli.sock")
 	waitForVPPL3VPNSockets(t, apiSock, cliSock, 30*time.Second)
-	execShell("chmod 0666 /run/vpp/api.sock")
+	execShell("chmod 0666 " + vppcomp.DefaultAPISocket)
 	t.Logf("VPP version: %s", strings.TrimSpace(vppctl("show", "version")))
 
 	conn := vppcomp.NewConnector(apiSock)
@@ -443,8 +443,8 @@ func runVPPPGRoundTrip(
 	t.Helper()
 	inHost := filepath.Join(sockDir, name+"-in.pcap")
 	outHost := filepath.Join(sockDir, name+"-out.pcap")
-	inContainer := "/run/vpp/" + name + "-in.pcap"
-	outContainer := "/run/vpp/" + name + "-out.pcap"
+	inContainer := vppcomp.DefaultRunDir + "/" + name + "-in.pcap"
+	outContainer := vppcomp.DefaultRunDir + "/" + name + "-out.pcap"
 
 	f, err := os.Create(inHost) //nolint:gosec // test scratch pcap in t.TempDir()
 	require.NoError(t, err)
