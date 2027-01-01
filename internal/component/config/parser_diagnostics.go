@@ -5,7 +5,6 @@ package config
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 
 	configyang "github.com/ze-software/ze/internal/component/config/yang"
@@ -22,13 +21,24 @@ type syntaxRefusal struct {
 	path     string
 	segments []string
 	cause    error
+	// write is the line to write instead, printed below the cause. It is empty
+	// where the cause says it already. It stands beside the cause, never wrapped
+	// around it, so that SplitLine still finds the line that the cause names.
+	write string
 	// statementEnded marks a value checked after its terminating semicolon.
 	statementEnded bool
 }
 
-func (e *syntaxRefusal) Error() string {
+func (e *syntaxRefusal) Error() string { return e.render(e.cause.Error()) }
+
+// render answers the refusal with message as the text of its cause.
+func (e *syntaxRefusal) render(message string) string {
 	var b textbuf.Buffer
-	return b.Str(e.path).Str(": ").Err(e.cause).String()
+	b.Str(e.path).Str(": ").Str(message)
+	if e.write != "" {
+		b.Str("\n  write: ").Str(e.write)
+	}
+	return b.String()
 }
 
 func (e *syntaxRefusal) Unwrap() error { return e.cause }
@@ -240,7 +250,8 @@ func (p *SetParser) setSyntaxRefusal(tokens []string, err error) error {
 		return &syntaxRefusal{
 			path:     textbuf.Join(tokens[:end], "/"),
 			segments: slices.Clone(tokens[:end]),
-			cause:    fmt.Errorf("%w\n  write: set %s <%s>", err, textbuf.Join(tokens[:end], " "), textbuf.Join(field.Enums, "|")),
+			cause:    err,
+			write:    "set " + textbuf.Join(tokens[:end], " ") + " <" + textbuf.Join(field.Enums, "|") + ">",
 		}
 	case *ContainerNode:
 		if !field.Presence {
@@ -249,7 +260,8 @@ func (p *SetParser) setSyntaxRefusal(tokens []string, err error) error {
 		return &syntaxRefusal{
 			path:     textbuf.Join(tokens[:end], "/"),
 			segments: slices.Clone(tokens[:end]),
-			cause:    fmt.Errorf("%w\n  write: %s", err, containerValueFix(field, tokens[end-1])),
+			cause:    err,
+			write:    containerValueFix(field, tokens[end-1]),
 		}
 	default: // Other schema node kinds retain their existing diagnostics.
 		return err

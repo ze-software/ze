@@ -703,45 +703,76 @@ func SerializeDraft(tree *Tree, meta *MetaTree, record *DraftRecord, schema *Sch
 
 // unreadableSetting refuses content, a draft with a setting that refusal says
 // cannot be read. refusal quotes the value, which can be a secret, so it is not
-// kept: the path of the setting is what the operator needs.
+// kept: the operator gets the path of the setting and the kind of fault.
 func unreadableSetting(content string, refusal error, schema *Schema) *opererr.Error {
-	const why = "nobody could read or save the shared draft with it, so the draft was left as it was"
-	path := refusedSettingPath(content, refusal, schema)
-	if len(path) == 0 {
+	line := readRefusedLine(content, refusal, schema)
+	why := line.fault + ". Nobody could read or save the shared draft with it, so the draft was left as it was"
+	if len(line.path) == 0 {
 		return opererr.New("a setting to save cannot be read back", why, "discard all")
 	}
-	address := FormatEditPath(path)
-	return opererr.New("the setting "+address+" cannot be read back once it is saved", why, "discard "+address)
+	address := FormatEditPath(line.path)
+	problem := "the setting " + address + " cannot be read back once it is saved"
+	if line.committed {
+		return opererr.New(problem,
+			why+". The setting is in the committed configuration, so no discard removes it", "delete "+address)
+	}
+	return opererr.New(problem, why, "discard "+address)
 }
 
-// refusedSettingPath answers the path on the line of content that refusal
-// names, without its value: the longest part of it that the schema knows. It is
-// empty when there is none.
-func refusedSettingPath(content string, refusal error, schema *Schema) []string {
+// refusedLine is what can be told of a line of a draft that does not read back.
+// It never holds the value of the setting.
+type refusedLine struct {
+	// path is the longest part of the setting path that the schema knows, and
+	// empty when the line names none.
+	path []string
+	// fault is the kind of fault, as a sentence without its full stop.
+	fault string
+	// committed says that no session made the line.
+	committed bool
+}
+
+// readRefusedLine reads the line of content that refusal names.
+func readRefusedLine(content string, refusal error, schema *Schema) refusedLine {
+	const noLine = "Ze cannot tell which line of the draft is at fault"
 	number, _ := SplitLine(refusal)
 	lines := strings.Split(content, "\n")
-	if number < 1 { // refusal is about no line.
-		return nil
+	if number < 1 {
+		return refusedLine{fault: noLine}
 	}
 	if number > len(lines) {
-		return nil
+		return refusedLine{fault: noLine}
 	}
-	_, command, err := extractMeta(lines[number-1])
-	// refuse-by-default: guards unreadableSetting -- a line that cannot be split has no path to show, and the refusal then names none
+	entry, command, err := extractMeta(lines[number-1])
 	if err != nil {
-		return nil
+		return refusedLine{fault: "The part of its line that says who made the change cannot be read"}
 	}
 	tokens, err := splitQuotedTokens(command)
-	// refuse-by-default: guards unreadableSetting -- as above
 	if err != nil {
-		return nil
+		return refusedLine{fault: "A quoted word on its line has no closing quote"}
 	}
+	line := refusedLine{fault: refusalKind(refusal), committed: entry.Source == ""}
 	for end := len(tokens); end > 1; end-- {
 		if schema.LookupTokenPath(tokens[1:end]) != nil {
-			return tokens[1:end]
+			line.path = tokens[1:end]
+			break
 		}
 	}
-	return nil
+	return line
+}
+
+// refusalKind says what kind of fault refusal is, from its type alone. Its text
+// can quote a secret, and the word that the schema does not know can be one.
+func refusalKind(refusal error) string {
+	if RefusesUnknownNode(refusal) {
+		return "Its line holds a word that names no setting there"
+	}
+	if _, otherOS := errors.AsType[*NodeOfAnotherOSError](refusal); otherOS {
+		return "The setting is for another operating system"
+	}
+	if _, ofValue := operatorRefusal(refusal); ofValue {
+		return "The setting does not accept its value"
+	}
+	return "Its line does not have the form that the setting takes"
 }
 
 func (r *DraftRecord) write(b *textbuf.Buffer) {

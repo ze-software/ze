@@ -473,7 +473,11 @@ set-format spelling ends at the keyword, for example `set system conntrack
 accounting`; no `true` value follows it. Both set readers retain the flag as
 present and preserve its authorship in metadata. Both set printers emit the
 same value-less spelling, so saving a candidate and replaying it cannot lose
-an action or introduce a value the flag refuses. A deactivated flag uses `nop`
+an action or introduce a value the flag refuses. A presence container also takes
+one word as its value, in both formats: `graceful-restart disable;` in a file is
+`set bgp peer edge session capability graceful-restart disable` in set format. A
+word that names a setting of the block opens the block instead. The owner of the
+container judges the word, not the parser. A deactivated flag uses `nop`
 in set format and `inactive:` in hierarchical format; both preserve the same
 out-of-band activation state beside its value. A presence name can carry both
 a value and a child block. Their stored activation markers stay separate:
@@ -485,7 +489,8 @@ deactivates the whole name: the value and the block it holds so far, as a
 hand-written `set <path>` followed by `inactive <path>` means. Hierarchical `inactive:` marks
 the statement it prefixes, including when the other form was written first.
 Neither representation drops the other's value, children or authorship.
-<!-- source: internal/component/config/setparser.go -- walkAndSet, walkAndMarkInactive -->
+<!-- source: internal/component/config/setparser.go -- walkAndSet, presenceValue, walkAndMarkInactive -->
+<!-- test: internal/component/config/presence_value_readback_test.go TestPresenceValueReadsBack, TestPresenceValueKeepsItsOwner, TestPresenceRefusalNamesItsLine -->
 <!-- source: internal/component/config/setparser_meta.go -- walkAndSetWithMeta -->
 <!-- source: internal/component/config/serialize_set.go -- serializeSetChild, serializeSetMetaChild, serializeSetContainer, serializeSetMetaContainer -->
 <!-- source: internal/component/config/parser.go -- applyInactive -->

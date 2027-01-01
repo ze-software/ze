@@ -409,8 +409,8 @@ func (p *SetParser) walkAndSet(tree *Tree, parent Node, tokens []string, lineNum
 	}
 
 	if container, ok := node.(*ContainerNode); ok {
-		if container.Presence && len(tokens) == 0 {
-			tree.Set(name, configTrue)
+		if value, holds := p.presenceValue(container, tokens); holds {
+			tree.Set(name, value)
 			return nil
 		}
 		child := tree.GetContainer(name)
@@ -485,6 +485,31 @@ func (p *SetParser) walkAndSet(tree *Tree, parent Node, tokens []string, lineNum
 	}
 
 	return lineErrorf(lineNum, "unknown node type %T for %s", node, name)
+}
+
+// presenceValue answers the value that a line gives a presence container, when
+// tokens, what follows its name, are no path into its block: true for the name
+// alone, and the word of `graceful-restart disable`. Parser.parseContainer
+// takes the same two forms in a file and the set printers write both, so a
+// reader that refused the word could not read what Ze saves. As in a file, the
+// owner of the container judges the word.
+func (p *SetParser) presenceValue(container *ContainerNode, tokens []string) (value string, holds bool) {
+	if !container.Presence {
+		return "", false
+	}
+	if p.replaceMembersLine { // Its path ends at a leaf-list, never here.
+		return "", false
+	}
+	if len(tokens) == 0 {
+		return configTrue, true
+	}
+	if len(tokens) != 1 {
+		return "", false
+	}
+	if container.Get(tokens[0]) != nil {
+		return "", false
+	}
+	return tokens[0], true
 }
 
 // storeValueOrArrayMembers preserves ordered repetitions in set statements.
@@ -650,7 +675,7 @@ func (p *SetParser) markNopInactive(tree *Tree, parent Node, tokens []string) {
 	}
 
 	if container, ok := node.(*ContainerNode); ok {
-		if container.Presence && len(tokens) == 0 {
+		if _, holds := p.presenceValue(container, tokens); holds {
 			if _, present := tree.Get(name); present {
 				tree.SetLeafInactive(name, true)
 				return

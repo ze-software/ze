@@ -1016,7 +1016,10 @@ The reader is strict, because a line it passed over would read as nothing saved:
 A refusal names the number of the line. The writer reads the whole draft back, the
 record and the settings, and answers an error rather than a draft that could not be
 read. Nothing is written then. For a setting the error names its path, never its
-value, and the `discard <path>` that drops the change.
+value, the kind of fault that the reader met, and the `discard <path>` that drops the
+change. A setting of the committed configuration is in no session, so the error gives
+its `delete <path>` instead. When the line names no setting that the schema knows, the
+error has the kind of fault and `discard all`.
 
 Every writer of the change file makes the same check: an edit, a load, and what a save,
 a discard, a resume or a cleanup leaves in it. The file then stays as it was, and after a
@@ -1030,6 +1033,7 @@ its text, because that can hold a secret.
 <!-- source: internal/component/config/draft_record.go -- DraftRecord, PublishingNote, OverriddenChange, JoinedSetting, ParseDraft, SerializeDraft, ErrDraftNoHeader -->
 <!-- test: internal/component/config/draft_record_test.go TestDraftRecordRoundTrip, TestPublishingNoteForms, TestSerializeDraftRefusesWhatCannotBeRead, TestDraftRecordKeepHeld, TestDraftRecordInvisibleToReaders -->
 <!-- test: internal/component/config/change_text_readback_test.go TestSerializeDraftReadsItsSettingsBack, TestDeletedFlagReadsBack -->
+<!-- test: internal/component/config/presence_value_readback_test.go TestUnreadableDraftSaysTheKindOfFault -->
 <!-- test: internal/component/cli/editor_flag_delete_draft_test.go TestFlagSetAndDeletedByTwoSessions -->
 
 ## How a change is taken out

@@ -217,8 +217,7 @@ func SplitLine(err error) (line int, message string) {
 		return e.Line, e.message()
 	case *syntaxRefusal:
 		line, message = SplitLine(e.cause)
-		var b textbuf.Buffer
-		return line, b.Str(e.path).Str(": ").Str(message).String()
+		return line, e.render(message)
 	case *parseConfigError:
 		line, message = SplitLine(e.cause)
 		var b textbuf.Buffer

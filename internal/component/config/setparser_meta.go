@@ -584,8 +584,8 @@ func (p *SetParser) walkAndSetWithMeta(tree *Tree, meta *MetaTree, parent Node, 
 	}
 
 	if container, ok := node.(*ContainerNode); ok {
-		if container.Presence && len(tokens) == 0 {
-			setLeafMeta(configTrue)
+		if value, holds := p.presenceValue(container, tokens); holds {
+			setLeafMeta(value)
 			return nil
 		}
 		child := tree.GetContainer(name)
