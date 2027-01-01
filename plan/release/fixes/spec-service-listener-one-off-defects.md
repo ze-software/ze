@@ -7,7 +7,7 @@
 | Priority | P1 |
 | Subsystem | mgmt-security |
 | Release reason | Shipped listeners depart from RFC 9325, which Ze claims for MCP and DNS over TLS. The gNMI listener lets a client that did not log in make Ze hold up to 16 MB for each request. BFD can bind its socket to another VLAN than the one configured. A login is accepted on a RADIUS answer that RFC 2865 says to reject or discard. The BMP receiver, and a looking glass in `open` mode, answer without a login on every address of the router when the configuration names no address |
-| RFC gaps | RFC9728-7.1-2 (`weak`), RFC7858-8-1 (needs re-judgment), RFC2865-5-6 (`weak`), RFC9325 §3.1.1 / §3.8 / §4.2 |
+| RFC gaps | RFC9728-7.1-2, RFC7858-8-1, RFC2865-5-6 |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
