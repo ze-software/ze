@@ -566,7 +566,7 @@ func fixture10Multipath(ctx context.Context, plugin *sdk.Plugin) error {
 	if len(siblings) != 1 {
 		return fmt.Errorf("10.1.0.0/24 has siblings %v beside best %v, want one of each", siblings, bestPeer)
 	}
-	for _, address := range []string{"127.0.0.1", "127.0.0.2"} {
+	for _, address := range []string{addrLoopback, addrLoopbackSecond} {
 		if bestPeer != address && siblings[0] != address {
 			return fmt.Errorf("the path of %s is not in the multipath set: best %v, sibling %v", address, bestPeer, siblings[0])
 		}
