@@ -301,7 +301,7 @@ place, so a defective value cannot panic the crash path that reports it.
 <!-- source: internal/core/crashlog/crashlog.go -- appendValue -->
 
 **Plugin-boundary recover sites outside `taskguard` write the same recovered
-crash records.** Four recovery sites on the plugin and SDK paths have custom
+crash records.** These recovery sites on the plugin and SDK paths have custom
 cleanup or caller-error contracts instead of `taskguard.Task.Contain`, and each
 one still calls `crashlog.RecordRecoveredPanic` with the recovered value and
 stack trace so every recovered panic lands in `ze.crash.dir`:
@@ -310,10 +310,14 @@ stack trace so every recovered panic lands in `ze.crash.dir`:
 |------|-------------------|
 | `pkg/plugin/sdk/sdk_dispatch.go` (`bridgeCallbackPanicError`, called by `handleBridgeCallback` and `handleBridgeExecuteCommand`) | Logs the panic value and stack at ERROR under `doctor-internal-defect`, writes a recovered crash record, and returns an error wrapping `rpc.ErrBridgeFailed` with the formatted panic value preserved |
 | `pkg/plugin/sdk/sdk_source_policy.go` (`sourcePolicyWorker.call`) | Logs the plugin name, panic value, and stack at ERROR under `doctor-internal-defect`, writes a recovered crash record, and returns the panic error that ends the connection |
+| `pkg/plugin/sdk/sdk_filter_worker.go` (`filterWorker.panicError`, called by `serve`) | Logs the plugin name, panic value, and stack at ERROR under `doctor-internal-defect`, writes a recovered crash record, and returns the panic error that ends the plugin |
+| `pkg/plugin/sdk/sdk_drift_check.go` (`driftCheckWorker.call`) | Logs the plugin name, panic value, and stack at ERROR under `doctor-internal-defect`, writes a recovered crash record, answers the caller of the check and every queued check with the panic error, and ends the connection of the plugin |
 | `internal/component/plugin/process/delivery.go` (`safeBridgeCall`, `safeDeliverBatch`) | Keeps `doctor-plugin-panic` logging with stack, error returns, projection-error recording, and batch waiter signaling, and writes a recovered crash record |
 | `internal/component/plugin/server/engine_event.go` (`engineEventSubscribers.invokeHandler`) | Logs the panic value and stack at ERROR under `doctor-plugin-panic`, records the doctor panic entry (`recordHandlerPanic`), isolates sibling subscribers, and writes a recovered crash record |
 <!-- source: pkg/plugin/sdk/sdk_dispatch.go -- bridgeCallbackPanicError, handleBridgeCallback, handleBridgeExecuteCommand -->
 <!-- source: pkg/plugin/sdk/sdk_source_policy.go -- sourcePolicyWorker.call -->
+<!-- source: pkg/plugin/sdk/sdk_filter_worker.go -- filterWorker.serve, filterWorker.panicError -->
+<!-- source: pkg/plugin/sdk/sdk_drift_check.go -- driftCheckWorker.call, driftCheckWorker.run -->
 <!-- source: internal/component/plugin/process/delivery.go -- safeBridgeCall, safeDeliverBatch -->
 <!-- source: internal/component/plugin/server/engine_event.go -- engineEventSubscribers.invokeHandler -->
 

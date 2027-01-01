@@ -47,10 +47,12 @@ func (f *recordingNextTableNetlinkHandle) RouteListFiltered(_ int, _ *netlink.Ro
 	return f.listed, nil
 }
 
-func withStubbedLoopbackIndex(t *testing.T, idx int) {
+// withStubbedLoopbackIndex gives lo the index 1, which Linux gives it in every
+// network namespace.
+func withStubbedLoopbackIndex(t *testing.T) {
 	t.Helper()
 	orig := resolveLoopbackIndex
-	resolveLoopbackIndex = func() (int, error) { return idx, nil }
+	resolveLoopbackIndex = func() (int, error) { return 1, nil }
 	t.Cleanup(func() { resolveLoopbackIndex = orig })
 }
 
@@ -89,7 +91,7 @@ func TestNextTableEncapRoundtripAndEquality(t *testing.T) {
 // PREVENTS: static next-table routes failing fib_check_nh_nongw or leaked
 // routes mis-attaching LWTUNNEL_ENCAP_NEXT_TABLE.
 func TestFIBKernelNextTableBuildRichRoute(t *testing.T) {
-	withStubbedLoopbackIndex(t, 1)
+	withStubbedLoopbackIndex(t)
 
 	for _, tc := range []struct {
 		name           string
@@ -169,7 +171,7 @@ func TestFIBKernelNextTableBuildRichRoute(t *testing.T) {
 // PREVENTS: an operator seeing a bare "operation not supported" without the
 // kernel fix on a kernel lacking CONFIG_LWTUNNEL_NEXT_TABLE.
 func TestNextTableInstallEOPNOTSUPPWrapsOperatorError(t *testing.T) {
-	withStubbedLoopbackIndex(t, 1)
+	withStubbedLoopbackIndex(t)
 
 	prefix := netip.MustParsePrefix("192.0.2.0/24")
 	route := RichRoute{

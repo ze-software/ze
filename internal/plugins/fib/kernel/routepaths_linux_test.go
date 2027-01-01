@@ -69,7 +69,7 @@ func TestListedForwarding(t *testing.T) {
 // inside a nexthop object passing for a right one.
 func TestDriftReadsBackWhatTheBackendWrites(t *testing.T) {
 	setMPLSTable(t, kernelcap.Result{State: kernelcap.StatePresent})
-	withStubbedLoopbackIndex(t, 1)
+	withStubbedLoopbackIndex(t)
 	kernel := newFakeNexthopKernel()
 	backend, _ := newFakeNHBackend(kernel)
 	f := newFIBKernel(backend)

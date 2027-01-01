@@ -237,8 +237,8 @@ func (h *fakeNHNetlinkHandle) RouteDel(route *netlink.Route) error {
 		h.kernel.ops = append(h.kernel.ops, fakeNHOpRecord{op: "delete-route"})
 		removed = true
 	}
-	for i := len(h.kernel.directRoutes) - 1; i >= 0; i-- {
-		dr := h.kernel.directRoutes[i]
+	for i := range slices.Backward(h.kernel.directRoutes) {
+		dr := &h.kernel.directRoutes[i]
 		drTable := uint32(dr.Table)
 		if drTable == 0 {
 			drTable = mainTableID
@@ -675,7 +675,7 @@ func TestKernelNexhopGroup(t *testing.T) {
 	})
 
 	t.Run("IPv4-via-IPv6, onlink, MPLS, SEG6, next-table and direct routes", func(t *testing.T) {
-		withStubbedLoopbackIndex(t, 1)
+		withStubbedLoopbackIndex(t)
 		k := newFakeNexthopKernel()
 		backend, _ := newFakeNHBackend(k)
 
