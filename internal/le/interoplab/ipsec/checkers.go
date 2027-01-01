@@ -142,6 +142,12 @@ var scenarioCheckers = map[string]scenarioCheck{
 	// drops traffic the policy-based tunnel beside it would carry, in both
 	// directions, and the tunnel stays up (spddiscard.go).
 	"spd-discard-entry": {run: checkSPDDiscardEntry},
+	// A hub with two spokes, one of them down: its traffic is dropped or carried in its
+	// own tunnel, never clear. Under both values of `unmatched`, and with the spokes at
+	// two policy-priorities (hubspoke.go).
+	"hub-spoke-down-no-cleartext-leak":             {run: checkHubSpokeNoCleartextLeak},
+	"hub-spoke-unmatched-bypass-no-cleartext-leak": {run: checkHubSpokeNoCleartextLeak},
+	"hub-spoke-ranked-no-cleartext-leak":           {run: checkHubSpokeNoCleartextLeak},
 	// RFC 4301 Section 8.1: the outer DF bit of Ze's ESP, counted by strongSwan
 	// under df-bit clear and then df-bit copy (dftreatment.go).
 	"tunnel-df-treatment": {run: checkTunnelDFTreatment},

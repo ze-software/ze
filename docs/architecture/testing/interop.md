@@ -4055,6 +4055,40 @@ responder it lists its side established once it has answered.
 <!-- source: internal/component/ike/engine/spd_policy.go -- spdPolicyHasDirection -->
 <!-- source: internal/component/ike/engine/remote_id.go -- textIdentityMatches, checkRemoteIdentity -->
 
+### A spoke whose tunnel is down
+
+Three scenarios ask whether traffic for a peer whose tunnel is down leaves Ze in the clear
+([the design rule](../core-design.md#design-decisions)). Ze is a hub with `10.0.0.0/8` on its
+own side of both tunnels. Spoke A is `10.1.0.0/16` and spoke B is `10.2.0.0/16`, both in one
+charon with two outer addresses. Spoke B is up throughout. No run has reached these scenarios
+yet.
+
+| Scenario | The configuration of Ze |
+|----------|-------------------------|
+| `hub-spoke-down-no-cleartext-leak` | The default: `unmatched discard`, both peers at `policy-priority` 2000 |
+| `hub-spoke-unmatched-bypass-no-cleartext-leak` | The same with `unmatched bypass` |
+| `hub-spoke-ranked-no-cleartext-leak` | The default, with spoke B at 1000 and spoke A at 2000 |
+
+One checker serves the three. First spoke B sends to `10.3.0.5`, which is on the hub's own
+side and behind no tunnel. Every echo must reach strongSwan in the clear. This control shows
+that the counter sees a clear packet and that the hub delivers. Then a host of spoke B, the
+hub itself and a host of its LAN each send to `10.1.0.5`, in three phases: spoke A was never
+up, spoke A is up, spoke A is down again.
+
+| Phase | What must be true |
+|-------|-------------------|
+| Spoke A is down | No packet is clear. Ze's inbound SA from spoke B advanced, so the echoes of spoke B reached Ze |
+| Spoke A is up | No packet is clear, and Ze's SA toward spoke A advanced for each of the three: the same packets are carried encrypted |
+
+The counters are in an nftables chain on strongSwan's PREROUTING hook, before its routing
+drops the packets, and count only packets with no IPsec behind them (`meta ipsec missing`).
+Every phase runs before anything is judged, so a red names each origin and each phase with
+clear packets. It also prints Ze's XFRM policies.
+
+<!-- source: internal/le/interoplab/ipsec/hubspoke.go -- checkHubSpokeNoCleartextLeak, requireHubDelivery, hubPhase, judgeHubSightings, installHubCounters -->
+<!-- source: test/interop-ipsec/scenarios/hub-spoke-down-no-cleartext-leak/ -- the default configuration -->
+<!-- test: internal/le/interoplab/ipsec/hubspoke_test.go TestJudgeHubSightings, TestHoldsTemplateComparesTheWholeLine -->
+
 ### Address-group traffic selectors (RFC 7296)
 
 `responder-address-group-subnets` and `initiator-address-group-subnets` prove
