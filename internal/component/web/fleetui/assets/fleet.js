@@ -347,9 +347,43 @@
     return null;
   }
 
+  // TREE_OPEN_MAX is the most open rows one tree request names, and
+  // TREE_OPEN_CHARS the longest text they may take in its address (the server
+  // reads treeOpenKeysMax, handler_tree.go).
+  var TREE_OPEN_MAX = 64;
+  var TREE_OPEN_CHARS = 6000;
+
+  // withOpenRows adds to the address of the tree fragment the rows the operator
+  // opened, so that one answer holds them with their rows.
+  function withOpenRows(url) {
+    var state = treeState();
+    var named = 0;
+    each('#fleet-tree .fleet-tree-item[aria-expanded="true"]', function (item) {
+      var key = item.getAttribute('data-fleet-key');
+      if (state[key] !== true || named >= TREE_OPEN_MAX) return;
+      var next = url + (url.indexOf('?') < 0 ? '?' : '&') + 'open=' + encodeURIComponent(key);
+      if (next.length > TREE_OPEN_CHARS) return;
+      url = next;
+      named++;
+    });
+    return url;
+  }
+
+  // keptRows holds, by key, the rows loaded under each open row before a swap. An
+  // answer can leave the rows of an open row out: the ones it had then stand there
+  // until theirs arrive, so the tree neither flickers nor changes its height.
+  var keptRows = {};
+
+  function keepRows() {
+    keptRows = {};
+    each('#fleet-tree .fleet-tree-item[aria-expanded="true"]:not([data-fleet-lazy])', function (item) {
+      keptRows[item.getAttribute('data-fleet-key')] = childList(item);
+    });
+  }
+
   // setExpanded opens or closes one row. A row whose children were left out
-  // of the tree loads them the first time it opens, with skeleton rows in
-  // their place meanwhile.
+  // of the tree loads them the first time it opens, with the rows it had before
+  // the last swap in their place meanwhile, or skeleton rows when it had none.
   function setExpanded(item, expanded) {
     if (!item.hasAttribute('aria-expanded')) return;
     item.setAttribute('aria-expanded', expanded ? 'true' : 'false');
@@ -361,6 +395,10 @@
     var lazy = item.getAttribute('data-fleet-lazy');
     if (expanded && lazy) {
       item.removeAttribute('data-fleet-lazy');
+      var kept = keptRows[item.getAttribute('data-fleet-key')];
+      if (kept && kept !== children && !kept.isConnected) {
+        children.replaceChildren.apply(children, Array.prototype.slice.call(kept.childNodes));
+      }
       load(lazy, children, 'innerHTML');
     }
   }
@@ -591,8 +629,11 @@
   }
 
   // dirty says whether a field holds what the operator chose rather than what
-  // the page was drawn with: a ticked row, typed text, a changed choice.
+  // the page was drawn with: a ticked row, typed text, a changed choice. The
+  // boxes of the Columns menu hold nothing a refresh would discard: the choice is
+  // kept in the browser settings, and applyAllColumns applies it after each swap.
   function dirty(field) {
+    if (field.hasAttribute('data-fleet-col-toggle')) return false;
     var type = (field.type || '').toLowerCase();
     if (type === 'checkbox' || type === 'radio') return field.checked !== field.defaultChecked;
     if (field.tagName === 'SELECT') return choiceChanged(field);
@@ -614,9 +655,11 @@
 
   // holdsState says whether a region element holds what the browser alone
   // knows: a field the operator is in, a field they changed, or a dialog
-  // opened over the page. A refresh would discard it.
+  // opened over the page, or an open menu, whose next choice the operator is
+  // about to make. A refresh would discard it.
   function holdsState(element) {
     if (dialogOpen()) return true;
+    if (element.querySelector('.fleet-menu-list:not([hidden])')) return true;
     var focused = document.activeElement;
     if (focused && focused !== element && element.contains(focused) && entering(focused)) return true;
     var fields = element.querySelectorAll('input, textarea, select');
@@ -729,7 +772,8 @@
       if (field) item = field.value;
     }
 
-    load(fragmentURL(name, item), element, 'innerHTML');
+    var url = fragmentURL(name, item);
+    load(element === treeElement() ? withOpenRows(url) : url, element, 'innerHTML');
   }
 
   // refreshTasks fetches the task panel again. It answers itself whole, on
@@ -1399,6 +1443,7 @@
     document.addEventListener('keydown', onKey);
     document.addEventListener('input', onInput);
     document.addEventListener('change', onChange);
+    document.addEventListener('htmx:before:swap', keepRows);
     document.addEventListener('htmx:after:swap', afterSwap);
     window.addEventListener('popstate', function () { window.setTimeout(afterSwap, 0); });
     window.addEventListener('pagehide', closeStream);
@@ -1409,6 +1454,8 @@
       if (event.persisted) reconnect();
     });
     document.addEventListener('focusout', releaseSoon);
+    // Escape closes an open menu (fleet-components.js onKeydown).
+    document.addEventListener('keydown', releaseSoon);
     document.addEventListener('change', releaseSoon);
     // The selection buttons tick and untick rows with no change event.
     document.addEventListener('click', releaseSoon);

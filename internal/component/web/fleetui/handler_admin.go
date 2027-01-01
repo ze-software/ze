@@ -120,9 +120,22 @@ func defaultFilterCell(filter *SavedFilter) CellView {
 	return TextCell(Own(""))
 }
 
-// adminDevicesContent builds the Devices page: every declared device.
+// adminPage answers the page of a table of count rows that the address asks for,
+// and its pagination row. A table that fits one page of the default size has no
+// pagination row.
+func adminPage(request *PageRequest, count int, noun string) (PageWindow, *PagerView) {
+	page := Paginate(count, request.Address.View.Page, request.Address.View.Size)
+	if count <= PageSizeDefault && page.Pages <= 1 {
+		return page, nil
+	}
+
+	return page, activityPager(request.Address, page, noun)
+}
+
+// adminDevicesContent builds the Devices page: one page of the declared devices.
 func adminDevicesContent(_ context.Context, request *PageRequest) (templ.Component, error) {
-	views := request.Snapshot.Views
+	page, pager := adminPage(request, len(request.Snapshot.Views), devicesSubject)
+	views := PageRows(request.Snapshot.Views, page)
 	rows := make([]RowView, 0, len(views))
 	for index := range views {
 		device := &views[index].Device
@@ -153,7 +166,7 @@ func adminDevicesContent(_ context.Context, request *PageRequest) (templ.Compone
 	add := ActionView{Label: wordAddDevice, Icon: glyphPlus, Href: rowAddress(request, adminAddRow)}
 
 	return adminTable(request, pendingNote(), TableSectionView{
-		Title: "Declared devices", Create: &add,
+		Title: "Declared devices", Create: &add, Pager: pager,
 		Table: TableView{
 			Name: "Declared devices",
 			Headers: []ColumnHeaderView{
@@ -244,7 +257,7 @@ func joinLines(name string) string {
 		Str("        }\n    }\n}\n").String()
 }
 
-// adminLabelsContent builds the Labels page: every label key with its values
+// adminLabelsContent builds the Labels page: one page of the label keys with their values
 // and the count of devices carrying each, which links to those devices. The link
 // is written as the label menu of the devices table writes it, because a key can
 // have the name of a field. A pair the filter grammar cannot carry has no link.
@@ -274,8 +287,11 @@ func adminLabelsContent(_ context.Context, request *PageRequest) (templ.Componen
 		}
 	}
 
+	page, pager := adminPage(request, len(rows), "labels")
+	rows = PageRows(rows, page)
+
 	return adminTable(request, pendingNote(), TableSectionView{
-		Title: devicesWordLabels,
+		Title: devicesWordLabels, Pager: pager,
 		Table: TableView{
 			Name: devicesWordLabels,
 			Headers: []ColumnHeaderView{
@@ -345,6 +361,10 @@ func adminFiltersContent(ctx context.Context, request *PageRequest) (templ.Compo
 
 	rows := make([]RowView, 0, len(filters))
 	for _, filter := range filters {
+		rename := changeAction(savedFilterRenameAction, wordRename, filter.Name, "The filter keeps its terms under the new name.")
+		rename.Confirm.Input = confirmInputFilterName
+		rename.Confirm.Value = filter.Name
+
 		rows = append(rows, RowView{
 			ID: filter.Name, Name: filter.Name,
 			Cells: []CellView{
@@ -353,7 +373,7 @@ func adminFiltersContent(ctx context.Context, request *PageRequest) (templ.Compo
 			Menu: &MenuView{
 				Label: "Actions for " + filter.Name,
 				Items: []ActionView{
-					changeAction(savedFilterRenameAction, wordRename, filter.Name, "The filter keeps its terms under the new name."),
+					rename,
 					changeAction(savedFilterDefaultAction, "Set as default", filter.Name, "The devices table opens with this filter."),
 				},
 				Destructive: []ActionView{removeAction(savedFilterRemoveAction, wordRemove, filter.Name, "The saved filter is forgotten.")},

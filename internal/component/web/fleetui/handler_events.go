@@ -509,13 +509,14 @@ func (g *streamGuard) filterEvent(event Event) (Event, bool) {
 	if g.vis == nil {
 		return event, true
 	}
+	// One event can merge a change of the hub with changes of devices. A viewer
+	// who may not read the whole hub still gets the part about the devices he may
+	// read, and nothing tells him of the rest.
+	event.HubScope = event.HubScope && g.hubScope
 	if event.AllDevices {
 		return event, true
 	}
 	if event.HubScope {
-		if !g.hubScope {
-			return Event{}, false
-		}
 		return event, true
 	}
 	visible := make([]string, 0, len(event.Devices))

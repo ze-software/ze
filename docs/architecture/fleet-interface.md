@@ -908,10 +908,12 @@ The sidebar's tree is built for every page from the request's snapshot, with
 | Rule | Detail |
 |------|--------|
 | Rows | The estate, then one row per group node, then the devices. A group row shows connected over total, in the warning colour when a device below is not healthy; a device row shows its state mark and its open alarms; a spinner replaces the mark while a task targets the row |
-| Loading | Rows down to the second level are always drawn. The children of a deeper row are left out and load from the `tree-branch` fragment when the row is first expanded, with skeleton rows meanwhile |
+| Loading | Rows down to the second level are drawn. The children of a deeper row are left out and load from the `tree-branch` fragment when the row is first expanded, with skeleton rows meanwhile. When the second level has more than `treeEagerRowsMax` (200) rows, it loads on expansion too |
+| Range rows | A row with more than `treeBranchRowsMax` (100) rows under it, as one role of a large estate has, holds them in range rows, "dev-0100 to dev-0199", which load on expansion as any deep row does. A range row shows connected over total and links to the devices table of its node. The one that holds the selected row is drawn open |
+| Live update | The script names the rows the operator opened in the request of the `tree` fragment, as `open`, once per row key, at most `treeOpenKeysMax` (64). The one answer draws them open with their rows, at most `treeOpenRowsMax` (1,000) in all. A row past either bound comes back closed: the script puts the rows it had in its place and loads it on its own |
 | Selection | The server draws the rows on the way to the selected row expanded, and marks it. The script scrolls it into view |
 | Expansion | The rows the operator opened or closed are kept in the browser session, per tree view, and applied again after every load. A row that leads to the selected row stays open |
-| Filter | The filter box asks the `tree` fragment for the tree narrowed by its text, a quarter of a second after the last key. A filter draws everything it keeps, expanded. The `/` key focuses the box |
+| Filter | The filter box asks the `tree` fragment for the tree narrowed by its text, a quarter of a second after the last key. A filter draws everything it keeps, expanded, when it keeps at most `treeEagerRowsMax` devices. One that keeps more leaves its rows closed, and the rows that load on expansion hold what the filter keeps. The `/` key focuses the box |
 | Keyboard | Up and down move, right expands, left collapses, enter opens |
 | Tree view | The selector's entries are the address in hand under each view. The choice is in the address and remembered per browser: an address that names no view opens under the view chosen last |
 <!-- source: internal/component/web/fleetui/handler_tree.go -- treeBuild, treeRowsView, treeFragment, treeBranchFragment -->
@@ -967,7 +969,7 @@ waits (Hold, below).
 
 | Rule | Detail |
 |------|--------|
-| Scope | The content region is stale for a change of a device the page shows: every device for the estate, the task list and the administration; the devices of the node for a group; the device itself for a device. Each live event is filtered against the viewer's readable devices and hub-scope authorization (`streamGuard.filterEvent`), so hidden devices mark nothing stale outside a group whose members cannot be resolved. The members of a group are read again after any event, at most once a second: a device outside it may have joined, and a page that fetched its content again may show the state of a part that stopped answering. The stream of a group whose members nobody can tell opens with no member, and the content is stale once the hub starts or stops being able to tell them. The tree, the task panel and the header show the whole estate on every page, so a device change always names the tree, and a task event names every region |
+| Scope | The content region is stale for a change of a device the page shows: every device for the estate, the task list and the administration; the devices of the node for a group; the device itself for a device. Each live event is filtered against the viewer's readable devices and hub-scope authorization (`streamGuard.filterEvent`), so hidden devices mark nothing stale outside a group whose members cannot be resolved. An event can merge a change of the hub with changes of devices: a viewer who may not read the whole hub gets the part about the devices he may read. The members of a group are read again after any event, at most once a second: a device outside it may have joined, and a page that fetched its content again may show the state of a part that stopped answering. The stream of a group whose members nobody can tell opens with no member, and the content is stale once the hub starts or stops being able to tell them. The tree, the task panel and the header show the whole estate on every page, so a device change always names the tree, and a task event names every region |
 | Coalescing | Events are collected and written once a second, so a burst is one event per stale region per second |
 | Bounds | One subscription per stream, whose buffer the feed bounds (`EventBufferSize`). The feed serves at most `LiveStreamsMax` streams (configured via `bus hub live-streams`, 0..64, default 64) and at most 16 per account (`EventAccountSubscriptionsMax`); one more answers 503 with the feed's operator error, and the page works without live updates. `ze_web_fleet_streams_open` tracks currently open streams and `ze_web_fleet_render_failures_total` counts render failures |
 | Ending | The stream ends when the browser leaves, when a write does not complete in ten seconds, when the caller's session or `login-service` authorization no longer holds (`streamGuard.loginValid`), when local authorization no longer allows the page (`streamGuard.tick`), after fifteen minutes (`streamMaxAge`), and when the feed ends the subscription. On feed termination or 15-minute expiry, it first names every region, so the page fetches them again and subscribes anew |
@@ -976,7 +978,7 @@ waits (Hold, below).
 | Open | While the page's stream is open the root element carries `data-fleet-stream="open"`; closing the stream removes it. The hub subscribes the stream before it answers, so from then on every event reaches the page, and a browser test waits for the attribute, never for a time, before it steps the estate |
 | Stepping | `POST /fleet/prototype/step` advances a scripted source by one event and answers the kind of the event and the device it is about. `POST /fleet/prototype/hold` stops the source from advancing its script on its own and changes nothing else; there is no route that resumes it, because `Hold` is for good. Both are mounted only when the registered source implements `Stepper`, which only the sample source does, so a browser test decides when the estate changes. Asked by htmx they answer a line for the control's target and an informational toast out of band |
 | Refusal | A scope that names no page answers 400. A scope that cannot be built and a subscription the source refuses never answer a success status, because an EventSource reads any success as a stream: a group no device is in answers 404, a profile that may not read the devices 403, and a data layer that could not answer 503 (`refusalStatus`). The page then works without live updates |
-| Hold | An element whose refresh would discard browser state waits instead: a field the operator is in, a field they changed (a ticked row, typed text, a changed choice), or an open dialog, which holds every region and the task panel. Each waiting element is fetched once, when what held it is gone, which the script checks after a focus change, a change, a click, a reset, a dialog close, a swap and an answered request. An element a navigation removed is dropped, since the page that replaced it is current |
+| Hold | An element whose refresh would discard browser state waits instead: a field the operator is in, a field they changed (a ticked row, typed text, a changed choice, but not a box of the Columns menu, whose choice the browser keeps and the script applies after each swap), an open menu, which the operator is about to choose from, or an open dialog, which holds every region and the task panel. Each waiting element is fetched once, when what held it is gone, which the script checks after a focus change, a change, a click, a reset, a dialog close, a swap and an answered request. An element a navigation removed is dropped, since the page that replaced it is current |
 | `data-fleet-held` | While any refresh waits, the root element carries `data-fleet-held="true"`; when none waits it is removed. A browser test waits for it, never for a time, to know a refresh is held |
 | Paused mark | While the root carries `data-fleet-held`, the main pane shows, below where the lost stream banner appears, the mark "Live updates are paused while you edit" (`#fleet-held`), styled by `fleet-shell.css` with no `style` attribute, so a held page never looks live. Its Apply now fetches every waiting element at once, discarding what they held; the task panel still waits for an open dialog |
 | Bulk done | An action carried out on the rows its form posted answers the header `X-Fleet-Selection-Done: true` (`ToastView.SelectionDone`). The script unticks that form's rows, which releases the refresh they held. A refusal, an action with no row and a filter save answer no header, so the rows stay ticked for the operator to try again |
@@ -1075,8 +1077,12 @@ which post to the action registry with the filter of the address, refused or not
 The action judges that filter first, for checked rows too, so "every match" never
 means every device because the filter was refused. Every match posted with no
 filter field is refused too, and so is one over a group that means other devices
-than when the table was drawn ("A tree level whose part gave no answer"). The Saved filters menu lists what the views
-part answers for the account, and Save posts `action=filter-save` (storing under the optional `filter_name` or the truncated filter text). The estate Devices tab applies any default saved filter on fresh requests without `q`, while links clearing the filter keep `?q=` so clearing does not immediately reapply it. A Columns menu (`data-fleet-columns="devices"`) lets the operator hide non-locked columns (Device and State stay visible) and move any data column earlier or later with accessible controls, persisted in browser `localStorage` under `ze-fleet-columns:devices` across sorts, filters, swaps, and reloads. The side panel shows the identity, labels,
+than when the table was drawn ("A tree level whose part gave no answer"). The form also
+posts the names of the devices that matched when the table was drawn, in the field
+`drawn`. Every match acts on those that still match, names the others as skipped in the
+toast, and leaves alone a device that started to match since. A form that does not post
+the names is refused (`devicesDrawn`). The Saved filters menu lists what the views
+part answers for the account, and Save posts `action=filter-save` under the name the operator types in the confirm dialog (`filter_name`, or the truncated filter text when none is posted). A name that holds another filter is refused, for Save and for Rename, so no filter is replaced. The part that stores the filters judges the name and writes in one step, and a rename is one write, so a failed one leaves the filter and its default mark. The estate Devices tab applies any default saved filter on fresh requests without `q`. An address with an empty `q` (`ViewParams.FilterCleared`) keeps the default away: clearing the filter writes it, a refused filter or sort keeps it, each fragment of the page carries it, and so does each link of a dashboard card that stands for every device. A Columns menu (`data-fleet-columns="devices"`) lets the operator hide non-locked columns (Device and State stay visible) and move any data column earlier or later with accessible controls, persisted in browser `localStorage` under `ze-fleet-columns:devices` across sorts, filters, swaps, and reloads. The side panel shows the identity, labels,
 connection, health, the last sample with its time and the open alarms of the opened
 row. The health and the last sample of an offline device stand under a note that says
 so ("A last sample that is not of now"). Its
@@ -1113,8 +1119,11 @@ expanding a row loads its per-device results on demand from the `task-results`
 fragment (`activityTaskRow`, `taskResultsFragment`), keeping list reads bounded.
 When the task store is degraded or truncated, the header Tasks button, every
 task-panel tab, and every task table display the incomplete-store warning at
-every count (including zero). Confirming **Cancel** or **Retry** in a task's
-side panel dispatches live `CancelTask` / `RetryTask` mutations when the
+every count (including zero), and an empty list says that a task can exist that is
+not listed. A waiting task shows the reason its devices give, as waiting for a
+rollout. Confirming **Cancel** or **Retry** in a task's
+side panel (whose Retry dialog names the devices it runs on, those with an unknown
+result included, and counts the ones on later pages of results) dispatches live `CancelTask` / `RetryTask` mutations when the
 account's rights permit them, and opening the header **Tasks** drawer persists
 the newest seen failure timestamp in browser storage per hub so the error dot
 only reappears on newer failures. The Alarms tab of the estate, a group node,
@@ -1126,7 +1135,9 @@ appear only on the estate Alarms tab and estate Alarms card under `This hub`
 with no device link. When `AlarmsAnswer.Degraded` is set, the alarms card,
 every Alarms table summary, the Alarms tab label, the object header, and the
 tree's device badges and group counts carry the incomplete-store warning at
-every count (including zero).
+every count (including zero). A table, a card or a side panel with no alarm then
+says that an alarm that is not listed can be open, and never that all is well. The "Open alarms" figure of the Estate and Group cards
+then carries an information mark that says the same.
 
 The alarm side panel shows the alarm, its `"Hidden behind"` link back to its
 cause when hidden, a `"Hidden behind this alarm"` card listing each alarm hidden
@@ -1156,7 +1167,7 @@ answers the event's line and a toast naming it.
 | A device's Config tab | The configuration state, the text the hub holds, its versions, and a divergence with the diff opened by `sub=divergence`. Edit answers the prototype toast |
 | Rollouts | The table of rollouts, one rollout's page at `id=<name>`, and the new-rollout form at `sub=new`, whose preview is the `rollout-preview` fragment. A refused target has no count and no batch, its Start is disabled, and a Start posted all the same is refused |
 | Audit | The audit trail, filtered by actor, event, device, result and time, and exported by `GET /fleet/export/audit` as CSV or JSON, at most `AuditEntriesMax` entries. Without its part the page links no export, and the export answers 503 |
-| Administration | Devices (with the join panel), labels, tree views, saved filters, templates, access, audit, history, settings, and the prototype's States page last |
+| Administration | Devices (with the join panel) and labels, both in pages of the chosen size, and tree views, saved filters, templates, access, audit, history, settings, and the prototype's States page last |
 
 A state is its word beside its mark, never a bare word, in a table cell and a
 panel row alike. Each result vocabulary is a typed enum with one tone per
@@ -1202,11 +1213,10 @@ Nothing in the prototype changes anything. Every action that would change the
 estate posts to `/fleet/action/<name>/<page path>` (`ActionAddress`,
 `ParseAction`). `MustRegisterAction(name, build)` registers the builder of one
 action, which answers the toast saying the prototype changed nothing, naming
-the action and its targets, or a toast saying why the action is refused. Add label
-and Remove label are refused on a real hub, because the dialog has no field for the
-label yet. The
-Save control of a devices table answers that the filter was not saved, because no
-hub can store a filter yet. The handler reads a form of at most `actionBytesMax` bytes, and answers 404 for an
+the action and its targets, or a toast saying why the action is refused. On a real
+hub Add label, Remove label, Run diagnostic, Push config, and the saved filters act
+("The devices table"). Over the sample estate the Save control answers that the
+filter was not saved. The handler reads a form of at most `actionBytesMax` bytes, and answers 404 for an
 action or a page it does not know. The registered actions are `devices`, `task`
 and `manage`. A destructive action is confirmed first, by typing the name or
 the count.

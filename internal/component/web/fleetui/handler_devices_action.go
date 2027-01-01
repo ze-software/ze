@@ -26,13 +26,15 @@ import (
 
 // The fields the bulk form posts. TableActions names the selection fields:
 // row once per checked row, all, set while the selection is every row the
-// filter matches, and untold once per level of the page's group whose part gave
-// no answer when the form was drawn.
+// filter matches, untold once per level of the page's group whose part gave
+// no answer when the form was drawn, and drawn, the names of the devices that
+// matched then (drawnField).
 const (
 	devicesFieldAction     = "action"
 	devicesFieldRow        = "row"
 	devicesFieldAll        = "all"
 	devicesFieldUntold     = "untold"
+	devicesFieldDrawn      = "drawn"
 	devicesFieldLabelKey   = "label_key"
 	devicesFieldLabelValue = "label_value"
 	devicesFieldTool       = "tool"
@@ -315,7 +317,7 @@ func devicesActionToast(ctx context.Context, request *PageRequest, form url.Valu
 		return ToastView{
 			Level:   ToastWarning,
 			Message: "No device was selected.",
-			Detail:  "Select at least one row, then choose " + action.label + " again.",
+			Detail:  devicesNoTargetDetail(action.label, skipped),
 		}, nil
 	}
 	// After the selection is judged, so a filter nobody can apply is refused for
@@ -343,6 +345,17 @@ func devicesActionToast(ctx context.Context, request *PageRequest, form url.Valu
 		Level: ToastInformational, Message: devicesPrototypeWord, Detail: detail.Slice(),
 		SelectionDone: true,
 	}, nil
+}
+
+// devicesNoTargetDetail says what to do when an action has no device to run on, and
+// which selected devices left the table.
+func devicesNoTargetDetail(label string, skipped []string) string {
+	detail := "Select at least one row, then choose " + label + " again."
+	if len(skipped) == 0 {
+		return detail
+	}
+
+	return devicesSkippedMessage(skipped) + " " + detail
 }
 
 func deviceInScope(scope []DeviceView, name string) bool {
@@ -381,7 +394,7 @@ func devicesDiagnosticToast(ctx context.Context, request *PageRequest, scope []D
 			return ToastView{
 				Level:   ToastWarning,
 				Message: "No device was selected.",
-				Detail:  "Select at least one row, then choose " + devicesWordDiagnostic + " again.",
+				Detail:  devicesNoTargetDetail(devicesWordDiagnostic, tableSkipped),
 			}, nil
 		}
 	} else {
@@ -805,7 +818,9 @@ func devicesActionOf(key string) (*devicesAction, error) {
 // A refused filter refuses the whole selection, checked rows included: the
 // operator chose them on a page whose rows do not match the filter it shows.
 // Every match with no filter field is refused: read as an empty filter, it would
-// name every device of the table.
+// name every device of the table. It names the devices that matched when the table
+// was drawn and still do. One that stopped matching is skipped and answered apart,
+// and one that started to is left alone, because the operator never saw it.
 func devicesTargets(snapshot *Snapshot, scope []DeviceView, form url.Values) ([]string, []string, error) {
 	everyMatch := form.Get(devicesFieldAll) == devicesAllMatches
 	if everyMatch && !form.Has(paramFilter) {
@@ -817,23 +832,27 @@ func devicesTargets(snapshot *Snapshot, scope []DeviceView, form url.Values) ([]
 		return nil, nil, err
 	}
 	if everyMatch {
-		matched := filter.Apply(scope)
-		names := make([]string, 0, len(matched))
-		for index := range matched {
-			names = append(names, matched[index].Device.Name)
+		drawn, err := devicesDrawn(form)
+		if err != nil {
+			return nil, nil, err
 		}
 
-		return names, nil, nil
+		return devicesSplit(drawn, filter.Apply(scope))
 	}
 
-	rows := form[devicesFieldRow]
+	return devicesSplit(form[devicesFieldRow], scope)
+}
+
+// devicesSplit answers the names of rows that views holds, each once, and apart
+// those it does not hold.
+func devicesSplit(rows []string, views []DeviceView) ([]string, []string, error) {
 	if len(rows) > DevicesMax {
 		return nil, nil, devicesSelectionTooLarge(len(rows))
 	}
 
-	held := make(map[string]struct{}, len(scope))
-	for index := range scope {
-		held[scope[index].Device.Name] = struct{}{}
+	held := make(map[string]struct{}, len(views))
+	for index := range views {
+		held[views[index].Device.Name] = struct{}{}
 	}
 
 	seen := make(map[string]struct{}, len(rows))
@@ -853,6 +872,49 @@ func devicesTargets(snapshot *Snapshot, scope []DeviceView, form url.Values) ([]
 	}
 
 	return targets, skipped, nil
+}
+
+// drawnField writes names as the one field the bulk form posts them in: each escaped,
+// so that a space ends a name.
+func drawnField(names []string) string {
+	escaped := make([]string, len(names))
+	for index, name := range names {
+		escaped[index] = url.QueryEscape(name)
+	}
+
+	return textbuf.New().Join(escaped, " ").Slice()
+}
+
+// devicesDrawn reads the names of the devices that matched when the table was
+// drawn. A form that posts none of it is refused, so a field left out never widens
+// an action.
+func devicesDrawn(form url.Values) ([]string, error) {
+	if !form.Has(devicesFieldDrawn) {
+		return nil, devicesDrawnRefused("does not say which devices the table listed")
+	}
+
+	names := strings.Fields(form.Get(devicesFieldDrawn))
+	if len(names) > DevicesMax {
+		return nil, devicesSelectionTooLarge(len(names))
+	}
+	for index, escaped := range names {
+		name, err := url.QueryUnescape(escaped)
+		if err != nil {
+			return nil, devicesDrawnRefused("holds a device name that cannot be read")
+		}
+		names[index] = name
+	}
+
+	return names, nil
+}
+
+// devicesDrawnRefused is the refusal of every match whose form, as what says, does
+// not name the devices the operator was shown.
+func devicesDrawnRefused(what string) error {
+	return opererr.New(
+		textbuf.New().Str("The action asks for every match, and ").Str(what).Str(".").Slice(),
+		"Other devices may match now, so nothing was done.",
+		"reload the page, check the devices it lists, then select every match and choose the action again")
 }
 
 // devicesNoFilterPosted is the refusal of every match without the filter that

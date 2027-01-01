@@ -77,10 +77,20 @@ templ manageSection(v ManageSectionView) {
 // answer is a toast, swapped out of band, so the form swaps nothing itself.
 templ ManageForm(v ManageFormView) {
 	if v.Include != "" {
-		<form id={ v.ID } class="fleet-manage-form" method="post" action={ templ.URL(v.URL) } hx-post={ v.URL } hx-target="this" hx-swap="none" hx-include={ v.Include }></form>
+		<form id={ v.ID } class="fleet-manage-form" method="post" action={ templ.URL(v.URL) } hx-post={ v.URL } hx-target="this" hx-swap="none" hx-include={ v.Include }>
+			@filterNameField()
+		</form>
 	} else {
-		<form id={ v.ID } class="fleet-manage-form" method="post" action={ templ.URL(v.URL) } hx-post={ v.URL } hx-target="this" hx-swap="none"></form>
+		<form id={ v.ID } class="fleet-manage-form" method="post" action={ templ.URL(v.URL) } hx-post={ v.URL } hx-target="this" hx-swap="none">
+			@filterNameField()
+		</form>
 	}
+}
+
+// filterNameField draws the field in which the confirm dialog puts the new name
+// of a saved filter.
+templ filterNameField() {
+	<input type="hidden" name="name" value="" data-fleet-filter-name="true"/>
 }
 
 // ConfigTab draws the Config tab of a device.

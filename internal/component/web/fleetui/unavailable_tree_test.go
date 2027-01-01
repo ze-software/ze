@@ -268,6 +268,22 @@ func TestAbsentLevelValueBulkAction(t *testing.T) {
 // untoldPosted finds each level the bulk form of a table says nobody could tell.
 var untoldPosted = regexp.MustCompile(`<input type="hidden" name="untold" value="([^"]*)"`)
 
+// drawnPosted finds the mark of the devices that matched when a table was drawn.
+var drawnPosted = regexp.MustCompile(`<input type="hidden" name="drawn" value="([^"]*)"`)
+
+// drawnOf answers the mark of the devices that matched, as the table at target over
+// parts posts it, or the empty text when it posts none.
+func drawnOf(t *testing.T, parts *Parts, target string) string {
+	t.Helper()
+
+	found := drawnPosted.FindStringSubmatch(bodyOver(t, parts, target))
+	if found == nil {
+		return ""
+	}
+
+	return found[1]
+}
+
 // everyMatchOf answers what the bulk form of the devices table at target posts for
 // a push of configuration to every match, as the page over parts draws the form.
 func everyMatchOf(t *testing.T, parts *Parts, target string) url.Values {
@@ -282,6 +298,9 @@ func everyMatchOf(t *testing.T, parts *Parts, target string) url.Values {
 	}
 	for _, found := range untoldPosted.FindAllStringSubmatch(page, -1) {
 		form.Add(devicesFieldUntold, html.UnescapeString(found[1]))
+	}
+	if drawn := drawnPosted.FindStringSubmatch(page); drawn != nil {
+		form.Set("drawn", drawn[1])
 	}
 
 	return form

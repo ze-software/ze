@@ -299,11 +299,15 @@ func taskPanelTab(_ context.Context, request *PageRequest, active taskTab, open 
 	tasksList, hasTasksList := request.Snapshot.TasksList.Value()
 	degradedNote, degradedReason, truncatedNote := tasksListNotes(hasTasksList, tasksList)
 	page := estateAddress(request)
+	empty := taskTabEmpty[active]
+	if degradedNote != "" {
+		empty = tasksIncompleteNews
+	}
 
 	view := TaskPanelView{
 		Tabs: make([]TaskTabView, 0, len(taskTabs)),
 		List: TaskListView{
-			Empty:          taskTabEmpty[active],
+			Empty:          empty,
 			Missing:        answer.missing(),
 			DegradedNote:   degradedNote,
 			DegradedReason: degradedReason,

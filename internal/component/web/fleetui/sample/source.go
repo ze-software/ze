@@ -249,6 +249,11 @@ func (*estate) SaveFilter(context.Context, string, string) error {
 	return filterWriteRefused()
 }
 
+// RenameFilter refuses: the sample hub's saved filters are fixed.
+func (*estate) RenameFilter(context.Context, string, string) error {
+	return filterWriteRefused()
+}
+
 // RemoveFilter refuses: the sample hub's saved filters are fixed.
 func (*estate) RemoveFilter(context.Context, string) error {
 	return filterWriteRefused()

@@ -107,8 +107,8 @@ func savedFiltersOf(viewer filterViewer) ([]fleetui.SavedFilter, error) {
 	return readSavedFilters(key)
 }
 
-// SaveFilter stores or updates filter under name for the viewer's account,
-// persisting durably in statestore before returning nil.
+// SaveFilter stores filter under name for the viewer's account, persisting durably
+// in statestore before returning nil. A name that holds another filter is refused.
 func (viewsPart) SaveFilter(ctx context.Context, name, filter string) error {
 	viewer, err := fleetui.ViewerOf(ctx)
 	if err != nil {
@@ -138,23 +138,77 @@ func saveFilterFor(viewer filterViewer, name, filter string) error {
 		return err
 	}
 
-	updated := false
-	for index := range filters {
-		if filters[index].Name == name {
-			filters[index].Filter = filter
-			updated = true
-			break
+	if held := savedFilterAt(filters, name); held >= 0 {
+		if filters[held].Filter == filter {
+			return nil
 		}
+
+		return savedFilterNameTaken(&filters[held])
 	}
-	if !updated {
-		if len(filters) >= fleetui.SavedFiltersMax {
-			return opererr.New(
-				"You already have "+strconv.Itoa(fleetui.SavedFiltersMax)+" saved filters.",
-				"An account keeps at most "+strconv.Itoa(fleetui.SavedFiltersMax)+" saved filters, so this one was not saved.",
-				"remove or overwrite an existing saved filter before saving a new one")
-		}
-		filters = append(filters, fleetui.SavedFilter{Name: name, Filter: filter})
+	if len(filters) >= fleetui.SavedFiltersMax {
+		return opererr.New(
+			"You already have "+strconv.Itoa(fleetui.SavedFiltersMax)+" saved filters.",
+			"An account keeps at most "+strconv.Itoa(fleetui.SavedFiltersMax)+" saved filters, so this one was not saved.",
+			"remove an existing saved filter before saving a new one")
 	}
+
+	return writeSavedFilters(key, append(filters, fleetui.SavedFilter{Name: name, Filter: filter}))
+}
+
+// savedFilterAt answers the index of the filter saved under name, or -1.
+func savedFilterAt(filters []fleetui.SavedFilter, name string) int {
+	return slices.IndexFunc(filters, func(saved fleetui.SavedFilter) bool { return saved.Name == name })
+}
+
+// savedFilterNameTaken is the refusal of a name that holds another filter.
+func savedFilterNameTaken(held *fleetui.SavedFilter) error {
+	return opererr.New(
+		"You already have a saved filter named "+strconv.Quote(held.Name)+".",
+		"It holds the filter "+strconv.Quote(held.Filter)+", which would be lost, so nothing was saved.",
+		"choose another name, or remove that filter first on Administration, Saved filters")
+}
+
+// RenameFilter gives the filter saved under name the name newName, with one write,
+// so a store that fails leaves the filter as it was, its default mark included.
+func (viewsPart) RenameFilter(ctx context.Context, name, newName string) error {
+	viewer, err := fleetui.ViewerOf(ctx)
+	if err != nil {
+		return err
+	}
+
+	return renameFilterFor(viewer, name, newName)
+}
+
+func renameFilterFor(viewer filterViewer, name, newName string) error {
+	name, newName = strings.TrimSpace(name), strings.TrimSpace(newName)
+
+	key, err := savedFiltersKey(viewer)
+	if err != nil {
+		return err
+	}
+
+	savedFiltersMu.Lock()
+	defer savedFiltersMu.Unlock()
+
+	filters, err := readSavedFilters(key)
+	if err != nil {
+		return err
+	}
+	target := savedFilterAt(filters, name)
+	if target < 0 {
+		return unknownSavedFilter(name)
+	}
+	if err := validateSavedFilterInput(newName, filters[target].Filter); err != nil {
+		return err
+	}
+	held := savedFilterAt(filters, newName)
+	if held == target {
+		return nil
+	}
+	if held >= 0 {
+		return savedFilterNameTaken(&filters[held])
+	}
+	filters[target].Name = newName
 
 	return writeSavedFilters(key, filters)
 }

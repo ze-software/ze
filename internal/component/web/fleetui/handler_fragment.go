@@ -117,6 +117,7 @@ func (handler *fleetHandler) serveFragment(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	request.pages = handler.pages
+	request.treeOpen = treeOpenKeys(r.URL.Query())
 
 	component, err := entry.build(ctx, request, fragment.Item)
 	if err != nil {

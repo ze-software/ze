@@ -171,6 +171,20 @@ type dashboardScope struct {
 	alarms Fact[[]Alarm]
 	// device is the device of a device dashboard. It is nil otherwise.
 	device *DeviceView
+	// defaultFilter reports that the account has a default saved filter for the
+	// estate's devices table. A link to every device then has to clear it.
+	defaultFilter bool
+}
+
+// hasDefaultFilter reports whether the devices table of the object the request
+// shows applies a default saved filter of the account.
+func hasDefaultFilter(ctx context.Context, request *PageRequest) bool {
+	if request.Address.Kind != ObjectEstate {
+		return false
+	}
+	_, held := defaultSavedFilter(partFact(ctx, request.Source.ViewsPart, partViews, ViewsPart.SavedFilters))
+
+	return held
 }
 
 // dashboardScopeOf answers the scope of the dashboard request asks for. It
@@ -238,6 +252,11 @@ func (scope *dashboardScope) tab(tab, filter string) Address {
 	address := scope.object
 	address.Tab = tab
 	address.View.Filter = filter
+	// A card that links to every device promises every device, so the link keeps
+	// the default saved filter from narrowing the table.
+	if tab == dashTabDevices && filter == "" {
+		address.View.FilterCleared = scope.defaultFilter
+	}
 
 	return address
 }
@@ -316,6 +335,8 @@ func dashboardContent(ctx context.Context, request *PageRequest) (templ.Componen
 	if err != nil {
 		return nil, err
 	}
+
+	scope.defaultFilter = hasDefaultFilter(ctx, request)
 
 	cards := dashboardCards.of(request.Address.Kind)
 	offline := scope.offline()
@@ -459,6 +480,7 @@ func dashboardCardFragment(ctx context.Context, request *PageRequest, item strin
 	if err != nil {
 		return nil, err
 	}
+	scope.defaultFilter = hasDefaultFilter(ctx, request)
 	if item == dashboardOfflineName && scope.offline() {
 		return dashboardOfflineSlot(request, &scope), nil
 	}

@@ -1,0 +1,31 @@
+# Test: a live update leaves the open Columns menu alone until it is closed
+# VALIDATES: spec-fleet-ui-2 AC-18 with spec-fleet-ui-1 user story 4 -- an open menu
+#            holds the refresh of its region, and closing it lands the refresh
+# PREVENTS: a menu that closes between two choices each time the estate changes
+#
+# Question: can the operator make two choices in the Columns menu while the estate
+# changes? Only a browser decides it: the open menu and the hold are script state.
+# Method: a click on Step would close the menu, so the sample script runs on its own
+# timer here. The test opens the menu, hides Version and waits for the page to say
+# that it holds a refresh. The menu must still be open: Labels is hidden in it, and
+# closing it releases the refresh. Every wait is on state the page shows.
+
+option=needs-build-tag:value=ze_fleet_ui:state=present
+option=needs-build-tag:value=ze_fleet_ui_sample:state=present
+option=timeout:value=90s
+option=viewport:width=1600:height=1000
+
+action=open:path=/fleet/estate/devices/
+expect=attribute:selector=html:name=data-fleet-stream:value=open
+
+action=click:text=Columns
+action=click:id=fleet-col-toggle-version
+expect=html:id=fleet-content:contains=data-fleet-col="version" hidden
+
+expect=attribute:selector=html:name=data-fleet-held:value=true
+expect=attribute:selector=ul#fleet-columns-devices:not([hidden]):name=id:value=fleet-columns-devices
+action=click:id=fleet-col-toggle-labels
+expect=html:id=fleet-content:contains=data-fleet-col="labels" hidden
+
+action=click:text=Columns
+expect=element:not-text=Live updates are paused

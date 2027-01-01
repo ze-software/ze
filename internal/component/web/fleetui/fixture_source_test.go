@@ -239,6 +239,11 @@ func (*testSource) SaveFilter(context.Context, string, string) error {
 		"The test fixture does not persist saved filters.", "use a writable ViewsPart in tests")
 }
 
+func (*testSource) RenameFilter(_ context.Context, name, _ string) error {
+	return opererr.Wrap(ErrObjectUnknown, "No saved filter is named "+name+".",
+		"The test fixture does not persist saved filters.", "use a writable ViewsPart in tests")
+}
+
 func (*testSource) RemoveFilter(context.Context, string) error {
 	return opererr.Wrap(ErrPartNotAvailable, "Saved filters are not available in testSource.",
 		"The test fixture does not persist saved filters.", "use a writable ViewsPart in tests")

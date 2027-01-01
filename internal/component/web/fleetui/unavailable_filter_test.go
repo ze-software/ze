@@ -510,6 +510,7 @@ func TestBulkActionOnEveryMatchNeedsAFilter(t *testing.T) {
 
 	_, toast := postActionOver(t, parts, action, url.Values{
 		devicesFieldAction: {devicesActionDiagnostic}, devicesFieldTool: {"system-version"}, devicesFieldAll: {devicesAllMatches}, paramFilter: {""},
+		"drawn": {drawnOf(t, parts, "/fleet/estate/devices/")},
 	})
 	assert.Contains(t, toast, "Started system-version on 7 devices: ")
 }

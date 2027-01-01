@@ -55,6 +55,7 @@ func goldenSpecManage(t *testing.T) golden.Spec {
 				})},
 			}},
 			{Name: "ManageForm", Variants: []golden.Variant{{Data: ManageForm(manageForm(request))}}},
+			{Name: "filterNameField", Variants: []golden.Variant{{Data: filterNameField()}}},
 			{Name: "ConfigTab", Variants: []golden.Variant{
 				{Name: "in-sync", Data: goldenManageBuild(t, inSync, goldenManagePage(configContent))},
 				{Name: "offline", Data: goldenManageBuild(t, offline, goldenManagePage(configContent))},

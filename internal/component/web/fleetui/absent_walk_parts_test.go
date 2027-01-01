@@ -541,6 +541,8 @@ func (part *walkPart) SavedFilters(ctx context.Context) ([]fleetui.SavedFilter, 
 
 func (*walkPart) SaveFilter(context.Context, string, string) error { return errWalkPart }
 
+func (*walkPart) RenameFilter(context.Context, string, string) error { return errWalkPart }
+
 func (*walkPart) RemoveFilter(context.Context, string) error { return errWalkPart }
 
 func (*walkPart) SetDefaultFilter(context.Context, string) error { return errWalkPart }

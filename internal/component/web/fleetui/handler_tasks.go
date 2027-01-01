@@ -74,8 +74,20 @@ const (
 	fragmentTaskResults = "task-results"
 	tasksDegradedNote   = "The task list may be incomplete"
 	tasksTruncatedNote  = "Older tasks were dropped early to stay within the store's limit"
-	waitingTaskNote     = "it takes this version when it connects"
+	// waitingTaskNote is what a waiting task says when its devices give no one
+	// reason. A device waits to connect, for a rollout, or for a free task slot,
+	// so the note names none of them.
+	waitingTaskNote = "waiting: the result of each device says what it waits for"
+	// waitingResultNote is the same for one device whose reason is not given.
+	waitingResultNote = "waiting, and the hub gives no reason"
 )
+
+// tasksIncompleteNews stands in place of the good news of an empty task list
+// while the list may be incomplete.
+var tasksIncompleteNews = GoodNewsView{
+	First:  "No task is listed",
+	Second: "The task list may be incomplete, so a task that is not listed can exist. To see why, run: ze show doctor",
+}
 
 // The filter grammar of the task tables. init() fills it, and nothing
 // removes from it. taskDeviceNames reads one device name of a task the way a
@@ -237,7 +249,7 @@ func tasksContent(ctx context.Context, request *PageRequest) (templ.Component, e
 
 	list := TaskListView{
 		Rows:           make([]TaskRowView, 0, len(rows)),
-		Empty:          tasksEmpty(view.Filter),
+		Empty:          tasksEmpty(view.Filter, degradedNote != ""),
 		Missing:        missing,
 		DegradedNote:   degradedNote,
 		DegradedReason: degradedReason,
@@ -284,9 +296,13 @@ func tasksListNotes(has bool, answer TasksAnswer) (degradedNote, degradedReason,
 	return degradedNote, degradedReason, truncatedNote
 }
 
-// tasksEmpty is what a task table with no row says: no match for a filter,
-// and the good news of a quiet object otherwise.
-func tasksEmpty(filter string) GoodNewsView {
+// tasksEmpty is what a task table with no row says: that the list may be
+// incomplete when it is degraded, no match for a filter, and the good news of a
+// quiet object otherwise.
+func tasksEmpty(filter string, degraded bool) GoodNewsView {
+	if degraded {
+		return tasksIncompleteNews
+	}
 	if filter != "" {
 		return GoodNewsView{First: "No match", Second: "No task matches this filter"}
 	}
@@ -354,9 +370,7 @@ func taskResultsFragment(ctx context.Context, request *PageRequest, item string)
 		Results: taskResultViews(request, &detail),
 		Empty:   "No per-device results yet.",
 	}
-	if detail.OmittedResults > 0 {
-		view.OmittedNote = countText(detail.OmittedResults) + " older device results are no longer listed."
-	}
+	view.OmittedNote = omittedResultsNote(&detail)
 	if detail.HasMore && detail.Cursor != "" {
 		view.MoreHref = FragmentLink(fragmentTaskResults, request.Address, id+" "+detail.Cursor)
 	}
@@ -385,7 +399,7 @@ func taskResultViews(request *PageRequest, detail *TaskDetail) []TaskResultView 
 		result := &detail.Results[index]
 		answer := answerText(result)
 		if result.State == TaskStateWaiting && answer == "" {
-			answer = waitingTaskNote
+			answer = waitingResultNote
 		}
 		results = append(results, TaskResultView{
 			Device:   result.Device,
@@ -490,18 +504,13 @@ func taskSideView(ctx context.Context, request *PageRequest, detail *TaskDetail)
 	}
 
 	if allowRetry {
-		failed := failedDevices(detail)
-		targets := "The failed devices only"
-		if len(failed) > 0 {
-			targets = textbuf.New().Str("The failed devices only: ").Join(failed, ", ").String()
-		}
 		side.Forms = append(side.Forms, ActionFormView{ID: taskFormRetry, Action: action, Item: taskVerbRetry + taskItemSeparator + task.ID})
 		side.Panel.Actions = append(side.Panel.Actions, ActionView{
 			Label: "Retry", Icon: glyphRetry, Form: taskFormRetry,
 			Confirm: &ConfirmView{
 				Action:  "Retry the task " + task.ID,
-				Targets: targets,
-				Detail:  "A new task is started over these devices. The devices that succeeded are not asked again.",
+				Targets: retryTargets(detail),
+				Detail:  "A new task is started over these devices. The devices that succeeded are not asked again. A device that another retry of this task covers is left out.",
 			},
 		})
 	}
@@ -525,7 +534,7 @@ func taskCards(request *PageRequest, detail *TaskDetail) []PanelCardView {
 		{Label: rolloutsWordStarted, Text: Own(activityTime(task.Started))},
 	}
 	if task.State == TaskStateWaiting {
-		rows = append(rows, ValueView{Label: "Status note", Text: Own(waitingTaskNote)})
+		rows = append(rows, ValueView{Label: "Status note", Text: Own(waitingReason(detail))})
 	}
 	if task.Queued > 0 {
 		rows = append(rows, ValueView{Label: "Not started", Text: Own(countText(task.Queued))})
@@ -558,11 +567,13 @@ func taskCards(request *PageRequest, detail *TaskDetail) []PanelCardView {
 	rows = append(rows, ValueView{
 		Label: "Audit entries", Text: Own(strings.Join(detail.AuditIDs, ", ")), Href: auditHref, Icon: iconAdmin,
 	})
-	if detail.OmittedResults > 0 {
-		rows = append(rows, ValueView{
-			Label: "Older results",
-			Text:  Own(countText(detail.OmittedResults) + " older device results are no longer listed."),
-		})
+	if note := omittedResultsNote(detail); note != "" {
+		rows = append(rows, ValueView{Label: "Older results", Text: Own(note)})
+	}
+	if detail.HasMore {
+		note := textbuf.New().Str("The first ").Int(int64(len(detail.Results))).Str(" of ").Str(devicesCount(len(task.Devices))).
+			Str(". To read the others, expand the task in the task list.").Slice()
+		rows = append(rows, ValueView{Label: "Results below", Text: Own(note)})
 	}
 
 	cards := make([]PanelCardView, 0, len(detail.Results)+2)
@@ -574,7 +585,7 @@ func taskCards(request *PageRequest, detail *TaskDetail) []PanelCardView {
 		answered[result.Device] = struct{}{}
 		answer := answerText(result)
 		if result.State == TaskStateWaiting && answer == "" {
-			answer = waitingTaskNote
+			answer = waitingResultNote
 		}
 		cards = append(cards, PanelCardView{
 			Title: result.Device,
@@ -585,6 +596,18 @@ func taskCards(request *PageRequest, detail *TaskDetail) []PanelCardView {
 			},
 			Link: &LinkView{Label: "Open the device", Href: deviceAddress(request, result.Device).String()},
 		})
+	}
+
+	// With more results to read, a device without one here may have answered, so
+	// only the count of the task says how many have not.
+	if detail.HasMore {
+		if left := len(task.Devices) - task.Finished; left > 0 {
+			cards = append(cards, PanelCardView{Title: "Waiting for an answer", Rows: []ValueView{
+				{Label: devicesWordDevices, Text: Own(devicesCount(left))},
+			}})
+		}
+
+		return cards
 	}
 
 	waiting := make([]string, 0, len(task.Devices))
@@ -602,17 +625,73 @@ func taskCards(request *PageRequest, detail *TaskDetail) []PanelCardView {
 	return cards
 }
 
-// failedDevices answers the devices of a task whose result is a failure,
-// which a retry targets.
-func failedDevices(detail *TaskDetail) []string {
-	failed := make([]string, 0, len(detail.Results))
-	for index := range detail.Results {
-		if taskFailed(detail.Results[index].State) {
-			failed = append(failed, detail.Results[index].Device)
-		}
+// omittedResultsNote says how many device results the hub no longer keeps, or
+// is empty when it keeps them all. Results that stand on another page are kept.
+func omittedResultsNote(detail *TaskDetail) string {
+	if detail.HasMore {
+		return ""
+	}
+	if detail.OmittedResults == 0 {
+		return ""
 	}
 
-	return failed
+	return countText(detail.OmittedResults) + " older device results are no longer listed."
+}
+
+// waitingReason answers what a waiting task waits for, in the hub's words: the
+// one reason the waiting devices of detail give, or waitingTaskNote when they
+// give none or several.
+func waitingReason(detail *TaskDetail) string {
+	reason := ""
+	for index := range detail.Results {
+		result := &detail.Results[index]
+		if result.State != TaskStateWaiting {
+			continue
+		}
+		if result.Answer == "" {
+			return waitingTaskNote
+		}
+		if reason != "" && reason != result.Answer {
+			return waitingTaskNote
+		}
+		reason = result.Answer
+	}
+	if reason == "" {
+		return waitingTaskNote
+	}
+
+	return reason
+}
+
+// retryTargets says which devices a retry of the task runs on: those whose
+// result is a failure, and those whose result the hub does not know. It names
+// every one detail holds, and counts the ones that stand on a later page of
+// results.
+func retryTargets(detail *TaskDetail) string {
+	named := make([]string, 0, len(detail.Results))
+	for index := range detail.Results {
+		result := &detail.Results[index]
+		if taskFailed(result.State) || result.State == TaskStateUnknown {
+			named = append(named, result.Device)
+		}
+	}
+	total := max(detail.Task.Failed+detail.Task.Unknown, len(named))
+
+	if total == 0 {
+		return "The devices that failed, or whose result is not known"
+	}
+	if detail.Task.Failed == total && len(named) == total {
+		return textbuf.New().Str("The failed devices only: ").Join(named, ", ").Slice()
+	}
+	text := textbuf.New().Str(devicesCount(total)).Str(" that failed, or whose result is not known")
+	if len(named) > 0 {
+		text.Str(": ").Join(named, ", ")
+	}
+	if total > len(named) {
+		text.Str(". Not named here, because they stand on the later pages of results: ").Int(int64(total - len(named)))
+	}
+
+	return text.Slice()
 }
 
 // taskActionAnswer runs a confirmed task action through ActivityPart and answers
@@ -782,6 +861,7 @@ func activityHidden(view ViewParams) []HiddenFieldView {
 func activityQuery(request *PageRequest, id, placeholder, matches, refusal string, menus []MenuView) *QueryRowView {
 	carried := request.Address.View
 	carried.Filter = ""
+	carried.FilterCleared = false
 	carried.Page = 1
 	carried.Row = ""
 

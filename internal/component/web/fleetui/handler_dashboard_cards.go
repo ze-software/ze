@@ -273,11 +273,16 @@ func estateFigures(request *PageRequest, scope *dashboardScope) []FigureView {
 	figures := figuresIn(scope.snapshot, scope.views, scope.alarms, dashboardSiteKey)
 	labels := Address{Kind: ObjectAdmin, Tab: dashTabLabels, View: linkView(request)}
 
+	alarms := FigureView{Caption: wordOpenAlarms, Value: figures.AlarmsOpen.Shown(strconv.Itoa), Href: scope.alarmsHref()}
+	if degraded, _ := alarmsDegraded(request); degraded {
+		alarms.Info = alarmsIncompleteDetail
+	}
+
 	return []FigureView{
 		{Caption: titleDevices, Value: Own(strconv.Itoa(figures.Devices)), Href: scope.tab(dashTabDevices, "").String()},
 		{Caption: "Sites", Value: Own(strconv.Itoa(figures.Sites)), Href: labels.String()},
 		peersUpFigure(&figures, PeerOldReadings(scope.views, request.Snapshot.Now, requestSampleInterval(request))),
-		{Caption: wordOpenAlarms, Value: figures.AlarmsOpen.Shown(strconv.Itoa), Href: scope.alarmsHref()},
+		alarms,
 	}
 }
 
@@ -411,9 +416,11 @@ func alarmsCardView(request *PageRequest, scope *dashboardScope, frame CardView)
 	alarmsList, hasAlarmsList := request.Snapshot.AlarmsList.Value()
 	degraded := hasAlarmsList && alarmsList.Degraded
 	degradedNote, degradedReason := "", ""
+	empty := GoodNewsView{First: "No open alarms.", Second: "Every device is quiet."}
 	if degraded {
 		degradedNote = alarmsDegradedNote
 		degradedReason = alarmsList.DegradedReason
+		empty = GoodNewsView{First: "No open alarm is listed.", Second: alarmsIncompleteDetail}
 	}
 
 	return DashboardAlarmsView{
@@ -421,7 +428,7 @@ func alarmsCardView(request *PageRequest, scope *dashboardScope, frame CardView)
 		List: AlarmListView{
 			Rows:           rows,
 			Missing:        scope.alarms.missing(),
-			Empty:          GoodNewsView{First: "No open alarms.", Second: "Every device is quiet."},
+			Empty:          empty,
 			HiddenCount:    len(hidden),
 			HiddenText:     countText(len(hidden)) + " hidden behind their cause",
 			HiddenHref:     scope.hiddenAlarmsHref(),

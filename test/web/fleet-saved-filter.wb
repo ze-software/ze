@@ -1,10 +1,15 @@
-# Test: save a filter, mark it default, reload, and keep rows on a malformed filter
+# Test: save a filter under a name, rename it, mark it default, clear it, and keep rows on a malformed filter
 # VALIDATES: spec-fleet-ui-2 AC-3, AC-4, and WP 7b -- per-account saved
 #            filters persist in zefs on a real hub, auto-apply on fresh
 #            /fleet/estate/devices/ requests, and a malformed term keeps the
-#            last valid rows while naming the bad term and valid fields.
+#            last valid rows while naming the bad term and valid fields. The
+#            dialog of Save and of Rename takes the name of the filter.
 # PREVENTS: saved filters lost across reloads, default filter failing to
 #           re-apply on fresh URL, or malformed queries clearing the table.
+#
+# The hub has one device, so the rows alone cannot tell a kept filter from a
+# dropped one. The last step reads the sentence and the count, which can: a table
+# that dropped the filter says "1 device, unfiltered".
 
 option=needs-build-tag:value=ze_fleet_ui:state=present
 option=needs-build-tag:value=ze_fleet_ui_sample:state=absent
@@ -23,12 +28,24 @@ expect=url:contains=q=site%3Alon
 expect=html:id=fleet-content:contains=edge-01
 
 action=click:text=button "Save"
+expect=html:id=fleet-confirm:contains=Save the filter
+action=fill:id=fleet-confirm-filter-name:value=London
+action=click:text=button "Confirm"
 expect=html:id=fleet-toasts:contains=Filter saved.
 
-# Mark it default on Administration -> Saved filters.
+# Rename it, then mark it default, on Administration -> Saved filters.
 action=open:path=/fleet/admin/filters/
-expect=html:id=fleet-content:contains=site:lon
-action=click:text=button "Actions for site:lon"
+expect=html:id=fleet-content:contains=Actions for London
+action=click:text=button "Actions for London"
+action=click:text=button "Rename"
+expect=html:id=fleet-confirm:contains=The filter keeps its terms under the new name.
+action=fill:id=fleet-confirm-filter-name:value=Our London
+action=click:text=button "Confirm"
+expect=html:id=fleet-toasts:contains=Saved filter renamed.
+
+action=open:path=/fleet/admin/filters/
+expect=html:id=fleet-content:contains=Actions for Our London
+action=click:text=button "Actions for Our London"
 action=click:text=button "Set as default"
 expect=html:id=fleet-confirm:contains=Set as default
 action=click:text=button "Confirm"
@@ -44,4 +61,8 @@ action=fill:id=fleet-devices-filter:value=nosuchfield:x
 action=press:id=fleet-devices-filter:key=Enter
 expect=html:id=fleet-content:contains=nosuchfield
 expect=html:id=fleet-content:contains=with one of the fields:
+expect=html:id=fleet-content:contains=The table below keeps the last valid filter.
+expect=html:id=fleet-content:contains=1 of 1 devices
+expect=html:id=fleet-content:not-contains=unfiltered
 expect=html:id=fleet-content:contains=edge-01
+expect=url:contains=q=site%3Alon

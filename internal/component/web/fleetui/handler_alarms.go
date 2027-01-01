@@ -462,10 +462,20 @@ func alarmHeader(request *PageRequest, label string, kind ColumnKind, column str
 	return header
 }
 
+// alarmsIncompleteDetail is what a place with no alarm to show says while the
+// alarm list may be incomplete.
+const alarmsIncompleteDetail = "The alarm list may be incomplete, so an alarm that is not listed can be open. To see why, run: ze show doctor"
+
 // alarmsEmpty is the state of an alarm table with no row: no match for a
-// filter, with the way to clear it, or no alarm open at all.
+// filter, with the way to clear it, or no alarm open at all. While the list may
+// be incomplete, neither says that the devices are well.
 func alarmsEmpty(request *PageRequest) *StateHeroView {
+	degraded, _ := alarmsDegraded(request)
 	if request.Address.View.Filter == "" {
+		if degraded {
+			return &StateHeroView{Kind: HeroNoData, Sentence: "No open alarm is listed here.", Detail: alarmsIncompleteDetail}
+		}
+
 		return &StateHeroView{
 			Kind:     HeroNoData,
 			Sentence: "No alarm is open here.",
@@ -478,10 +488,15 @@ func alarmsEmpty(request *PageRequest) *StateHeroView {
 	cleared.View.Page = 1
 	cleared.View.Row = ""
 
+	detail := "The filter keeps none of the alarms open here."
+	if degraded {
+		detail = alarmsIncompleteDetail
+	}
+
 	return &StateHeroView{
 		Kind:     HeroNoData,
 		Sentence: "No alarms match this filter.",
-		Detail:   "The filter keeps none of the alarms open here.",
+		Detail:   detail,
 		Action:   &ActionView{Label: wordClearFilter, Icon: glyphClose, Href: cleared.String()},
 	}
 }

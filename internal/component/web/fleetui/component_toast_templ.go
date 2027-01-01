@@ -613,7 +613,7 @@ func confirmBody(v ConfirmView, live bool) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		if live {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 33, "<div class=\"fleet-confirm-fields\" data-confirm-slot=\"label-block\" hidden><label class=\"fleet-confirm-field-label\" for=\"fleet-confirm-label-key\"><span>Label key</span> <input id=\"fleet-confirm-label-key\" class=\"fleet-field\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" maxlength=\"64\" placeholder=\"site\" data-confirm-slot=\"label-key\"></label> <label class=\"fleet-confirm-field-label\" for=\"fleet-confirm-label-value\" data-confirm-slot=\"label-value-block\"><span>Label value</span> <input id=\"fleet-confirm-label-value\" class=\"fleet-field\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" maxlength=\"128\" placeholder=\"lon\" data-confirm-slot=\"label-value\"></label></div><div class=\"fleet-confirm-fields\" data-confirm-slot=\"diagnostic-block\" hidden><label class=\"fleet-confirm-field-label\" for=\"fleet-confirm-tool\"><span>Diagnostic tool</span> <select id=\"fleet-confirm-tool\" class=\"fleet-field\" data-confirm-slot=\"tool\"></select></label><p class=\"fleet-confirm-tool-command fleet-mono\" data-confirm-slot=\"tool-command\"></p></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 33, "<div class=\"fleet-confirm-fields\" data-confirm-slot=\"label-block\" hidden><label class=\"fleet-confirm-field-label\" for=\"fleet-confirm-label-key\"><span>Label key</span> <input id=\"fleet-confirm-label-key\" class=\"fleet-field\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" maxlength=\"64\" placeholder=\"site\" data-confirm-slot=\"label-key\"></label> <label class=\"fleet-confirm-field-label\" for=\"fleet-confirm-label-value\" data-confirm-slot=\"label-value-block\"><span>Label value</span> <input id=\"fleet-confirm-label-value\" class=\"fleet-field\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" maxlength=\"128\" placeholder=\"lon\" data-confirm-slot=\"label-value\"></label></div><div class=\"fleet-confirm-fields\" data-confirm-slot=\"filter-name-block\" hidden><label class=\"fleet-confirm-field-label\" for=\"fleet-confirm-filter-name\"><span>Filter name</span> <input id=\"fleet-confirm-filter-name\" class=\"fleet-field\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" maxlength=\"64\" data-confirm-slot=\"filter-name\"></label></div><div class=\"fleet-confirm-fields\" data-confirm-slot=\"diagnostic-block\" hidden><label class=\"fleet-confirm-field-label\" for=\"fleet-confirm-tool\"><span>Diagnostic tool</span> <select id=\"fleet-confirm-tool\" class=\"fleet-field\" data-confirm-slot=\"tool\"></select></label><p class=\"fleet-confirm-tool-command fleet-mono\" data-confirm-slot=\"tool-command\"></p></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -635,7 +635,7 @@ func confirmBody(v ConfirmView, live bool) templ.Component {
 		var templ_7745c5c3_Var26 string
 		templ_7745c5c3_Var26, templ_7745c5c3_Err = templ.JoinStringErrs(v.Expect)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `component/web/fleetui/component_toast.templ`, Line: 216, Col: 68}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `component/web/fleetui/component_toast.templ`, Line: 222, Col: 68}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var26))
 		if templ_7745c5c3_Err != nil {

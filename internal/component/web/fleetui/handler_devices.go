@@ -292,7 +292,7 @@ func devicesTabView(ctx context.Context, request *PageRequest) (DevicesTabView, 
 	}
 
 	effectiveView := request.Address.View
-	if request.hasDefaultFilter && !request.filterExplicit && effectiveView.Filter == "" {
+	if request.hasDefaultFilter && !effectiveView.FilterCleared && effectiveView.Filter == "" {
 		effectiveView.Filter = defaultSaved.Filter
 	}
 
@@ -305,6 +305,9 @@ func devicesTabView(ctx context.Context, request *PageRequest) (DevicesTabView, 
 	if table.filterRefused || table.sortRefused {
 		resolved := request.Address
 		resolved.View = base
+		// The rows are not those of the default filter, so the address says so, or
+		// the next live update would apply it.
+		resolved.View.FilterCleared = base.Filter == "" && request.hasDefaultFilter
 		request.resolvedAddress = &resolved
 		request.replaceURL = true
 	}
@@ -325,10 +328,12 @@ func devicesTabView(ctx context.Context, request *PageRequest) (DevicesTabView, 
 
 // devicesBaseView answers the view every link of the table starts from: the
 // effective view, with the filter and the sort the rows answer, so a link
-// never carries a refused part along.
+// never carries a refused part along. devicesLink says when a link has to name an
+// empty filter.
 func devicesBaseView(effective ViewParams, table *devicesTable) ViewParams {
 	view := effective
 	view.Filter = table.query.Filter
+	view.FilterCleared = false
 	view.Sort = table.query.Sort
 	view.Page = table.answer.Page.Number
 
@@ -443,7 +448,21 @@ func devicesQueryRow(
 		Saved: &savedMenu,
 		Save: &ActionView{
 			Label: "Save", Icon: glyphSave, Form: devicesFormID, Name: devicesFieldAction, Value: devicesActionFilterSave,
+			Confirm: devicesSaveConfirm(queryText),
 		},
+	}
+}
+
+// devicesSaveConfirm is the dialog that asks the name to save filter under. It is
+// nil with no filter: the action then says that there is none to save.
+func devicesSaveConfirm(filter string) *ConfirmView {
+	if strings.TrimSpace(filter) == "" {
+		return nil
+	}
+
+	return &ConfirmView{
+		Action: "Save the filter", Targets: filter, Detail: "The filter is saved for your account, under this name.",
+		Input: confirmInputFilterName, Value: truncateFilterRunes(filter, devicesFilterNameMax),
 	}
 }
 
@@ -562,11 +581,21 @@ func devicesSavedMenu(request *PageRequest, saved Fact[[]SavedFilter], base View
 // action then refuses it too, where an empty filter would act on every device
 // the table shows in its place. The levels of the group nobody can tell go along
 // too: the action then sees whether the address still means the devices the
-// table was drawn over.
+// table was drawn over. So do the names of the devices that matched: every match
+// acts on none but them.
 func devicesBulk(ctx context.Context, request *PageRequest, scope []DeviceView, effectiveFilter string, table *devicesTable) (*BulkView, error) {
 	bulkFilter := request.Address.View.Filter
 	if bulkFilter == "" {
 		bulkFilter = effectiveFilter
+	}
+
+	drawn := ""
+	if !table.filterRefused {
+		filter, err := deviceFilterIn(request.Snapshot, scope, bulkFilter)
+		if err != nil {
+			return nil, err
+		}
+		drawn = drawnField(devicesScopeNames(filter.Apply(scope)))
 	}
 
 	actions, err := devicesActionViews(ctx, request, devicesPlaceBar, scope)
@@ -591,6 +620,7 @@ func devicesBulk(ctx context.Context, request *PageRequest, scope []DeviceView, 
 		Filter:           bulkFilter,
 		Refused:          table.filterRefused,
 		Untold:           untoldKeysIn(request.Snapshot, request.Snapshot.Views, request.Address.Group),
+		Drawn:            drawn,
 		LabelFields:      true,
 		DiagnosticFields: true,
 		Noun:             devicesSubject,
@@ -1071,6 +1101,10 @@ func devicesAlarmRows(request *PageRequest, name string) []ValueView {
 		own = append(own, alarms[index])
 	}
 	if len(own) == 0 {
+		if degraded, _ := alarmsDegraded(request); degraded {
+			return []ValueView{{Label: devicesWordAlarms, Text: Own(alarmsIncompleteDetail)}}
+		}
+
 		return []ValueView{{Label: devicesWordAlarms, Text: Own("No alarm open")}}
 	}
 

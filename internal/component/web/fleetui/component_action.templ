@@ -191,6 +191,9 @@ templ actionControl(v ActionView, look string) {
 				if v.Confirm.Input != "" {
 					data-confirm-input={ v.Confirm.Input }
 				}
+				if v.Confirm.Value != "" {
+					data-confirm-value={ v.Confirm.Value }
+				}
 				if v.Confirm.Device != "" {
 					data-confirm-device={ v.Confirm.Device }
 				}

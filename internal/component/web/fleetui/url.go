@@ -147,6 +147,10 @@ type ViewParams struct {
 	// Filter is the filter text, as typed. ParseAddress does not judge it:
 	// the filter parser of the table does.
 	Filter string
+	// FilterCleared reports that the address names an empty filter. It differs
+	// from no filter at all: the estate's devices table then applies no default
+	// saved filter. It means nothing while Filter is not empty.
+	FilterCleared bool
 	// PrevFilter is the last filter that parsed before the current request,
 	// carried when a form or htmx request submits a new filter so a refused
 	// one keeps the earlier rows. Query never writes it.
@@ -508,17 +512,18 @@ func withQuery(path string, query url.Values) string {
 // chart range that is not known is ChartRangeDefault.
 func ParseViewParams(query url.Values) ViewParams {
 	return ViewParams{
-		Filter:     query.Get(paramFilter),
-		PrevFilter: query.Get(paramPrevFilter),
-		Sort:       ParseSort(query.Get(paramSort)),
-		PrevSort:   ParseSort(query.Get(paramPrevSort)),
-		Page:       parsePageNumber(query.Get(paramPage)),
-		Size:       parsePageSize(query.Get(paramSize)),
-		Row:        query.Get(paramRow),
-		Range:      ParseChartRange(query.Get(paramRange)),
-		TreeView:   treeViewParam(query),
-		Sub:        query.Get(paramSub),
-		Selected:   parseSelectedCount(query.Get(paramSelected)),
+		Filter:        query.Get(paramFilter),
+		FilterCleared: query.Has(paramFilter) && query.Get(paramFilter) == "",
+		PrevFilter:    query.Get(paramPrevFilter),
+		Sort:          ParseSort(query.Get(paramSort)),
+		PrevSort:      ParseSort(query.Get(paramPrevSort)),
+		Page:          parsePageNumber(query.Get(paramPage)),
+		Size:          parsePageSize(query.Get(paramSize)),
+		Row:           query.Get(paramRow),
+		Range:         ParseChartRange(query.Get(paramRange)),
+		TreeView:      treeViewParam(query),
+		Sub:           query.Get(paramSub),
+		Selected:      parseSelectedCount(query.Get(paramSelected)),
 	}
 }
 
@@ -554,11 +559,12 @@ func treeViewParam(query url.Values) string {
 // Query answers the view as query parameters. A part that holds its default
 // is left out, so the default view has an empty query and an address stays
 // short. A zero part is its default, which is what an absent parameter parses
-// to.
+// to. A cleared filter is written as an empty one, because an absent filter is
+// the default saved one.
 func (view ViewParams) Query() url.Values {
 	query := url.Values{}
 
-	if view.Filter != "" {
+	if view.Filter != "" || view.FilterCleared {
 		query.Set(paramFilter, view.Filter)
 	}
 	if sort := view.Sort.String(); sort != "" {

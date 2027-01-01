@@ -572,6 +572,7 @@ func TestRunDiagnosticStartsOneTask(t *testing.T) {
 		devicesFieldTool:   {"system-version"},
 		devicesFieldAll:    {devicesAllMatches},
 		paramFilter:        {""},
+		"drawn":            {drawnOf(t, partsOf(src), "/fleet/estate/devices/")},
 	})
 	require.Equal(t, http.StatusOK, tooMany.Code)
 	assert.Zero(t, calls)

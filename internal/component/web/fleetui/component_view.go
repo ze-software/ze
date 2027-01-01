@@ -186,6 +186,7 @@ const (
 	confirmInputLabelAdd    = "label-add"
 	confirmInputLabelRemove = "label-remove"
 	confirmInputDiagnostic  = "diagnostic"
+	confirmInputFilterName  = "filter-name"
 )
 
 // ConfirmView is what the confirm dialog shows before an action runs. Expect
@@ -205,6 +206,7 @@ type ConfirmView struct {
 	Detail      string
 	Expect      string
 	Input       string
+	Value       string
 	Device      string
 	Tools       []DiagnosticTool
 	Missing     *Shown

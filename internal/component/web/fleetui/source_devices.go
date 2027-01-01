@@ -161,11 +161,21 @@ type ViewsPart interface {
 	// Answered by: fleet-ui-2 (per-account state).
 	SavedFilters(ctx context.Context) ([]SavedFilter, error)
 
-	// SaveFilter saves filter under name for the viewer's account. Past
-	// SavedFiltersMax, or when the store fails, it answers an operator error
-	// and saves nothing.
-	// Asked by: no page yet. Answered by: fleet-ui-2 (per-account state).
+	// SaveFilter saves filter under name for the viewer's account. A name that
+	// holds another filter is refused, in one step with the save, so two saves at
+	// once never replace a filter. Past SavedFiltersMax, or when the store fails,
+	// it answers an operator error and saves nothing.
+	// Asked by: the Save control of the devices table.
+	// Answered by: fleet-ui-2 (per-account state).
 	SaveFilter(ctx context.Context, name, filter string) error
+
+	// RenameFilter gives the filter saved under name the name newName, in one
+	// step. It keeps its text, its place and its default mark. An unknown name
+	// wraps ErrObjectUnknown, and a newName that is taken is refused. After an
+	// error nothing changed.
+	// Asked by: the saved filters administration page.
+	// Answered by: fleet-ui-2 (per-account state).
+	RenameFilter(ctx context.Context, name, newName string) error
 
 	// RemoveFilter removes the filter saved under name from the viewer's
 	// account. An unknown name wraps ErrObjectUnknown. When the store fails it

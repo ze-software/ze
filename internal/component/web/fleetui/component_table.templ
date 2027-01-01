@@ -72,6 +72,10 @@ templ TableActions(v BulkView) {
 		for _, key := range v.Untold {
 			<input type="hidden" name="untold" value={ key }/>
 		}
+		if !v.Refused {
+			<input type="hidden" name="drawn" value={ v.Drawn }/>
+		}
+		<input type="hidden" name="filter_name" value="" data-fleet-filter-name="true"/>
 		if v.LabelFields {
 			<input type="hidden" name="label_key" value="" data-fleet-label-key="true"/>
 			<input type="hidden" name="label_value" value="" data-fleet-label-value="true"/>

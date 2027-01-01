@@ -158,12 +158,12 @@ func TestSavedFiltersRoundTripAndAccountIsolation(t *testing.T) {
 	require.NoError(t, saveFilterFor(bob, "paris", "site:par"))
 
 	require.NoError(t, setDefaultFilterFor(alice, "london"))
-	require.NoError(t, saveFilterFor(alice, "london", "site:lon role:edge"))
+	require.Error(t, requireOperatorError(t, saveFilterFor(alice, "london", "site:lon role:edge")), "the name holds another filter")
 
 	aliceFilters, err := savedFiltersOf(alice)
 	require.NoError(t, err)
 	assert.Equal(t, []fleetui.SavedFilter{
-		{Name: "london", Filter: "site:lon role:edge", Default: true},
+		{Name: "london", Filter: "site:lon", Default: true},
 		{Name: "degraded", Filter: "state:degraded", Default: false},
 	}, aliceFilters)
 
@@ -189,8 +189,8 @@ func TestSavedFiltersRoundTripAndAccountIsolation(t *testing.T) {
 }
 
 // TestSavedFiltersMaxBound verifies the SavedFiltersMax capacity limit:
-// 64 distinct filters succeed, updating an existing one at 64 succeeds, and a
-// 65th distinct name is refused without modifying stored filters.
+// 64 distinct filters succeed, saving and renaming an existing one at 64 succeeds,
+// and a 65th distinct name is refused without modifying stored filters.
 func TestSavedFiltersMaxBound(t *testing.T) {
 	store := newMemorySavedFilterStore()
 	installSavedFilterStore(t, store)
@@ -201,8 +201,9 @@ func TestSavedFiltersMaxBound(t *testing.T) {
 		require.NoError(t, saveFilterFor(viewer, name, "site:s"+strconv.Itoa(index)))
 	}
 
-	// Updating an existing filter at capacity succeeds.
-	require.NoError(t, saveFilterFor(viewer, "f-0", "site:updated"))
+	// An existing filter is saved again and renamed at capacity.
+	require.NoError(t, saveFilterFor(viewer, "f-0", "site:s0"))
+	require.NoError(t, renameFilterFor(viewer, "f-0", "updated"))
 
 	// A 65th distinct name is refused with an operator error.
 	err := saveFilterFor(viewer, "f-extra", "site:extra")
@@ -211,7 +212,7 @@ func TestSavedFiltersMaxBound(t *testing.T) {
 	listed, err := savedFiltersOf(viewer)
 	require.NoError(t, err)
 	assert.Len(t, listed, fleetui.SavedFiltersMax)
-	assert.Equal(t, "site:updated", listed[0].Filter)
+	assert.Equal(t, fleetui.SavedFilter{Name: "updated", Filter: "site:s0"}, listed[0])
 }
 
 // TestSavedFiltersStoreErrorsAndCorruption ensures unavailable stores, I/O

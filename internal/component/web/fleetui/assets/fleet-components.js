@@ -350,6 +350,10 @@
         if (!valueInput || valueInput.value.trim() === '') return false;
       }
     }
+    if (labelMode === 'filter-name') {
+      var nameInput = slot(dialog, 'filter-name');
+      if (!nameInput || nameInput.value.trim() === '') return false;
+    }
     if (labelMode === 'diagnostic') {
       var toolSelect = slot(dialog, 'tool');
       if (!toolSelect || toolSelect.value.trim() === '') return false;
@@ -390,6 +394,11 @@
     if (labelKey) labelKey.value = '';
     if (labelValue) labelValue.value = '';
 
+    var nameBlock = slot(dialog, 'filter-name-block');
+    var nameInput = slot(dialog, 'filter-name');
+    if (nameBlock) nameBlock.hidden = labelMode !== 'filter-name';
+    if (nameInput) nameInput.value = labelMode === 'filter-name' ? (control.getAttribute('data-confirm-value') || '') : '';
+
     var diagBlock = slot(dialog, 'diagnostic-block');
     var toolSelect = slot(dialog, 'tool');
     if (diagBlock) diagBlock.hidden = labelMode !== 'diagnostic';
@@ -411,6 +420,9 @@
     dialog.showModal();
     if ((labelMode === 'label-add' || labelMode === 'label-remove') && labelKey) {
       labelKey.focus();
+    } else if (labelMode === 'filter-name' && nameInput) {
+      nameInput.focus();
+      nameInput.select();
     } else if (labelMode === 'diagnostic' && toolSelect) {
       toolSelect.focus();
     } else if (expect !== '') {
@@ -517,6 +529,8 @@
     if (targetForm) {
       var keyField = targetForm.querySelector('[data-fleet-label-key]');
       var valueField = targetForm.querySelector('[data-fleet-label-value]');
+      var nameField = targetForm.querySelector('[data-fleet-filter-name]');
+      var nameInput = slot(dialog, 'filter-name');
       var toolField = targetForm.querySelector('[data-fleet-tool]');
       var deviceField = targetForm.querySelector('[data-fleet-device]');
       var keyInput = slot(dialog, 'label-key');
@@ -527,6 +541,9 @@
       }
       if (valueField) {
         valueField.value = labelMode === 'label-add' && valueInput ? valueInput.value.trim() : '';
+      }
+      if (nameField) {
+        nameField.value = labelMode === 'filter-name' && nameInput ? nameInput.value.trim() : '';
       }
       if (toolField) {
         toolField.value = labelMode === 'diagnostic' && toolSelect ? toolSelect.value.trim() : '';
@@ -626,6 +643,7 @@
     if (target.matches && (target.matches('[data-confirm-slot="input"]') ||
         target.matches('[data-confirm-slot="label-key"]') ||
         target.matches('[data-confirm-slot="label-value"]') ||
+        target.matches('[data-confirm-slot="filter-name"]') ||
         target.matches('[data-confirm-slot="tool"]'))) {
       onConfirmInput(target);
     }

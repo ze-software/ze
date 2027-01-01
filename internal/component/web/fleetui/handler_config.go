@@ -244,40 +244,19 @@ func manageRenameSavedFilter(ctx context.Context, views ViewsPart, target, newNa
 			"provide a new name and try again")
 	}
 
-	filters, err := views.SavedFilters(ctx)
+	err := views.RenameFilter(ctx, target, newName)
 	if errors.Is(err, ErrPartNotAvailable) {
 		return ToastView{}, false, nil
 	}
-	if err != nil {
-		return ToastView{}, true, err
-	}
-
-	var matched *SavedFilter
-	for index := range filters {
-		if filters[index].Name == target {
-			matched = &filters[index]
-			break
-		}
-	}
-	if matched == nil {
+	if errors.Is(err, ErrObjectUnknown) {
+		// The posted name can be of any length, so the page quotes it.
 		return ToastView{}, true, opererr.Wrap(ErrObjectUnknown,
 			"This account has no saved filter named "+echoText(target)+".",
 			"Nothing changed in the account's saved filters.",
 			"reload the page to see your current saved filters")
 	}
-
-	if err := views.SaveFilter(ctx, newName, matched.Filter); err != nil {
+	if err != nil {
 		return ToastView{}, true, err
-	}
-	if matched.Default {
-		if err := views.SetDefaultFilter(ctx, newName); err != nil {
-			return ToastView{}, true, err
-		}
-	}
-	if newName != target {
-		if err := views.RemoveFilter(ctx, target); err != nil {
-			return ToastView{}, true, err
-		}
 	}
 
 	detail := textbuf.New().Str("Renamed ").Quoted(echoText(target)).Str(" to ").Quoted(echoText(newName)).Byte('.').Slice()

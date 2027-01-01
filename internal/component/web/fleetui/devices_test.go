@@ -253,6 +253,7 @@ func TestDevicesBulkEveryMatch(t *testing.T) {
 		devicesFieldTool:   {"system-version"},
 		devicesFieldAll:    {devicesAllMatches},
 		paramFilter:        {"role:cpe"},
+		"drawn":            {drawnOf(t, partsOf(newDevicesTestSource()), "/fleet/group/site=par/devices/?q=role%3Acpe")},
 	})
 	require.Equal(t, http.StatusOK, answer.Code)
 

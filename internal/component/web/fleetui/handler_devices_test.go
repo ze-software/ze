@@ -329,12 +329,32 @@ func (source *writableViewsSource) SaveFilter(_ context.Context, name, filter st
 		return source.saveErr
 	}
 	for index := range source.filters {
-		if source.filters[index].Name == name {
-			source.filters[index].Filter = filter
-			return nil
+		if source.filters[index].Name != name {
+			continue
 		}
+		if source.filters[index].Filter != filter {
+			return opererr.New("You already have a saved filter named "+name+".", "It would be lost.", "choose another name")
+		}
+
+		return nil
 	}
 	source.filters = append(source.filters, SavedFilter{Name: name, Filter: filter})
+
+	return nil
+}
+
+func (source *writableViewsSource) RenameFilter(_ context.Context, name, newName string) error {
+	named := func(wanted string) int {
+		return slices.IndexFunc(source.filters, func(saved SavedFilter) bool { return saved.Name == wanted })
+	}
+	if named(newName) >= 0 {
+		return opererr.New("You already have a saved filter named "+newName+".", "It would be lost.", "choose another name")
+	}
+	held := named(name)
+	if held < 0 {
+		return opererr.Wrap(ErrObjectUnknown, "unknown filter "+name, "not found", "reload")
+	}
+	source.filters[held].Name = newName
 
 	return nil
 }

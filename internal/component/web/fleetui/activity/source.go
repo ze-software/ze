@@ -339,6 +339,7 @@ type taskStateCountsWire struct {
 
 type taskRowCountsWire struct {
 	Failed   int `json:"failed"`
+	Unknown  int `json:"unknown"`
 	Waiting  int `json:"waiting"`
 	Finished int `json:"finished"`
 }
@@ -629,6 +630,7 @@ func taskFromWire(line string, row *taskRowWire) (fleetui.Task, error) {
 		State:     state,
 		Finished:  row.Counts.Finished,
 		Failed:    row.Counts.Failed,
+		Unknown:   row.Counts.Unknown,
 		Waiting:   row.Counts.Waiting,
 		Queued:    row.Queued,
 		CanCancel: row.CanCancel,
@@ -682,7 +684,12 @@ func taskFor(ctx context.Context, viewer activityViewer, id, cursor string) (fle
 		return fleetui.TaskDetail{}, err
 	}
 
-	omitted := max(0, doc.ResultsTotal-len(results))
+	// A result that is not on this page stands on another one while more pages
+	// follow, and when this page was read at a cursor.
+	omitted := 0
+	if cursor == "" && !doc.HasMore {
+		omitted = max(0, doc.ResultsTotal-len(results))
+	}
 
 	return fleetui.TaskDetail{
 		Task:           task,

@@ -298,8 +298,11 @@ type Task struct {
 	State   TaskState
 	// Finished counts the devices that have a result, and Failed those among
 	// them that failed.
-	Finished  int
-	Failed    int
+	Finished int
+	Failed   int
+	// Unknown counts the devices whose result the hub does not know. A retry
+	// runs on them as on the failed ones.
+	Unknown   int
 	Waiting   int
 	Queued    int
 	CanCancel bool
@@ -317,9 +320,12 @@ type TaskDetail struct {
 	// Results holds one result per device in this page.
 	Results []TaskResult
 	// AuditIDs names the audit entries the task wrote.
-	AuditIDs       []string
-	HasMore        bool
-	Cursor         string
+	AuditIDs []string
+	HasMore  bool
+	Cursor   string
+	// OmittedResults counts the results the hub no longer keeps. It is zero while
+	// HasMore is true or the page was read at a cursor: the other results then
+	// stand on other pages.
 	OmittedResults int
 }
 

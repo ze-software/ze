@@ -1,0 +1,38 @@
+# Test: a row opened in the tree stays open, with its devices, across a live update
+# VALIDATES: spec-fleet-ui-1 user story 4 -- a live update of the estate tree keeps
+#            the rows the operator opened, and the answer that carries the update
+#            holds the rows under them
+# PREVENTS: an opened branch that falls closed, or stays on its loading rows, each
+#           time a device of the estate changes
+#
+# Question: does a branch that loaded on expansion survive the swap of the whole
+# tree? Only a browser decides it: which rows are open is fleet.js state.
+# Method: under the default view the devices of a site and role are on the third
+# level, so they load when the row is opened. The sample script is held. The test
+# opens the site lon, then its role cpe, whose devices arrive. Step takes cpe-lon-03
+# offline, and the tree must show it offline in the branch that is still open. That
+# no loading row shows between the two is not asserted here, because only a time
+# could tell: TestTreeFragmentHoldsTheOpenRows checks that the one answer holds the
+# rows. The sample estate has no row with more than 100 rows under it, so range
+# rows are checked there too. Every wait is on state the page shows.
+
+option=needs-build-tag:value=ze_fleet_ui:state=present
+option=needs-build-tag:value=ze_fleet_ui_sample:state=present
+option=env:var=ze.web.fleet.sample.held:value=true
+option=timeout:value=90s
+option=viewport:width=1600:height=1000
+
+action=open:path=/fleet/
+expect=attribute:selector=html:name=data-fleet-stream:value=open
+expect=html:id=fleet-tree:not-contains=data-fleet-key="device/cpe-lon-03"
+
+action=click:text=button "Expand or collapse lon"
+expect=attribute:selector=li[data-fleet-key="group/site=lon/dashboard/"]:name=aria-expanded:value=true
+action=click:text=button "Expand or collapse cpe"
+expect=html:id=fleet-tree:contains=data-fleet-key="device/cpe-lon-03"
+
+action=click:id=fleet-proto-step
+expect=html:id=fleet-toasts:contains=cpe-lon-03
+expect=attribute:selector=li[data-fleet-key="device/cpe-lon-03"] [title="Offline"]:name=title:value=Offline
+expect=attribute:selector=li[data-fleet-key="group/site=lon/role=cpe/dashboard/"]:name=aria-expanded:value=true
+expect=html:id=fleet-tree:contains=data-fleet-key="device/cpe-lon-03"

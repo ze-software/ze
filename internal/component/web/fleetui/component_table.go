@@ -74,6 +74,7 @@ type BulkView struct {
 	Filter           string
 	Noun             string
 	Untold           []string
+	Drawn            string
 	Actions          []ActionView
 	More             *MenuView
 	LabelFields      bool

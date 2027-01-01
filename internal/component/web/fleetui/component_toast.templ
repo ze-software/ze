@@ -201,6 +201,12 @@ templ confirmBody(v ConfirmView, live bool) {
 				<input id="fleet-confirm-label-value" class="fleet-field" type="text" autocomplete="off" spellcheck="false" maxlength="128" placeholder="lon" data-confirm-slot="label-value"/>
 			</label>
 		</div>
+		<div class="fleet-confirm-fields" data-confirm-slot="filter-name-block" hidden>
+			<label class="fleet-confirm-field-label" for="fleet-confirm-filter-name">
+				<span>Filter name</span>
+				<input id="fleet-confirm-filter-name" class="fleet-field" type="text" autocomplete="off" spellcheck="false" maxlength="64" data-confirm-slot="filter-name"/>
+			</label>
+		</div>
 		<div class="fleet-confirm-fields" data-confirm-slot="diagnostic-block" hidden>
 			<label class="fleet-confirm-field-label" for="fleet-confirm-tool">
 				<span>Diagnostic tool</span>
