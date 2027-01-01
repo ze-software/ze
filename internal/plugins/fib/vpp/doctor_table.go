@@ -62,14 +62,20 @@ var tableIDMissingCodeMeta = diagnostic.CodeMeta{
 // the writer f programs another table than committed, and one error when
 // VPP ip_table_dump does not report a non-zero writer table. With no writer there
 // is no table in use, and the next writer opens with the committed one.
+//
+// Safe for concurrent use: it holds f.mu until VPP answered, which orders its
+// request against the writer's on their one channel. GoVPP gives a reply to
+// whoever reads the channel first, so without the lock a route or label request
+// beside this one takes its reply: one of the two fails, and the other waits for
+// the whole reply bound.
 func tableIDDoctorFindings(f *fibVPP, committed uint32) []rpc.DoctorCheckDiagnostic {
 	// refuse-by-default: guards runFibVPPWithOpener -- no writer programs a table, and the vpp component reports why VPP is unreachable
 	if f == nil {
 		return nil
 	}
 	f.mu.Lock()
+	defer f.mu.Unlock()
 	ipTableID, retired, routes := f.ipTableID, f.retired, f.routes
-	f.mu.Unlock()
 
 	var findings []rpc.DoctorCheckDiagnostic
 	if ipTableID != committed {
