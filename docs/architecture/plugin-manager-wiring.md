@@ -99,7 +99,7 @@ has a limit in the plugin server, which knows what the plugin declared:
 
 | Wait | Limit |
 |------|-------|
-| A handshake stage | The stage timeout without progress in the tier, or the largest `apply-budget` the tier declared for the configure stage ([Process protocol](api/process-protocol.md), "Timeout") |
+| A handshake stage | The stage timeout without progress in the tier, or the largest `apply-budget` the tier declared for the configure stage ([Process protocol](../architecture/api/process-protocol.md), "Timeout") |
 | A declared initializer | The stage timeout or the plugin's own `apply-budget`, the larger one |
 | A routing activation at boot | 600 seconds, the longest budget a plugin may declare |
 
