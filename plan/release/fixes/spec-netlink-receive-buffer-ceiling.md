@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | skeleton |
+| Status | ready |
 | Scope | config |
 | Priority | P1 |
 | Subsystem | forwarding |
@@ -79,10 +79,10 @@ Reconciliation against HEAD (2026-12-31):
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
 | Sysctl floor default store | `internal/component/sysctl/sysctl.go` (`setFloorDefault`, `floorTarget`) & `default_now.go` (`setFloorDefaultNow`, `serveDefaultNow`) | Arbitrates multiple numeric floors (highest wins, no conflict warnings), keeps higher pre-Ze kernel values, yields to higher config, restores next floor or original on release | Already landed; consumed directly by `iface` kernel monitor (`AC-4` landed, `AC-5` consumer added) |
-| Synchronous floor & write guard registration | `internal/core/sysctl/default_now.go` (`SetFloorDefaultNow`, `ClearSourceDefaultsNow`) & `internal/core/sysctl/guard.go` (`RegisterWriteGuard`) | Lets in-process plugins synchronously enforce a kernel floor and block runtime `set sysctl` lowering below it | Extends caller set: `internal/plugins/iface/netlink` calls it just like `internal/component/vpp` does (`C-1`, `C-3`) |
+| Synchronous floor & write guard registration | `internal/core/sysctl/default_now.go` (`SetFloorDefaultNow`, `ClearSourceDefaultsNow`) & `internal/core/sysctl/guard.go` (`RegisterWriteGuard`) | Lets in-process plugins synchronously enforce a kernel floor and block runtime `set sysctl` lowering below it | Extends caller set: `internal/plugins/iface/netlink` calls it synchronously inside `start()` / `StopMonitor()` (`C-1(a)`, `C-3(a)`) |
 | VPP 64 MiB `nl-rx-buffer-size` floor | `internal/component/vpp/sysctl_floor.go` (`verifyVPPSysctlFloors`) & `vpp.go` (`ensureSysctlFloor`, `releaseVPPSysctlClaims`) | Enforces 64 MiB candidate verify refusal, startup `net.core.rmem_max` claim + procfs verification + runtime write guard, and release on stop | Already landed (completes `AC-1`, `AC-2`, VPP `AC-3`, `AC-6`); template for `iface` kernel monitor |
-| Cross-section candidate verifier & sysctl tree validator | `internal/component/vpp/register.go` (`config.RegisterCandidateVerifier`) and `internal/component/iface/register_instance_sockets.go` (`config.RegisterTreeValidator` + `sysctl.RegisterWriteGuard`) | Validates cross-section constraints (`sysctl` vs `vpp` via `CandidateVerifier`; `sysctl` vs `network instance` via `TreeValidator` + `WriteGuard`) | Extends `CandidateVerifier` with `iface-sysctl-floors` refusing `net.core.rmem_max < 1048576` (`AC-3`, `C-2`) |
-| Iface netlink monitor lifecycle | `internal/component/iface/register.go` (`b.StartMonitor`, `closeBackendAfterOwnedDevices`), `backend.go` (`CloseBackend`), `internal/plugins/iface/netlink/backend_linux.go` (`Close`), & `monitor_linux.go` (`start`, `StopMonitor`, `monitorReceiveBufferBytes`) | Opens 1 MiB unforced netlink sockets (`LinkSubscribeWithOptions`, `AddrSubscribeWithOptions`, `NeighSubscribeWithOptions`, router/ND/counter sockets) and stops monitor inside `netlinkBackend.Close()` | Extends `start()` / `StopMonitor()` / `Close()` to acquire and release the 1 MiB `net.core.rmem_max` floor (`AC-5`, `C-1`, `C-3`) |
+| Cross-section candidate verifier & sysctl tree validator | `internal/component/vpp/register.go` (`config.RegisterCandidateVerifier`) and `internal/component/iface/register_instance_sockets.go` (`config.RegisterTreeValidator` + `sysctl.RegisterWriteGuard`) | Validates cross-section constraints (`sysctl` vs `vpp` via `CandidateVerifier`; `sysctl` vs `network instance` via `TreeValidator` + `WriteGuard`) | Extends `CandidateVerifier` with `iface-sysctl-floors` refusing `net.core.rmem_max < 1048576` when `interface` is kernel or omitted (`AC-3`, `C-2(a)`) |
+| Iface netlink monitor lifecycle | `internal/component/iface/register.go` (`b.StartMonitor`, `closeBackendAfterOwnedDevices`), `backend.go` (`CloseBackend`), `internal/plugins/iface/netlink/backend_linux.go` (`Close`), & `monitor_linux.go` (`start`, `StopMonitor`, `monitorReceiveBufferBytes`) | Opens 1 MiB unforced netlink sockets (`LinkSubscribeWithOptions`, `AddrSubscribeWithOptions`, `NeighSubscribeWithOptions`, router/ND/counter sockets) and stops monitor inside `netlinkBackend.Close()` | Extends `start()` / `StopMonitor()` / `Close()` to acquire and release the 1 MiB `net.core.rmem_max` floor (`AC-5`, `C-1(a)`, `C-3(a)`) |
 
 ## Design documents
 
@@ -291,14 +291,25 @@ Reconciliation against HEAD (2026-12-31):
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
 ### Entry Point
-- Candidate config commit/verify naming `sysctl setting net.core.rmem_max value <value>` alongside Linux kernel `interface` config (`AC-3`, `C-2`).
+- Candidate config commit/verify naming `sysctl setting net.core.rmem_max value <value>` alongside an `interface` config whose `backend` is `"kernel"` or omitted (`AC-3`, `C-2(a)`).
 - `netlinkBackend.StartMonitor(eb)` -> `monitor.start()` on plugin start (`AC-5`).
-- Runtime `set sysctl net.core.rmem_max <value>` while the `iface` kernel monitor is active (`C-3`).
+- Runtime `set sysctl net.core.rmem_max <value>` while the `iface` kernel monitor is active (`C-3(a)`).
 
 ### Transformation Path
-1. **Candidate verify:** `iface-sysctl-floors` inspects candidate `interface.backend` (under `C-2`) and `sysctl.setting.net.core.rmem_max.value`; if below `1048576`, returns `opererr.New` naming `net.core.rmem_max`, the configured value, the `1048576` floor, and `set sysctl setting net.core.rmem_max value 1048576`.
-2. **Startup / monitor start:** `monitor.start()` calls `sysctlreg.SetFloorDefaultNow("net.core.rmem_max", "1048576", "interface-netlink")` (falling back to EventBus `sysctl:default` with `"floor": true` if `ErrDefaultNowNotRegistered`), registers `"iface-netlink-rmem-max"` `WriteGuard`, and opens the netlink subscriptions (`1 << 20` unforced). If another floor (such as VPP's `67108864`) or a higher host value is already active, `sysctl` preserves the higher value without clamping or warnings. Under `C-1(a)`, read-only procfs/unprivileged failure warns and raises doctor rather than failing link monitor startup.
-3. **Teardown / backend close:** `StopMonitor()` / `Close()` unregisters the write guard and calls `sysctlreg.ClearSourceDefaultsNow("interface-netlink")` (with EventBus `clear-source-defaults` fallback), letting `sysctl` step back to VPP's floor (if active), operator config, or pre-Ze kernel value.
+1. **Candidate verify:** `iface-sysctl-floors` inspects candidate `interface.backend` (`C-2(a)`: triggers whenever an `interface` block is present with `backend` equal to `"kernel"` or omitted, leaving `backend vpp` to `vpp-sysctl-floors`) and `sysctl.setting.net.core.rmem_max.value`; if below `1048576`, returns `opererr.New` naming `net.core.rmem_max`, the configured value, the `1048576` floor, and `set sysctl setting net.core.rmem_max value 1048576`.
+2. **Startup / monitor start:** `monitor.start()` calls `sysctlreg.SetFloorDefaultNow("net.core.rmem_max", "1048576", "interface-netlink")` (falling back to EventBus `sysctl:default` with `"floor": true` if `ErrDefaultNowNotRegistered`), dynamically registers `"iface-netlink-rmem-max"` `WriteGuard` (`C-3(a)`), and opens the netlink subscriptions (`1 << 20` unforced). If another floor (such as VPP's `67108864`) or a higher host value is already active, `sysctl` preserves the higher value without clamping or warnings. Under `C-1(a)`, read-only procfs/unprivileged failure warns and raises a doctor diagnostic naming `net.core.rmem_max` and the `1 MiB` floor while continuing to open the monitor.
+3. **Teardown / backend close:** `StopMonitor()` / `Close()` unregisters `"iface-netlink-rmem-max"` `WriteGuard` and calls `sysctlreg.ClearSourceDefaultsNow("interface-netlink")` (with EventBus `clear-source-defaults` fallback) (`C-3(a)`), letting `sysctl` step back to VPP's floor (if active), operator config, or pre-Ze kernel value.
+
+### Changed-Wire Census
+
+**Search evidence:** Inspected `internal/core/sysctl/default_now.go`, `internal/core/sysctl/guard.go`, `internal/component/sysctl/{sysctl.go,default_now.go,register.go}`, `internal/component/vpp/{vpp.go,sysctl_floor.go}`, `internal/component/iface/{register.go,backend.go,register_instance_sockets.go}`, `internal/plugins/iface/netlink/{backend_linux.go,monitor_linux.go}`, and `internal/core/routewatch/maintable_linux.go` on HEAD (2026-12-31).
+
+| Wire | Role (writer / reader) | Carrier (file + symbol, or script entry) | Source evidence | Migration or preservation disposition |
+|------|------------------------|------------------------------------------|-----------------|---------------------------------------|
+| `sysctl:default` (`floor: true`) / `sysctl:clear-source-defaults` and `SetFloorDefaultNow` / `ClearSourceDefaultsNow` | writer | `internal/plugins/iface/netlink/monitor_linux.go` (`start`, `StopMonitor`), `internal/plugins/iface/netlink/backend_linux.go` (`Close`), and existing `internal/component/vpp/vpp.go` (`ensureSysctlFloor`) | Monitor emits `"interface-netlink"` floor `1048576` for `net.core.rmem_max` before opening netlink sockets and clears on stop/close | Existing wire JSON schema (`floor: true`) and synchronous API reused with zero format change (`C-1(a)`, `C-3(a)`) |
+| `sysctl:default` (`floor: true`) / `sysctl:clear-source-defaults` and `SetFloorDefaultNow` / `ClearSourceDefaultsNow` | reader | `internal/component/sysctl/sysctl.go` (`setFloorDefault`, `floorTarget`), `internal/component/sysctl/default_now.go` (`setFloorDefaultNow`), `internal/component/sysctl/register.go` (`subscribeSysctlEvents`) | Arbitrates active floors (highest wins, zero conflict warnings), preserves higher host/config values, restores on release | Already landed in `spec-vpp-numa-smt`; concurrent `64 MiB` VPP + `1 MiB` `iface` floors compose unchanged |
+| Linux `/proc/sys/net/core/rmem_max` and `SO_RCVBUF` socket option | writer | `internal/component/sysctl/sysctl.go` writing `/proc/sys/net/core/rmem_max` | Raises host kernel `rmem_max` to at least `1048576` (or `67108864` when VPP active) before subscriptions bind; `C-1(a)` warns + raises doctor if procfs is read-only | Unprivileged/read-only container hosts degrade with doctor warning (`C-1(a)`) |
+| Linux `/proc/sys/net/core/rmem_max` and `SO_RCVBUF` socket option | reader | `internal/plugins/iface/netlink/monitor_linux.go` (`monitorReceiveBufferBytes = 1 << 20`) and sibling `iface/netlink` watch sockets (`monitor_router_linux.go`, `nduseropt_linux.go`, `neighbor_watch_linux.go`, `address_watch_linux.go`, `counter_linux.go`) | Kernel grants full unforced `1 MiB` (`SO_RCVBUF >= 2097152` readback) instead of clamping at stock `212992` | `TestTheReceiveBufferIsAskedForNotForced` preserved; `routewatch` (`8 MiB`) stays out of scope (`C-4(a)`) |
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
@@ -310,27 +321,32 @@ Reconciliation against HEAD (2026-12-31):
 ### Integration Points
 - `internal/core/sysctl/default_now.go` (`SetFloorDefaultNow`, `ClearSourceDefaultsNow`), `internal/core/sysctl/guard.go` (`RegisterWriteGuard`), and `internal/core/sysctl/known.go` (`ParseInteger`).
 - `internal/plugins/iface/netlink/monitor_linux.go` (`StartMonitor`, `start`, `StopMonitor`) and `backend_linux.go` (`Close`, which calls `b.StopMonitor()`), keeping `monitorReceiveBufferBytes` single-declared (`1 << 20`) cleanly shared with `AC-5` floor verification.
-- `internal/component/iface/register.go` (or Linux/cross-platform verifier registration under `C-2`).
+- `internal/component/iface/register.go` registering `iface-sysctl-floors` (`CandidateVerifier`, `C-2(a)`).
 
 ### Architectural Verification
 | Check | Holds? | Evidence |
 |-------|--------|----------|
-| No duplicated functionality (reuses `sysctl` floor store and VPP's verifier/guard pattern) | Yes | Consumes existing `SetFloorDefaultNow`, `setFloorDefault`, and `RegisterWriteGuard`; adds zero special-case logic inside `internal/component/sysctl` |
+| No bypassed layers | Yes | Config parsing, tree validators, and `CandidateVerifier` keep schema and cross-section checks in `config`/`iface`; runtime socket floor enforcement goes through `sysctl` |
+| No unintended coupling | Yes | `internal/component/iface` and `internal/plugins/iface/netlink` consume core leaf `internal/core/sysctl` contracts and EventBus without importing `internal/component/sysctl` or `internal/component/vpp` |
+| No duplicated functionality | Yes | Reuses `SetFloorDefaultNow`, `setFloorDefault`, `RegisterCandidateVerifier`, and `RegisterWriteGuard`; adds zero special-case logic inside `internal/component/sysctl` |
+| Zero-copy preserved where applicable | Yes | Startup/teardown control path only; netlink receive path makes no extra packet copies and eliminates silent kernel buffer clamping drops |
+| Registration over hardcoding, outbound | Yes | `iface-sysctl-floors` and `"iface-netlink-rmem-max"` use `config.RegisterCandidateVerifier` and `sysctl.RegisterWriteGuard` dynamically matching `C-2(a)` and `C-3(a)` |
+| Registration over hardcoding, inbound | Yes | `iface` already declares `Dependencies: ["sysctl"]` and `netlink` registers via `iface.RegisterBackend`; read-only `/proc/sys` fallback (`C-1(a)`) reports through `ze doctor` |
 
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Linux kernel `getsockopt(SO_RCVBUF)` reflects requested `ReceiveBufferSize: 1048576` doubled (`2097152`) once `net.core.rmem_max >= 1048576` | Linux kernel `SO_RCVBUF` 2x bookkeeping allocation on netlink sockets (`getsockopt(SO_RCVBUF)` returns `2 * min(requested, net.core.rmem_max)`) | Test assertion in `AC-5` adjusts to exact observed socket `SO_RCVBUF` semantics | `TestIntegrationIfaceMonitorGetsFullReceiveBuffer` under `AC-5` | unvalidated |
-| A-2 | Unprivileged CI/unit test containers may run with read-only `/proc/sys/net/core/rmem_max` (`EACCES` / `EROFS`) | Commit `dda017e501` needed `[ ! -w /proc/sys/net/core/rmem_max ]` guard in `internal/le/test/qemu/dockerlab.go` | Hard-failing in `StartMonitor` would break non-privileged netlink unit/integration environments unless gated (`C-1`) | Scoped Linux unit/integration runs (`C-1`) | observed in `dda017e501` |
+| A-1 | Linux kernel `getsockopt(SO_RCVBUF)` reflects requested `ReceiveBufferSize: 1048576` doubled (`2097152`) once `net.core.rmem_max >= 1048576` | Linux kernel `SO_RCVBUF` 2x bookkeeping allocation on netlink sockets (`getsockopt(SO_RCVBUF)` returns `2 * min(requested, net.core.rmem_max)`) | Test assertion in `AC-5` adjusts to exact observed socket `SO_RCVBUF` semantics | `TestIntegrationIfaceMonitorGetsFullReceiveBuffer` under `AC-5` | pending implementation |
+| A-2 | Unprivileged CI/unit test containers may run with read-only `/proc/sys/net/core/rmem_max` (`EACCES` / `EROFS`) | Commit `dda017e501` needed `[ ! -w /proc/sys/net/core/rmem_max ]` guard in `internal/le/test/qemu/dockerlab.go` | Handled by `C-1(a)`: log warning + doctor diagnostic while continuing monitor startup | Scoped Linux unit/integration runs (`C-1(a)`) | observed in `dda017e501` |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
 | R-1 | Moving or altering `const monitorReceiveBufferBytes = 1 << 20` breaks `TestTheReceiveBufferIsAskedForNotForced` regex | `TestTheReceiveBufferIsAskedForNotForced` failure in `iface/netlink` | Keep `const monitorReceiveBufferBytes = 1 << 20` in `monitor_linux.go` (or move test alongside shared constant if refactored) |
-| R-2 | Non-Linux `darwin` builds compiling cross-platform verifier or calling Linux-only constants | `GOOS=darwin` build/test failure | Put candidate floor constant (`ifaceNetlinkMinRmemMax = 1 << 20`) or verifier predicate cleanly in non-tagged Go or OS-gated per `C-2` |
-| R-3 | Unprivileged test environment lacks `CAP_NET_ADMIN` / writable `/proc/sys` when `StartMonitor` runs | `SetFloorDefaultNow` write error in unit tests | Resolved cleanly by `C-1(a)` (warn/doctor when unwritable) and Linux integration test running in privileged/QEMU namespace for `AC-5` |
+| R-2 | Non-Linux `darwin` builds compiling cross-platform verifier or calling Linux-only constants | `GOOS=darwin` build/test failure | Define non-tagged `ifaceNetlinkMinRmemMax = 1 << 20` and register `iface-sysctl-floors` across builds cleanly per `C-2(a)` |
+| R-3 | Unprivileged test environment lacks `CAP_NET_ADMIN` / writable `/proc/sys` when `StartMonitor` runs | `SetFloorDefaultNow` write error in unit tests | Resolved by `C-1(a)` (warn + doctor diagnostic when unwritable) and Linux integration test running in privileged/QEMU namespace for `AC-5` |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -341,15 +357,24 @@ Reconciliation against HEAD (2026-12-31):
 
 *(The VPP 64 MiB wiring row already landed in `internal/component/vpp/sysctl_floor_test.go`.)*
 
+## End-to-End User Stories
+
+| # | User does | Path through system | Test proving it works |
+|---|-----------|---------------------|-----------------------|
+| 1 | Commits `sysctl setting net.core.rmem_max value <value>` below `1048576` with an `interface` block whose backend is `kernel` or omitted | `iface-sysctl-floors` `CandidateVerifier` refuses commit naming key, value, `1048576` floor, and `set sysctl` fix (`C-2(a)`) | `TestVerifyIfaceSysctlFloorsRefusesLowRmemMax`, `test/parse/iface-rmem-max-below-floor.ci` |
+| 2 | Runs `set sysctl net.core.rmem_max <value>` below `1048576` while kernel `iface` monitor runs | Dynamically registered `"iface-netlink-rmem-max"` `WriteGuard` refuses transient lowering (`C-3(a)`) | `TestMonitorFloorAcquireAndRelease` |
+| 3 | Starts `iface` kernel monitor on stock Linux host (`net.core.rmem_max = 212992`), then stops it | `monitor.start()` claims `"interface-netlink"` floor `1048576`, subscribed sockets grant `SO_RCVBUF >= 2097152`, and `StopMonitor()`/`Close()` release guard and floor (`AC-5`, `C-3(a)`) | `TestIntegrationIfaceMonitorGetsFullReceiveBuffer` |
+| 4 | Starts `iface` kernel monitor inside unprivileged/read-only `/proc/sys` container | `StartMonitor` logs warning and raises doctor diagnostic naming `net.core.rmem_max` and `1 MiB` floor while keeping netlink monitoring running (`C-1(a)`) | `TestMonitorFloorAcquireAndRelease` |
+
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
 | AC-1 | VPP LCP enabled (`nl-rx-buffer-size 67108864`) | **LANDED (`spec-vpp-numa-smt`)**: `VPPManager.ensureSysctlFloor` claims `net.core.rmem_max >= 67108864` and verifies procfs before `runOnce` execs VPP (`TestVPPManagerSysctlFloorAcquireAndRelease`) | None |
 | AC-2 | Single declaration for VPP `nl-rx-buffer-size` and floor | **LANDED (`spec-vpp-numa-smt`)**: `nlRxBufferSize` / `NLRxBufferSize()` in `internal/component/vpp/startupconf.go` drives both (`TestNLRxBufferSizeSingleDeclaration`) | None |
-| AC-3 | Operator config sets `sysctl.setting.net.core.rmem_max.value` below active floor | **VPP LANDED** (`verifyVPPSysctlFloors`, `TestVerifyVPPSysctlFloorsRefusesLowRmemMax`). **OPEN (`iface` kernel case)**: candidate verifier refuses `< 1048576` when kernel interface backend applies (`C-2`), naming `net.core.rmem_max`, configured value, `1048576` floor, and `set`/`delete` fix; runtime `WriteGuard` refuses transient `set sysctl net.core.rmem_max < 1048576` while kernel monitor runs (`C-3`) | Values `>=` floor accepted; `backend vpp` leaves enforcement to VPP verifier; non-Linux host configs without kernel backend (`C-2`) |
+| AC-3 | Operator config sets `sysctl.setting.net.core.rmem_max.value` below active floor | **VPP LANDED** (`verifyVPPSysctlFloors`, `TestVerifyVPPSysctlFloorsRefusesLowRmemMax`). **OPEN (`iface` kernel case)**: `iface-sysctl-floors` candidate verifier refuses `< 1048576` whenever an `interface` block is present with `backend` equal to `"kernel"` or omitted (`C-2(a)`), naming `net.core.rmem_max`, configured value, `1048576` floor, and `set`/`delete` fix; dynamic `"iface-netlink-rmem-max"` `WriteGuard` refuses transient `set sysctl net.core.rmem_max < 1048576` while kernel monitor runs (`C-3(a)`) | Values `>=` floor accepted; `backend vpp` leaves enforcement to `vpp-sysctl-floors`; configs omitting the `interface` block stay accepted (`C-2(a)`) |
 | AC-4 | Host `net.core.rmem_max` higher than floor, or multiple concurrent floors | **LANDED (`spec-vpp-numa-smt`)**: `store.setFloorDefault` / `floorTarget` picks highest floor with zero warnings, preserves higher pre-Ze kernel value, and promotes next floor on release (`TestSysctlFloorPrecedenceAndRestore`) | None |
-| AC-5 | Kernel `iface` monitor starts on Linux with `net.core.rmem_max = 212992` | **OPEN**: monitor claims `1048576` floor via `sysctl` before subscribing sockets; `rmem_max >= 1048576`, subscribed sockets grant full `1 MiB` (`SO_RCVBUF >= 2097152` readback), and stopping/closing monitor releases the claim & guard cleanly (`TestIntegrationIfaceMonitorGetsFullReceiveBuffer`) | Unwritable `/proc/sys` handling governed by `C-1` |
+| AC-5 | Kernel `iface` monitor starts on Linux with `net.core.rmem_max = 212992` | Monitor claims `1048576` floor via `sysctl` and registers `"iface-netlink-rmem-max"` `WriteGuard` before subscribing sockets; `rmem_max >= 1048576`, subscribed sockets grant full `1 MiB` (`SO_RCVBUF >= 2097152` readback), and `StopMonitor()` / `Close()` release the claim & guard cleanly (`TestIntegrationIfaceMonitorGetsFullReceiveBuffer`, `C-3(a)`) | Read-only `/proc/sys` container hosts warn and raise a doctor diagnostic naming `net.core.rmem_max` and the `1 MiB` floor while keeping link monitoring running (`C-1(a)`) |
 | AC-6 | VPP stops / LCP disabled releases 64 MiB floor | **LANDED (`spec-vpp-numa-smt`)**: `VPPManager.releaseVPPSysctlClaims` removes write guard and clears VPP defaults (`TestVPPManagerSysctlFloorAcquireAndRelease`) | None |
 
 ## TDD Test Plan
@@ -359,8 +384,8 @@ Reconciliation against HEAD (2026-12-31):
 |------|-----------|--------|
 | `TestSysctlFloorPrecedenceAndRestore` (`internal/component/sysctl/floor_test.go`) | AC-4: higher floor wins, higher original preserved, release steps down | Landed at HEAD |
 | `TestVerifyVPPSysctlFloorsRefusesLowRmemMax`, `TestVPPManagerSysctlFloorAcquireAndRelease` (`internal/component/vpp/sysctl_floor_test.go`) | AC-1, VPP AC-3, AC-6: VPP 64 MiB floor verifier, exec gate, guard, release | Landed at HEAD |
-| `TestVerifyIfaceSysctlFloorsRefusesLowRmemMax` (`internal/component/iface` or `netlink`) | AC-3 (`iface` kernel case): `< 1048576` refused, `1048576` and omitted accepted, `backend vpp` deferred to VPP | Planned |
-| `TestMonitorFloorAcquireAndRelease` (`internal/plugins/iface/netlink`) | AC-5 / C-1 / C-3: `StartMonitor` claims `1048576`, installs `WriteGuard` blocking runtime lowering, and `StopMonitor`/`Close` releases both (plus read-only fallback if C-1a) | Planned |
+| `TestVerifyIfaceSysctlFloorsRefusesLowRmemMax` (`internal/component/iface`) | AC-3 / `C-2(a)`: `< 1048576` refused when `interface` backend is `"kernel"` or omitted; `1048576`, omitted `rmem_max`, omitted `interface`, and `backend vpp` accepted | Planned |
+| `TestMonitorFloorAcquireAndRelease` (`internal/plugins/iface/netlink`) | AC-5 / `C-1(a)` / `C-3(a)`: `StartMonitor` claims `1048576`, dynamically registers `WriteGuard` blocking runtime lowering, warns + raises doctor on read-only `/proc/sys`, and `StopMonitor()`/`Close()` releases both | Planned |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -375,26 +400,75 @@ Reconciliation against HEAD (2026-12-31):
 
 ## Subsystems changed
 
-- `internal/plugins/iface/netlink` - request & release `net.core.rmem_max >= 1048576` floor and `"iface-netlink-rmem-max"` write guard on monitor lifecycle; Linux integration test (`AC-5`, `C-1`, `C-3`)
-- `internal/component/iface` - register `iface-sysctl-floors` candidate verifier (or wire shared verifier per `C-2`) (`AC-3`, `C-2`)
-- `docs/architecture/core-design.md` - document `floor` precedence under `### Sysctl` alongside exact `setDefault` (doc sync for landed sysctl + `iface` floor)
+- `internal/plugins/iface/netlink` - request & release `net.core.rmem_max >= 1048576` floor, warn + raise doctor on read-only `/proc/sys`, and manage `"iface-netlink-rmem-max"` write guard lifecycle; Linux integration test (`AC-5`, `C-1(a)`, `C-3(a)`)
+- `internal/component/iface` - register `iface-sysctl-floors` candidate verifier for `interface` kernel/omitted backend (`AC-3`, `C-2(a)`)
 
-*(No changes needed in `internal/component/vpp` or `internal/component/sysctl`: both landed in `spec-vpp-numa-smt`.)*
+*(No changes needed in `internal/component/vpp` or `internal/component/sysctl`: both landed in `spec-vpp-numa-smt`. `internal/core/routewatch` `8 MiB` stays out of scope per `C-4(a)`.)*
+
+### Integration Checklist
+
+| Integration point | Checked? | Location or "none" |
+|---|---|---|
+| Existing feature or config mechanism extended rather than duplicated | Yes | `internal/core/sysctl/default_now.go`, `internal/core/sysctl/guard.go`, `internal/component/vpp/sysctl_floor.go` pattern |
+| YANG schema and config completion / migration (`./le yang glue update`) | Yes | none (reuses existing `sysctl setting net.core.rmem_max` and `interface backend` leaves) |
+| Config parsing, tree validators, and live reload | Yes | `internal/component/iface/register.go` (`config.RegisterCandidateVerifier` `"iface-sysctl-floors"`) |
+| Plugin system / IPC / event and command bus | Yes | Synchronous `SetFloorDefaultNow` / `ClearSourceDefaultsNow` with EventBus `"floor": true` / `clear-source-defaults` fallback |
+| Daemon startup and `BindLenient` vs `BindStrict` reload isolation | Yes | Read-only `/proc/sys` container warns and raises doctor rather than failing `StartMonitor` (`C-1(a)`); candidate commit stays strict (`C-2(a)`) |
+| CLI command grammar, flags, and operator remediation messages | Yes | Runtime `set sysctl net.core.rmem_max < 1048576` refused by `"iface-netlink-rmem-max"` `WriteGuard` (`C-3(a)`) naming floor and `1048576` command |
+| Diagnostic and health checks (`ze doctor`) | Yes | `C-1(a)` read-only `/proc/sys/net/core/rmem_max` warning and doctor diagnostic naming `net.core.rmem_max` and `1 MiB` floor |
+| Feature-gate build tags and composition root | Yes | Always-on Linux interface/sysctl path; zero gated package imports |
+| Operator auth & subscriber auth boundaries | Yes | none |
+| RFC full texts, discrimination records, and audit stamps | Yes | none (kernel buffer sizing preserves RFC 4861 / netlink behavior without protocol format change) |
+| Unit tests & `AssertBCP195` probes | Yes | `TestVerifyIfaceSysctlFloorsRefusesLowRmemMax`, `TestMonitorFloorAcquireAndRelease` |
+| Functional `.ci` & Linux integration tests | Yes | `test/parse/iface-rmem-max-below-floor.ci`, `TestIntegrationIfaceMonitorGetsFullReceiveBuffer` (`integration` build tag) |
+| Architecture and user-guide documentation | Yes | `docs/architecture/core-design.md` (`### Sysctl`), `docs/guide/health-checks.md`, `docs/architecture/iface/netlink-monitor.md` |
+
+### Documentation Update Checklist
+
+| Doc / Surface | Status | What changes in implementation |
+|---|---|---|
+| `docs/architecture/core-design.md` | Required | Document landed `floor` defaults (`SetFloorDefaultNow`, `setFloorDefault`, concurrent `64 MiB` VPP + `1 MiB` `iface` precedence) under `### Sysctl` |
+| `docs/architecture/vpp-host-tuning.md` | Reviewed (accurate) | Documents VPP's `64 MiB` floor; note `iface` shares the same sysctl floor store cleanly if cross-linked |
+| `docs/architecture/iface/netlink-monitor.md` | Optional note | Note `1 MiB` `net.core.rmem_max` floor acquire/release around monitor subscriptions and `C-1(a)` doctor diagnostic |
+| `docs/architecture/iface/management.md` | Reviewed (no edit expected) | `WriteGuard` pattern already documented |
+| `docs/guide/health-checks.md` | Optional update | Document `C-1(a)` doctor diagnostic if a distinct doctor code is added alongside `doctor-iface-netlink-read` |
+| `features/kernel-tunable-management.md` | Reviewed (accurate) | Already documents `SetFloorDefaultNow`, highest-floor precedence, and release restoration |
+| `docs/guide/vpp.md` | Reviewed (accurate) | Documents VPP's `67108864` floor cleanly |
+| `docs/comparison.md` | Reviewed (no edit needed) | No inaccurate claim found |
+| `../wiki/` | Reviewed (`0` hits) | No matching page in wiki checkout |
+| `standards/rfc/short/rfc4861.md` | Reviewed (no edit needed) | Behavior unchanged |
+| `website/` | Closure fragment | Add concise release changelog note if user-visible doctor check added |
+| `plan/journal/bound-too-small-for-its-own-burst.md` | Closure retirement | Retire the remaining `iface` kernel monitor row on closure |
+| Cross-cutting `core` / `sysctl` docs | Reviewed | `internal/component/sysctl/README.md` already matches landed floor store |
+| `iface` subsystem README | Reviewed | `internal/component/iface/README.md` and `internal/plugins/iface/README.md` unchanged |
+| Anchors citing changed code (`./le spec citation anchors`) | Checked (`204` lines total across derived references) | `./le spec citation anchors` cites routing, PPPoE, DNS, MPLS, and guide pages referencing `internal/component/iface` and `internal/plugins/iface/netlink`; only `docs/architecture/core-design.md` (`### Sysctl`), `netlink-monitor.md`, and `health-checks.md` relate to `net.core.rmem_max` |
+| `TestTheReceiveBufferIsAskedForNotForced` | Preserved | `monitor_linux.go` keeps `monitorReceiveBufferBytes = 1 << 20` unforced |
+| `internal/core/routewatch` docs | Out of scope (`C-4(a)`) | Untouched (`8 MiB` `SO_RCVBUFFORCE` fallback remains separate) |
+
+### Public Pages
+
+| Surface | Matches found | Update needed? |
+|---------|---------------|----------------|
+| `features/` | `features/kernel-tunable-management.md`, `features/network-instance.md` | Already accurate on `SetFloorDefaultNow` and highest-floor precedence; no edit needed |
+| `website/` | Changelog fragment directory | No edit now; add concise fragment at closure only if operator-facing doctor code is added |
+| `docs/comparison.md` | Searched (`0` hits for `rmem_max` / `SO_RCVBUF` / `ENOBUFS`) | None |
+| `../wiki/` | Searched (`0` hits for `rmem_max` / `SO_RCVBUF` / `ENOBUFS`) | None |
+| `docs/guide/` | `docs/guide/health-checks.md`, `docs/guide/vpp.md`, `docs/guide/ipsec.md` | Update `docs/guide/health-checks.md` in Phase 3 if `C-1(a)` introduces a dedicated doctor code |
 
 ## Design presentation
 
 ### What changes
 
-- Claim `net.core.rmem_max >= monitorReceiveBufferBytes` (`1048576`) via `sysctlreg.SetFloorDefaultNow` (plus EventBus `"floor": true` fallback) in `internal/plugins/iface/netlink` before subscribing netlink monitor sockets (`monitor_linux.go`), register runtime `WriteGuard` `"iface-netlink-rmem-max"`, and release both via `ClearSourceDefaultsNow` in `StopMonitor()` / `Close()`.
-- Add a candidate verifier refusing `sysctl.setting.net.core.rmem_max.value < 1048576` when the kernel `interface` backend applies (`AC-3`), add unit tests + `.ci` parse test + Linux integration test proving `212992` is raised to `1 MiB` (`2 MiB` kernel-doubled `SO_RCVBUF` readback), and add the missing `floor` default paragraph to `docs/architecture/core-design.md` (`### Sysctl`).
+- Claim `net.core.rmem_max >= monitorReceiveBufferBytes` (`1048576`) via `sysctlreg.SetFloorDefaultNow` (plus EventBus `"floor": true` fallback) in `internal/plugins/iface/netlink` before subscribing netlink monitor sockets (`monitor_linux.go`), dynamically register runtime `WriteGuard` `"iface-netlink-rmem-max"`, warn + raise doctor without failing startup if `/proc/sys/net/core/rmem_max` is unwritable (`C-1(a)`), and release both guard and claim via `ClearSourceDefaultsNow` in `StopMonitor()` / `Close()` (`C-3(a)`).
+- Add candidate verifier `"iface-sysctl-floors"` refusing `sysctl.setting.net.core.rmem_max.value < 1048576` when an `interface` section carries `backend` equal to `"kernel"` or omitted (`C-2(a)`, `AC-3`), keep `internal/core/routewatch` out of scope (`C-4(a)`), add unit tests + `.ci` parse test + Linux integration test proving `212992` is raised to `1 MiB` (`2 MiB` kernel-doubled `SO_RCVBUF` readback), and add the missing `floor` default paragraph to `docs/architecture/core-design.md` (`### Sysctl`).
 
 ### Before and after
 
 | Surface | Before (HEAD 2026-12-31) | After |
 |---------|--------------------------|-------|
 | VPP `linux-nl` 64 MiB floor & `sysctl` floor store | Already landed via `spec-vpp-numa-smt` (`NLRxBufferSize()`, `vpp-sysctl-floors`, `ensureSysctlFloor`, `setFloorDefault`) | Unchanged; shared automatically via highest-floor arbitration |
-| `iface` kernel monitor on stock `212992` kernel | Asks for `1 MiB` unforced without claiming `rmem_max`, so kernel silently clamps socket to `~416 KiB` | Claims `1048576` floor via `sysctl` before subscribing sockets; socket receives full `1 MiB` (`2097152` doubled) and restores on stop |
-| Operator `net.core.rmem_max < 1048576` with kernel `interface` config | Accepted unless VPP LCP is also active | Refused at candidate verify (`AC-3`) and blocked at runtime by `WriteGuard` (`C-3`) |
+| `iface` kernel monitor on stock `212992` kernel | Asks for `1 MiB` unforced without claiming `rmem_max`, so kernel silently clamps socket to `~416 KiB` | Claims `1048576` floor via `sysctl` before subscribing sockets (`C-1(a)` warn+doctor on unwritable `/proc/sys`); socket receives full `1 MiB` (`2097152` doubled) and restores on stop (`C-3(a)`) |
+| Operator `net.core.rmem_max < 1048576` with `interface` block (`kernel` or omitted) | Accepted unless VPP LCP is also active | Refused at candidate verify (`C-2(a)`) and blocked at runtime by dynamic `WriteGuard` (`C-3(a)`) |
 | `docs/architecture/core-design.md` `### Sysctl` | Mentions exact defaults & conflict warning only | Documents landed `floor` defaults alongside VPP and `iface` callers |
 
 ### Alternatives set aside
@@ -408,30 +482,29 @@ None.
 
 ### Choices for Thomas
 
-The four choices below remain open before moving this spec from `skeleton` to `ready` and implementing:
+All four choices were approved by Thomas on 2026-12-31 (`Option (a)` selected for every choice):
 
-- **C-1 (`StartMonitor` behavior when `/proc/sys/net/core/rmem_max` is read-only or lacks permission).** Unlike VPP (which requires root/DPDK privileges), Ze's kernel `iface` netlink monitor can run in unprivileged test or container environments where `/proc/sys/net/core/rmem_max` is read-only (`EACCES` / `EROFS`). How should `StartMonitor` handle a failed `SetFloorDefaultNow` write/readback?
-  - **(a, Recommended)** Log a warning and raise a doctor diagnostic naming `net.core.rmem_max` and the `1 MiB` floor, then continue opening the monitor with the kernel-clamped buffer so networking stays operational (while candidate verify `AC-3` and runtime `WriteGuard` still block explicit low operator values).
-  - **(b)** Fail `StartMonitor` hard whenever `SetFloorDefaultNow` cannot raise/verify `rmem_max >= 1048576` (matching `VPPManager.ensureSysctlFloor`).
+- **C-1 (`StartMonitor` behavior when `/proc/sys/net/core/rmem_max` is read-only or lacks permission) - Option (a) chosen (Thomas approval, 2026-12-31).**
+  - **Decision:** Log a warning and raise a doctor diagnostic naming `net.core.rmem_max` and the `1 MiB` floor, then continue opening the monitor with the kernel-clamped buffer so networking stays operational (while candidate verify `AC-3` and runtime `WriteGuard` still block explicit low operator values).
+  - **Set aside (Option b):** Hard-failing `StartMonitor` whenever `/proc/sys/net/core/rmem_max` is unwritable.
 
-- **C-2 (Scope of candidate verifier `"iface-sysctl-floors"` in `AC-3`).** In `internal/component/vpp`, `vpp-sysctl-floors` applies whenever `vpp.enabled` and `vpp.lcp.enabled` are active. When should `iface-sysctl-floors` refuse `sysctl.setting.net.core.rmem_max.value < 1048576`?
-  - **(a, Recommended)** Refuse whenever the candidate config carries an `interface` section whose `backend` is `"kernel"` or omitted (so Linux default kernel backend configs are protected, while `backend vpp` is governed solely by `vpp-sysctl-floors` and configs with no `interface` block stay accepted).
-  - **(b)** Refuse `net.core.rmem_max < 1048576` in any candidate config on Linux unless `interface.backend` is explicitly `"vpp"`, even when no `interface` section is written.
+- **C-2 (Scope of candidate verifier `"iface-sysctl-floors"` in `AC-3`) - Option (a) chosen (Thomas approval, 2026-12-31).**
+  - **Decision:** Refuse whenever the candidate config carries an `interface` section whose `backend` is `"kernel"` or omitted (so Linux default kernel backend configs are protected, while `backend vpp` is governed solely by `vpp-sysctl-floors` and configs with no `interface` block stay accepted).
+  - **Set aside (Option b):** Refusing `net.core.rmem_max < 1048576` even when no `interface` block is present.
 
-- **C-3 (Runtime `WriteGuard` registration and withdrawal lifecycle).**
-  - **(a, Recommended)** Register `"iface-netlink-rmem-max"` dynamically inside `monitor.start()` when claiming the `"interface-netlink"` floor, and unregister both the write guard and `"interface-netlink"` floor claim in `StopMonitor()` / `Close()` (matching `VPPManager`'s `ensureSysctlFloor` / `releaseVPPSysctlClaims` lifecycle cleanly when switching backends).
-  - **(b)** Register `"iface-netlink-rmem-max"` permanently in `init()` and guard `WriteGuard` invocation with an active-monitor atomic boolean.
+- **C-3 (Runtime `WriteGuard` registration and withdrawal lifecycle) - Option (a) chosen (Thomas approval, 2026-12-31).**
+  - **Decision:** Register `"iface-netlink-rmem-max"` dynamically inside `monitor.start()` when claiming the `"interface-netlink"` floor, and unregister both the write guard and `"interface-netlink"` floor claim in `StopMonitor()` / `Close()` (matching `VPPManager`'s `ensureSysctlFloor` / `releaseVPPSysctlClaims` lifecycle cleanly when switching backends).
+  - **Set aside (Option b):** Permanent `init()` registration guarded by an atomic boolean.
 
-- **C-4 (`internal/core/routewatch/maintable_linux.go` 8 MiB buffer scope).** `OpenMainTable` / `OpenTable` (used by `plugins/kernel` route-import and `plugins/iface/ra`) sets `mainTableBufferBytes = 8 << 20`, trying `SO_RCVBUFFORCE` first and falling back to unforced `SO_RCVBUF` without claiming a `sysctl` floor. Should `routewatch` stay out of this spec?
-  - **(a, Recommended)** Keep `routewatch` (`8 MiB`) out of scope of this `1 MiB` `iface` monitor fix spec (since it already uses `SO_RCVBUFFORCE` when permitted; track any `kernel`/`ra` fallback floor separately if needed).
-  - **(b)** Include `plugins/kernel` and `plugins/iface/ra` in this spec so both claim an `8 MiB` `net.core.rmem_max` floor and enforce an `8 MiB` verify refusal when enabled.
+- **C-4 (`internal/core/routewatch/maintable_linux.go` 8 MiB buffer scope) - Option (a) chosen (Thomas approval, 2026-12-31).**
+  - **Decision:** Keep `routewatch` (`8 MiB`) out of scope of this `1 MiB` `iface` monitor fix spec (since it already attempts `SO_RCVBUFFORCE` when permitted; any separate `kernel`/`ra` fallback floor belongs in its own spec).
+  - **Set aside (Option b):** Expanding this spec to `plugins/kernel` and `plugins/iface/ra` for an `8 MiB` floor.
 
 ## Implementation Steps
 
-1. **Phase: Resolve Choices & Judge Design** -- resolve `C-1`..`C-4` with Thomas, have `ze-design-judge` approve this spec, and move `Status` to `ready` -> `in-progress`.
-2. **Phase: Wiring & Failing Tests (MANDATORY FIRST)** -- add `TestVerifyIfaceSysctlFloorsRefusesLowRmemMax`, `test/parse/iface-rmem-max-below-floor.ci`, `TestMonitorFloorAcquireAndRelease`, and `TestIntegrationIfaceMonitorGetsFullReceiveBuffer`; observe each red at HEAD.
-3. **Phase: Candidate Verifier & Monitor Floor Lifecycle** -- register `iface-sysctl-floors` (`C-2`), wire `SetFloorDefaultNow` / EventBus `"floor": true` + `"iface-netlink-rmem-max"` `WriteGuard` + `StopMonitor()`/`Close()` release (`C-1`, `C-3`).
-4. **Phase: Verify & Docs** -- run unit tests, `.ci` parse tests, Linux integration test proving `212992 -> 1 MiB` (`SO_RCVBUF >= 2 MiB`), update `docs/architecture/core-design.md` (`### Sysctl`), and re-verify before `/ze-close`.
+1. **Phase: Wiring & Failing Tests (MANDATORY FIRST)** -- add `TestVerifyIfaceSysctlFloorsRefusesLowRmemMax`, `test/parse/iface-rmem-max-below-floor.ci`, `TestMonitorFloorAcquireAndRelease`, and `TestIntegrationIfaceMonitorGetsFullReceiveBuffer`; observe each red at HEAD.
+2. **Phase: Candidate Verifier & Monitor Floor Lifecycle** -- register `iface-sysctl-floors` (`C-2(a)`), wire `SetFloorDefaultNow` / EventBus `"floor": true` (with `C-1(a)` read-only warning + doctor fallback) + dynamic `"iface-netlink-rmem-max"` `WriteGuard` + `StopMonitor()`/`Close()` release (`C-3(a)`).
+3. **Phase: Verify & Docs** -- run unit tests, `.ci` parse tests, Linux integration test proving `212992 -> 1 MiB` (`SO_RCVBUF >= 2 MiB`), update `docs/architecture/core-design.md` (`### Sysctl`), `docs/guide/health-checks.md` / `netlink-monitor.md` if needed, and re-verify before `/ze-close`.
 
 ## Owned journal rows
 
@@ -447,5 +520,5 @@ The four choices below remain open before moving this spec from `skeleton` to `r
 
 ## Known Limitations
 
-- Four design choices (`C-1`..`C-4`) remain open for Thomas; `Status` remains `skeleton` until answered and judged by `ze-design-judge`.
+- Per `C-4(a)`, `internal/core/routewatch/maintable_linux.go` (`8 MiB` `SO_RCVBUFFORCE` with unforced fallback) remains outside the scope of this `1 MiB` `iface` monitor fix spec.
 - On Darwin hosts, `iface` Linux netlink monitoring does not run (`default_other.go`); Linux `sysctl` and `SO_RCVBUF` proofs require a Linux host/container (or QEMU namespace for `212992` write permission).
