@@ -408,11 +408,7 @@ func runUpdateServe(validated command.ValidatedArgs) int {
 		return 1
 	}
 
-	srv := &http.Server{
-		Addr:              ln.Addr().String(),
-		Handler:           content.handler(signalPaused.Load),
-		ReadHeaderTimeout: 5 * time.Second,
-	}
+	srv := newUpdateServer(content.handler(signalPaused.Load))
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGUSR1)
@@ -427,7 +423,7 @@ func runUpdateServe(validated command.ValidatedArgs) int {
 	tb.Str("serving update on ").Str(ln.Addr().String()).Str(" (version ").Str(content.stmtVersion).
 		Str(", ").Str(payloadKind).Str(" at ").Str(content.archPath).Str(", sha256 ").Str(content.binaryHash[:12]).Str("...)\n")
 	os.Stdout.WriteString(tb.String()) //nolint:errcheck // best-effort startup status banner
-	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := srv.Serve(limitUpdateListener(ln)); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		writeUpdateServeError(err)
 		return 1
 	}

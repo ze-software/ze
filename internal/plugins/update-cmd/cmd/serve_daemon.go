@@ -119,16 +119,13 @@ func (o *updateServeOwner) start(ctx context.Context, listen, archivePath string
 	}
 
 	l := &updateServeListener{addr: ln.Addr().String(), done: make(chan struct{})}
-	l.srv = &http.Server{
-		Handler:           content.handler(l.paused.Load),
-		ReadHeaderTimeout: 5 * time.Second,
-	}
+	l.srv = newUpdateServer(content.handler(l.paused.Load))
 	withdraw, err := onStop(func() error { return o.endWithDaemon(l) })
 	if err != nil {
 		return updateServeState{}, errors.Join(err, ln.Close())
 	}
 	l.withdraw = withdraw
-	go l.serve(ln)
+	go l.serve(limitUpdateListener(ln))
 	o.running = l
 	return updateServeState{Listen: l.addr}, nil
 }
