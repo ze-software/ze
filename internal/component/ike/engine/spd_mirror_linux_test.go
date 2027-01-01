@@ -19,12 +19,15 @@ import (
 	"github.com/ze-software/ze/internal/test/userns"
 )
 
-// mirrorOne is the network that every case has on one side.
-const mirrorOne = "10.1.0.0/24"
+// The two networks of each case.
+const (
+	mirrorOne   = "10.1.0.0/24"
+	mirrorOther = "10.2.0.0/24"
+)
 
 // mirrorHeld answers each policy the kernel holds between the two networks of the test, as
 // "dir source target rank".
-func mirrorHeld(t *testing.T, other string) []string {
+func mirrorHeld(t *testing.T) []string {
 	t.Helper()
 	policies, err := dataplane.Get().ListPolicies()
 	if err != nil {
@@ -37,7 +40,7 @@ func mirrorHeld(t *testing.T, other string) []string {
 			continue
 		}
 		pair := [2]string{p.Src.String(), p.Dst.String()}
-		if pair == [2]string{mirrorOne, other} || pair == [2]string{other, mirrorOne} {
+		if pair == [2]string{mirrorOne, mirrorOther} || pair == [2]string{mirrorOther, mirrorOne} {
 			held = append(held, dirLabel(p.Dir)+" "+pair[0]+" "+pair[1]+" "+strconv.Itoa(p.Priority))
 		}
 	}
@@ -70,7 +73,7 @@ func TestMirroredBypassLeavesNoOldHalf(t *testing.T) {
 		}
 	})
 	dp, log := dataplane.Get(), slogutil.DiscardLogger()
-	const one, other = mirrorOne, "10.2.0.0/24"
+	const one, other = mirrorOne, mirrorOther
 	bypass := func(dir ipsec.SPDDirection, local, remote string) ipsec.SPDPolicy {
 		return holdCommitEntry(t, dataplane.SPActionBypass, dir, local, remote, 1000)
 	}
@@ -93,10 +96,10 @@ func TestMirroredBypassLeavesNoOldHalf(t *testing.T) {
 			}
 			// What the kernel holds for each form alone is the reference.
 			step("install the new form alone", nil, tc.new)
-			wantNew := mirrorHeld(t, other)
+			wantNew := mirrorHeld(t)
 			step("remove it", tc.new, nil)
 			step("install the old form", nil, tc.old)
-			wantOld := mirrorHeld(t, other)
+			wantOld := mirrorHeld(t)
 			if len(wantNew) == 0 || slices.Equal(wantOld, wantNew) {
 				t.Fatalf("the two forms do not differ in the kernel: %q and %q", wantOld, wantNew)
 			}
@@ -118,7 +121,7 @@ func TestMirroredBypassLeavesNoOldHalf(t *testing.T) {
 			if _, owned := errors.AsType[*dataplane.PolicyOwnedError](err); !owned {
 				t.Fatalf("the commit answered %v, want the refusal of the second entry", err)
 			}
-			if got := mirrorHeld(t, other); !slices.Equal(got, wantOld) {
+			if got := mirrorHeld(t); !slices.Equal(got, wantOld) {
 				t.Errorf("after the refused commit the kernel holds\n got %q\nwant %q", got, wantOld)
 			}
 			if err := dp.RemovePolicyParams(blocker); err != nil {
@@ -126,11 +129,11 @@ func TestMirroredBypassLeavesNoOldHalf(t *testing.T) {
 			}
 
 			step("commit the new form", tc.old, tc.new)
-			if got := mirrorHeld(t, other); !slices.Equal(got, wantNew) {
+			if got := mirrorHeld(t); !slices.Equal(got, wantNew) {
 				t.Errorf("after the commit the kernel holds\n got %q\nwant %q", got, wantNew)
 			}
 			removeSPDPolicies(dp, tc.new, log)
-			if got := mirrorHeld(t, other); len(got) != 0 {
+			if got := mirrorHeld(t); len(got) != 0 {
 				t.Errorf("after the exit the kernel still holds %q", got)
 			}
 		})

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -225,12 +226,17 @@ func TestFilterRestoreEndsTheEarlierConfiguration(t *testing.T) {
 			publishAcceptedLocalIdentity(newAcceptedLocalIdentity(nil, nil,
 				func() ([]aaa.UserCredential, error) { return nil, nil }, "accepted-token"))
 			restoreWith := func(stage *publishingRestoreStage) error {
+				// The lock and the look at retained are those of newLiveFilterRestoreFunc: a
+				// restore whose owners answer late is settled by its worker, and by nobody else.
+				var reloads sync.Mutex
 				restore := &liveFilterRestore{stage: stage, config: &zeconfig.LoadConfigResult{Tree: tree}, recovery: t.Context(),
-					owners: map[string]string{earlierConfigRestoreOwner: earlierConfigRestoreOwner}}
+					owners: map[string]string{earlierConfigRestoreOwner: earlierConfigRestoreOwner}, reloads: &reloads}
 				defer restore.workers.Wait()
+				reloads.Lock()
+				defer reloads.Unlock()
 				err := runReloadContext(context.WithValue(t.Context(), liveFilterRestoreKey{}, restore),
 					reloadSourceCommit, server, nil, provider, store, path, nil, nil)
-				if err != nil {
+				if err != nil && !restore.retained.Load() {
 					err = errors.Join(err, restore.abort(t.Context(), err))
 				}
 				return err

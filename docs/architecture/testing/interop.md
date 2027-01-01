@@ -4063,7 +4063,7 @@ own side of both tunnels. Spoke A is `10.1.0.0/16` and spoke B is `10.2.0.0/16`,
 charon with two outer addresses. Spoke B is up throughout. All three ran red on 2027-01-01,
 before Ze had [the holds](../ike/ipsec-8-ikev2-child-xfrm.md#the-holds): the echoes of spoke B
 to spoke A left in the clear, and under `unmatched bypass` so did those of the hub and of its
-LAN. With the holds each must be green.
+LAN. With the holds all three are green since the same day.
 
 | Scenario | The configuration of Ze |
 |----------|-------------------------|
