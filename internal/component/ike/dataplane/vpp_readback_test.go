@@ -666,7 +666,7 @@ func TestVPPListPoliciesMapsAllSPDsAndForeignRanges(t *testing.T) {
 		ch.saV5Replies = []*ipsec.IpsecSaV5Details{
 			{
 				Entry: ipsec_types.IpsecSadEntryV4{
-					SadID:     1,
+					SadID:     VPPSADIDFirst,
 					Spi:       0x1111,
 					Protocol:  ipsec_types.IPSEC_API_PROTO_ESP,
 					CryptoKey: ipsec_types.Key{Length: 32, Data: sadKey1},
@@ -679,7 +679,7 @@ func TestVPPListPoliciesMapsAllSPDsAndForeignRanges(t *testing.T) {
 			},
 			{
 				Entry: ipsec_types.IpsecSadEntryV4{
-					SadID:     2,
+					SadID:     VPPSADIDFirst + 1,
 					Spi:       0x2222,
 					Protocol:  ipsec_types.IPSEC_API_PROTO_ESP,
 					CryptoKey: ipsec_types.Key{Length: 32, Data: sadKey2},
@@ -763,7 +763,7 @@ func TestVPPListPoliciesMapsAllSPDsAndForeignRanges(t *testing.T) {
 			t.Fatal("ListPolicies did not zero SAD enrichment key buffers")
 		}
 
-		// Expect: 4 IKE bypass + 1 outbound tunnel encap bypass + 2 child PROTECT + 1 operator DISCARD in SPD 1, plus 3 in SPD 9 = 11 entries.
+		// Expect: 4 IKE bypass + 1 outbound tunnel encap bypass + 2 child PROTECT + 1 operator DISCARD in Ze's SPD, plus 3 in SPD 9 = 11 entries.
 		if len(policies) != 11 {
 			t.Fatalf("len(policies) = %d, want 11", len(policies))
 		}

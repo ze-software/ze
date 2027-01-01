@@ -1192,6 +1192,28 @@ programming every policy with `IfIndex: 0` (IKE-shaped). Each probe starts a
 `iface.ResolveVPPIndex` in `SetPolicyInterface`, and verifies the binding via
 VPP's `IpsecSpdInterfaceDump` as well as `vppctl show ipsec all`.
 
+### The numbers of SPDs and SAs (`realVPPIPsecNumbers`)
+
+`ze` recognizes its own IPsec rules in VPP by their numbers. Five rows of
+[the IPsec Facts](../ike/ipsec-8-ikev2-child-xfrm.md#facts) (2027-01-01) say how VPP treats
+such a number. They were read and not run. The scenario first asks VPP through its binary
+API, before the two probes above start. It needs nothing of `ze`, uses numbers outside the
+range of `ze`, and leaves no SPD and no SA. No run has reached it yet.
+
+| Check | What VPP is expected to answer |
+|-------|--------------------------------|
+| `ipsec-spd-number` | It takes the SPD numbers 2000000001, 0 and 4294967295. It refuses one in use with -116, and the delete of an unknown one with -6. The number of a deleted SPD is free at once |
+| `ipsec-sa-number` | The same for SAs, also for a number that an SPD has |
+| `ipsec-sa-named-by-entry` | An SA that an SPD entry names stays after its delete. Its number is free when the entry is gone |
+| `ipsec-spd-delete-keeps-sa` | The delete of an SPD keeps the SA that an entry of it named. A second delete of the SA takes the reference of that entry |
+| `ipsec-dead-binding` | VPP takes one SPD for each interface (-12). An interface that is deleted and made again gets the same number and is listed as bound, while `feature_is_enabled` says that its four IPsec features are off. VPP refuses a bind until the old binding is taken away, and then the features are on. An unbind without an interface is refused with -2 |
+| `ipsec-numbers-removed` | It holds no SPD and no SA after these checks |
+
+Each check can fail alone, and names the question, the answer and what the Facts say. When
+one fails, the scenario stops.
+<!-- source: internal/le/test/deployment/vppevidenceipsecnumbers.go -- realVPPIPsecNumbers, vppIPsecNumberGroups, judgeVPPNumbers -->
+<!-- source: internal/le/test/deployment/vppevidenceipsecnumbers_probe_integration_linux_test.go -- TestVPPIPsecNumbersProbe -->
+
 ### Named WAN SPD bind, operator entries, rebind, and make-before-break rekey
 
 `runIPsec` (`internal/le/test/deployment/vppevidencerun.go`) assigns
@@ -1439,7 +1461,10 @@ and that would look like cleartext.
 | `both-tunnels-both-ways` | Pings from each side cross each tunnel. The XFRM and `wg show` counters of the peer advance in each direction, and so do those of VPP. VPP numbers its WireGuard interfaces itself, so the lab finds the one of `ze` by the tag `ze:wg0` that `ze` writes |
 | `no-cleartext` | The cable carried ESP and WireGuard both ways, and no packet with an address of a protected network. ESP inside UDP port 4500 counts as ESP, and the report says how many packets used it |
 | `capture-shows-cleartext` | The control: a ping outside both tunnels shows in the same capture, both ways |
+| `vpp-tries-each-ipsec-entry` | VPP encrypts a ping although four operator entries for other protocols stand before the tunnel entry with the same addresses. The Facts say that VPP passes over such a tunnel entry when both are in one group of four. The lab first reads in VPP that they are. A failure does not stop the run |
 | `vpp-forwards-without-ze` | `ze` gets `SIGKILL` while a ping runs through each tunnel. No ping is lost, VPP is the same process, and new packets cross both ways |
+| `ipsec-after-ze-killed` | A new `ze` starts beside that VPP on the same configuration (below) |
+| `ipsec-after-ze-killed-beside-entries` | The same once more, with the four operator entries. This check kills `ze` itself. It runs only when the one before it passed |
 | `crypto-handler` | On a CPU with AES instructions VPP does not use OpenSSL for AES-GCM of any key size that ESP can use, for encryption and decryption, and for packets in one buffer and in a chain. A missing row or another layout of `show crypto handlers` fails. It is the last check, so its failure hides no other |
 
 The limits of `vpp-forwards-without-ze`:
@@ -1450,8 +1475,25 @@ The limits of `vpp-forwards-without-ze`:
 | The pings last 90 s | The commands before the kill are slow in a guest. The `ze` of the peer declares the killed one dead 120 s after a probe without an answer, and then removes the tunnel, so the pings have to end before that |
 | At least 20 s of them follow the kill | Less would prove little. A lab too slow for it ends with an error that gives no verdict |
 
-What a `ze` that comes back does with that VPP is not judged. `zeComesBack` is the place
-for it.
+**A `ze` that comes back (`ipsec-after-ze-killed`).** The configuration has `unmatched bypass`,
+so a packet that no rule stops leaves in the clear and the capture shows it. The order is:
+
+1. The capture of the cable starts, and then a ping of 10 packets a second through each tunnel.
+   Both run until the check ends.
+2. A new `ze` starts on the same configuration.
+3. The lab asks `show doctor` and `show vpn ipsec` until the tunnel has new SAs, for at most 60 s.
+   It stops at once when VPP is another process, or when `ze` reports that it has no SPD on
+   the WAN interface (`doctor-ipsec-spd-interface-conflict` or
+   `doctor-ipsec-spd-interface-unresolvable`).
+4. Pings from each side cross each tunnel, and every counter advances.
+5. VPP is the same process and holds one SPD, bound to `tap52` alone, and the two new SAs and
+   no other. `show doctor` reports neither code.
+6. The capture shows both tunnels both ways and no packet of a protected network in the clear.
+   It is judged also when an earlier step failed, and cleartext is then named first.
+
+The check fails for as long as `ze` does not take over the SPD of the `ze` that was killed.
+VPP takes one SPD for each interface and refuses the second one. The report says so, with the
+message of `ze`. No run has reached this check yet.
 
 `./le test deployment vpp scenario vpp-memory-without-readlink` is the run that shows
 what an unanswered `readlink` does. Its `ze` embeds a copy of the library in which one
@@ -1460,7 +1502,9 @@ VPP then finds no crypto engine and says nothing. The check `no-engine-without-r
 passes when `ze` refuses that VPP under `doctor-vpp-module-missing`, names every engine,
 and runs on.
 
-<!-- source: internal/le/test/deployment/vppevidencememory.go -- runMemoryTunnels, prove, forwardsWithoutZe, zeComesBack, runMemoryWithoutReadlink -->
+<!-- source: internal/le/test/deployment/vppevidencememory.go -- runMemoryTunnels, prove, forwardsWithoutZe, runMemoryWithoutReadlink -->
+<!-- source: internal/le/test/deployment/vppevidencememoryreturn.go -- zeComesBack, zeComesBackBesideEntries, comeBack, triesEachEntry, memoryOperatorEntries -->
+<!-- source: internal/le/test/deployment/vppevidencememoryreturnjudge.go -- spdConflictFault, tunnelBackFault, oneSPDFault, tunnelSAsOnlyFault, returnWireFault, sharedGroupPosition, skippedEntryFault -->
 <!-- source: internal/le/test/deployment/vppevidencememorybuild.go -- runFromMemory, memoryContainerSpec, hideReadlink -->
 <!-- source: internal/le/test/deployment/vppevidencememoryjudge.go -- memoryStartFault, vppFilesOnDisk, parseVPPCryptoHandlers, cryptoHandlerFault, wireEncryptedFault, killTimeFault -->
 

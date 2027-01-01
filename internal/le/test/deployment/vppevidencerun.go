@@ -251,7 +251,13 @@ func outboundSPDFault(entries []vppSPDEntry) string {
 }
 
 func (v *VPP) runIPsec(container, work string) (report VPPScenarioReport, failure error) {
-	checks := make([]VPPCheck, 0, 9+1+len(vppCleartextProbeFrames)+len(vppDualFormProbeFrames)+len(vppAC10ProbeFrames))
+	checks := make([]VPPCheck, 0, len(vppIPsecNumberGroups)+9+1+len(vppCleartextProbeFrames)+len(vppDualFormProbeFrames)+len(vppAC10ProbeFrames))
+	// The numbers come first. They ask VPP alone, before ze puts its one SPD there.
+	numbers := v.realVPPIPsecNumbers(container)
+	checks = append(checks, numbers...)
+	if !vppChecksPass(numbers) {
+		return finishVPPScenario(VPPScenarioIPsec, checks), nil
+	}
 	altIface, cleanupIfaces, err := v.prepareIPsecInterfaces(container)
 	if err != nil {
 		return VPPScenarioReport{}, err

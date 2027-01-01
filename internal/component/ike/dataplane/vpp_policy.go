@@ -1,6 +1,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- VPP dataplane backend
 // Overview: vpp.go -- the SA half of the same backend
 // Related: vpp_readback.go -- SAD and SPD readback (ListSAs, ListPolicies)
+// Related: vpp_numbers.go -- the number of Ze's SPD
 
 //go:build ze_vpp
 
@@ -257,10 +258,19 @@ func vppPolicyInterfaceAddrError(name string, err error) error {
 	)
 }
 
+// vppAnswered says that VPP answered want. On a live channel GoVPP makes an error of the
+// retval, so a refusal arrives in err. A reply that was read without it holds the retval.
+func vppAnswered(err error, retval int32, want api.VPPApiError) bool {
+	if errors.Is(err, want) {
+		return true
+	}
+	return retval == int32(want)
+}
+
 func vppSPDBindError(name string, swIfIndex, spdID uint32, retval int32, err error) error {
-	if retval == int32(api.SYSCALL_ERROR_2) {
+	if vppAnswered(err, retval, api.SYSCALL_ERROR_2) {
 		cause := fmt.Errorf("%w: vpp ipsec_interface_add_del_spd sw_if_index=%d spd=%d: retval %d (VNET_API_ERROR_SYSCALL_ERROR_2)",
-			ErrPolicyInterfaceSPDConflict, swIfIndex, spdID, retval)
+			ErrPolicyInterfaceSPDConflict, swIfIndex, spdID, int32(api.SYSCALL_ERROR_2))
 		return opererr.Wrap(
 			cause,
 			"vpp: cannot bind IPsec SPD to interface "+strconv.Quote(name)+": the interface already holds another VPP SPD",
@@ -2014,10 +2024,12 @@ func (b *vppBackend) vppPolicyInterface(p SPParams) (uint32, []netip.Addr, error
 	return swIfIndex, canonicalWANIKEAddrs(rawAddrs), nil
 }
 
-// ensureSPDCreated creates this backend's one SPD once and confirms its presence
-// in VPP via ipsec_spds_dump. VPP creates no SPD of its own; the id is the lowest
-// id VPP does not already hold. Returns true when this call created the SPD.
-// b.mu is held.
+// ensureSPDCreated creates this backend's one SPD once, with the number VPPSPDID, and
+// confirms its presence in VPP via ipsec_spds_dump. VPP creates no SPD of its own.
+// Returns true when this call created the SPD. b.mu is held.
+//
+// VPP refuses a number in use, so an SPD that an earlier ze left is a conflict
+// (vppSPDHeldError), and Ze adds nothing to it.
 func (b *vppBackend) ensureSPDCreated() (bool, error) {
 	if b.spdID != 0 {
 		return false, nil
@@ -2025,29 +2037,44 @@ func (b *vppBackend) ensureSPDCreated() (bool, error) {
 	if b.ch == nil {
 		return false, fmt.Errorf("%w: %s", ErrVPPRead, vppChannelClosedMsg)
 	}
-	id, err := b.freeSPDID()
-	if err != nil {
-		return false, err
-	}
 	reply := &ipsec.IpsecSpdAddDelReply{}
-	if err := b.ch.SendRequest(&ipsec.IpsecSpdAddDel{IsAdd: true, SpdID: id}).ReceiveReply(reply); err != nil {
-		return false, fmt.Errorf("vpp: ipsec spd add id=%d: %w", id, err)
+	err := b.ch.SendRequest(&ipsec.IpsecSpdAddDel{IsAdd: true, SpdID: VPPSPDID}).ReceiveReply(reply)
+	if vppAnswered(err, reply.Retval, api.ENTRY_ALREADY_EXISTS) {
+		return false, vppSPDHeldError(b.policyIface)
+	}
+	if err != nil {
+		return false, fmt.Errorf("vpp: ipsec spd add id=%d: %w", VPPSPDID, err)
 	}
 	if reply.Retval != 0 {
-		return false, fmt.Errorf("vpp: ipsec spd add id=%d: retval %d", id, reply.Retval)
+		return false, fmt.Errorf("vpp: ipsec spd add id=%d: retval %d", VPPSPDID, reply.Retval)
 	}
+	b.spdID = VPPSPDID
 	// VPP is asked whether the SPD exists rather than assumed to have made it.
 	// A retval of 0 says the request was accepted; the dump says the database is
 	// there to put a policy in.
 	held, err := b.spdIDs()
 	if err != nil {
-		return false, err
+		// VPP accepted the SPD, and would refuse its number to the next try. When the
+		// delete fails too, b.spdID keeps it, and the next call goes on with it.
+		return false, errors.Join(err, b.deleteSPD())
 	}
-	if !held[id] {
-		return false, fmt.Errorf("vpp: ipsec spd add id=%d reported success and VPP does not hold that SPD", id)
+	if !held[VPPSPDID] {
+		b.spdID = 0
+		return false, fmt.Errorf("vpp: ipsec spd add id=%d reported success and VPP does not hold that SPD", VPPSPDID)
 	}
-	b.spdID = id
 	return true, nil
+}
+
+// vppSPDHeldError says that VPP holds an SPD with Ze's number that this ze did not make.
+func vppSPDHeldError(name string) error {
+	cause := fmt.Errorf("%w: vpp ipsec_spd_add_del spd=%d: retval %d (VNET_API_ERROR_ENTRY_ALREADY_EXISTS)",
+		ErrPolicyInterfaceSPDConflict, VPPSPDID, int32(api.ENTRY_ALREADY_EXISTS))
+	return opererr.Wrap(
+		cause,
+		"vpp: cannot put the IPsec rules of Ze in force on interface "+strconv.Quote(name)+": VPP still holds the rules of an earlier ze",
+		"that ze was killed or crashed while VPP ran on, and its rules stay in force until VPP restarts, so no tunnel comes up",
+		"vppctl show ipsec spd",
+	)
 }
 
 func (b *vppBackend) ensureSPD(swIfIndex uint32, wantAddrs []netip.Addr, isCatchAll bool) (uint32, spdCreated, map[netip.Addr][]ipsec_types.IpsecSpdEntryV2, []ipsec_types.IpsecSpdEntryV2, error) {
@@ -2135,35 +2162,6 @@ func (b *vppBackend) spdIDs() (map[uint32]bool, error) {
 		held[details.SpdID] = true
 	}
 	return held, nil
-}
-
-// freeSPDID returns the lowest SPD id VPP does not hold, starting at 1.
-//
-// An id VPP already holds belongs to whoever created it, and adding entries to it
-// would put this backend's policies in another client's database.
-//
-// UNVERIFIED, and the check is a TIME-OF-CHECK: the dump proves the id was free when
-// VPP answered, never that this backend then OWNS it. Another API client creating the
-// same id between the dump and the ipsec_spd_add_del below would leave both writing
-// one database. Whether VPP refuses the duplicate add, or accepts it and shares the
-// SPD, is decided in VPP's own source, which is not in this tree. That producer is a
-// foreign system, so running it is the only evidence (ai/rules/evidence.md, "Claims
-// About the State of the Project"), and the AC-7 deployment run
-// (internal/le/test/deployment/vppevidence.go, run_ipsec_evidence) has one API client only, so
-// it does not settle it. What IS checked is that the SPD exists after the add
-// (ensureSPD reads the list back), which catches an add VPP dropped and not an add
-// that landed on somebody else's database.
-func (b *vppBackend) freeSPDID() (uint32, error) {
-	held, err := b.spdIDs()
-	if err != nil {
-		return 0, err
-	}
-	for id := uint32(1); id < math.MaxUint32; id++ {
-		if !held[id] {
-			return id, nil
-		}
-	}
-	return 0, fmt.Errorf("vpp: the SPD id space is exhausted")
 }
 
 // spdEntry builds the SPD entry InstallPolicy sends, less its SpdID: the caller sets

@@ -54,8 +54,8 @@ var (
 	ErrPolicyInterfaceUnresolvable = errors.New("dataplane: policy interface cannot be resolved")
 
 	// ErrPolicyInterfaceSPDConflict is SetPolicyInterface's sentinel when the
-	// forwarding plane refuses to bind Ze's SPD because the named WAN interface
-	// already holds another SPD.
+	// forwarding plane refuses Ze's SPD: the named WAN interface already holds
+	// another SPD, or VPP still holds the one of an earlier ze.
 	ErrPolicyInterfaceSPDConflict = errors.New("dataplane: policy interface already holds another SPD")
 
 	// ErrVPPRead is the sentinel wrapped by VPP dataplane SAD/SPD readback failures

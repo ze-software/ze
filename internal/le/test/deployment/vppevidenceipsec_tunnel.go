@@ -111,6 +111,7 @@ var (
 	ipsecTunnelXFRMSPIRe     = regexp.MustCompile(`\bspi\s+0x([0-9a-fA-F]+)\b`)
 	ipsecTunnelXFRMBytesRe   = regexp.MustCompile(`(\d+)\(bytes\)`)
 	ipsecTunnelXFRMPacketsRe = regexp.MustCompile(`(\d+)\(packets\)`)
+	vppSALineRe              = regexp.MustCompile(`^\s*\[(\d+)\] sa \d+ `)
 	ipsecTunnelPingRecvRe    = regexp.MustCompile(`(\d+)\s+packets transmitted,\s+(\d+)\s+(?:packets\s+)?received`)
 )
 
@@ -201,9 +202,9 @@ func vppIPsecTunnelGWVPN() string {
 	return vppIPsecTunnelGWVPNWith(vppIPsecTunnelGWPeer())
 }
 
-// vppIPsecTunnelGWVPNWith renders the vpn block around the site-to-site block, which is
-// empty when the configuration has no peer.
-func vppIPsecTunnelGWVPNWith(siteToSite string) string {
+// vppIPsecTunnelGWVPNWith renders the vpn block around blocks: the site-to-site block,
+// unless the configuration has no peer, and the `vpn ipsec policy` blocks.
+func vppIPsecTunnelGWVPNWith(blocks string) string {
 	var tb textbuf.Buffer
 	tb.Str(`vpn {
     ipsec {
@@ -227,7 +228,7 @@ func vppIPsecTunnelGWVPNWith(siteToSite string) string {
                 encryption aes256gcm;
             }
         }
-`).Str(siteToSite).Str(`    }
+`).Str(blocks).Str(`    }
 }
 `)
 	return tb.String()
@@ -858,7 +859,8 @@ func (v *VPP) ipsecTunnelTrafficDiagnostics(container string) string {
 	if out, _ := v.vppctl(container, "show errors"); out != "" {
 		b.Str("== show errors ==\n").Str(strings.TrimSpace(out)).Byte('\n')
 	}
-	for _, saIdx := range []string{"0", "1"} {
+	summary, _ := v.vppctl(container, vppShowIPsecSACmd)
+	for _, saIdx := range vppSAIndexes(summary) {
 		out, _ := v.vppctl(container, vppCommand(vppShowIPsecSACmd, saIdx))
 		b.Str("== show ipsec sa ").Str(saIdx).Str(" ==\n")
 		for line := range strings.SplitSeq(out, "\n") {
@@ -895,6 +897,18 @@ func (v *VPP) ipsecTunnelTrafficDiagnostics(container string) string {
 		}
 	}
 	return b.String()
+}
+
+// vppSAIndexes answers the N of each "[N] sa ..." line of `show ipsec sa`. VPP chooses N,
+// and it is not the number that ze gave the SA.
+func vppSAIndexes(summary string) []string {
+	var indexes []string
+	for line := range strings.Lines(summary) {
+		if match := vppSALineRe.FindStringSubmatch(line); match != nil {
+			indexes = append(indexes, match[1])
+		}
+	}
+	return indexes
 }
 
 func keepIPsecSADiagLine(t string) bool {

@@ -2,6 +2,7 @@
 // Overview: actions.go -- the deployment action that reaches this run
 // Detail: vppevidencescenarios.go -- the fifteen scenario inputs
 // Detail: vppevidencerun.go -- the legacy scenario producers
+// Detail: vppevidenceipsecnumbers.go -- what VPP answers about the numbers of IPsec SPDs and SAs
 // Detail: vppevidencempls.go -- the mpls-label-pop producer, packet trace and show mpls forwarding
 // Detail: vppevidencefib.go -- the fib-ecmp and fib-stale-sweep producers
 // Detail: vppevidencefibtable.go -- the fib-vrf-table producer
@@ -443,6 +444,13 @@ func appendVPPScenario(report *VPPReport, scenario VPPScenarioReport) bool {
 	return scenario.Verdict != VPPProofPass
 }
 
+const (
+	// integrationTag admits the tests that run against a real VPP.
+	integrationTag = "integration"
+	// deploymentPackage is this package, which holds probes of its own.
+	deploymentPackage = "./internal/le/test/deployment"
+)
+
 func (v *VPP) buildBinaries(steps []vppEvidenceRunStep) error {
 	if err := buildDaemon(v.ctx, v.Tree, v.Goarch, v.Progress); err != nil {
 		return err
@@ -466,21 +474,28 @@ func (v *VPP) buildBinaries(steps []vppEvidenceRunStep) error {
 		}, errors.New("go test -c ./internal/component/ike/dataplane failed")); err != nil {
 			return err
 		}
+		if err := v.runBuild([]string{
+			leTestArea, "-c", goBuildTagsArg, integrationTag,
+			"-o", filepath.Join(v.Tree, vppIPsecNumbersProbeRel(v.Goarch)),
+			deploymentPackage,
+		}, errors.New("go test -c ./internal/le/test/deployment failed for the IPsec numbers probe")); err != nil {
+			return err
+		}
 	}
 	if needsNAT44Probe(steps) {
 		if err := v.runBuild([]string{
-			leTestArea, "-c", goBuildTagsArg, "integration",
+			leTestArea, "-c", goBuildTagsArg, integrationTag,
 			"-o", filepath.Join(v.Tree, vppNAT44ProbeRel(v.Goarch)),
-			"./internal/le/test/deployment",
+			deploymentPackage,
 		}, errors.New("go test -c ./internal/le/test/deployment failed")); err != nil {
 			return err
 		}
 	}
 	if needsFirewallWaitProbe(steps) {
 		if err := v.runBuild([]string{
-			leTestArea, "-c", goBuildTagsArg, "integration",
+			leTestArea, "-c", goBuildTagsArg, integrationTag,
 			"-o", filepath.Join(v.Tree, vppFirewallWaitProbeRel(v.Goarch)),
-			"./internal/le/test/deployment",
+			deploymentPackage,
 		}, errors.New("go test -c ./internal/le/test/deployment failed for firewall-wait probe")); err != nil {
 			return err
 		}

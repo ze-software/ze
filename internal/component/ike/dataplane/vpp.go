@@ -2,6 +2,7 @@
 // RFC: standards/rfc/short/rfc4303.md -- ESP SA parameters mapped to VPP ipsec_sad_entry_add_del_v3
 // Related: vpp_policy.go -- the security POLICY half: the SPD, its interface binding, and its entries
 // Related: vpp_readback.go -- SAD and SPD readback (ListSAs, ListPolicies)
+// Related: vpp_numbers.go -- the numbers of Ze's SPD and SAs
 
 //go:build ze_vpp
 
@@ -12,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"net"
 	"net/netip"
 	"slices"
@@ -59,13 +59,14 @@ type vppBackend struct {
 	ch   api.Channel
 
 	// sadIDs maps an SA's identity to the VPP SAD id this backend allocated for it,
-	// and nextSadID is the next free id. See saIdentity and allocSadID: the SPI is
+	// and nextSadID is the next one of Ze's range, 0 until VPP was asked which it
+	// holds. See saIdentity and allocSadID: the SPI is
 	// NOT the id, because a peer chooses the outbound SPI and two peers can choose
 	// the same one.
 	sadIDs    map[saIdentity]uint32
 	nextSadID uint32
 
-	// spdID is the SPD this backend created, 0 until it has, and spdBound holds the
+	// spdID is VPPSPDID once this backend created it, 0 until it has, and spdBound holds the
 	// interfaces it is bound to. VPP has NO default SPD and no node-wide one: a
 	// policy lives in an SPD, and an SPD applies to the interfaces it is bound to.
 	// See ensureSPD.
@@ -242,9 +243,9 @@ func saIdentityOf(spi uint32, dst net.IP, proto uint8) (saIdentity, error) {
 // (plugins/ospf/ipsec_install.go). A REKEY is not that case: RFC 7296 Section 2.8 gives
 // the replacement Child SA a new SPI, so it is a new identity and gets a new id.
 //
-// The counter starts ABOVE the highest id VPP already holds, read from VPP itself.
-// Starting at 1 would overwrite an SA left by an earlier run of this process, or one
-// another API client owns. b.mu is held.
+// The counter starts ABOVE the highest id of Ze's range that VPP already holds, read
+// from VPP itself, or at VPPSADIDFirst. Starting lower would meet an SA that an earlier
+// ze left, and VPP refuses an id in use. b.mu is held.
 func (b *vppBackend) allocSadID(id saIdentity) (sadID uint32, fresh bool, err error) {
 	if got, ok := b.sadIDs[id]; ok {
 		return got, false, nil
@@ -256,8 +257,8 @@ func (b *vppBackend) allocSadID(id saIdentity) (sadID uint32, fresh bool, err er
 		}
 		b.nextSadID = next
 	}
-	if b.nextSadID == math.MaxUint32 {
-		return 0, false, fmt.Errorf("vpp: the SAD id space is exhausted at %d", b.nextSadID)
+	if b.nextSadID > VPPSADIDLast {
+		return 0, false, fmt.Errorf("vpp: no IPsec SA number of Ze is left: VPP holds, or Ze already used, the last one, %d", VPPSADIDLast)
 	}
 	allocated := b.nextSadID
 	b.nextSadID++
@@ -268,18 +269,21 @@ func (b *vppBackend) allocSadID(id saIdentity) (sadID uint32, fresh bool, err er
 	return allocated, true, nil
 }
 
-// firstFreeSadID reads the SAD ids VPP holds and returns one past the highest.
+const vppChannelClosedMsg = "VPP API channel is closed"
+
+// firstFreeSadID reads the SAD ids VPP holds and returns one past the highest of Ze's
+// range, or VPPSADIDFirst when VPP holds none of it. An id outside the range is not
+// Ze's and says nothing. The answer is above VPPSADIDLast when that one is in use, and
+// allocSadID refuses it.
 //
 // It is one dump, on the first InstallSA. VPP is the authority on what it holds: this
 // backend's own map is empty at start and says nothing about entries an earlier run
 // installed.
-const vppChannelClosedMsg = "VPP API channel is closed"
-
 func (b *vppBackend) firstFreeSadID() (uint32, error) {
 	if b.ch == nil {
 		return 0, fmt.Errorf("%w: %s", ErrVPPRead, vppChannelClosedMsg)
 	}
-	highest := uint32(0)
+	next := VPPSADIDFirst
 	req := b.ch.SendMultiRequest(&ipsec.IpsecSaV3Dump{})
 	for {
 		details := &ipsec.IpsecSaV3Details{}
@@ -288,18 +292,16 @@ func (b *vppBackend) firstFreeSadID() (uint32, error) {
 			return 0, fmt.Errorf("vpp: ipsec sa dump: %w", err)
 		}
 		if stop {
-			break
+			return next, nil
 		}
-		if details.Entry.SadID > highest {
-			highest = details.Entry.SadID
+		held := details.Entry.SadID
+		if held < next {
+			continue
+		}
+		if held <= VPPSADIDLast {
+			next = held + 1
 		}
 	}
-	if highest == math.MaxUint32 {
-		return 0, fmt.Errorf("vpp: the SAD id space is exhausted at %d", highest)
-	}
-	// 0 is a valid VPP SAD id and this backend never allocates it, so a policy that
-	// reaches VPP naming SA 0 names an SA this backend did not install.
-	return max(highest+1, 1), nil
 }
 
 // vppUnsupportedSA refuses an SA this backend would install WRONGLY.
@@ -700,21 +702,11 @@ func (b *vppBackend) deleteSADAndVerify(sadID uint32) error {
 // Nothing in VPP expires an SA or an SPD. Both live until an API client deletes them,
 // so a ze that exited without deleting left the SAs of a dead IKE session installed
 // and its SPD still BOUND to the interface, enforcing PROTECT entries naming those
-// SAs. The next run then stepped OVER all of it (firstFreeSadID, freeSPDID), so the
-// dead set accumulated once per restart.
+// SAs. VPP then refuses the SPD of the next run (ensureSPDCreated).
 //
-// The VPP traffic backend removes the same class of leftover, and it removes it at
-// STARTUP (cleanupStartupOrphans, internal/plugins/traffic/vpp/backend_linux.go),
-// because a VPP policer carries a name this backend puts a "ze/" prefix on. An
-// ipsec_sad_entry_v3 and an ipsec_spd carry no name and no owner: they are numbers
-// VPP hands out, and an id another API client created is indistinguishable from one
-// an earlier ze run created. So the only point at which this backend can tell its own
-// state from a foreign client's is while it still holds the maps recording what it
-// installed, which is here. That is the same limit the traffic backend states for its
-// own anonymous classify tables, which it cannot reclaim at startup either.
-//
-// A ze that is KILLED rather than closed still leaves the state behind, and nothing
-// can identify it afterwards. Recorded in the spec's Known Limitations.
+// A ze that is KILLED rather than closed still leaves the state behind. Its numbers
+// (VPPSPDID, VPPSADIDFirst) say that it is Ze's: an ipsec_sad_entry_v3 and an ipsec_spd
+// carry no name and no owner. No ze takes that state over yet.
 //
 // Workers are stopped and awaited outside b.mu so an in-flight recovery callback
 // acquiring b.mu cannot deadlock with Close. Every removal is attempted even after

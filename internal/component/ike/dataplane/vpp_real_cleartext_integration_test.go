@@ -23,6 +23,8 @@ import (
 	"os"
 	"testing"
 
+	"go.fd.io/govpp/api"
+	"go.fd.io/govpp/binapi/ipsec"
 	"go.fd.io/govpp/binapi/ipsec_types"
 
 	"github.com/ze-software/ze/internal/component/iface"
@@ -86,6 +88,8 @@ func TestVPPRealCleartextProbe(t *testing.T) {
 		t.Fatalf("VPP readback api channel: %v", err)
 	}
 	defer reader.Close()
+
+	deleteEarlierProbeSPD(t, reader)
 
 	// Close is deliberately not called: it would delete the SPD the measurement reads.
 	b := newRealVPPBackend(t)
@@ -220,6 +224,25 @@ func TestVPPRealCleartextProbe(t *testing.T) {
 	realVPPAssertSPDBoundOnly(t, reader, b.spdID, b.policySwIfIndex)
 	fmt.Printf("%s spd-id=%d\n", vppcleartext.ReportPrefix, b.spdID)
 	fmt.Printf("%s sw-if-index=%d\n", vppcleartext.ReportPrefix, b.policySwIfIndex)
+}
+
+// deleteEarlierProbeSPD takes the SPD away that TestVPPRealDataplaneInstalls left in
+// this VPP for the checks of the lab, which run before this probe. Ze's SPD has one
+// number, so VPP refuses the one of this probe while it is there. The delete also takes
+// it off its interface.
+func deleteEarlierProbeSPD(t *testing.T, ch api.Channel) {
+	t.Helper()
+	reply := &ipsec.IpsecSpdAddDelReply{}
+	err := ch.SendRequest(&ipsec.IpsecSpdAddDel{IsAdd: false, SpdID: VPPSPDID}).ReceiveReply(reply)
+	if vppAnswered(err, reply.Retval, api.NO_SUCH_ENTRY) {
+		return
+	}
+	if err != nil {
+		t.Fatalf("delete SPD %d of the earlier probe: %v", VPPSPDID, err)
+	}
+	if reply.Retval != 0 {
+		t.Fatalf("delete SPD %d of the earlier probe: retval %d", VPPSPDID, reply.Retval)
+	}
 }
 
 func realVPPCleartextNet(t *testing.T, cidr string) *net.IPNet {

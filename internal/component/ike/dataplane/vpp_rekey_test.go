@@ -18,6 +18,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -25,6 +26,11 @@ import (
 	"go.fd.io/govpp/binapi/ipsec"
 	"go.fd.io/govpp/binapi/ipsec_types"
 )
+
+// testSAWords answers the words that name one SA in a `vppctl ipsec policy del` line.
+func testSAWords(sadID uint32) string {
+	return "sa " + strconv.FormatUint(uint64(sadID), 10) + " "
+}
 
 const (
 	testRekeyLocalCIDR  = "192.0.2.0/24"
@@ -493,8 +499,8 @@ func TestVPPRecordedEntryHandlesDuplicatesAndOrphans(t *testing.T) {
 		if err != nil {
 			t.Fatalf("PolicyDeleteCommand with two orphans failed: %v", err)
 		}
-		if !strings.Contains(cmd, "sa 1") && !strings.Contains(cmd, "sa 2") {
-			t.Errorf("PolicyDeleteCommand = %q, want sa id", cmd)
+		if !strings.Contains(cmd, testSAWords(sad1)) && !strings.Contains(cmd, testSAWords(sad2)) {
+			t.Errorf("PolicyDeleteCommand = %q, want sa %d or sa %d", cmd, sad1, sad2)
 		}
 
 		ch.sent = nil
@@ -693,12 +699,12 @@ func TestVPPSADIdentityReuseDoesNotDeleteLiveSAEntry(t *testing.T) {
 			t.Fatalf("setup: spdEntries = %d, want 2 (stranded sad1 + live sad2)", len(b.spdEntries))
 		}
 
-		// PolicyDeleteCommand must name the stranded entry (sa 1), not the live entry (sa 2).
+		// PolicyDeleteCommand must name the stranded entry (sad1), not the live entry (sad2).
 		cmd, err := b.PolicyDeleteCommand(p)
 		if err != nil {
 			t.Fatalf("PolicyDeleteCommand: %v", err)
 		}
-		if !strings.Contains(cmd, "sa 1 ") {
+		if !strings.Contains(cmd, testSAWords(sad1)) {
 			t.Errorf("PolicyDeleteCommand = %q, want stranded sa %d", cmd, sad1)
 		}
 

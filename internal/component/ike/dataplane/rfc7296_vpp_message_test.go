@@ -410,13 +410,13 @@ func TestVPPInstallSASendsResolvableMessage(t *testing.T) {
 		t.Error("IsAdd = false, want true")
 	}
 	// The SPI is what goes on the wire. The SAD id is this backend's own handle for
-	// the SA, allocated above the ids VPP already holds (allocSadID, vpp.go), and it
-	// is 1 here because this VPP holds none.
+	// the SA, allocated above the ids of Ze's range that VPP already holds (allocSadID,
+	// vpp.go), and it is the first of the range here because this VPP holds none.
 	if req.Entry.Spi != 0x11223344 {
 		t.Errorf("Spi = %d, want 0x11223344", req.Entry.Spi)
 	}
-	if req.Entry.SadID != 1 {
-		t.Errorf("SadID = %d, want 1", req.Entry.SadID)
+	if req.Entry.SadID != VPPSADIDFirst {
+		t.Errorf("SadID = %d, want %d", req.Entry.SadID, VPPSADIDFirst)
 	}
 	if req.Entry.Tunnel.Src.Un.GetIP4() != (ip_types.IP4Address{192, 0, 2, 1}) {
 		t.Errorf("Tunnel.Src = %v, want 192.0.2.1", req.Entry.Tunnel.Src.Un.GetIP4())
@@ -727,17 +727,16 @@ func TestVPPInstallSAReinstallKeepsID(t *testing.T) {
 	}
 }
 
-// The SAD id starts ABOVE what VPP already holds, read from VPP. Starting at 1 would
-// overwrite an SA left by an earlier run of this process, or one another API client
-// owns.
+// The SAD id starts ABOVE what VPP already holds of Ze's range, read from VPP. Starting
+// at the first of the range would meet an SA left by an earlier run of this process.
 func TestVPPInstallSASkipsSADIDsVPPHolds(t *testing.T) {
 	b, ch := newCapturingBackend()
-	ch.sads = []uint32{1, 7, 4}
+	ch.sads = []uint32{VPPSADIDFirst, VPPSADIDFirst + 6, VPPSADIDFirst + 3}
 	if err := b.InstallSA(testSAParams()); err != nil {
 		t.Fatalf("InstallSA: %v", err)
 	}
-	if got := sentSAD(t, ch).Entry.SadID; got != 8 {
-		t.Errorf("SadID = %d, want 8 (one past the highest id VPP holds)", got)
+	if got := sentSAD(t, ch).Entry.SadID; got != VPPSADIDFirst+7 {
+		t.Errorf("SadID = %d, want %d (one past the highest id VPP holds)", got, VPPSADIDFirst+7)
 	}
 }
 
@@ -759,8 +758,8 @@ func TestVPPInstallPolicy(t *testing.T) {
 		t.Errorf("Policy = %v, want PROTECT", req.Entry.Policy)
 	}
 	// The SAD id the InstallSA above allocated, NOT the SPI SPParams.SAID carries.
-	if req.Entry.SaID != 1 {
-		t.Errorf("SaID = %d, want 1 (the id allocated for the SA this policy names)", req.Entry.SaID)
+	if req.Entry.SaID != VPPSADIDFirst {
+		t.Errorf("SaID = %d, want %d (the id allocated for the SA this policy names)", req.Entry.SaID, VPPSADIDFirst)
 	}
 	if req.Entry.SpdID == 0 {
 		t.Error("SpdID = 0, and VPP creates no SPD of its own, so entry 0 lands in no database")
@@ -982,9 +981,9 @@ func TestVPPInstallPolicyDirectionRefused(t *testing.T) {
 // hardcoded spd_id 0, and nothing in the tree ever sent ipsec_spd_add_del or
 // ipsec_interface_add_del_spd, so every entry landed in a database nobody made.
 //
-// The id is the lowest VPP does not already hold: an id VPP holds belongs to whoever
-// created it, and adding entries to it would put these policies in another client's
-// database.
+// The id is Ze's own number, whatever other SPDs VPP holds: each of those belongs to
+// whoever created it, and adding entries to it would put these policies in another
+// client's database.
 func TestVPPInstallPolicyCreatesAndBindsSPD(t *testing.T) {
 	b, ch := installedLazyPolicyBackend(t)
 	ch.spds = []uint32{1, 2} // two SPDs another API client already owns
@@ -1002,8 +1001,8 @@ func TestVPPInstallPolicyCreatesAndBindsSPD(t *testing.T) {
 		t.Fatalf("the last message is %T, want the PROTECT entry add", ch.sent[11])
 	}
 	for i, msg := range ch.sent[1:5] {
-		if final, ok := msg.(*ipsec.IpsecSpdEntryAddDelV2); !ok || !final.IsAdd || !isTestFinal(&final.Entry) || final.Entry.SpdID != 3 {
-			t.Errorf("message %d is %+v, want the add of a final entry to SPD 3", i+1, msg)
+		if final, ok := msg.(*ipsec.IpsecSpdEntryAddDelV2); !ok || !final.IsAdd || !isTestFinal(&final.Entry) || final.Entry.SpdID != VPPSPDID {
+			t.Errorf("message %d is %+v, want the add of a final entry to SPD %d", i+1, msg, VPPSPDID)
 		}
 	}
 
@@ -1012,8 +1011,8 @@ func TestVPPInstallPolicyCreatesAndBindsSPD(t *testing.T) {
 		t.Fatalf("first message is %T, want *ipsec.IpsecSpdAddDel", ch.sent[0])
 	}
 	requireResolvable(t, add)
-	if !add.IsAdd || add.SpdID != 3 {
-		t.Errorf("spd add = {IsAdd:%v SpdID:%d}, want {true 3}", add.IsAdd, add.SpdID)
+	if !add.IsAdd || add.SpdID != VPPSPDID {
+		t.Errorf("spd add = {IsAdd:%v SpdID:%d}, want {true %d}", add.IsAdd, add.SpdID, VPPSPDID)
 	}
 
 	bind, ok := ch.sent[5].(*ipsec.IpsecInterfaceAddDelSpd)

@@ -342,9 +342,10 @@ func TestVPPBackendReplaysDesiredStateOnReconnected(t *testing.T) {
 	vpp1 := newRestoredTestVPPState()
 	ch1 := newRestoredTestChannel(vpp1)
 
-	// New VPP incarnation already holds 5 unrelated SAs so nextSadID must jump past 5.
+	// New VPP incarnation already holds an SA of Ze's range, so nextSadID must jump past it.
+	heldSadID := VPPSADIDFirst + 4
 	vpp2 := newRestoredTestVPPState()
-	vpp2.sads = []uint32{5}
+	vpp2.sads = []uint32{heldSadID}
 	ch2 := newRestoredTestChannel(vpp2)
 
 	var currentSwIf atomic.Uint32
@@ -450,18 +451,19 @@ func TestVPPBackendReplaysDesiredStateOnReconnected(t *testing.T) {
 	vpp2Entries := slices.Clone(vpp2.spdEntries)
 	vpp2.mu.Unlock()
 
-	if spdBound != 1 {
-		t.Errorf("vpp2 boundIfs[9] = %d, want SPD 1", spdBound)
+	if spdBound != VPPSPDID {
+		t.Errorf("vpp2 boundIfs[9] = %d, want SPD %d", spdBound, VPPSPDID)
 	}
 	if spdBoundOld != 0 {
 		t.Errorf("vpp2 boundIfs[3] = %d, want 0 (old sw_if_index must not be bound)", spdBoundOld)
 	}
-	// vpp2 started with sadID 5, so inSA gets 6 and outSA gets 7; staleSA must not exist.
-	if !slices.Equal(vpp2Sads, []uint32{5, 6, 7}) {
-		t.Errorf("vpp2 SADs = %v, want [5 6 7]", vpp2Sads)
+	// vpp2 started with heldSadID, so inSA and outSA get the next two; staleSA must not exist.
+	wantSads := []uint32{heldSadID, heldSadID + 1, heldSadID + 2}
+	if !slices.Equal(vpp2Sads, wantSads) {
+		t.Errorf("vpp2 SADs = %v, want %v", vpp2Sads, wantSads)
 	}
 
-	// Verify PROTECT entries in vpp2 reference the new sadIDs (6 and 7), IKE
+	// Verify PROTECT entries in vpp2 reference the new sadIDs, IKE
 	// bypasses + encap bypass exist, and removedBypass was not replayed.
 	var protectSADs []uint32
 	var sawDiscard, sawOpBypass, sawEncapBypass int
@@ -487,8 +489,8 @@ func TestVPPBackendReplaysDesiredStateOnReconnected(t *testing.T) {
 			}
 		}
 	}
-	if !slices.Equal(protectSADs, []uint32{6, 7}) {
-		t.Errorf("vpp2 PROTECT SaIDs = %v, want [6 7]", protectSADs)
+	if !slices.Equal(protectSADs, wantSads[1:]) {
+		t.Errorf("vpp2 PROTECT SaIDs = %v, want %v", protectSADs, wantSads[1:])
 	}
 	if sawDiscard != 1 || sawOpBypass != 1 || sawEncapBypass != 1 || sawRemovedBypass {
 		t.Errorf("vpp2 entries unexpected: discard=%d opBypass=%d encapBypass=%d removedBypass=%v",
@@ -592,7 +594,7 @@ func TestVPPBackendReconcilesIdempotentlyOnAdopted(t *testing.T) {
 		t.Error("old channel ch1 was not closed on vpp/adopted")
 	}
 
-	// Check ch2 requests: SAs updated with original sadIDs (1, 2), no new SPD created,
+	// Check ch2 requests: SAs updated with their original sadIDs, no new SPD created,
 	// no interface re-bind, and only the 1 missing SPD entry re-added.
 	ch2.mu.Lock()
 	sent := slices.Clone(ch2.sent)
@@ -628,8 +630,9 @@ func TestVPPBackendReconcilesIdempotentlyOnAdopted(t *testing.T) {
 	vppSame.mu.Lock()
 	finalSADs := slices.Clone(vppSame.sads)
 	vppSame.mu.Unlock()
-	if !slices.Equal(finalSADs, []uint32{1, 2}) {
-		t.Errorf("vppSame SADs = %v, want [1 2] (idempotent)", finalSADs)
+	wantSADs := []uint32{VPPSADIDFirst, VPPSADIDFirst + 1}
+	if !slices.Equal(finalSADs, wantSADs) {
+		t.Errorf("vppSame SADs = %v, want %v (idempotent)", finalSADs, wantSADs)
 	}
 }
 
@@ -765,7 +768,7 @@ func TestVPPBackendDesiredStateSurvivesFailedReapply(t *testing.T) {
 	bound := vpp2.boundIfs[5]
 	sads := slices.Clone(vpp2.sads)
 	vpp2.mu.Unlock()
-	if bound != 1 || len(sads) != 1 {
-		t.Errorf("vpp2 state after delayed recovery: bound=%d sads=%v, want bound=1 and 1 SA", bound, sads)
+	if bound != VPPSPDID || len(sads) != 1 {
+		t.Errorf("vpp2 state after delayed recovery: bound=%d sads=%v, want bound=%d and 1 SA", bound, sads, VPPSPDID)
 	}
 }

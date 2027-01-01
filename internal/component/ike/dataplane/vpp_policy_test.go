@@ -94,8 +94,8 @@ func TestVPPSPDBindsToTheIPsecWANInterface(t *testing.T) {
 			t.Fatalf("sent %d messages, want 6 (spd add, 4 IKE bypass adds, interface bind)", len(ch.sent))
 		}
 		spdAdd, ok := ch.sent[0].(*ipsec.IpsecSpdAddDel)
-		if !ok || !spdAdd.IsAdd || spdAdd.SpdID != 1 {
-			t.Fatalf("msg[0] = %#v, want IpsecSpdAddDel{IsAdd:true, SpdID:1}", ch.sent[0])
+		if !ok || !spdAdd.IsAdd || spdAdd.SpdID != VPPSPDID {
+			t.Fatalf("msg[0] = %#v, want IpsecSpdAddDel{IsAdd:true, SpdID:%d}", ch.sent[0], VPPSPDID)
 		}
 		var sawPorts [4]bool
 		for i := 1; i <= 4; i++ {
@@ -129,8 +129,8 @@ func TestVPPSPDBindsToTheIPsecWANInterface(t *testing.T) {
 			}
 		}
 		bind, ok := ch.sent[5].(*ipsec.IpsecInterfaceAddDelSpd)
-		if !ok || !bind.IsAdd || bind.SpdID != 1 || bind.SwIfIndex != 3 {
-			t.Fatalf("msg[5] = %#v, want IpsecInterfaceAddDelSpd{IsAdd:true, SpdID:1, SwIfIndex:3}", ch.sent[5])
+		if !ok || !bind.IsAdd || bind.SpdID != VPPSPDID || bind.SwIfIndex != 3 {
+			t.Fatalf("msg[5] = %#v, want IpsecInterfaceAddDelSpd{IsAdd:true, SpdID:%d, SwIfIndex:3}", ch.sent[5], VPPSPDID)
 		}
 		if b.policySwIfIndex != 3 || !b.spdBound[3] {
 			t.Fatalf("backend state policySwIfIndex=%d spdBound=%v, want 3 bound", b.policySwIfIndex, b.spdBound)
@@ -180,10 +180,10 @@ func TestVPPSPDBindsToTheIPsecWANInterface(t *testing.T) {
 		for i, msg := range ch.sent {
 			switch m := msg.(type) {
 			case *ipsec.IpsecInterfaceAddDelSpd:
-				if m.IsAdd && m.SwIfIndex == 7 && m.SpdID == 1 {
+				if m.IsAdd && m.SwIfIndex == 7 && m.SpdID == VPPSPDID {
 					bindPos = i
 				}
-				if !m.IsAdd && m.SwIfIndex == 3 && m.SpdID == 1 {
+				if !m.IsAdd && m.SwIfIndex == 3 && m.SpdID == VPPSPDID {
 					unbindPos = i
 				}
 			case *ipsec.IpsecSpdEntryAddDelV2:

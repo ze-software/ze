@@ -2,6 +2,7 @@
 // Overview: vppevidence.go -- the opt-in scenarios and their dispatch
 // Detail: vppevidencememorybuild.go -- the ze that carries VPP, and the two containers
 // Detail: vppevidencememoryjudge.go -- what each answer has to say
+// Detail: vppevidencememoryreturn.go -- a new ze beside the VPP of the one that was killed
 // Related: vppevidenceipsec_tunnel.go -- the IPsec tunnel and its checks, which this scenario reuses
 //
 // ipsec-wireguard-vpp-memory starts VPP from the memory of ze and sends packets
@@ -155,14 +156,29 @@ func (m *memoryTunnels) prove() error {
 	if !vppChecksPass(tunnel) {
 		return nil
 	}
-	passed, err = m.runChecks(m.carriesBothTunnels, m.cableIsEncrypted, m.captureShowsCleartext, m.forwardsWithoutZe)
+	passed, err = m.runChecks(m.carriesBothTunnels, m.cableIsEncrypted, m.captureShowsCleartext)
 	if err != nil {
 		return err
 	}
 	if !passed {
 		return nil
 	}
-	m.zeComesBack()
+	// This check asks about a lookup of VPP. Its failure says nothing about a ze that is
+	// killed or comes back, so the run goes on.
+	if _, err := m.runChecks(m.triesEachEntry); err != nil {
+		return err
+	}
+	passed, err = m.runChecks(m.forwardsWithoutZe)
+	if err != nil {
+		return err
+	}
+	if !passed {
+		return nil
+	}
+	// The engine in use does not depend on the ze that comes back.
+	if _, err := m.runChecks(m.zeComesBack, m.zeComesBackBesideEntries); err != nil {
+		return err
+	}
 	_, err = m.runChecks(m.usesFastHandler)
 	return err
 }
@@ -241,9 +257,15 @@ func memoryCableLinks() [][]string {
 		[]string{"ip", "-n", ipsecTunnelNSLan, ipAddr, ipAdd, memoryWGLanHostIP + "/24", ipDev, ipsecTunnelLanHostIf})
 }
 
-// gatewayConfig is the configuration of the ze that starts VPP. DPDK is off, because
-// its plugin probes the cards of the host, and VPP takes pages of the usual size.
+// gatewayConfig is the configuration of the ze that starts VPP.
 func (m *memoryTunnels) gatewayConfig(login string) string {
+	return m.gatewayConfigWith("", login)
+}
+
+// gatewayConfigWith is that configuration with the `vpn ipsec policy` blocks of entries,
+// which may be empty. DPDK is off, because its plugin probes the cards of the host, and
+// VPP takes pages of the usual size.
+func (m *memoryTunnels) gatewayConfigWith(entries, login string) string {
 	var tb textbuf.Buffer
 	tb.Str(bgpManagedVPPBlockWithPorts(vppMount+"/"+memoryPortsFile, "", "vpp { }"))
 	tb.Str(bgpInterfaces(
@@ -260,7 +282,7 @@ func (m *memoryTunnels) gatewayConfig(login string) string {
 		{prefix: ipsecTunnelPeerSubnet, nextHops: []string{ipsecTunnelPeerAddr}},
 		{prefix: memoryControlSubnet, nextHops: []string{ipsecTunnelPeerAddr}},
 	})
-	return tb.Byte('\n').Str(vppIPsecTunnelGWVPN()).Str(login).String()
+	return tb.Byte('\n').Str(vppIPsecTunnelGWVPNWith(entries + vppIPsecTunnelGWPeer())).Str(login).String()
 }
 
 // startedFromMemory judges the VPP that runs, once ze has stored its check of it.
@@ -702,14 +724,6 @@ func (m *memoryTunnels) killZe() error {
 	// VPP holds the output that it got from ze, so the docker client can outlive ze.
 	// That is no failed stop, and closing the pipe frees the collector.
 	return gateway.read.Close()
-}
-
-// zeComesBack is the place for what a ze does that starts beside the VPP of the ze
-// that was killed (AC-26 of spec-vpp-runs-from-the-ze-binary): it adopts that VPP, with
-// the same PID and with no lost ping. Nothing is asserted here yet, and the report
-// has no check for it.
-func (m *memoryTunnels) zeComesBack() {
-	m.note("not judged yet: what a ze that comes back does with this VPP (AC-26)")
 }
 
 // watchedCommand is a command in the container that runs beside the proof.

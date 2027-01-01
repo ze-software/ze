@@ -1183,8 +1183,26 @@ tunnel by that if_id, which is how it finds the interface whose MTU it reports.
 
 <!-- source: internal/component/ike/engine/established.go -- resolveIfID -->
 
-The VPP backend uses the vendored, generated GoVPP IPsec API types. Its initial
-SAD-ID allocation uses `IpsecSaV3Dump`. Public SAD and SPD readback live in
+**Ze's SPD and SAs have fixed numbers in VPP.** VPP gives neither a name, and lets its
+client choose the number (`## Facts`, rows of 2027-01-01), so the number says whose they
+are. They are declared once, and stay the same in later releases, because the next ze can
+be another release beside the same VPP.
+
+| What | Number |
+|------|--------|
+| Ze's SPD | 1000000000 (`VPPSPDID`) |
+| Ze's SAs | 1000000000 to 1999999999 (`VPPSADIDFirst`, `VPPSADIDLast`) |
+
+The first SA takes the number above the highest one of the range that VPP holds
+(`firstFreeSadID`, through `IpsecSaV3Dump`), or the first of the range, and Ze counts up
+from there. After the last one Ze refuses the SA. When VPP holds an SPD with Ze's number
+that this ze did not make, it refuses the add. Ze then adds nothing to that SPD and
+reports `doctor-ipsec-spd-interface-conflict` (`vppSPDHeldError`).
+<!-- source: internal/component/ike/dataplane/vpp_numbers.go -- VPPSPDID, VPPSADIDFirst, VPPSADIDLast -->
+<!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppBackend.ensureSPDCreated, vppSPDHeldError, vppAnswered -->
+<!-- test: internal/component/ike/dataplane/vpp_numbers_test.go TestZesNumbersInVPP, TestVPPHeldSPDIsAConflict, TestVPPUnconfirmedSPDIsTakenBack -->
+
+The VPP backend uses the vendored, generated GoVPP IPsec API types. Public SAD and SPD readback live in
 `vpp_readback.go` (`ListSAs` via `IpsecSaV5Dump` plus `/net/ipsec/sa` counters
 from `vpp.IPsecSACountersForGeneration`, and `ListPolicies` via `IpsecSpdsDump`
 and `IpsecSpdDump`; see [`ipsec-dataplane-inspection.md`](ipsec-dataplane-inspection.md)).

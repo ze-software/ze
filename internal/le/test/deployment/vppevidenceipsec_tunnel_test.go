@@ -543,6 +543,11 @@ SPD Bindings:
 	if fault := vppIPsecTunnelSPDFault(validAll, ipsecTunnelWanVPPIf); fault != "" {
 		t.Fatalf("vppIPsecTunnelSPDFault rejected valid output: %s", fault)
 	}
+	// Ze chooses the number of its SPD, so no other number may fail.
+	zesNumber := strings.NewReplacer("spd 1", "spd 1000000000", "1 -> ", "1000000000 -> ").Replace(validAll)
+	if fault := vppIPsecTunnelSPDFault(zesNumber, ipsecTunnelWanVPPIf); fault != "" {
+		t.Fatalf("vppIPsecTunnelSPDFault depends on the number of the SPD: %s", fault)
+	}
 	const ipsecTunnelAltIface = "tap99"
 	if fault := vppIPsecTunnelSPDFault(validAll, ipsecTunnelAltIface); fault == "" {
 		t.Fatal("vppIPsecTunnelSPDFault accepted output missing binding for tap99")
@@ -578,6 +583,12 @@ SPD Bindings:
 	}
 	if fault := vppIPsecCleanFault("", "SPD Bindings:\n  1 -> tap99\n", ipsecTunnelAltIface); fault == "" {
 		t.Fatal("vppIPsecCleanFault accepted residual tap99 SPD binding")
+	}
+	if fault := vppIPsecCleanFault("", "spd 1000000000\n", ipsecTunnelWanVPPIf); fault == "" {
+		t.Fatal("vppIPsecCleanFault accepted residual spd header with another number")
+	}
+	if fault := vppIPsecCleanFault("", "SPD Bindings:\n  1000000000 -> tap52\n", ipsecTunnelWanVPPIf); fault == "" {
+		t.Fatal("vppIPsecCleanFault accepted residual tap52 binding of another number")
 	}
 	if fault := vppIPsecCleanFault("", "spd 1\n", ipsecTunnelWanVPPIf); fault == "" {
 		t.Fatal("vppIPsecCleanFault accepted residual spd header")
