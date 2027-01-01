@@ -26,6 +26,7 @@ implemented and no spec exists yet.
 | The setting is named `persistent`. It is a boolean and its default is `true` | `firewall { flush-on-shutdown }`, whose default removes the rules at an orderly stop |
 | The firewall has one, and each interface has its own | Interfaces have no such setting today |
 | A port with no interface configuration is down by default, and a port goes down when its addresses go. A setting keeps it up | No such rule was found in the code on that day |
+| A port with DHCP configured counts as a port with an address, also while DHCP gives none, so it stays up. Ze reports the missing address as a fault | Not checked on that day |
 
 Why a port with nothing on it is down (Thomas's reasons, in the words of the main session):
 
