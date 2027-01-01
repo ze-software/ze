@@ -3,7 +3,7 @@
   "requirement_sha": "48f1c6581de4b908",
   "tests": {
     "internal/plugins/vrrp/instance_test.go::TestInstanceIPv6VIPLivesOnVirtualMACDevice": "52298a1ed170e60a",
-    "internal/plugins/vrrp/rfc9568_solicited_node_integration_linux_test.go::TestVRRPActiveJoinsSolicitedNodeBeforeItsAddressIsInstalled": "4b93919824db4563"
+    "internal/plugins/vrrp/rfc9568_solicited_node_integration_linux_test.go::TestVRRPActiveJoinsSolicitedNodeBeforeItsAddressIsInstalled": "035203dd7acd644e"
   },
   "units": {
     "internal/plugins/vrrp/instance_test.go::TestInstanceIPv6VIPLivesOnVirtualMACDevice": "bb1f308ff09eb61c",
