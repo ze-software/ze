@@ -6,6 +6,8 @@
 package plugin
 
 import (
+	"errors"
+	"os"
 	"os/exec"
 	"syscall"
 )
@@ -24,12 +26,26 @@ import (
 // so the plugin runs on. A Cancel with no Setpgid signals a group that does not
 // exist (KillProcessGroup).
 //
+// A group that is gone is a child that already ended: exec runs Cancel from its
+// own goroutine, so Wait can reap the child between the cancellation and the
+// signal. Cancel then answers os.ErrProcessDone, as exec asks, and Wait reports
+// how the child ended. Any other error there makes Wait report a failed stop for
+// a child that exited well.
+//
 // The caller MUST NOT write cmd.SysProcAttr or cmd.Cancel after this call.
 // cmd.WaitDelay is left to the caller, because what bounds Wait depends on
 // which pipes that caller gave the child.
 func KillGroupOnCancel(cmd *exec.Cmd) {
 	cmd.SysProcAttr = NewSysProcAttr()
-	cmd.Cancel = func() error { return KillProcessGroup(cmd.Process.Pid) }
+	cmd.Cancel = func() error {
+		err := KillProcessGroup(cmd.Process.Pid)
+		// The attributes above made the group, so ESRCH cannot mean that the
+		// child never had one.
+		if errors.Is(err, syscall.ESRCH) {
+			return os.ErrProcessDone
+		}
+		return err
+	}
 }
 
 // KillProcessGroup stops the plugin started at pid and everything that plugin
