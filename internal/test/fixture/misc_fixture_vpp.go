@@ -628,7 +628,9 @@ func vppWaitLogEntry(ctx context.Context, logPath string, percent, fallback int,
 // vppWaitConnected waits for both sockclnt_create in the stub log and
 // "GoVPP connected" in ze's stderr output.
 func vppWaitConnected(ctx context.Context, ze *fixtureProcess, logPath string) error {
-	seen, err := vppWaitLogEntry(ctx, logPath, 20, 100, func(entry plugin16VPPEntry) bool {
+	// This wait covers the whole start of ze and of the stub, so it gets half of the
+	// test's time: a busy guest took more than the fifth it had.
+	seen, err := vppWaitLogEntry(ctx, logPath, 50, 250, func(entry plugin16VPPEntry) bool {
 		return entry.Message == vppMsgConnect
 	})
 	if err != nil {
