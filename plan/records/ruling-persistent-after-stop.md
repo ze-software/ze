@@ -25,13 +25,22 @@ implemented and no spec exists yet.
 |---|---|
 | The setting is named `persistent`. It is a boolean and its default is `true` | `firewall { flush-on-shutdown }`, whose default removes the rules at an orderly stop |
 | The firewall has one, and each interface has its own | Interfaces have no such setting today |
-| A port that loses its addresses goes down by default, and a setting keeps it up | No such rule exists today |
+| A port with no interface configuration is down by default, and a port goes down when its addresses go. A setting keeps it up | No such rule was found in the code on that day |
+
+Why a port with nothing on it is down (Thomas's reasons, in the words of the main session):
+
+- In most cases an interface needs an address to be useful.
+- Nobody can plug into an unused port and inject frames without it being noticed.
+- Monitoring can raise an alarm on a port that is down, so a port that lost its
+  configuration is noticed at once.
 
 ## Proposed by the main session, not answered
 
 - The setting that keeps a port up is named `stay-up`.
 - "A port goes down when nothing uses it": an address, IS-IS, DHCP, PPPoE, a VLAN, a bridge
   or a bond each count as a use, so a port that runs IS-IS with no address stays up.
+- On a Linux machine that Ze does not own, Ze leaves a port alone that the configuration
+  does not name, because a machine reached through such a port would be cut off.
 - The routes that use a persistent interface stay with it. Static routes are withdrawn at a
   stop today, so a management interface would otherwise answer its own subnet alone.
 - The commit warns when the firewall is not persistent and an interface is, because the
