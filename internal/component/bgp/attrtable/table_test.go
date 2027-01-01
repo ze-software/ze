@@ -442,6 +442,69 @@ func TestASPathThatIsNotOneSequence(t *testing.T) {
 	}
 }
 
+// TestAppendWritesThePathAlone appends paths to the front of a larger buffer, and
+// then references that name no path.
+//
+// VALIDATES: AC-8: a path that just fits stays in the buffer and allocates
+// nothing, and no octet outside the path changes, also for a refused reference.
+// PREVENTS: a path that moves to a new array while it fits, so that a caller who
+// uses the length alone sends old octets, and the caller's octets behind the
+// path overwritten.
+func TestAppendWritesThePathAlone(t *testing.T) {
+	const front = 4
+	tt := newTestTables()
+	// Room for the longest path, and as much again behind it.
+	untouched := bytes.Repeat([]byte{0xA5}, front+2*PathOctets)
+	for name, path := range map[string][]byte{
+		"one AS": sequence(65001), "two ASes": sequence(65001, 2), "three ASes": sequence(65001, 2, 3),
+		"255 ASes": countingPath(9, segmentASMax), "AS_SET": segment(1, 1, 2, 3),
+	} {
+		t.Run(name, func(t *testing.T) {
+			ref, end := tt.storePath(t, path), front+len(path)
+			for room, limit := range map[string]int{"just enough room": end, "more room": len(untouched)} {
+				buf := bytes.Clone(untouched)
+				got, err := tt.paths.Append(buf[:front:limit], ref)
+				require.NoError(t, err, room)
+				require.Same(t, &buf[0], &got[0], "%s: the path is in another array", room)
+				require.Equal(t, path, got[front:], room)
+				require.Equal(t, untouched[:front], buf[:front], room)
+				require.Equal(t, untouched[end:], buf[end:], "%s: octets behind the path changed", room)
+				require.Zero(t, testing.AllocsPerRun(10, func() {
+					if _, err := tt.paths.Append(buf[:front:limit], ref); err != nil {
+						t.Error(err)
+					}
+				}), room)
+			}
+			buf := bytes.Clone(untouched)
+			got, err := tt.paths.Append(buf[:front:end-1], ref)
+			require.NoError(t, err)
+			require.Equal(t, untouched[:front], got[:front])
+			require.Equal(t, path, got[front:])
+			require.Equal(t, untouched, buf, "a path that does not fit changed the buffer")
+		})
+	}
+
+	broken := tt.storePath(t, countingPath(5000, 3))
+	i, last := broken.node()
+	end := tt.paths.nodes.at(i, last-1)
+	parent := end.parent
+	end.parent = 1 << 20 // in no chunk: the walk finds that out after one node
+	for name, ref := range map[string]PathRef{
+		"no path":                    {},
+		"a node in no chunk":         {bits: broken.bits + 1<<20},
+		"a cell in no chunk":         {bits: pathInCell},
+		"a chain that leads nowhere": broken,
+	} {
+		buf := bytes.Clone(untouched)
+		got, err := tt.paths.Append(buf[:front], ref)
+		require.ErrorIs(t, err, ErrNotHeld, name)
+		require.Len(t, got, front, name)
+		require.Equal(t, untouched, buf, name)
+	}
+	end.parent = parent
+	tt.requirePath(t, broken, countingPath(5000, 3))
+}
+
 // TestPathHoldingASZeroIsACellValue stores paths that hold AS 0 beside the same
 // paths without it.
 //
@@ -627,6 +690,109 @@ func requireSlotsBounded(t *testing.T, table Table, live int) {
 	require.Equal(t, live, f.Live)
 	require.LessOrEqual(t, f.Waiting, sectionCount*(queueRest+1))
 	require.LessOrEqual(t, f.Live+f.Waiting+f.Free, live+sectionCount*(queueRest+1+chunk))
+}
+
+// wholeOctets counts the octets that the chunks of a table reach in allocations
+// of their own.
+func wholeOctets(c *cells) int {
+	total := 0
+	for i := range c.classes {
+		list := c.classes[i][cellWhole].list.Load()
+		if list == nil {
+			continue
+		}
+		for _, chunk := range *list {
+			if chunk == nil {
+				continue
+			}
+			for _, value := range chunk.whole {
+				total += len(value)
+			}
+		}
+	}
+	return total
+}
+
+// TestTableAtRestHoldsFewLongValues changes one route again and again, each time
+// to another of the longest values.
+//
+// VALIDATES: AC-8, AC-12: at rest a table keeps at most 16 released values in
+// each of its 16 sections, and waiting lists keep the values of 16 more in each.
+// PREVENTS: one neighbor that pins hundreds of megabytes with the long
+// attributes of one route (RFC 8654).
+func TestTableAtRestHoldsFewLongValues(t *testing.T) {
+	const most = 16 * 16 // in numbers, because they are what is tested
+	const count = 1000
+	longest := func(n int) []byte {
+		value := make([]byte, ValueOctetsMax)
+		binary.BigEndian.PutUint32(value, uint32(n))
+		return value
+	}
+	t.Run("values", func(t *testing.T) {
+		tt := newTestTables()
+		for n := range count {
+			ref, err := tt.communities.Store(longest(n))
+			require.NoError(t, err)
+			require.NoError(t, tt.communities.Release(ref))
+		}
+		f := tt.communities.Figures()
+		require.Equal(t, most, f.Waiting)
+		require.Equal(t, int64(most*ValueOctetsMax), f.WaitingOctets)
+		if positionsReused {
+			require.Equal(t, most*ValueOctetsMax, wholeOctets(&tt.communities.cells))
+		}
+		requireNothingLeft(t, tt.group)
+	})
+	t.Run("lists", func(t *testing.T) {
+		tt := newTestTables()
+		for n := range count {
+			ref := tt.list(t, 1, "192.0.2.1", string(longest(n)))
+			require.NoError(t, tt.lists.Release(ref))
+		}
+		settleQueues(tt.group)
+		require.Equal(t, most, tt.lists.Figures().Waiting)
+		f := tt.communities.Figures()
+		require.Equal(t, most, f.Live, "the values that the waiting lists hold")
+		require.LessOrEqual(t, f.Waiting, most)
+		if positionsReused {
+			require.LessOrEqual(t, wholeOctets(&tt.communities.cells), 2*most*ValueOctetsMax)
+		}
+		requireNothingLeft(t, tt.group)
+	})
+}
+
+// TestFreedLongValueIsNotKept frees a value with an allocation of its own, beside
+// one in the same chunk that stays.
+//
+// VALIDATES: AC-8: the chunk lets go of the octets of the freed value. In a debug
+// build it keeps them, scrambled.
+// PREVENTS: up to 65 KB for each freed value, kept for as long as one value of
+// its chunk is held.
+func TestFreedLongValueIsNotKept(t *testing.T) {
+	const octets = 5000
+	tt := newTestTables()
+	value := func(n uint32) []byte { return binary.BigEndian.AppendUint32(make([]byte, octets-4), n) }
+	held := storeAll(t, tt.nextHops, [][]byte{value(0)})
+	section, _ := held[0].split()
+	gone, kept := held[0], 0
+	for n := uint32(1); gone == held[0]; n++ {
+		ref := storeAll(t, tt.nextHops, [][]byte{value(n)})[0]
+		if i, _ := ref.split(); i == section {
+			gone = ref
+		}
+		kept += octets // every value but the one that goes
+	}
+	require.Equal(t, kept+octets, wholeOctets(&tt.nextHops.cells))
+	require.NoError(t, tt.nextHops.Release(gone))
+	require.Zero(t, tt.group.DrainForTest())
+	if positionsReused {
+		require.Equal(t, kept, wholeOctets(&tt.nextHops.cells), "the freed value is still reachable")
+		_, err := tt.nextHops.Value(gone)
+		require.ErrorIs(t, err, ErrNotHeld)
+	} else {
+		require.Equal(t, kept+octets, wholeOctets(&tt.nextHops.cells))
+	}
+	requireValues(t, tt.nextHops, held, [][]byte{value(0)})
 }
 
 // TestHeldValuesDoNotKeepFreedOnes churns beside values that are held.

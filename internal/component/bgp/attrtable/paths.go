@@ -317,8 +317,9 @@ func (p *Paths) Store(path []byte) (PathRef, error) {
 }
 
 // Append writes the path behind dst and answers with the longer slice, which
-// belongs to the caller. It allocates nothing when dst has room for PathOctets,
-// and for a path in a cell. ref is good as for Values.Value.
+// belongs to the caller. When the path fits behind dst, it allocates nothing and
+// answers with a slice of the same array. It writes nothing behind the path, and
+// nothing at all when it refuses ref. ref is good as for Values.Value.
 func (p *Paths) Append(dst []byte, ref PathRef) ([]byte, error) {
 	if ref.inCell() {
 		path, err := p.cells.read(ref.cell())
@@ -327,20 +328,26 @@ func (p *Paths) Append(dst []byte, ref PathRef) ([]byte, error) {
 		}
 		return append(dst, path...), nil
 	}
-	// The chain starts at the end of the path, so the path is written from the
-	// end of the room to its front, and moved once to where it belongs.
-	dst = slices.Grow(dst, PathOctets)
-	room := dst[len(dst) : len(dst)+PathOctets]
-	start := len(room)
+	// The chain starts at the end of the path. So it is walked once for the
+	// length, and once more to write each AS number where it belongs.
+	facts, err := p.Facts(ref)
+	if err != nil {
+		return dst, err
+	}
+	octets := segmentHeadOctets + facts.Length*asOctets
+	grown := slices.Grow(dst, octets)[:len(dst)+octets]
+	path := grown[len(dst):]
+	path[0], path[1] = segmentSequence, uint8(facts.Length) //nolint:gosec // at most segmentASMax
+	start := octets
 	front := func(as uint32) {
-		if start < asOctets {
-			return // no stored path is this long
+		if start < segmentHeadOctets+asOctets {
+			return // longer than a moment ago, which the path of a good ref never is
 		}
 		start -= asOctets
-		binary.BigEndian.PutUint32(room[start:], as)
+		binary.BigEndian.PutUint32(path[start:], as)
 	}
 	i, last := ref.node()
-	err := p.nodes.walk(i, last, func(n *node) {
+	err = p.nodes.walk(i, last, func(n *node) {
 		if n.second != 0 {
 			front(n.second)
 		}
@@ -349,9 +356,7 @@ func (p *Paths) Append(dst []byte, ref PathRef) ([]byte, error) {
 	if err != nil {
 		return dst, err
 	}
-	octets := copy(room[segmentHeadOctets:], room[start:])
-	room[0], room[1] = segmentSequence, uint8(octets/asOctets) //nolint:gosec // at most segmentASMax
-	return dst[:len(dst)+segmentHeadOctets+octets], nil
+	return grown, nil
 }
 
 // Facts answers for a path without writing it out. ref is good as for

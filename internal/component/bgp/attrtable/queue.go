@@ -3,7 +3,9 @@
 
 package attrtable
 
-// waitBlockEntries makes a block 1024 octets.
+// waitBlockEntries makes a block 1024 octets. That is far more than a queue at
+// rest needs, so that the releases during a long read seldom allocate one. At
+// rest a queue has three blocks at most, the spare one included.
 const waitBlockEntries = 127
 
 // waitEntry is one released item and the epoch of its release. It keeps 32 bits

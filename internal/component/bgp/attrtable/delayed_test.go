@@ -656,6 +656,86 @@ func TestLongReadIsReportedOnce(t *testing.T) {
 	require.Empty(t, ends)
 }
 
+// TestShortReadsAreNotReportedAsOne runs two reads one after the other, the
+// first for 20 seconds, and moves the epoch between them as a release does. It
+// calls the worker itself, so that the worker cannot make that move.
+//
+// VALIDATES: AC-12: the 30 seconds begin again when the epoch has moved, and the
+// second read is reported after 30 seconds of its own.
+// PREVENTS: a report about a long read on a router that has short ones only.
+func TestShortReadsAreNotReportedAsOne(t *testing.T) {
+	tt := newTestTables()
+	fake := sim.NewFakeClock(time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
+	var reports []LongRead
+	ends := 0
+	w := &Worker{group: tt.group, stop: make(chan struct{}), conf: WorkerConfig{
+		Clock:         fake,
+		LongRead:      func(read LongRead) { reports = append(reports, read) },
+		LongReadEnded: func() { ends++ },
+	}}
+	defer w.restOver()
+	refs := storeAll(t, tt.nextHops, valuesInSection(&tt.nextHops.cells, 0, 2*queueRest))
+	first := tt.group.Mark(ReadShow)
+	defer first.End()
+	releaseAll(t, tt.nextHops, refs)
+	w.work()
+	require.True(t, w.watching, "the worker does not watch the first read")
+
+	fake.Add(20 * time.Second)
+	second := tt.group.Mark(ReadReplay)
+	defer second.End()
+	first.End()
+	came, _ := tt.group.move()
+	require.Equal(t, epochMoved, came)
+	w.work()
+	fake.Add(longReadAfter - time.Nanosecond)
+	w.work()
+	require.Empty(t, reports, "two short reads were reported as one")
+	fake.Add(time.Nanosecond)
+	w.work()
+	require.Equal(t, []LongRead{{Kinds: []ReaderKind{ReadReplay}, Waiting: 2 * queueRest}}, reports)
+	require.Zero(t, ends)
+	second.End()
+	w.work()
+	require.Equal(t, 1, ends)
+	requireQueuesAtRest(t, tt.group)
+	requireNothingLeft(t, tt.group)
+}
+
+// TestValuesOfFreedListsWakeTheWorker lets the worker free many lists in one
+// round, whose next hops are in a table that this round has passed.
+//
+// VALIDATES: AC-12: a release inside a turn that leaves a queue too long wakes
+// the worker, so that queue goes down with no later release.
+// PREVENTS: the values of a mass withdrawal that stay until the next route
+// change, because nobody is awake to free them.
+func TestValuesOfFreedListsWakeTheWorker(t *testing.T) {
+	const count = 1000
+	tt := newTestTables()
+	lists := make([]ListRef[testList], count)
+	for n, hop := range valuesInSection(&tt.nextHops.cells, 5, count) {
+		lists[n] = tt.list(t, uint32(n), string(hop), "65000:1")
+	}
+	mark := tt.group.Mark(ReadShow)
+	defer mark.End()
+	for _, ref := range lists {
+		require.NoError(t, tt.lists.Release(ref))
+	}
+	mark.End()
+	require.True(t, tt.group.advance())
+	<-tt.group.wake // what the releases left: the worker looks once as it starts
+
+	w := startWorker(t, tt.group)
+	// The lists are awaited first. When all their sections are at rest, the next
+	// hops of the sections before the last one wait, and their queue is too long.
+	require.Eventually(t, func() bool {
+		return tt.lists.Figures().Waiting <= sectionCount*queueRest
+	}, workerWait, time.Millisecond)
+	awaitQueuesAtRest(t, tt.group)
+	w.Stop()
+	requireNothingLeft(t, tt.group)
+}
+
 // receive waits for the worker to send.
 func receive[V any](t *testing.T, from <-chan V) V {
 	t.Helper()

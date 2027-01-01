@@ -331,7 +331,7 @@ func idleWorker(t *testing.T, g *Group, watched *steps) *Worker {
 // TestReleaseOverTheBoundWakesTheWorker withdraws long paths that share nothing,
 // with no reader, and then releases nothing more.
 //
-// VALIDATES: AC-12: every queue goes down to 256 entries, round after round.
+// VALIDATES: AC-12: every queue goes down to queueRest, round after round.
 // PREVENTS: thousands of nodes that stay for ever, because each one that is
 // freed queues its parent.
 func TestReleaseOverTheBoundWakesTheWorker(t *testing.T) {
@@ -382,6 +382,44 @@ func TestReadThatEndsAsTheWorkerLooksWakesIt(t *testing.T) {
 			requireNothingLeft(t, tt.group)
 		})
 	}
+}
+
+// TestReadThatStartsAgainWakesTheWorker moves the epoch before a read counts
+// itself, and lets the worker find that count and sleep before the read starts
+// again.
+//
+// VALIDATES: AC-12: a start that leaves its counter wakes the worker, as the end
+// of a read does, so the queue goes down while that read still runs.
+// PREVENTS: a worker that rests on a start that is then repeated, and sleeps over
+// a queue that is too long.
+func TestReadThatStartsAgainWakesTheWorker(t *testing.T) {
+	tt := newTestTables()
+	refs := storeAll(t, tt.nextHops, valuesInSection(&tt.nextHops.cells, 2, 4*queueRest))
+	before := tt.group.Mark(ReadShow)
+	defer before.End()
+	releaseAll(t, tt.nextHops, refs)
+	before.End()
+	<-tt.group.wake // from here on, only the start of the read can wake the worker
+
+	watched := watchSteps(tt.group)
+	rests := make(chan struct{})
+	watched.on(stepWorkerRests, 1, func() { close(rests) })
+	watched.on(stepReadCounts, 1, func() {
+		came, _ := tt.group.move()
+		require.Equal(t, epochMoved, came)
+	})
+	var w *Worker
+	watched.on(stepReadCounted, 1, func() {
+		w = startWorker(t, tt.group)
+		receive(t, rests)
+	})
+	mark := tt.group.Mark(ReadShow)
+	defer mark.End()
+	require.Greater(t, watched.count(stepReadCounts), 1, "the read did not start again")
+	awaitQueuesAtRest(t, tt.group)
+	w.Stop()
+	mark.End()
+	requireNothingLeft(t, tt.group)
 }
 
 // TestReadThatEndsLooksAfterItsCount lets a queue grow, and the worker find the

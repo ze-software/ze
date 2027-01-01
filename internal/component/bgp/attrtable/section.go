@@ -22,8 +22,12 @@ const (
 	// sectionCount is how many sections a table has, each with a lock.
 	sectionCount = 16
 	sectionShift = 40 // the hash bits that an Index leaves free
-	// queueRest is how many released items may wait in a section at rest.
-	queueRest = 256
+	// queueRest is how many released items may wait in a section at rest. Memory
+	// bounds it: they stay until more are released, whatever their size. With 16,
+	// a table keeps at most about 17 MB of the longest values, and as much again
+	// in values that waiting lists hold. No reader depends on it: the epochs
+	// protect a reader at any length of the queue.
+	queueRest = 16
 	// releaseTurns is the most turns one release takes.
 	releaseTurns = 2
 	// workerTurns is the most turns the worker takes each time it takes a lock.

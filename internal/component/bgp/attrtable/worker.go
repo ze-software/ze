@@ -25,7 +25,9 @@ type LongRead struct {
 }
 
 // WorkerConfig is what a plugin gives its worker. Each field MUST be set. The
-// worker calls both functions from its own goroutine. They MUST NOT stop it.
+// worker calls both functions from its own goroutine. They MUST NOT stop it, and
+// they MUST NOT wait without a limit: until they return, the worker shortens no
+// queue, and Stop does not return.
 type WorkerConfig struct {
 	Clock clock.Clock
 	// LongRead is called once for a read that is marked for longReadAfter while
