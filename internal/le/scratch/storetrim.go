@@ -585,10 +585,11 @@ func (r trimReport) Text() string {
 		}
 		text.Str(line.String()).Byte('\n')
 	}
+	nameWidth := r.storeNameWidth()
 	for i := range r.Stores {
 		store := &r.Stores[i]
 		var line textbuf.Buffer
-		line.PadRight(store.Name, cacheNameWidth)
+		line.PadRight(store.Name, nameWidth)
 		switch {
 		case store.Refused != "":
 			line.Str("REFUSE   ").Str(store.Path).Str(": ").Str(store.Refused)
@@ -617,6 +618,18 @@ func (r trimReport) Text() string {
 		text.Str(line.String()).Byte('\n')
 	}
 	return text.String()
+}
+
+// storeNameWidth answers the width of the report's name column: the longest store
+// name in it and one space, so no name runs into its path. It is read from the
+// rows, because this report also holds stores with longer names than the caches
+// that cacheNameWidth covers.
+func (r trimReport) storeNameWidth() int {
+	width := cacheNameWidth
+	for i := range r.Stores {
+		width = max(width, len(r.Stores[i].Name)+1)
+	}
+	return width
 }
 
 // runStoreTrim is `le scratch trim`: the trim in the foreground, which
