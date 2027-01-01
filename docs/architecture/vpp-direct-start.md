@@ -376,7 +376,8 @@ yet, so without its list it is stopped instead.
 
 ### When a ze finds its VPP running
 
-VPP outlives a `ze` that died, on every host, and with systemd also one that stopped.
+VPP outlives a `ze` that died, on every host, and with systemd also one that announced a
+planned restart. It never outlives a `ze` that stopped.
 Before each start the next `ze` looks for that VPP through the start record. It does not
 use the API socket for this, because a VPP that loads or hangs answers on no socket. It
 opens a pidfd for the PID of the record and compares the inode with the one in the record,
@@ -471,12 +472,23 @@ of a VPP that stops answering, nothing else does:
 
 | Event | The VPP that runs |
 |-------|-------------------|
-| The daemon stops or restarts, with systemd | Runs on, and the next daemon adopts it. Ze compares no settings then, only which plugins VPP has |
-| The daemon stops as it should, without systemd | Ze ends it: a child, an adopted VPP, and one that it still waited for |
+| The daemon stops, with systemd | Ze stops its unit, which after an upgrade can be the one of the release before. A VPP of Ze's own outside every unit is ended by its process |
+| The daemon announces a planned restart, with systemd | Runs on, and the next daemon adopts it. Ze compares no settings then, only which plugins VPP has |
+| The daemon stops or restarts, without systemd | Ze ends it: a child, an adopted VPP, and one that it still waited for |
 | The daemon is killed or crashes, on any host | Runs on, and the next daemon adopts it |
 | A commit disables VPP, or changes a setting that VPP reads at its start | Ze stops its unit, waits until systemd reports it as ended, and only then starts the next VPP or drops the files of the last start. When the unit cannot be stopped, the commit is refused and that VPP stays in use. Without systemd, VPP ends with its manager |
 | Such a commit, with systemd, while Ze's VPP runs outside every `ze-vpp@` unit | The commit is refused before it disturbs anything. Ze finds that VPP through the start record too, so a connection that is lost at that moment hides nothing. The refusal prints the command that ends that VPP and then starts the unit, and `doctor-vpp-outside-unit` prints the same one |
 | The VPP of a commit is refused | Ze stops that one too, and starts VPP with the settings of before. When the start at boot was refused as well, the manager of before goes on trying |
+
+**How Ze tells a stop from a planned restart.** The stop drain names it: the `vpp` plugin
+registers a drain handler only to read the kind. `ze request restart` sends `restart`, and
+`SIGTERM`, `ze request shutdown` and a fatal plugin send `stop`. When no drain arrived,
+because a second signal skipped it, Ze stops VPP: a VPP that nobody controls is worse than
+a pause. systemd sends the same `SIGTERM` for `systemctl restart ze` as for a stop, so that
+stops VPP too. A self-update replaces the `ze` process without a stop, so VPP runs on.
+<!-- source: internal/component/vpp/runningvpp.go -- endVPPLeftByManager, endVPPOfUnit -->
+<!-- source: internal/component/vpp/register.go -- runVPPEngineWithOptions -->
+<!-- source: cmd/ze/hub/drain.go -- stopDrainInput -->
 
 After an upgrade that kept VPP, that VPP is in the unit of the release before. The commit
 stops it there.
@@ -690,4 +702,5 @@ adopts a running VPP.
 | Ze starts VPP directly from the bytes in the ze binary. In Thomas's words (voice-transcribed), on the design that mounted an image from the ze file as root: "This is not the design I want. I want you to try to pass it through directly. And if you can't, you must explain you why you can't." | A design that mounts VPP, or that needs root to start it, while the direct start works | plan/records/ruling-vpp-runs-from-the-ze-binary.md | 2026-12-31 |
 | A preloaded wrapper answers the file calls of a program that starts from memory, and the mechanism is not tied to VPP. In Thomas's words (voice-transcribed), offered a patch to VPP or the wrapper: "that way we can use it with other daemons" | A change to VPP for this purpose, and a wrapper or a start that names VPP in shared code | plan/records/ruling-vpp-runs-from-the-ze-binary.md | 2026-12-31 |
 | A build of Ze without VPP needs no C compiler, and `zig cc` is the one C compiler for what VPP support needs. In Thomas's words (voice-transcribed): "if we do not compile with VPP no C compiler should be required"; "zig cc would be used to compile everything - so no need to install another C compiler - we only use one" | A C compiler or a container as a condition of building Ze without VPP, and a second C compiler beside zig for the wrapper | plan/records/ruling-vpp-runs-from-the-ze-binary.md | 2026-12-31 |
+| VPP stops when Ze stops, with systemd too. In Thomas's words, asked whether the rules of IPsec may stay in a VPP that runs on: "no, if ze stops VPP should stop" | A stop of Ze that leaves VPP forwarding | plan/records/ruling-vpp-stops-with-ze.md | 2027-01-01 |
 | One program is on the disk, `ze`. Two services may run it. In Thomas's words (voice-transcribed): "you can have two services but one binary, you can not have ze-vpp and ze on the disk you have only ze" | A second Ze program on the disk for VPP | plan/records/ruling-vpp-runs-from-the-ze-binary.md | 2026-12-31 |
