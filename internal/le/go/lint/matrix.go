@@ -112,8 +112,8 @@ func flavorMatrix(featureTags []string) []Flavor {
 			Why: "the installer files selected when fault injection is off",
 		},
 		{
-			Name: "fleet-ui", GOOS: goosLinux, Tags: []string{"ze_fleet_ui"},
-			Why: "the fleet interface files selected when ze_fleet_ui is on and ze_fleet_ui_sample is off",
+			Name: "fleet-ui", GOOS: goosLinux, Tags: []string{"ze_fleet_ui", "fleetperf"},
+			Why: "the fleet interface and fleetperf files selected when ze_fleet_ui is on and ze_fleet_ui_sample is off",
 		},
 		{
 			Name: "tinygo", GOOS: goosLinux, Tags: []string{"tinygo"},
@@ -123,6 +123,16 @@ func flavorMatrix(featureTags []string) []Flavor {
 			Name: "setup-standalone", GOOS: goosLinux, Tags: []string{tagZeSetup},
 			Without: []string{tagZeCore},
 			Why:     "the standalone ze_setup && !ze_core program",
+		},
+		{
+			Name: "without-bfd-ldp", GOOS: goosLinux,
+			Without: []string{"ze_bfd", "ze_ldp"},
+			Why:     "client-absent build-tag tests selected when ze_bfd and ze_ldp are compiled out while ze_bgp and ze_ospf stay on",
+		},
+		{
+			Name: "without-bgp", GOOS: goosLinux,
+			Without: []string{"ze_bgp"},
+			Why:     "compound build-tag tests selected when ze_bgp is compiled out while ze_bfd stays on",
 		},
 		{
 			Name: "compile-out", GOOS: goosLinux, Without: append([]string(nil), featureTags...),

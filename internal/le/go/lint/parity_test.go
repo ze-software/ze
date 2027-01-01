@@ -63,20 +63,21 @@ func lintFixture(t *testing.T) (string, []string) {
 	if err := os.WriteFile(filepath.Join(root, configName), []byte(fixtureConfig), 0o600); err != nil {
 		t.Fatalf("write lint config: %v", err)
 	}
-	files := make([]string, 0, len(basePasses())+len(flavorMatrix(nil))+2)
+	files := make([]string, 0, len(basePasses())+len(flavorMatrix(nil))+4)
 	for index := range len(basePasses()) + len(flavorMatrix(nil)) {
 		path := filepath.ToSlash(filepath.Join("pkg", "p"+twoDigits(index), "file.go"))
 		files = append(files, path)
 		writeLintFile(t, root, path, "package fixture\n")
 	}
-	// The three RESIDUE paths are in the fixture on purpose. An excuse for a
+	// The four RESIDUE paths are in the fixture on purpose. An excuse for a
 	// member that has left the population is the same finding as an excuse for
 	// a member that is no longer blind (population.Claim.Assess), so a residue
 	// entry whose file the fixture lacks reports as Healed and fails this test.
-	files = append(files, "examples/plugin/go/main.go", "tools.go", ".golangci/ruleguard/modern.go")
+	files = append(files, "examples/plugin/go/main.go", "tools.go", ".golangci/ruleguard/modern.go", "internal/component/vpp/bundle_embed.go")
 	writeLintFile(t, root, "examples/plugin/go/main.go", "package main\n")
 	writeLintFile(t, root, "tools.go", "//go:build tools\n\npackage tools\n")
 	writeLintFile(t, root, ".golangci/ruleguard/modern.go", "//go:build ruleguard\n\npackage ruleguard\n")
+	writeLintFile(t, root, "internal/component/vpp/bundle_embed.go", "//go:build linux && (amd64 || arm64) && ze_vpp_runtime\n\npackage vpp\n")
 	// The input guard asks git which selected inputs it ignores, so the
 	// fixture is its own work tree, never one an enclosing directory holds.
 	lintGuardGit(t, root, "init", "--quiet")
@@ -241,9 +242,11 @@ func TestFlavorMatrixPinsEveryCurrentBuildInOrder(t *testing.T) {
 		{Name: "personalities", GOOS: "linux", Tags: []string{"ze_distro", "ze_appliance", "ze_setup"}, Why: "files that assert the behavior of combined personality tags"},
 		{Name: "installer", GOOS: "linux", Tags: []string{"ze_installer", "ze_installer_fault"}, Why: "the installer initrd and its fault-injection files"},
 		{Name: "installer-nofault", GOOS: "linux", Tags: []string{"ze_installer"}, Why: "the installer files selected when fault injection is off"},
-		{Name: "fleet-ui", GOOS: "linux", Tags: []string{"ze_fleet_ui"}, Why: "the fleet interface files selected when ze_fleet_ui is on and ze_fleet_ui_sample is off"},
+		{Name: "fleet-ui", GOOS: "linux", Tags: []string{"ze_fleet_ui", "fleetperf"}, Why: "the fleet interface and fleetperf files selected when ze_fleet_ui is on and ze_fleet_ui_sample is off"},
 		{Name: "tinygo", GOOS: "linux", Tags: []string{"tinygo"}, Why: "the TinyGo pprof stub"},
 		{Name: "setup-standalone", GOOS: "linux", Tags: []string{"ze_setup"}, Without: []string{"ze_core"}, Why: "the standalone ze_setup && !ze_core program"},
+		{Name: "without-bfd-ldp", GOOS: "linux", Without: []string{"ze_bfd", "ze_ldp"}, Why: "client-absent build-tag tests selected when ze_bfd and ze_ldp are compiled out while ze_bgp and ze_ospf stay on"},
+		{Name: "without-bgp", GOOS: "linux", Without: []string{"ze_bgp"}, Why: "compound build-tag tests selected when ze_bgp is compiled out while ze_bfd stays on"},
 		{Name: "compile-out", GOOS: "linux", Without: []string{"ze_a", "ze_b"}, Why: "every !ze_<feature> stub selected with ze_core and no feature gate"},
 	}
 	if got := flavorMatrix([]string{"ze_a", "ze_b"}); !reflect.DeepEqual(got, want) {
@@ -266,7 +269,7 @@ func TestPlanPinsEveryArgvEnvironmentScopeAndOrder(t *testing.T) {
 	wantNames := []string{
 		"host", "linux-integration",
 		"linux-amd64", "linux-arm64", "linux-other-arch", "capability", "distro", "appliance", "setup",
-		"personalities", "installer", "installer-nofault", "fleet-ui", "tinygo", "setup-standalone", "compile-out",
+		"personalities", "installer", "installer-nofault", "fleet-ui", "tinygo", "setup-standalone", "without-bfd-ldp", "without-bgp", "compile-out",
 	}
 	if len(plan.Passes) != len(wantNames) {
 		t.Fatalf("Plan produced %d passes, want %d", len(plan.Passes), len(wantNames))
@@ -291,10 +294,12 @@ func TestPlanPinsEveryArgvEnvironmentScopeAndOrder(t *testing.T) {
 		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "ze_distro,ze_appliance,ze_setup", "./pkg/p09"},
 		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "ze_installer,ze_installer_fault", "./pkg/p10"},
 		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "ze_installer", "./pkg/p11"},
-		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "ze_fleet_ui", "./pkg/p12"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "ze_fleet_ui,fleetperf", "./pkg/p12"},
 		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "--build-tags", "tinygo", "./pkg/p13"},
 		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "-c", plan.TaglessConfig, "--build-tags", "ze_a,ze_b,ze_setup", "./pkg/p14"},
-		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "-c", plan.TaglessConfig, "--build-tags", "ze_core", "./pkg/p15"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "-c", plan.TaglessConfig, "--build-tags", "ze_core,ze_a,ze_b", "./pkg/p15"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "-c", plan.TaglessConfig, "--build-tags", "ze_core,ze_a,ze_b", "./pkg/p16"},
+		{"golangci-lint", "run", "-j", "8", "--allow-parallel-runners", "-c", plan.TaglessConfig, "--build-tags", "ze_core", "./pkg/p17"},
 	}
 	for index := range plan.Passes {
 		pass := &plan.Passes[index]
@@ -315,12 +320,12 @@ func TestPlanPinsEveryArgvEnvironmentScopeAndOrder(t *testing.T) {
 		toolchaintest.CheckEnvironmentTail(t, pass.Name+" environment", pass.Environment, wantOverrides, root)
 	}
 	if len(*captureCalls) != len(wantNames)+1 {
-		t.Fatalf("planning ran %d capture commands, want 16 go list plus git", len(*captureCalls))
+		t.Fatalf("planning ran %d capture commands, want 18 go list plus git", len(*captureCalls))
 	}
 	wantListCalls := map[int][]string{
 		0:  {"go", "list", "-e", "-deps", "-test", "-tags", "ze_core ze_a ze_b", listFormat, "./..."},
 		1:  {"go", "list", "-e", "-deps", "-test", "-tags", "ze_core ze_a ze_b integration", listFormat, "./..."},
-		15: {"go", "list", "-e", "-deps", "-test", "-tags", "ze_core", listFormat, "./..."},
+		17: {"go", "list", "-e", "-deps", "-test", "-tags", "ze_core", listFormat, "./..."},
 	}
 	for index, want := range wantListCalls {
 		call := (*captureCalls)[index]
@@ -333,7 +338,7 @@ func TestPlanPinsEveryArgvEnvironmentScopeAndOrder(t *testing.T) {
 			"CGO_ENABLED=0", "GOMEMLIMIT=9GiB",
 		}
 		switch index {
-		case 1, 15:
+		case 1, 17:
 			wantOverrides = append(wantOverrides, "GOOS=linux")
 		}
 		toolchaintest.CheckEnvironmentTail(t, "go-list call "+strconv.Itoa(index)+" environment", call.environment, wantOverrides, root)
@@ -351,13 +356,13 @@ func TestPlanPinsEveryArgvEnvironmentScopeAndOrder(t *testing.T) {
 	if plan.Coverage.Code != 0 {
 		t.Fatalf("coverage differs: %#v", plan.Coverage)
 	}
-	if plan.Coverage.Population != 19 {
+	if plan.Coverage.Population != 22 {
 		t.Fatalf("coverage differs: %#v", plan.Coverage)
 	}
-	if plan.Coverage.Walked != 16 {
+	if plan.Coverage.Walked != 18 {
 		t.Fatalf("coverage differs: %#v", plan.Coverage)
 	}
-	if len(plan.Coverage.Blind) != 3 {
+	if len(plan.Coverage.Blind) != 4 {
 		t.Fatalf("coverage differs: %#v", plan.Coverage)
 	}
 }
@@ -977,7 +982,7 @@ func TestScopedRunParsesPackagesAndNeverBroadensToTheTree(t *testing.T) {
 
 	patterns := []string{"./pkg/alpha", "./pkg/beta"}
 	if len(*captureCalls) != len(basePasses())+len(flavorMatrix(nil)) {
-		t.Fatalf("scoped planning ran %d capture commands, want only the 16 go-list calls", len(*captureCalls))
+		t.Fatalf("scoped planning ran %d capture commands, want only the 18 go-list calls", len(*captureCalls))
 	}
 	for index, call := range *captureCalls {
 		if call.argv[0] != listProgram || !reflect.DeepEqual(call.argv[len(call.argv)-len(patterns):], patterns) {
@@ -985,7 +990,7 @@ func TestScopedRunParsesPackagesAndNeverBroadensToTheTree(t *testing.T) {
 		}
 	}
 	if len(streamed) != len(basePasses())+len(flavorMatrix(nil)) {
-		t.Fatalf("scoped run started %d children, want the complete 16-pass matrix", len(streamed))
+		t.Fatalf("scoped run started %d children, want the complete 18-pass matrix", len(streamed))
 	}
 	for index, command := range streamed[:len(basePasses())] {
 		if !reflect.DeepEqual(command[len(command)-len(patterns):], patterns) {
