@@ -7,7 +7,7 @@ not ordered a push, and said not to start Docker.
 ## RESUME HERE
 
 State on 2027-01-01. Everything an agent could do without an answer or a condition
-is committed. Twelve of the 14 pages are gone, both CI pages among them. What is
+is committed. Thirteen of the 14 pages are gone, both CI pages among them. What is
 left is "Questions for Thomas" and "Pages". Remove this page when the questions are
 answered or recorded in the spec they belong to, and each page below has its own
 owner or is gone.
@@ -33,7 +33,6 @@ None. All six are answered.
 
 | Page | What still holds it |
 |---|---|
-| `2026-12-21-website-comparisons-and-command-equivalents.md` | The site check and the browser tests, tied to the next weekly update by Thomas. Item 6 is done but for the lint of the YANG contract checks |
 | `2026-12-30-test-sleeps-and-pool-shards.md` | A quiet Mac, and Docker for its second item |
 
 ## Left from the packages
