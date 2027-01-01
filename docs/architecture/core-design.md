@@ -4090,12 +4090,19 @@ Single-path routes, discard routes, and kernel LFA backup rewrites stay direct
 `netlink.Route` installs (`buildRichRoute`), with an IPv4 route using `RTA_VIA`
 for an IPv6 gateway and `RTA_GATEWAY` for a same-family gateway. When an ECMP
 change yields two or more distinct forwarding targets, `netlinkBackend` allocates
-reference-counted `rtprotZE` Linux member nexthop objects (`Nhmsg.Family = AF_INET`,
-`AF_INET6` for IPv4-via-IPv6, or `AF_UNSPEC` for device-only, carrying `NHA_OIF`,
+reference-counted `rtprotZE` Linux member nexthop objects (carrying `NHA_OIF`,
 `RTNH_F_ONLINK`, and per-member `NHA_ENCAP`) and a `NEXTHOP_GRP_TYPE_MPATH`
 group (`RTM_NEWNEXTHOP`), installs the route with `RTA_NH_ID` (and no
 `RTA_MULTIPATH`), and releases obsolete groups before unreferenced members on
 replace, withdraw, startup sweep, and flush.
+
+Each member names an address family in `Nhmsg.Family`: the family of its gateway,
+or the family of the route when the member has no gateway (an interface alone, or
+another table). Linux takes `AF_UNSPEC` for a group only, and refuses a member that
+has it with `EINVAL`, "Invalid address family".
+<!-- source: internal/plugins/fib/kernel/nexthop_object_linux.go -- buildOneMemberSpec -->
+<!-- test: internal/plugins/fib/kernel/nexthop_device_member_linux_test.go -- TestECMPMemberWithoutGatewayNamesItsFamily -->
+<!-- test: internal/plugins/fib/kernel/nexthop_device_member_integration_linux_test.go -- TestKernelECMPWithoutGatewaySurvivesARestart -->
 <!-- source: internal/plugins/fib/kernel/fibkernel.go -- routeBackend, startupSweep, sweepInstance -->
 <!-- source: internal/plugins/fib/kernel/richroute.go -- RichRoute, richRouteBackend interface, routePriority -->
 <!-- source: internal/plugins/fib/kernel/nexthop_linux.go -- buildRichRoute, routeTypeToLinux, buildMultiPath -->

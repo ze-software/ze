@@ -57,6 +57,10 @@ func (f *fakeNexthopKernel) CreateMember(id uint32, spec nhMemberSpec) error {
 	if f.createErr != nil {
 		return f.createErr
 	}
+	// Linux takes AF_UNSPEC for a group only: "Invalid address family".
+	if spec.key.family == unix.AF_UNSPEC {
+		return unix.EINVAL
+	}
 	if _, exists := f.nexthops[id]; exists {
 		return unix.EEXIST
 	}

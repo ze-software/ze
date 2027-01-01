@@ -868,7 +868,12 @@ func (n *netlinkBackend) buildOneMemberSpec(
 	if err != nil {
 		return nhMemberSpec{}, err
 	}
-	var family uint8 = unix.AF_UNSPEC
+	// Linux refuses a member with no family ("Invalid address family"), so one
+	// with no gateway names the family of its route.
+	var family uint8 = unix.AF_INET6
+	if prefix.Addr().Unmap().Is4() {
+		family = unix.AF_INET
+	}
 	var cleanAddr netip.Addr
 	if addr.IsValid() {
 		cleanAddr = addr.Unmap().WithZone("")
