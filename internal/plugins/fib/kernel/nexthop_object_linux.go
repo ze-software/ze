@@ -295,13 +295,28 @@ func (m *nexthopManager) markStartupStale(dumped []dumpedNexthop, routeIDs map[r
 	}
 }
 
-// syncFromDump reconciles cached member and group state against a fresh
-// RTM_GETNEXTHOP dump so objects deleted externally or flushed by link-down
-// are removed from cache and recreated on the next write.
-func (m *nexthopManager) syncFromDump(dumped []dumpedNexthop) {
+// dumpAndSync reads the nexthop objects of the kernel and reconciles the cache with
+// them. It holds m.mu for the read too, as acquireGroup does while it creates: an
+// object created after the kernel answered would be missing from the answer, and the
+// cache would forget an object that is there. Nothing would then delete it.
+// Safe for concurrent use.
+func (m *nexthopManager) dumpAndSync(ops nexthopNetlinkOps) ([]dumpedNexthop, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	dumped, err := ops.DumpNexthops()
+	if err != nil {
+		return nil, err
+	}
+	m.syncFromDumpLocked(dumped)
+	return dumped, nil
+}
+
+// syncFromDumpLocked reconciles cached member and group state against a fresh
+// RTM_GETNEXTHOP dump so objects deleted externally or flushed by link-down
+// are removed from cache and recreated on the next write. Caller MUST hold m.mu
+// since before the dump (dumpAndSync).
+func (m *nexthopManager) syncFromDumpLocked(dumped []dumpedNexthop) {
 	live := make(map[uint32]*dumpedNexthop, len(dumped))
 	for i := range dumped {
 		item := &dumped[i]
@@ -1006,8 +1021,7 @@ func (n *netlinkBackend) acquireAndWriteNHRoute(
 	}
 	writeErr := ops.WriteNHRoute(routeSpec, replace)
 	if writeErr != nil && (errors.Is(writeErr, unix.ENOENT) || errors.Is(writeErr, unix.EINVAL)) {
-		if dumped, dumpErr := ops.DumpNexthops(); dumpErr == nil {
-			mgr.syncFromDump(dumped)
+		if _, dumpErr := mgr.dumpAndSync(ops); dumpErr == nil {
 			_ = mgr.releaseGroup(ops, groupID) //nolint:errcheck // best-effort cleanup before retry
 			if retryGroup, acqErr := mgr.acquireGroup(ops, specs, r.Prefix); acqErr == nil {
 				groupID = retryGroup
@@ -1209,11 +1223,10 @@ func (n *netlinkBackend) enrichListedRoutesWithNexthops(listed []installedRoute)
 		return listed, nil
 	}
 	mgr, ops := n.ensureNexthopManager()
-	dumped, err := ops.DumpNexthops()
+	dumped, err := mgr.dumpAndSync(ops)
 	if err != nil {
 		return nil, fmt.Errorf("nexthop list: %w", err)
 	}
-	mgr.syncFromDump(dumped)
 	if len(listed) == 0 {
 		return listed, nil
 	}

@@ -69,8 +69,9 @@ func driftMetricDetail(metric uint32) string {
 
 // checkDriftWhile compares what Ze wants in the kernel with what the kernel lists:
 // the IPv4 and IPv6 routes of every table first, then the AF_MPLS label entries.
-// It changes neither the kernel nor the plugin. f.mu is never held while the
-// kernel is read, so a change can land during the read; such a route or label is
+// It changes neither the kernel nor what Ze wants there. Like every listing, it drops
+// from the cache the nexthop objects that the kernel no longer has (dumpAndSync).
+// f.mu is never held while the kernel is read, so a change can land during the read; such a route or label is
 // left to the next check rather than reported (unmovedRoutes, unmovedLabels).
 //
 // It runs beside every other callback of the plugin, so a commit can be one of
