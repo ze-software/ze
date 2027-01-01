@@ -33,6 +33,7 @@ import (
 
 	zepb "github.com/ze-software/ze/api/proto"
 	"github.com/ze-software/ze/internal/component/api"
+	"github.com/ze-software/ze/internal/component/api/rpcguard"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/authlimit"
@@ -191,19 +192,11 @@ func NewGRPCServer(cfg GRPCConfig, engine *api.APIEngine, sessions *api.ConfigSe
 	s.accessCounts.Report = countGRPCSourceRefusal
 	s.sourceAccess.Store(normalizeGRPCSourceAccess(cfg.SourceAccess))
 
-	// headerOctetsMax bounds the metadata of one call, which a client sends
-	// before its credential is checked. grpc-go accepts 16 MB when nothing is
-	// set. Ze reads one key, "authorization", which holds a username and a
-	// password or a token. The other headers of a call (path, content type, user
-	// agent, timeout) take a few hundred octets, so 16 KiB leaves room for a
-	// long token and for what a proxy adds.
-	const headerOctetsMax = 16 << 10
-	opts := []grpc.ServerOption{
-		grpc.MaxHeaderListSize(headerOctetsMax),
+	opts := append(rpcguard.ServerOptions(),
 		grpc.ChainUnaryInterceptor(s.authUnaryInterceptor),
 		grpc.ChainStreamInterceptor(s.authStreamInterceptor),
 		grpc.StatsHandler(transportCompletionStatsHandler{}),
-	}
+	)
 
 	// Load TLS credentials if both cert and key are configured.
 	if hasTLS {
@@ -221,8 +214,8 @@ func NewGRPCServer(cfg GRPCConfig, engine *api.APIEngine, sessions *api.ConfigSe
 
 	s.requestCtx, s.requestCancel = context.WithCancel(context.Background())
 	s.srv = grpc.NewServer(opts...)
-	zepb.RegisterZeServiceServer(s.srv, &zeServiceImpl{engine: engine})
-	zepb.RegisterZeConfigServiceServer(s.srv, &zeConfigServiceImpl{engine: engine, sessions: sessions, auditRecorder: cfg.AuditRecorder})
+	s.srv.RegisterService(rpcguard.InterceptBeforeDecode(&zepb.ZeService_ServiceDesc), &zeServiceImpl{engine: engine})
+	s.srv.RegisterService(rpcguard.InterceptBeforeDecode(&zepb.ZeConfigService_ServiceDesc), &zeConfigServiceImpl{engine: engine, sessions: sessions, auditRecorder: cfg.AuditRecorder})
 	reflection.Register(s.srv)
 
 	return s, nil
@@ -343,15 +336,16 @@ func (s *GRPCServer) serve(listeners []net.Listener) error {
 	return nil
 }
 
-// Stop cancels active RPC contexts, then gracefully joins their handlers and
-// closes every bound listener. The caller MUST retain borrowed resources until
+// Stop cancels active RPC contexts, then joins their handlers, for at most
+// rpcguard.StopGrace before it closes their connections, and closes every bound
+// listener. The caller MUST retain borrowed resources until
 // Stop returns; a monitor stream must not wait for its client to stop first.
 func (s *GRPCServer) Stop() {
 	s.mu.Lock()
 	s.stopped = true
 	s.mu.Unlock()
 	s.requestCancel()
-	s.srv.GracefulStop()
+	rpcguard.StopServer(s.srv, rpcguard.StopGrace)
 }
 
 // Reconfigure migrates listeners to a new set of endpoints.

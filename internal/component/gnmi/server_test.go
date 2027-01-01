@@ -6,8 +6,10 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 
 	gpb "github.com/openconfig/gnmi/proto/gnmi"
 
@@ -80,6 +82,29 @@ func dialTestServer(t *testing.T, addr string) gpb.GNMIClient {
 	}
 	t.Cleanup(func() { conn.Close() }) //nolint:errcheck // test cleanup
 	return gpb.NewGNMIClient(conn)
+}
+
+// VALIDATES: the gNMI server refuses a call with no login while its message has
+// not arrived.
+// PREVENTS: a stranger holding a goroutine and a buffer for each call it opens.
+func TestGNMIRefusesAStrangerBeforeItsMessage(t *testing.T) {
+	srv := NewServer(Config{ListenAddr: "127.0.0.1:0", AuthMode: zeconfig.GNMIAuthModeSecret, Secret: testLoginSecret}, treeFunc(zeconfig.NewTree()), nil, yangloader.DefaultLoader, nil)
+	startTestServer(t, srv)
+	conn, err := grpc.NewClient(srv.Address(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	// A client stream over the unary method sends the headers and no message.
+	stream, err := conn.NewStream(ctx, &grpc.StreamDesc{ClientStreams: true}, "/gnmi.gNMI/Get")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.RecvMsg(&gpb.GetResponse{}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("a call that sent only its headers answered %v, want Unauthenticated", err)
+	}
 }
 
 func TestGNMICapabilitiesWiring(t *testing.T) {

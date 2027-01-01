@@ -1030,6 +1030,16 @@ therefore starts, and gRPC reaches the network only on an address the operator
 wrote.
 <!-- source: internal/component/config/loader_extract.go -- APIDefaultRESTListen, APIDefaultGRPCListen -->
 
+**A gRPC or gNMI login is checked before the request is read.** grpc-go decodes a
+unary request before it runs the interceptors, so a login check in an interceptor
+alone would let a caller with no login keep a goroutine and a message buffer for
+each call it opens and never finishes. Both servers register their services
+through `rpcguard.InterceptBeforeDecode`, which runs the interceptors first and
+gives them no request. Both servers also limit the metadata of a call to 16 KiB and
+one connection to 256 calls at once, and close a connection that runs no call for
+15 minutes. A stop waits five seconds for running calls, then ends them.
+<!-- source: internal/component/api/rpcguard/rpcguard.go -- InterceptBeforeDecode, ServerOptions, StopServer -->
+
 gRPC limits refused logins through `internal/core/authlimit`: 10 per minute for
 each client. An attempt takes a slot before its credential is checked
 (`Limiter.Begin`) and keeps it only if the credential is refused (`Attempt.Fail`),

@@ -29,6 +29,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/api"
+	"github.com/ze-software/ze/internal/component/api/rpcguard"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	yangloader "github.com/ze-software/ze/internal/component/config/yang"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -445,10 +446,10 @@ func (s *Server) Serve(ctx context.Context) error {
 	// and stream receives a validated callerContext (or fails closed).
 	unary := []grpc.UnaryServerInterceptor{s.containUnaryPanic, s.authUnaryInterceptor}
 	stream := []grpc.StreamServerInterceptor{s.containStreamPanic, s.authStreamInterceptor}
-	opts := []grpc.ServerOption{
+	opts := append(rpcguard.ServerOptions(),
 		grpc.ChainUnaryInterceptor(unary...),
 		grpc.ChainStreamInterceptor(stream...),
-	}
+	)
 
 	// The material loads before anything listens, so a config that names TLS
 	// and a file that cannot be read or parsed leaves no socket accepting
@@ -462,7 +463,8 @@ func (s *Server) Serve(ctx context.Context) error {
 	}
 
 	grpcSrv := grpc.NewServer(opts...)
-	gpb.RegisterGNMIServer(grpcSrv, s)
+	// A call with no login is refused before its message is read.
+	grpcSrv.RegisterService(rpcguard.InterceptBeforeDecode(&gpb.GNMI_ServiceDesc), s)
 
 	lnSlice := make([]*sourceaccess.Listener, 0, len(endpoints))
 	lnMap := make(map[vrfnet.Endpoint]*sourceaccess.Listener, len(endpoints))
@@ -668,7 +670,7 @@ func (s *Server) Stop() {
 	s.mu.Unlock()
 
 	if srv != nil {
-		srv.GracefulStop()
+		rpcguard.StopServer(srv, rpcguard.StopGrace)
 	}
 	for _, ln := range listeners {
 		if closeErr := ln.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
