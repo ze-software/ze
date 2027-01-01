@@ -18,6 +18,31 @@ kernel read that spans one of those answers unknown rather than drift.
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | The IPsec engine (the `ike` plugin) runs inside the daemon only, for now, and a process of its own (`external { run "ze plugin ike"; }`) is refused. The main session recommended it and Thomas answered yes. The reason: an engine in a separate process installs live tunnels that show, clear, the health check and redistribution do not see. | Running the engine in a process of its own, or giving the `ike` registration a CLI handler that starts the engine, while those four depend on state that only the daemon holds | plan/post-release/engineering/spec-system-plugins-in-process-only.md | 2026-12-18 |
+| The traffic of a configured tunnel goes through the tunnel or is dropped, and never leaves in the clear (the design rule of [core design](../core-design.md#design-decisions)). Asked about `ze request restart` beside a VPP that runs on, Thomas answered (voice-transcribed): "It's better to drop packet than to leak information, which could be used otherwise. If you must go through the tunnel, you must go through the tunnel. We don't want the IP address of the device on the other side to be identified whilst we are configure." So the IPsec rules stay in VPP until the next Ze takes them over. For VPP this replaces the decision of 2026-10-20 by which Ze takes its rules out at every exit | Taking the IPsec rules out of a VPP that forwards on without Ze, and a choice in Ze that sends the traffic of a tunnel in the clear where it could drop it | plan/records/ruling-ipsec-drops-rather-than-leaks.md | 2027-01-01 |
+
+## Tunnel traffic goes through the tunnel or is dropped
+
+This is a design rule for the whole of Ze. A packet that the configuration sends through a
+tunnel shows two things when it leaves in the clear: its content, and which hosts sit behind
+the tunnel. A dropped packet shows nothing, and its sender tries again. So where Ze can
+choose, it drops. A new path, such as a new backend, a new way to end or a new failure, is
+built so that the drop is what happens when nothing else was decided.
+
+Ze does not follow the rule everywhere yet. Each row that says "no" is a defect. All rows
+are read in the code unless they say otherwise.
+
+| Moment | Linux kernel | VPP |
+|--------|--------------|-----|
+| The tunnel is up | Yes | Yes. Shown on a real VPP |
+| The tunnel is down or not up yet, `unmatched discard` (the default) | Yes, by the final entry | Yes, by the final entry |
+| The same with `unmatched bypass` | No: the packet matches no entry and leaves | No, for the same reason |
+| Ze is killed or crashes | Yes, by the entries that stay | Yes, by the entries that stay. Shown on a real VPP |
+| Ze restarts as planned (`ze request restart`) | No: `releaseSPD` takes the entries out, and the kernel forwards on | No, for the same reason, with systemd |
+| Ze stops | No, as above | VPP ends too. A short moment is left, because the entries go first |
+| The machine starts, before the rules are in force | Not checked | No: the links of VPP are up before the rules are bound |
+<!-- source: internal/component/ike/engine/apply.go -- releaseSPD -->
+<!-- source: internal/component/ike/engine/unmatched.go -- installUnmatchedEntries -->
+<!-- source: internal/component/vpp/runningvpp.go -- endVPPLeftByManager -->
 
 ## The engine runs inside the daemon only
 

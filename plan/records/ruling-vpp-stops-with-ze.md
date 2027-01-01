@@ -24,5 +24,6 @@ under systemd and could then forward protected traffic unencrypted. It recommend
 - `systemctl restart ze` is a stop and a start, because systemd sends Ze the same signal
   for both.
 - `ze request restart` keeps the VPP in its systemd unit, as before. The graceful restart
-  designs that he approved on 2026-12-31 need it. Thomas was asked to confirm this, and
-  whether the rules of IPsec stay in VPP meanwhile. He has not answered that question.
+  designs that he approved on 2026-12-31 need it. Asked whether the rules of IPsec stay in
+  VPP meanwhile, he answered later the same day that they do
+  (`plan/records/ruling-ipsec-drops-rather-than-leaks.md`).
