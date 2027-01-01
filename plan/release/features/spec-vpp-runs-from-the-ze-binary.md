@@ -745,7 +745,7 @@ Order with those three:
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
 | `vpp { enabled true; }`, no systemd | → | child `ze vpp bundle exec`, memory load, `execve` | `test/vpp/bundle-memory-start.ci` |
-| `vpp { enabled true; }`, systemd | → | `ze-vpp@<release>.service`, real VPP | `./le test deployment vpp-direct-start` on the server `claude`, check `vpp-from-memory` |
+| `vpp { enabled true; }`, systemd | → | `ze-vpp@<release>.service`, real VPP | `./le test deployment vpp-from-memory` on the server `claude`, check `vpp-from-memory` |
 | `ze doctor` on a host that forbids it | → | `vppBundleDoctorCheck`, memory test | `test/vpp/bundle-memory-forbidden.ci` |
 | `ze vpp bundle exec` with no memory left, then `ze doctor` | → | memory load, `/run/ze-vpp/start-refusal`, `vppBundleDoctorCheck` | `test/vpp/bundle-memory-short.ci` |
 | VPP answers with one engine missing, then `ze doctor` | → | the check after the start, `/run/ze-vpp/start-refusal`, `vppBundleDoctorCheck` | `test/vpp/bundle-module-missing.ci` |
@@ -789,9 +789,9 @@ Order with those three:
 
 | # | User does | Path through system | Test proving it works |
 |---|-----------|--------------------|-----------------------|
-| 1 | Installs the DEB, enables VPP, sends encrypted traffic | package, `ze.service`, unit, memory load, VPP, IPsec | `./le test deployment vpp-direct-start` |
+| 1 | Installs the DEB, enables VPP, sends encrypted traffic | package, `ze.service`, unit, memory load, VPP, IPsec | `./le test deployment vpp-from-memory` |
 | 2 | Enables VPP on a hardened host, runs the printed command, commits again | refusal, sysctl, start | `test/vpp/bundle-memory-forbidden.ci` |
-| 3 | Lets Ze update itself while VPP forwards | self-update, restart, adoption or one replacement | `./le test deployment vpp-direct-start` |
+| 3 | Lets Ze update itself while VPP forwards | self-update, restart, adoption or one replacement | `./le test deployment vpp-from-memory` |
 
 ## 🧪 TDD Test Plan
 
@@ -905,7 +905,7 @@ The drivers of the first five landed with phase 3 (`internal/test/fixture/regist
 ### Proofs with real VPP
 | Run | Proves |
 |-----|--------|
-| `./le test deployment vpp-direct-start` (new), on the Linux server `claude` | AC-1, AC-2, AC-4, AC-7 in a pid namespace of its own, AC-9 to AC-12, AC-13 with `ZE_FOLDER` for `ze.service` alone, AC-16, AC-19, AC-22 with both files removed, AC-23, and AC-24 with the Linux control plane on. It needs `strace`. What phase 3 landed of it reads a VPP that already runs in its unit: its program, its mapped files, its rights, the release folder, and its crypto engines. The rest is phase 4 |
+| `./le test deployment vpp-from-memory` (new), on the Linux server `claude` | AC-1, AC-2, AC-4, AC-7 in a pid namespace of its own, AC-9 to AC-12, AC-13 with `ZE_FOLDER` for `ze.service` alone, AC-16, AC-19, AC-22 with both files removed, AC-23, and AC-24 with the Linux control plane on. It needs `strace`. What phase 3 landed of it reads a VPP that already runs in its unit: its program, its mapped files, its rights, the release folder, and its crypto engines. The rest is phase 4 |
 | `./le test deployment vpp scenario ipsec-wireguard-vpp-memory` and `vpp-memory-without-readlink` (exist), containers without systemd, amd64 | Parts of AC-1 and AC-2. Proven with VPP v26.06 from memory: the crypto engines in use are the fast ones, 5 of 5 echoes cross an IPsec tunnel both ways, and a VPP without its engines is refused. Not proven yet: WireGuard, and that VPP forwards on after `ze` is killed |
 | `./le test qemu vpp-unit guest debian` (exists), amd64 | AC-3 only, with the emulated IOMMU and card the guest has today |
 | `./le test qemu vpp-bundle` (exists) | AC-13 on the appliance, and the check after the start for a VPP from files |
@@ -1207,7 +1207,7 @@ No choice is open.
    For the switch, delete first, then write (`ai/rules/no-layering.md`): "What is deleted", then the source function, the `path` line as the daemon's choice, the call of the memory load with its error table, the start command, the child start, the check after the start, the doctor. The shared VPP stub of `test/vpp` and of the reload test learns to answer the three `show` commands, or the check refuses it in every VPP test. Move every lab and proof that the census names from `vpp/runtime` to `vpp` in the same commit, because `FindIn` no longer looks in the first. Other sessions edit these labs, so agree with them first (`./le coord`). The unit tests that hold `vpp/runtime` change in this commit too, as the table below says. Correct every page of the Public Pages table and rows 12, 16 and 17
    - Tests: the Unit Tests and Functional Tests tables, and the table "Unit tests that hold `vpp/runtime`"
    - Verify: each new test fails before its code; the wiring tests pass; the search of the census finds no reader of the folder
-4. **Phase: The adoption, then the server proof (RUNNING)** -- the code of "When a ze finds its VPP running", "An adopted VPP that lacks a plugin" and the refusal beside a VPP outside its unit is landed (`b0369a363d`), with the pages that changed in it. Still owed are the pages of this phase that the Public Pages table does not mark as landed. Then complete `./le test deployment vpp-direct-start` and run it on the server `claude`. The existing `vpp-unit` guests install `ze` alone, and the Debian one runs for AC-3
+4. **Phase: The adoption, then the server proof (RUNNING)** -- the code of "When a ze finds its VPP running", "An adopted VPP that lacks a plugin" and the refusal beside a VPP outside its unit is landed (`b0369a363d`), with the pages that changed in it. Still owed are the pages of this phase that the Public Pages table does not mark as landed. Then complete `./le test deployment vpp-from-memory` and run it on the server `claude`. The existing `vpp-unit` guests install `ze` alone, and the Debian one runs for AC-3
    - Tests: the unit tests of AC-22, AC-26, AC-27 and AC-30, and the table "Proofs with real VPP"
    - Verify: each of those unit tests fails without its code. AC-2 fails when the library does not answer `readlink`. The trace of AC-19 is searched, and a path under `/ze-memory` put into it on purpose is found
 5. **Phase: The neighbours** -- move the guest scenarios of `spec-vpp-failure-lifecycle` and the container proof to the new start. That spec is closed, so its guests run here. The server proves adoption, restart and crash
@@ -1262,7 +1262,7 @@ The tests of `UnpackFile` in `internal/core/programbundle/unpack_test.go` stay w
 | The library for both architectures | `./le build memory-library check` |
 | VPP, its bundles and their pin unchanged | The spec's commits name no file under `third_party`, and not `deploy/release/vpp-bundle.json` |
 | No unpacking in the product | A search of `internal`, `cmd` and `test` for `bundle unpack`, `vpp-on-disk`, `PackageVPPRuntimeDir`, `prior-vpp-unit`, `files-write`, `vpp/runtime` and the joined `"vpp", "runtime"` finds nothing |
-| VPP from memory on amd64 | The report of `./le test deployment vpp-direct-start` from the server |
+| VPP from memory on amd64 | The report of `./le test deployment vpp-from-memory` from the server |
 | The decision rows replaced | `./le doc consistency` |
 
 ### Security Review Checklist

@@ -1,5 +1,5 @@
 // Design: docs/architecture/vpp-direct-start.md -- what systemd's VPP was started from, read on a real server.
-// Overview: actions.go -- the `test deployment vpp-direct-start` row that reaches runVPPDirectStartAt.
+// Overview: actions.go -- the `test deployment vpp-from-memory` row that reaches runVPPDirectStartAt.
 // Related: vppbundle.go -- queryVPPCLISock and the run folder of VPP.
 
 package testdeployment
@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	vppDirectStartVerb  = "vpp-direct-start"
+	vppDirectStartVerb  = "vpp-from-memory"
 	vppDirectStartCheck = "vpp-from-memory"
 	vppDirectStartUser  = "ze"
 	// vppDirectStartExe is what Linux shows for the memory file of the loader.
