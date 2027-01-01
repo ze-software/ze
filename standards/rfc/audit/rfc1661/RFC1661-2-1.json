@@ -1,18 +1,24 @@
 {
-  "note": "Re-judged 2027-01-01 by reading, no break run by the auditor. RFC 1661 Section 2: 'Frames received which don't comply with these rules MUST be treated as having an unrecognized Protocol.' Proven for the server session (ppp handleFrame): 0xC020 and 0xC121, one per parity rule, each draw one Protocol-Reject naming the value and no Echo-Reply, and 0xC021 draws the Echo-Reply. Sending is better proven than before: one frame each of LCP, PAP, CHAP, IPCP and IPv6CP is read off its real writer in ppp and in pppoeclient against literal values. The writers not read (MS-CHAPv2, PAP and CHAP refusals, Terminate, Code-Reject) pass the same constants, and the kernel writes the IPv4 and IPv6 values. Not proven: receipt in the PPPoE client, which has a dispatcher of its own (clientSupportsProtocol, negotiateIPCP, runClientAuth and keepaliveLoop in pppoeclient). If it masked an octet and read 0xC020 or 0xC121 as LCP, every tagged unit would stay green. No client test sends a Protocol that breaks a parity rule: protocol_reject_test.go uses 0x80FD and 0x8099, which are compliant.",
+  "note": "Re-judged 2027-01-01 by reading, no test and no break run by the auditor. RFC 1661 Section 2: 'Frames received which don't comply with these rules MUST be treated as having an unrecognized Protocol.' The gaps of the last audit are closed. Every loop of the PPPoE client gets a Protocol one parity bit away from the right one, under each rule: negotiateLCP, runClientAuth (PAP, CHAP and LCP), runIPCP, keepaliveLoop and receiveStopping. So do the waits of the server that compare the Protocol before handleFrame does: runPAPAuthPhase, waitCHAPLike (shared by CHAP-MD5 and MS-CHAPv2) and serveFrameAwaitingDecision. handleFrame itself has 0xC020 and 0xC121. LCP, PAP, CHAP, IPCP and IPv6CP are read off real writers in ppp and pppoeclient. Not proven: the VPP PPPoE dataplane, which the last audit did not name. controlSocket.Read (pppoe/dataplane/vpp/socket.go) compares the Protocol with 0x0057 before handleFrame sees the frame, and consumes what it takes for IPv6. VPP hands it every session frame whose Protocol is not 0x0021 or 0x0057, so 0x0056 and 0x0157 reach it. If it masked a parity bit, a Router Solicitation under either value would reach the RA worker and draw no Protocol-Reject, and every test would stay green, tagged or not. On the send side, writeIPv6Control (ipv6_wire.go) writes 0x0057 for Router Advertisements and DHCPv6 replies, so Ze does transmit that value on VPP. The untagged TestVPPIPv6CarrierWritesLiteralDHCPv6 reads those octets and no tagged test does. Both sites are correct today. Missing: a tagged negative that reads a Router Solicitation under 0x0056 and 0x0157 from the control socket, and a tagged positive on the 0x0057 writer.",
   "requirement_sha": "d38d0dc4f4ee74bc",
   "tests": {
+    "internal/component/l2tp/ppp/rfc1661_auth_protocol_test.go::TestRFC1661ServerAuthenticationReadsNoNonCompliantProtocol": "9ddc33b7bf29d7f8",
     "internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized": "5f6818fca6502bc6",
     "internal/component/l2tp/ppp/rfc1661_protocol_values_test.go::TestRFC1661ServerWritesCompliantProtocolValues": "41d6a4cca9db74db",
     "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661CompliantProtocolRecognized": "501f5d6d19f891f7",
     "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661NonCompliantProtocolTreatedUnrecognized": "501f5d6d19f891f7",
+    "internal/component/l2tp/pppoeclient/rfc1661_noncompliant_protocol_test.go::TestRFC1661ClientIgnoresNonCompliantProtocols": "15073472a716b582",
+    "internal/component/l2tp/pppoeclient/rfc1661_noncompliant_protocol_test.go::TestRFC1661ClientRejectsNonCompliantProtocols": "15073472a716b582",
     "internal/component/l2tp/pppoeclient/rfc1661_protocol_values_test.go::TestRFC1661ClientWritesCompliantProtocolValues": "ff90793f854ab695"
   },
   "units": {
+    "internal/component/l2tp/ppp/rfc1661_auth_protocol_test.go::TestRFC1661ServerAuthenticationReadsNoNonCompliantProtocol": "8bb952d2ad6d47ce",
     "internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized": "308bdcdcd0211892",
     "internal/component/l2tp/ppp/rfc1661_protocol_values_test.go::TestRFC1661ServerWritesCompliantProtocolValues": "ed407a0e5b303b57",
     "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661CompliantProtocolRecognized": "66591472a6deaba9",
     "internal/component/l2tp/ppp/rfc1661_test.go::TestRFC1661NonCompliantProtocolTreatedUnrecognized": "f9021568510f4302",
+    "internal/component/l2tp/pppoeclient/rfc1661_noncompliant_protocol_test.go::TestRFC1661ClientIgnoresNonCompliantProtocols": "d5309bf2d1b169c6",
+    "internal/component/l2tp/pppoeclient/rfc1661_noncompliant_protocol_test.go::TestRFC1661ClientRejectsNonCompliantProtocols": "deab6899c5343149",
     "internal/component/l2tp/pppoeclient/rfc1661_protocol_values_test.go::TestRFC1661ClientWritesCompliantProtocolValues": "62f88519b73c5e20"
   },
   "verdict": "weak"

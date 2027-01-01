@@ -2,6 +2,17 @@
   {
     "rid": "RFC1661-2-1",
     "polarity": "negative",
+    "unit": "internal/component/l2tp/ppp/rfc1661_auth_protocol_test.go::TestRFC1661ServerAuthenticationReadsNoNonCompliantProtocol",
+    "unit-sha": "8b9142a72a2134e7",
+    "claim-sha": "4ab6dc0f37fc16ee",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/auth.go::waitCHAPLike",
+    "producer-sha": "7d2d8e0a12639d9b",
+    "break": "line 636: \"proto, payload, _, perr := ParseFrame(f)\" -\u003e \"proto, payload, _, perr := ParseFrame(f); proto \u0026^= 0x0100\""
+  },
+  {
+    "rid": "RFC1661-2-1",
+    "polarity": "negative",
     "unit": "internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized",
     "unit-sha": "cb87e6695c544a2c",
     "claim-sha": "6189aad719fc07df",
@@ -42,6 +53,28 @@
     "producer": "internal/component/l2tp/ppp/session_run.go::handleFrame",
     "producer-sha": "dd8b1e1b25fb1c02",
     "break": "line 1051: \"return s.rejectUnsupportedProtocol(proto, payload)\" -\u003e \"return false\""
+  },
+  {
+    "rid": "RFC1661-2-1",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/pppoeclient/rfc1661_noncompliant_protocol_test.go::TestRFC1661ClientIgnoresNonCompliantProtocols",
+    "unit-sha": "fd706a34e60b7d01",
+    "claim-sha": "f386feb26452d566",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoeclient/session.go::runClientAuth",
+    "producer-sha": "cf288b648e536e6a",
+    "break": "line 770: \"proto, payload, _, parseErr := ppp.ParseFrame(frame.data)\" -\u003e \"proto, payload, _, parseErr := ppp.ParseFrame(frame.data); proto \u0026^= 0x0100\""
+  },
+  {
+    "rid": "RFC1661-2-1",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/pppoeclient/rfc1661_noncompliant_protocol_test.go::TestRFC1661ClientRejectsNonCompliantProtocols",
+    "unit-sha": "7500a40592636b95",
+    "claim-sha": "939c6bccb2cf9bc7",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoeclient/session.go::runIPCP",
+    "producer-sha": "d139a2e1c418ff07",
+    "break": "line 1158: \"proto, payload, _, parseErr := ppp.ParseFrame(frame.data)\" -\u003e \"proto, payload, _, parseErr := ppp.ParseFrame(frame.data); proto |= 0x0001\""
   },
   {
     "rid": "RFC1661-2-1",

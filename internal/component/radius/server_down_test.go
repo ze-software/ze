@@ -299,64 +299,6 @@ func TestLoginRoundsShareOneBudget(t *testing.T) {
 	assert.Len(t, addressesOf(t, client, aaa.UpServers), 1, "a login with no time left says nothing about the server")
 }
 
-// VALIDATES: the check asks a server that is down as the user no operator has,
-// with a new password each time, and an Access-Accept and an Access-Reject alike
-// return it to its place: it is first again, and the next login reaches it.
-// PREVENTS: a server that stays out of use after it is back, a rejection read as
-// an outage, and a password an observer could learn.
-func TestServerCheckReturnsServerToUse(t *testing.T) {
-	for _, code := range []uint8{CodeAccessAccept, CodeAccessReject} {
-		p := newDownPair(t)
-		_, err := loginWith(t, p.client, aaa.UpServers)
-		require.NoError(t, err)
-		require.True(t, p.clock.AwaitTimers(1, downTestWait), "the first check failed and the next one waits")
-		require.Equal(t, []string{p.second.addr}, addressesOf(t, p.client, aaa.UpServers))
-
-		p.firstAnswers <- code
-		p.clock.Add(aaa.ServerCheckInterval)
-		require.Eventually(t, func() bool {
-			return len(addressesOf(t, p.client, aaa.UpServers)) == 2
-		}, downTestWait, time.Millisecond)
-
-		requests := p.first.received()
-		require.Len(t, requests, 3, "the login and two checks")
-		var passwords []string
-		for _, request := range requests[1:] {
-			check, err := Decode(request)
-			require.NoError(t, err)
-			assert.Equal(t, uint8(CodeAccessRequest), check.Code)
-			assert.Equal(t, aaa.ServerCheckUser, string(check.FindAttr(AttrUserName)))
-			assert.Equal(t, "ze-test", string(check.FindAttr(AttrNASIdentifier)))
-			passwords = append(passwords, passwordStart(t, check))
-		}
-		assert.NotEqual(t, passwords[0], passwords[1])
-
-		assert.Equal(t, []string{p.first.addr, p.second.addr}, addressesOf(t, p.client, aaa.UpServers))
-		server, err := loginWith(t, p.client, aaa.UpServers)
-		require.NoError(t, err)
-		assert.Equal(t, p.first.addr, server)
-		assert.Len(t, logins(p.first), 2)
-		assert.Len(t, p.second.received(), 1, "only the login during the outage reached the second server")
-	}
-}
-
-// passwordStart reveals the first 16 octets of a request's User-Password. RFC
-// 2865 Section 5.2 hides them by XOR with a block that depends on the secret and
-// the Request Authenticator, and hiding 16 zero octets gives that block.
-func passwordStart(t *testing.T, request *Packet) string {
-	t.Helper()
-	hidden := request.FindAttr(AttrUserPassword)
-	block, err := EncodeUserPassword(make([]byte, AuthenticatorLen), downTestSecret, request.Authenticator)
-	require.NoError(t, err)
-	require.GreaterOrEqual(t, len(hidden), AuthenticatorLen)
-	require.GreaterOrEqual(t, len(block), AuthenticatorLen)
-	start := make([]byte, AuthenticatorLen)
-	for i := range start {
-		start[i] = hidden[i] ^ block[i]
-	}
-	return string(start)
-}
-
 // VALIDATES: a reply under another shared secret and an unsigned one are no
 // answer: each marks the server down for a login, a check does not take it
 // either, and the state names what to check. No secret is in it.

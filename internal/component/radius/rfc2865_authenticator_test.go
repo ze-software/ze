@@ -423,6 +423,10 @@ func TestRadiusAdminPapIsTheDefault(t *testing.T) {
 // RFC requirement: RFC2865-4.1-4 positive -- an Access-Request built for
 // auth-method chap carries a CHAP-Password and no User-Password, so the two
 // credentials are never both present.
+//
+// RFC requirement: RFC2865-4.1-3 positive -- the Access-Request of an admin
+// login with auth-method chap carries a CHAP-Password attribute of 17 octets,
+// whose digest verifies with the password and the CHAP-Challenge beside it.
 func TestRadiusAdminChapAttributes(t *testing.T) {
 	key := []byte("testing123")
 	srv := newRequestCaptureServer(t, key, []Attr{{Type: AttrFilterID, Value: []byte("admin")}})

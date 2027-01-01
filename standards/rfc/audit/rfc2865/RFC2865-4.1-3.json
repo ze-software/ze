@@ -1,25 +1,33 @@
 {
-  "note": "Re-judged 2027-01-01 by reading, no break run by the auditor. RFC 2865 Section 4.1: 'An Access-Request MUST contain either a User-Password or a CHAP-Password or a State.' Proven on the wire: subscriber PAP, CHAP and MS-CHAPv2, admin PAP and every EAP round. The negative for a login without authentication now sees a request sent after handle returns: it waits until no doRADIUS goroutine is left, then requires a later CHAP login to be the first request the server reads, and shows that its dump can see a running one. A short MS-CHAPv2 response sends nothing. The tag left TestCredentialBearingMethodStillReachesTheServer correctly, since it read only Handled. Both credentials together would be refused by oneCredentialType, so a builder that adds the second one loses its request and goes red. Not proven: two other builders of an Access-Request. chapCredential (radius/chap.go) serves an admin login with auth-method chap, and Client.checkServer (radius/silent_server.go) asks a server that is down. If either dropped its credential, every unit tagged for this row would stay green. TestRadiusAdminChapAttributes (tagged RFC2865-4.1-4) and TestServerCheckReturnsServerToUse (untagged) already read those two attributes.",
+  "note": "Re-judged 2027-01-01 by reading, no test and no break run by the auditor. RFC 2865 Section 4.1: 'An Access-Request MUST contain either a User-Password or a CHAP-Password or a State.' Ze constructs an Access-Request in five places, and a tagged test reads the request of each off a UDP socket: radiusAuthenticator.request (admin PAP, CHAP through chapCredential, and every EAP round through eapCredential), doRADIUS with buildAuthAttrs (subscriber PAP, CHAP and MS-CHAPv2), Client.checkServer, and the two doctor probes radiusAdminReachable and udpServerReachable. The last three and chapCredential were the gap. EAP-Message and MS-CHAP2-Response stand under the extension sentence of the same section. Each test reads the credential attribute itself, so a builder that drops it goes red. Negative: a session without authentication sends no request, also not from a goroutine after handle returns, and a short MS-CHAPv2 response sends none. 'MUST NOT contain both' has its own row, RFC2865-4.1-4, and oneCredentialType refuses such a packet at the client. An operator cannot exclude a credential: excludableAttributes names six attributes and no credential.",
   "requirement_sha": "fd9d2856b36e5ca2",
   "tests": {
+    "internal/component/l2tp/plugins/authradius/rfc2865_doctor_probe_test.go::TestRFC2865DoctorProbeCarriesAUserPassword": "04541f17fda2eabf",
     "internal/component/l2tp/plugins/authradius/rfc2865_extension_credential_test.go::TestRFC2865MSCHAPv2AccessRequestCarriesTheExtensionCredential": "23c252a71a13b984",
     "internal/component/l2tp/plugins/authradius/rfc2865_mschap2_success_test.go::TestNoAuthIsAdmittedWithARADIUSClientConfigured": "190b3ae0d3df6ca9",
     "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential": "63fe7c2a1bc3915e",
     "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#2": "63fe7c2a1bc3915e",
     "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#3": "63fe7c2a1bc3915e",
     "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#4": "63fe7c2a1bc3915e",
+    "internal/component/radius/rfc2865_authenticator_test.go::TestRadiusAdminChapAttributes": "93c50e87a59c4cc5",
     "internal/component/radius/rfc2865_eap_credential_test.go::TestRFC2865EAPAccessRequestCarriesTheExtensionCredential": "dfada5a581fc4cc4",
+    "internal/component/radius/rfc2865_probe_credential_test.go::TestRadiusAdminDoctorProbeStaysPap": "5b250ce2769b6e0f",
+    "internal/component/radius/rfc2865_probe_credential_test.go::TestServerCheckReturnsServerToUse": "5b250ce2769b6e0f",
     "internal/component/radius/rfc2865_walk_test.go::TestAdminAccessRequestCarriesExactlyOneCredential": "1d4ab05a160fc58d"
   },
   "units": {
+    "internal/component/l2tp/plugins/authradius/rfc2865_doctor_probe_test.go::TestRFC2865DoctorProbeCarriesAUserPassword": "50face7443bc9e2c",
     "internal/component/l2tp/plugins/authradius/rfc2865_extension_credential_test.go::TestRFC2865MSCHAPv2AccessRequestCarriesTheExtensionCredential": "016bc8134e1f028f",
     "internal/component/l2tp/plugins/authradius/rfc2865_mschap2_success_test.go::TestNoAuthIsAdmittedWithARADIUSClientConfigured": "7c144b29aaed0901",
     "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential": "827bee57c13d5a36",
     "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#2": "827bee57c13d5a36",
     "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#3": "827bee57c13d5a36",
     "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#4": "827bee57c13d5a36",
+    "internal/component/radius/rfc2865_authenticator_test.go::TestRadiusAdminChapAttributes": "178838061b11cd8b",
     "internal/component/radius/rfc2865_eap_credential_test.go::TestRFC2865EAPAccessRequestCarriesTheExtensionCredential": "6c94c2d917c6ce84",
+    "internal/component/radius/rfc2865_probe_credential_test.go::TestRadiusAdminDoctorProbeStaysPap": "884e3af830d8e1b0",
+    "internal/component/radius/rfc2865_probe_credential_test.go::TestServerCheckReturnsServerToUse": "abdc33be710129b5",
     "internal/component/radius/rfc2865_walk_test.go::TestAdminAccessRequestCarriesExactlyOneCredential": "57cd0545b0228b2f"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }
