@@ -91,7 +91,8 @@ func refuseLGCertificate(tree *config.Tree) error {
 // states, and nil when each one is a warning or a notice. A finding can state no
 // reason or no fix, which opererr.New takes for a defect, so each has a general one.
 func firstError(findings []diagnostic.Diagnostic) error {
-	for _, finding := range findings {
+	for i := range findings {
+		finding := &findings[i]
 		if finding.Severity != diagnostic.SeverityError {
 			continue
 		}
