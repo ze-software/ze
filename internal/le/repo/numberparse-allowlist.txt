@@ -211,6 +211,8 @@
 1 internal/test/fixture/tunnel_fixture_l2tp_radius.go
 # The Session-Timeout argument and the Accounting-Stop Acct-Session-Time, both seconds, not AS numbers.
 2 internal/test/fixture/tunnel_fixture_l2tp_renegotiation.go
+# The SPIs of two IPsec SAs that the VPP stand-in lists, not AS numbers.
+2 internal/test/fixture/ui_fixture_le_evidence_vpp_proofs.go
 # A route table number of a VPP test, not an AS number.
 1 internal/test/fixture/vpp_fixture_route_table.go
 2 internal/test/mock/dns/dns.go
