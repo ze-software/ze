@@ -6,12 +6,12 @@
 | Scope | plugin |
 | Priority | P1 |
 | Subsystem | forwarding |
-| Release reason | Keep cross-boundary logical-to-OS interface resolution and firewall device resolution uniform across internal and forked plugins in release 1. |
+| Release reason | Keep the resolution of an interface name to its device the same in internal and forked plugins in release 1. |
 | RFC gaps | - |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-31 |
+| Updated | 2027-01-01 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -31,13 +31,14 @@ Since the 2026-10-29 skeleton was opened, several related parts already moved on
 - `interface`, `firewall`, `tftpserver` (moved to `iface.ListenDevice`), `imageserver`, `dhcpserver`, `vrrp`, `fib/kernel`, `fib/vpp`, `iface/dhcp`, `iface/ra`, `policyroute`, `ike`, `traffic`, `flowexport`, and `trafficusage` all declare `RunsInProcessOnly: true` on `HEAD` (several explicitly citing `iface`'s in-process selector table).
 - `internal/plugins/diag/cmd/capture_interface_linux.go` is a daemon-side RPC handler (`plugindispatch.RegisterRPCs`), not a plugin subprocess.
 
-Four concrete gaps remain open across the boundary, the firewall lowerings, the rate tracker readers, and the static boundary gate (`124` production calls across `54` files, zero cross-boundary resolution protocol on `HEAD`):
+The firewall is not part of this spec since 2027-01-01. Its rules, its NAT, its IRR plugin and both of its backends follow the card of a declared interface in `plan/release/fixes/spec-firewall-follows-the-interface-name.md`, which took gap 2, `A-3`, `R-1`, `AC-5`, user story 3, `C-5` and phase 4 from here. Those numbers stay unused. The reasons of the rows under "Design documents" still name the firewall, and are written again when the design starts.
+
+Three concrete gaps remain open: the calls across the boundary, the rate tracker readers, and the static boundary gate (`124` production calls across `54` files, zero cross-boundary resolution protocol on `HEAD`):
 1. Forkable plugins (`bfd`, `ldp`, `isis`, `ospf`, `static`, `cos`, `bgp-healthcheck`) still read `iface` package globals directly (`static` and `cos` use `warnIfExternal`, which only logs a warning and still runs broken in a forked process).
-2. Kernel `nft` (`internal/plugins/firewall/nft`) and VPP firewall (`internal/plugins/firewall/vpp`) lower raw logical interface names (`wan`) instead of resolved OS devices (`eth2`), break VRF enslaved matching (`!isEnslavedMember(ctx.topology, m.Name)` compares raw `"wan"` against resolved `topology.Members`), lose `mac match` entries in `resolveTopologyDevices`, and leave VPP `interfaceInstanceMap` and NAT44 `resolveOutsideInterface` unmapped on `os-name` / `mac match`.
 3. Daemon rate consumers (`trafficstat/service.go`, `web/page_interfaces.go`) still read `iface.ListRates` / `iface.GetRate` globals instead of dispatching through `Dispatcher` so those helpers can be retired.
 4. `internal/le/plugin/boundary/pluginboundary.go::dangerousCalls` omits all `14` `iface` resolver/backend functions plus `ListRates`/`GetRate`, treats `warnIfExternal(` as safe, and inspects only exact-directory `.IsInternal()` guards rather than enclosing plugin `RunsInProcessOnly: true` registrations.
 
-This spec reconciles the skeleton against `HEAD` and frames open design choices `C-1..C-5` for Thomas so cross-boundary resolution (`ze-iface:*` engine ops + event push), boundary gate enforcement, firewall device resolution, and rate-tracker detachment land cleanly in release 1.
+This spec reconciles the skeleton against `HEAD` and frames open design choices `C-1..C-4` for Thomas so cross-boundary resolution (`ze-iface:*` engine ops + event push), boundary gate enforcement, and rate-tracker detachment land cleanly in release 1.
 
 ## Required Reading
 
@@ -48,8 +49,6 @@ This spec reconciles the skeleton against `HEAD` and frames open design choices 
   -> Decision: Engine operations registered in `internal/component/iface/cmd` with `EngineOperationConfigureSafe` work identically over internal DirectBridge and forked MuxConn during Stage 2 `OnConfigure`, without import cycles (`plugin/server` imports `iface`).
 - [ ] `docs/architecture/plugin/plugin-system.md` - `RunsInProcessOnly`, `ApplyStageInterface`, and `pluginboundary` process-boundary guarantees
   -> Constraint: `interface` starts in Stage 1 (`ApplyStageInterface`) and holds selector/backend state in-process; forked plugins reach engine ops over their SDK connection starting at Stage 2 configure.
-- [ ] `docs/architecture/firewall/README.md` and `docs/architecture/firewall/fw-6-firewall-vpp.md` - kernel nftables lowering (`sdifname`, VRF topology, `@interface-group`, flowtable) and VPP firewall/NAT44 interface mapping
-  -> Constraint: All firewall interface selectors (single-port, output, VRF enslaved member `sdifname`, dynamic `@interface-group`, VLAN `<entry>.<vlan-id>`, `mac match`, flowtable, and VPP NAT44 outside/VRF interfaces) must resolve to live dataplane identifiers without silently matching raw logical names or falling back to wildcard matches on selector-mapped entries.
 - [ ] `docs/architecture/traffic/traffic-usage-monitor.md` and `docs/architecture/web-interface.md` - `trafficstat` aggregator (`show traffic-stat`, detection plugins) and web interface rate display
   -> Constraint: `show interface rate` already dispatches via `iface.RateCommand` / `plugindispatch.Dispatcher`; detaching `trafficstat` and `web` removes the remaining direct `iface.ListRates` / `iface.GetRate` coupling.
 - [ ] `docs/architecture/bfd.md`, `docs/architecture/ldp/README.md`, `docs/architecture/isis/README.md`, `docs/architecture/ospf/README.md`, `docs/architecture/static-routes.md`, `docs/architecture/traffic/cos-plugin.md`, and `docs/architecture/bgp/healthcheck-plugin.md` - forkable consumers reading `iface` globals today
@@ -63,7 +62,6 @@ This spec reconciles the skeleton against `HEAD` and frames open design choices 
 **Key insights:**
 - `internal/component/iface/cmd/owned_devices.go` and `pkg/plugin/sdk/sdk_owned_devices.go` already prove the exact `RegisterEngineOp` + `EngineOperationConfigureSafe` + `engineOperationResult[T]` pattern needed here because `plugin/server` imports `iface`.
 - `iface.Subscribe` has no `error` return (`(<-chan LinkEvent, func())`), and `iface.ResolveDevice` returns `(name, nil)` when `!globalResolver.hasSelector(name)`; in a forked process both silently malfunction unless replaced/backed by cross-boundary RPC and event push.
-- `internal/plugins/firewall/nft/lower_linux.go` compares `!isEnslavedMember(ctx.topology, m.Name)` where `topology.Members` holds resolved device names (`eth2`) while `m.Name` is raw (`wan`), causing VRF enslaved packets to match `iifname "wan"` instead of `iifkind "vrf" sdifname "eth2"`.
 
 ## Current Behavior (MANDATORY)
 
@@ -72,7 +70,6 @@ This spec reconciles the skeleton against `HEAD` and frames open design choices 
 - [ ] `internal/component/iface/cmd/register_owned_devices.go` and `pkg/plugin/sdk/sdk_owned_devices.go` - register `ze-iface:*` engine operations (`EngineOperationConfigureSafe`) callable over both internal `DirectBridge` and forked `MuxConn` via `sdk.(*Plugin)`.
 - [ ] `internal/core/iface/events/events.go` - defines `interface` namespace constants (`created`, `up`, `down`, `addr-added`, `addr-removed`, etc.) in a core leaf package; `Subscribe` in-process fan-out runs directly inside `globalResolver` rather than through an external SDK subscription.
 - [ ] `internal/component/trafficstat/service.go`, `internal/component/web/page_interfaces.go`, and `internal/component/iface/cmd/interface_rate.go` - `interface_rate.go` already forwards `show interface rate` through `plugindispatch.Dispatcher` to `iface.RateCommand`; `trafficstat/service.go` (`iface.ListRates`) and `web/page_interfaces.go` (`iface.ListRates`, `iface.GetRate`) still read `globalTracker` directly.
-- [ ] `internal/component/firewall/register.go`, `internal/component/firewall/config.go` (`resolveTopologyDevices`), `internal/plugins/firewall/nft/lower_linux.go` (`lowerIfaceMatch`, `isEnslavedMember`), `internal/plugins/firewall/nft/backend_linux.go` (`applyFlowtable`), `internal/plugins/firewall/vpp/backend_linux.go` (`interfaceInstanceMap`, `resolveVPPInterfaceByMember`), and `internal/plugins/firewall/vpp/nat_read_linux.go` (`resolveOutsideInterface`) - `firewall` runs `RunsInProcessOnly: true` yet never invokes `iface.Resolve`/`ResolveDevice`/`ResolveVPPIndex`; kernel `nft` lowers raw logical names, miscompares `m.Name` against resolved `topology.Members`, falls back to raw logical name in `resolveTopologyDevices` for `mac match` (`ni.InterfaceDevices` yields `Name == ""`), and VPP firewall fails on `mac match` VRF members and `os-name`/`mac match` NAT44 outside ports.
 - [ ] `internal/component/bfd/bfd.go`, `internal/component/bfd/session_identity.go`, `internal/plugins/ldp/local.go`, `internal/plugins/ldp/register.go`, `internal/plugins/isis/circuits.go`, `internal/plugins/isis/transport/backend_linux.go`, `internal/plugins/ospf/ipsec_install.go`, `internal/plugins/ospf/v3/transport/backend_linux.go`, `internal/plugins/static/register.go`, `internal/plugins/cos/register.go`, and `internal/component/bgp/plugins/healthcheck/ip.go` - forkable plugins (`RunsInProcessOnly: false`) call `iface` package globals directly (`static` and `cos` only emit `warnIfExternal`, `ospf/ipsec_install.go` falls back to raw `name` when `OsName == ""`, and `bgp-healthcheck` calls `iface.AddAddress`/`RemoveAddress`).
 - [ ] `internal/plugins/tftpserver/register.go`, `internal/plugins/imageserver/register.go`, `internal/plugins/dhcpserver/register.go`, `internal/plugins/vrrp/register.go`, and `internal/plugins/diag/cmd/capture_interface_linux.go` - `tftpserver`, `imageserver`, `dhcpserver`, and `vrrp` declare `RunsInProcessOnly: true` specifically because `iface` selector tables live in the daemon process; `diag/cmd` is a daemon-side RPC handler.
 - [ ] `internal/le/plugin/boundary/pluginboundary.go` and `internal/le/arch/ifaceresolution/ifaceresolution.go` - `arch iface-resolution` blocks direct kernel `LinkByName`/`InterfaceByName`/`SIOCGIFINDEX` calls, while `pluginboundary.go::dangerousCalls` omits all `14` resolver symbols and `ListRates`/`GetRate` and checks only per-directory `.IsInternal()` / `warnIfExternal(` guards.
@@ -86,7 +83,6 @@ This spec reconciles the skeleton against `HEAD` and frames open design choices 
 - Provide cross-boundary resolution operations (`ze-iface:*`) and SDK client methods (and link-event delivery for `Subscribe`) so forkable plugins resolve and subscribe identically in internal and external processes (including `static`, `cos`, and `bgp-healthcheck` once settled in `C-3`).
 - Harden `internal/le/plugin/boundary/pluginboundary.go` to flag unguarded `iface` resolver and rate calls cleanly while understanding `RunsInProcessOnly: true` and daemon-side RPCs (`C-2`).
 - Migrate `trafficstat/service.go` and `web/page_interfaces.go` off `iface.ListRates`/`GetRate` onto `plugindispatch.Dispatcher` / `iface.RateCommand`, and delete `ListRates`/`GetRate` (`C-4`).
-- Resolve logical interface names (`os-name`, `mac match`, VLAN `<entry>.<vlan-id>`) in kernel `nft` and VPP firewall lowering, fixing VRF `isEnslavedMember` comparison and refusing trailing `*` wildcards on selector-mapped entries (`C-5`).
 
 ## Existing Mechanisms (MANDATORY)
 
@@ -97,7 +93,7 @@ This spec reconciles the skeleton against `HEAD` and frames open design choices 
 | Core leaf `iface/events` constants | `internal/core/iface/events/events.go` (`Namespace`, `EventUp`, `EventDown`, `EventCreated`) | Defines EventBus event names without component imports | extends: carries logical-name link-change notifications to forked `Subscribe` consumers (and invalidates SDK resolver caches) (`C-1`) |
 | Dispatcher-backed `show interface rate` | `internal/component/iface/cmd/interface_rate.go`, `internal/component/iface/rate_command.go` (`RateCommand`) | Queries live per-interface rates inside the `interface` plugin via `plugindispatch.Dispatcher` instead of reading `globalTracker` | extends (`C-4`): `trafficstat/service.go` and `web/page_interfaces.go` adopt the same dispatcher query so `iface.ListRates`/`GetRate` can be removed |
 | Static kernel/boundary architecture gates | `internal/le/plugin/boundary/pluginboundary.go` (`dangerousCalls`, `Check`), `internal/le/arch/ifaceresolution/ifaceresolution.go` | Enforces `iface.Resolve*` adoption (`ifaceresolution`) and guards process-global calls (`pluginboundary`) | extends (`C-2`): adds the 14 resolver symbols + `ListRates`/`GetRate` to `dangerousCalls`, removes `warnIfExternal` bypass, and honors `RunsInProcessOnly` / daemon-RPC allowlists |
-| Firewall topology & VRF/NAT lowering | `internal/component/firewall/config.go` (`resolveTopologyDevices`), `internal/plugins/firewall/nft/lower_linux.go` (`lowerIfaceMatch`, `isEnslavedMember`), `internal/plugins/firewall/vpp/backend_linux.go` (`interfaceInstanceMap`), `nat_read_linux.go` (`resolveOutsideInterface`) | Builds VRF membership lists (`topology.Members`), emits nftables `Meta(IIFNAME|OIFNAME|SDIFNAME)`, sets, flowtables, and VPP VRF/NAT44 bindings | extends (`C-5`): lowers through `iface.ResolveDevice` / `iface.ResolveVPPIndex` and compares resolved names uniformly |
+| Interface names in the firewall | `internal/component/firewall`, `internal/plugins/firewall` | Writes the configured name into the rules | does not apply: `plan/release/fixes/spec-firewall-follows-the-interface-name.md` owns it. The firewall runs in the daemon only, and calls the resolver there |
 
 ## Design documents
 
@@ -374,21 +370,18 @@ This spec reconciles the skeleton against `HEAD` and frames open design choices 
 ### Entry Point
 - **Plugin resolution call (`bfd`, `ldp`, `isis`, `ospf`, `static`, `cos`, `bgp-healthcheck`):** plugin passes a logical interface name (`wan`, `eth0`, `eth0.100`) to `sdk.(*Plugin).Resolve*` / `Subscribe` (or in-process `iface.*` during Stage 1/in-process plugins).
 - **Daemon rate consumer (`trafficstat`, `web`):** requests interface rates via `plugindispatch.Dispatcher` (`iface.RateCommand`) rather than `iface.ListRates`/`GetRate`.
-- **Firewall lowering (`firewall` -> `kernel` / `vpp`):** passes configured interface / topology / set / flowtable / NAT44 logical names through `iface.ResolveDevice` / `iface.ResolveVPPIndex` (and `ResolveTopologyDevices` on `ni.InterfaceDevices`).
 
 ### Transformation Path
 1. **Cross-boundary request (`C-1`):** Forkable plugins call SDK resolution methods (or receive daemon-to-plugin `iface` link events for `Subscribe`). Over internal `DirectBridge` and forked `MuxConn`, `sdk.Plugin` calls the `ze-iface:*` `EngineOperationConfigureSafe` handlers registered in `internal/component/iface/cmd`.
 2. **Daemon resolution (`internal/component/iface`):** The handler runs `iface.Resolve`, `ResolveDevice`, `ResolveLinuxControl`, `ResolveLinuxIndex`, `ResolveVPPIndex`, `CheckResolvable`, `Addresses`, `ReadAddressState`, `ListenDevice`, or `ActiveBackendName` against the single in-process `globalResolver` and `backendsMu`, serializing the typed result (or error with `ErrNoBackendLoaded` / selector refusal sentinel preserved across RPC).
 3. **Link-event subscription & cache coherence (`C-1`):** `globalResolver` publishes logical-name link changes on the EventBus; forked `sdk.Plugin` subscribers receive `LinkEvent` updates on `Subscribe` channels and invalidate any local cached bindings without polling or silent silence.
-4. **Firewall lowering (`C-5`):** `resolveTopologyDevices` uses `iface.ResolveDevice` (no silent fallback to raw name for `mac match`), `nft` lowers `MatchInputInterface` / `MatchOutputInterface` / `MatchInterface` / `@interface-group` / flowtables / VLAN `<entry>.<vlan-id>` with resolved OS names, compares `isEnslavedMember` after resolving `m.Name`, and refuses trailing `*` wildcards when a prefix matches a selector-mapped interface; `firewall/vpp` resolves physical and VRF interfaces through `iface.ResolveVPPIndex` / `ResolveDevice` instead of matching `ze:<name>` tags / native names alone.
-5. **Rate consumers & static boundary gate (`C-2`, `C-4`):** `trafficstat` and `web` fetch rates via `Dispatcher`, `iface.ListRates`/`GetRate` are removed, and `pluginboundary.go` fails any forkable plugin still importing/calling `iface` globals without an `EngineOperation` bridge or `RunsInProcessOnly: true`.
+4. **Rate consumers & static boundary gate (`C-2`, `C-4`):** `trafficstat` and `web` fetch rates via `Dispatcher`, `iface.ListRates`/`GetRate` are removed, and `pluginboundary.go` fails any forkable plugin still importing/calling `iface` globals without an `EngineOperation` bridge or `RunsInProcessOnly: true`.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
 | Forked Plugin <-> Daemon (`iface`) | `RegisterEngineOp` JSON RPC (`ze-iface:*`, `EngineOperationConfigureSafe`) + EventBus `LinkEvent` stream (`C-1`) | No |
 | Daemon (`trafficstat`/`web`) <-> `iface` plugin | `plugindispatch.Dispatcher` -> `iface.RateCommand` JSON answer (`C-4`) | No |
-| `firewall` (`kernel`/`vpp`) <-> Kernel netlink / GoVPP | In-process `iface.ResolveDevice` / `iface.ResolveVPPIndex` -> resolved OS `ifname` / VPP `sw_if_index` (`C-5`) | No |
 
 ### Changed-Wire Census
 
@@ -399,7 +392,6 @@ This spec reconciles the skeleton against `HEAD` and frames open design choices 
 | `ze-iface:*` resolution `EngineOperation` JSON RPC (`C-1`) | writer / reader | Producer: `internal/component/iface/cmd` (`RegisterEngineOp`); Consumer: `pkg/plugin/sdk` + `pkg/plugin/rpc` | Verified `owned_devices.go` and `sdk_owned_devices.go` already carry `ze-iface:*` `EngineOperationConfigureSafe` RPCs cleanly across DirectBridge and MuxConn | New internal SDK/engine RPC family (preserving sentinel error semantics across JSON) |
 | EventBus `interface` link-event topic (`C-1`) | writer / reader | Producer: `internal/component/iface` (`globalResolver`); Consumer: `pkg/plugin/sdk` `Subscribe` fan-out & forked routing plugins | Verified `internal/core/iface/events/events.go` defines `Namespace = "interface"` event constants; `globalResolver.subscribe` currently pushes in-process only | Extend with logical-name link-event publication so forked `Subscribe` delivers live link state changes |
 | `ze-iface:show-interface-rate` / `iface.RateCommand` JSON (`C-4`) | reader | Producer: `internal/component/iface/rate_command.go`; Consumers: `iface/cmd/interface_rate.go`, migrated `trafficstat/service.go` and `web/page_interfaces.go` | Verified `interface_rate.go` uses `ForwardToPluginWithPipe`; `trafficstat/service.go` & `web/page_interfaces.go` still call `iface.ListRates`/`GetRate` | Preserve wire format; migrate last two daemon readers off Go globals and delete `ListRates`/`GetRate` |
-| Netlink nftables `Meta(IIFNAME/OIFNAME/SDIFNAME)`, `sets`, `flowtable`, and VPP `nat44`/`sw_if_index` (`C-5`) | writer | `internal/plugins/firewall/nft/{lower_linux,backend_linux}.go`, `internal/plugins/firewall/vpp/{backend_linux,nat_read_linux}.go` | Verified raw `m.Name` written to `ifnameBytes` and VPP tag/name matching skips `mac match` | Change lowered values from raw logical names to resolved OS device names / `VPPIndex` via `iface.ResolveDevice` / `iface.ResolveVPPIndex` |
 
 ### Integration Points
 - `internal/component/iface/cmd` & `pluginserver.RegisterEngineOp`: registers resolution operations (`EngineOperationConfigureSafe`) matching `owned_devices.go`.
@@ -423,12 +415,10 @@ This spec reconciles the skeleton against `HEAD` and frames open design choices 
 |----|-----------|--------------------------------|----------|--------------|--------|
 | A-1 | All forkable `iface` callers (`bfd`, `ldp`, `isis`, `ospf`, `static`, `cos`, `bgp-healthcheck`) have an initialized `*sdk.Plugin` (or `OnConfigure` context) by the time interface resolution runs | `EngineOperationConfigureSafe` in `internal/component/iface/cmd/register_owned_devices.go` supports Stage 2 `OnConfigure` onward | Calls made before `OnConfigure` or inside `verifyConfig` would lack an SDK client | Code inspection + forked integration test starting each plugin externally | unvalidated |
 | A-2 | `Subscribe(name)` callers tolerate bounded `sendLatest` coalescing over EventBus across the process boundary | `internal/component/iface/resolve.go::Subscribe` explicitly documents `sendLatest` coalescing ("MUST NOT assume it saw every transition") | Rapid down/up flap could coalesce intermediate transitions | Cross-boundary `Subscribe` link-flap integration test | unvalidated |
-| A-3 | Firewall config (`interface`, `firewall`, `network instance`) has loaded `interface` backend by Stage 2 firewall apply (or firewall verify rejects impossible wildcards before apply) | `internal/plugins/firewall` applies after Stage 1 `ApplyStageInterface` | Ordering inversion could cause transient `ErrNoBackendLoaded` during firewall startup | Existing boot stage ordering + `firewall` Stage 2 Linux/VPP tests | unvalidated |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
 |----|------|--------------|----------------------|
-| R-1 | Wildcard firewall match (`wan*`) on a logical prefix whose `os-name` is `eth2` cannot match nftables `iifname` prefix cleanly | Wildcard rule silently matches zero packets on hardware-bound ports | Refuse trailing `*` wildcard on any logical prefix that collides with a selector-mapped interface at config verify, while permitting dynamic kernel prefixes (`l2tp*`) |
 | R-2 | Removing `warnIfExternal` pass in `pluginboundary.go` flags `internal` plugins or subpackages before callers finish migrating | `./le plugin boundary check` fails on `RunsInProcessOnly` subpackages | Phase 1 teaches `pluginboundary.go` enclosing-package `RunsInProcessOnly` + daemon-RPC allowlist and Phase 2 migrates forkable callers before enabling the 14 resolver entries (or lands in one coherent change) |
 | R-3 | Cross-boundary `ResolveDevice` returns empty or loses sentinel error type (`ErrNoBackendLoaded`, `ErrInterfaceNotFound`) across JSON RPC | Callers check `errors.Is` and take fallback path | Encode typed error codes/sentinels in `rpc` resolution responses and reconstruct matching sentinels in `pkg/plugin/sdk` |
 
@@ -436,9 +426,9 @@ This spec reconciles the skeleton against `HEAD` and frames open design choices 
 
 | Question | Answer |
 |----------|--------|
-| What breaks if this is wrong? | Forked routing/CoS/static/healthcheck plugins fail to resolve `os-name`/`mac match` interfaces or bind wrong OS ports; firewall drops/permits wrong traffic on `os-name`/`mac match` and VRF members; web/trafficstat lose interface rate counters |
+| What breaks if this is wrong? | Forked routing/CoS/static/healthcheck plugins fail to resolve `os-name`/`mac match` interfaces or bind wrong OS ports; web/trafficstat lose interface rate counters |
 | How is it reverted? | Reverting the implementation commits restores direct in-process `iface` calls; internal RPC method names leave no persisted disk config migration |
-| Who else touches this path? | `internal/component/iface`, `pkg/plugin/{rpc,sdk}`, `internal/le/plugin/boundary`, `internal/plugins/firewall/{nft,vpp}`, `internal/component/firewall`, `internal/component/{trafficstat,web}`, and forkable routing plugins |
+| Who else touches this path? | `internal/component/iface`, `pkg/plugin/{rpc,sdk}`, `internal/le/plugin/boundary`, `internal/component/{trafficstat,web}`, and forkable routing plugins. `plan/release/fixes/spec-firewall-follows-the-interface-name.md` calls the same resolver from the firewall |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -446,7 +436,6 @@ This spec reconciles the skeleton against `HEAD` and frames open design choices 
 |-------------|----|--------------|------|
 | Forked plugin (`external`) calls `sdk.Plugin` resolution / `Subscribe` with `os-name` / `mac match` | -> | `ze-iface:*` `EngineOperation` handlers -> `globalResolver` -> EventBus `LinkEvent` back to subprocess | `TestCrossBoundaryResolveAndSubscribeExternalPlugin` |
 | `trafficstat.Service` / web `/interfaces` page requests rates | -> | `plugindispatch.Dispatcher` -> `iface.RateCommand` | `TestTrafficStatAndWebReadRatesOverDispatcher` |
-| `firewall` config with `os-name` / `mac match` interface (main & VRF, kernel nft & VPP NAT44) | -> | `resolveTopologyDevices` + `lowerIfaceMatch` / `resolveOutsideInterface` | `TestFirewallResolvesSelectorAndVRFMemberNames` |
 | Forkable plugin calls banned `iface.Resolve*` directly | -> | `internal/le/plugin/boundary.Check` | `TestBoundaryGateRejectsForkableIfaceResolver` |
 
 ## Acceptance Criteria
@@ -457,7 +446,6 @@ This spec reconciles the skeleton against `HEAD` and frames open design choices 
 | AC-2 | Forked plugin calls `Subscribe("wan")` while `eth2` appears, goes down, or changes `os-name` across reload | Subprocess channel receives `LinkEvent` transitions matching internal `Subscribe` and local caches invalidate cleanly | Intermediate transitions during extreme queue backpressure follow `Subscribe`'s documented `sendLatest` coalescing |
 | AC-3 | Forkable callers (`bfd`, `ldp`, `isis`, `ospf` including `ipsec_install.go`, `static`, `cos`, `bgp-healthcheck`) run as `external` processes over `os-name` / `mac match` uplinks | Sessions establish, routes/QoS/VIPs bind to the resolved OS device (`eth2`), and `warnIfExternal` resolver workarounds are eliminated | `tftpserver` and `imageserver` remain `RunsInProcessOnly: true` (`C-3(a)`) and keep `iface.ListenDevice` / `Addresses` in-process |
 | AC-4 | `trafficstat` aggregator and web interfaces table render live interface rates while `iface.ListRates`/`GetRate` are removed | Both read rates via `plugindispatch.Dispatcher` -> `iface.RateCommand` (zero `ListRates`/`GetRate` symbols in `internal/component/iface`), displaying live rx/tx bps/pps identically (`C-4(a)`) | Test fixtures mocking `Dispatcher` / `RateCommand` responses remain permitted |
-| AC-5 | Firewall rules (input, output, `@interface-group`, VRF member `sdifname`, VLAN `<entry>.<vlan-id>`, flowtable, `firewall-irr`, and VPP VRF/NAT44 outside interface) reference an `os-name` or `mac match` interface | Kernel `nft` emits `iifname`/`oifname`/`sdifname` and set/flowtable devices with resolved `eth2` (no raw `"wan"` rule), `resolveTopologyDevices` preserves `mac match` bindings, trailing `*` wildcard overlapping a selector entry is refused at verify, and VPP maps VRF/NAT44 ports accurately (`C-5(a)`) | Trailing `*` wildcards targeting unmapped dynamic kernel prefixes (`l2tp*`) remain accepted |
 | AC-6 | `./le plugin boundary check` runs over the repository or a forkable fixture calling any of the `14` `iface` resolver functions or `ListRates`/`GetRate` (even with `warnIfExternal`) | `pluginboundary.Check` flags every unguarded forkable plugin package while passing `RunsInProcessOnly: true` plugins (and enclosing subpackages) and daemon-side `internal/plugins/diag/cmd` RPCs (`C-2(a)`) | Daemon-side RPCs (`diag/cmd`) and `RunsInProcessOnly` plugins stay allowlisted by registration rather than manual per-file comments |
 
 ## End-to-End User Stories
@@ -466,7 +454,6 @@ This spec reconciles the skeleton against `HEAD` and frames open design choices 
 |---|-----------|--------------------|-----------------------|
 | 1 | Runs `ospf` or `bfd` as `external` over `interface ethernet wan { os-name eth2; }` | `ospf`/`bfd` calls `sdk` -> `ze-iface:resolve-linux-control` -> daemon `globalResolver` returns `eth2`; socket binds `eth2` | `test/plugin/iface-forked-routing-os-name.ci` |
 | 2 | Configures `static` or `cos` externally or internally on `mac match` port and changes link state | `Subscribe` receives daemon link events; `static`/`cos` updates routes and VLAN QoS map on the resolved OS port | `test/plugin/iface-forked-static-subscribe.ci` |
-| 3 | Applies kernel firewall rule and NAT44/VRF rules on `wan` (`mac match`) and `eth2` (`lan`) | `resolveTopologyDevices` + `kernel`/`vpp` lowerings emit resolved OS device names / VPP indexes and enforce rules on actual traffic | `test/plugin/firewall-os-name-mac-match.ci` |
 | 4 | Opens web interface table and `show traffic-stat` while traffic flows | `web` & `trafficstat` query `iface.RateCommand` through `Dispatcher` and display live bps/pps | `TestTrafficStatAndWebReadRatesOverDispatcher` |
 
 ## 🧪 TDD Test Plan
@@ -477,7 +464,6 @@ This spec reconciles the skeleton against `HEAD` and frames open design choices 
 | `TestBoundaryGateRejectsForkableIfaceResolver` | `pluginboundary.Check` catches all 14 resolver symbols even when `warnIfExternal` is present, and spares `RunsInProcessOnly` subpackages + `diag/cmd` | |
 | `TestCrossBoundaryResolveAndSubscribeExternalPlugin` | Over real `DirectBridge` and external socket `MuxConn`, all resolution ops + sentinel errors + `Subscribe` `LinkEvent` propagation work end to end | |
 | `TestTrafficStatAndWebReadRatesOverDispatcher` | `trafficstat.Service` and `web` interface table obtain rates over `Dispatcher` without `iface.ListRates`/`GetRate` | |
-| `TestFirewallResolvesSelectorAndVRFMemberNames` | Kernel `nft` (`lowerIfaceMatch`, `isEnslavedMember`, `@interface-group`, VLAN, flowtable), `resolveTopologyDevices` (`mac match`), wildcard refusal, and VPP NAT44/VRF resolution | |
 | `TestForkableCallersWorkWithoutDirectIfaceGlobals` | `bfd`, `ldp`, `isis`, `ospf` (`ipsec_install.go`), `static`, `cos`, and `bgp-healthcheck` resolve `os-name` without falling back to raw names | |
 
 ### Boundary Tests (numeric inputs)
@@ -488,10 +474,9 @@ This spec reconciles the skeleton against `HEAD` and frames open design choices 
 |------|----------|-------------------|--------|
 | `iface-forked-routing-os-name` | `test/plugin/iface-forked-routing-os-name.ci` | External `bfd`/`ospf` process running over `os-name` / `mac match` interface | |
 | `iface-forked-static-subscribe` | `test/plugin/iface-forked-static-subscribe.ci` | External `static` / `cos` reacting to `LinkEvent` down/up on renamed interface | |
-| `firewall-os-name-mac-match` | `test/plugin/firewall-os-name-mac-match.ci` | Kernel `nft` VRF member (`sdifname`), set, and wildcard refusal over `os-name` / `mac match` | |
 
 ### Interop Tests (Scope: protocol)
-- N-A (Scope is `plugin`; internal cross-boundary resolution and firewall lowering changes no peer protocol behavior.)
+- N-A (Scope is `plugin`; internal cross-boundary resolution changes no peer protocol behavior.)
 
 ## Subsystems changed
 - `internal/component/iface` - add `ze-iface:*` engine-op resolution handlers, publish logical-name `LinkEvent` messages, and remove `ListRates`/`GetRate`
@@ -500,8 +485,6 @@ This spec reconciles the skeleton against `HEAD` and frames open design choices 
 - `internal/le/plugin/boundary` - add the `14` resolver symbols + `ListRates`/`GetRate` to `dangerousCalls`, close the `warnIfExternal` hole, and honor `RunsInProcessOnly` / `diag/cmd` RPC allowlist
 - `internal/component/trafficstat` - migrate `ListRates` caller to `plugindispatch.Dispatcher`
 - `internal/component/web` - migrate `ListRates`/`GetRate` callers to `plugindispatch.Dispatcher`
-- `internal/component/firewall` - resolve `mac match` / selector bindings in `resolveTopologyDevices` without raw logical fallback
-- `internal/plugins/firewall` - resolve logical names in kernel `nft` (rules, VRF `isEnslavedMember`, `@interface-group`, VLAN, flowtable, wildcard check) and VPP firewall (`interfaceInstanceMap`, NAT44 `resolveOutsideInterface`)
 - `internal/component/bfd` - migrate `iface` resolution and `Subscribe` calls to boundary-safe SDK client
 - `internal/plugins/ldp` - migrate `iface` resolution and `Subscribe` calls to boundary-safe SDK client
 - `internal/plugins/isis` - migrate `iface` resolution and `Subscribe` calls to boundary-safe SDK client
@@ -514,12 +497,12 @@ This spec reconciles the skeleton against `HEAD` and frames open design choices 
 | Integration Point | Applies? | File / reason |
 |-------------------|----------|---------------|
 | YANG schema (new RPCs/config) | No | Internal `RegisterEngineOp` methods reuse plugin engine IPC; no operator-facing YANG config or CLI command added |
-| YANG validation constraints | Yes | Reject trailing `*` wildcard on firewall interface matches that match a selector-mapped entry (`os-name`/`mac match`) |
-| YANG custom validators | No | Existing `ValidateFn` hooks suffice; wildcard check runs in firewall config validation |
+| YANG validation constraints | No | No leaf changes |
+| YANG custom validators | No | No leaf changes |
 | CLI commands/flags | N-A | No new CLI command (`show interface rate` already exists) |
 | CLI grammar (keyword before value) | N-A | No CLI syntax change |
 | Editor autocomplete | N-A | No new YANG leaf or enum |
-| Functional test for new RPC/API | Yes | `.ci` external-plugin and firewall `os-name` / `mac match` scenarios under `test/plugin/` |
+| Functional test for new RPC/API | Yes | `.ci` external-plugin scenarios under `test/plugin/` |
 | Pipe completeness | N-A | Uses existing `show interface rate` and `show traffic-stat` pipe handlers |
 | Env var registration | N-A | No new `ze.*` environment variable introduced |
 | Doctor check for runtime dependencies | No | No new socket, binary, file path, or kernel module |
@@ -564,8 +547,7 @@ This spec reconciles the skeleton against `HEAD` and frames open design choices 
 Forked plugins (`bfd`, `ldp`, `isis`, `ospf`, `static`, `cos`, `bgp-healthcheck`)
 resolve logical interface names (`os-name` / `mac match`), read interface addresses
 and link states, and receive link-change notifications across the process boundary
-identically to in-process plugins; firewall rules (`nft` and VPP) match resolved OS
-devices and VPP ports instead of raw logical names; daemon UI/stats callers fetch
+identically to in-process plugins; daemon UI/stats callers fetch
 interface rates over the dispatcher rather than reading `iface` globals; and the
 static boundary gate prevents future unguarded `iface` global calls from slipping in.
 
@@ -575,11 +557,7 @@ static boundary gate prevents future unguarded `iface` global calls from slippin
    - Before: Running `ospf` or `bfd` as `external` fails with `ErrNoBackendLoaded` on `iface.Resolve`, or `ResolveDevice` returns the raw logical name `"wan"` (`"wan"` is not in forked `globalResolver`), mis-binding sockets.
    - After: `sdk.Plugin` queries the daemon's `ze-iface:*` engine operations, binds `eth2` (or refuses cleanly if the selector matches nothing), and `Subscribe` receives link transitions over EventBus.
 
-2. **Firewall rule / VRF member referencing a selector-mapped interface:**
-   - Before: `MatchInputInterface "wan"` in a VRF misses `!isEnslavedMember` (comparing `"wan"` against `"eth2"` in `topology.Members`), `resolveTopologyDevices` emits `"wan"` on `mac match`, and VPP NAT44 outside interface stays pending when `os-name` differs from VPP's port name.
-   - After: `resolveTopologyDevices`, `nft` rules/sets/flowtables, and VPP NAT44/VRF lower to `"eth2"` / its `sw_if_index`, while trailing `*` wildcards that overlap selector-mapped entries are refused cleanly at verify.
-
-3. **Static boundary gate and daemon rate readers:**
+2. **Static boundary gate and daemon rate readers:**
    - Before: `pluginboundary.go` ignores all `14` `iface` resolver functions plus `ListRates`/`GetRate` and waives `warnIfExternal(`, while `trafficstat` and `web` read `iface.ListRates`/`GetRate`.
    - After: `trafficstat` and `web` read rates via `Dispatcher`, `ListRates`/`GetRate` are deleted, and `./le plugin boundary check` rejects any forkable plugin calling `iface` globals.
 
@@ -602,7 +580,6 @@ None. Design follows `Owner decisions (2026-11-24)` and existing architecture.
 | C-2 | Enforcement rule in `internal/le/plugin/boundary/pluginboundary.go` once the `14` resolver functions and `ListRates`/`GetRate` are added to `dangerousCalls` | (a) Recommended: stop treating `warnIfExternal(` as an exoneration for resolver calls, honor enclosing plugin `RunsInProcessOnly: true` registrations across subpackages, and keep an explicit daemon-RPC allowlist for `internal/plugins/diag/cmd` so `RunsInProcessOnly` plugins aren't broken while every forkable plugin must use the cross-boundary client; (b) keep simple exact-directory `.IsInternal()` checks (requires boilerplate guards in subpackages like `vrrp/transport`); (c) migrate `RunsInProcessOnly` plugins (`dhcpserver`, `fib/kernel`, `tftpserver`, `imageserver`, `vrrp`, etc.) off `iface` globals to RPC too | Pending |
 | C-3 | Scope of forkable callers besides `bfd`, `ldp`, `isis`, `ospf`: specifically `static`, `cos` (`warnIfExternal` only), `bgp-healthcheck` (unguarded `iface.AddAddress`/`RemoveAddress`), and `tftpserver`/`imageserver` (`RunsInProcessOnly: true` solely for `iface` selector tables) | (a) Recommended: migrate `bfd`, `ldp`, `isis`, `ospf` (including `ipsec_install.go`), `static`, `cos`, and `bgp-healthcheck` onto the cross-boundary path so zero `RunsInProcessOnly: false` plugin breaks or falls back when forked, while keeping `tftpserver` and `imageserver` `RunsInProcessOnly: true` for now; (b) also migrate `tftpserver` and `imageserver` and drop their `RunsInProcessOnly: true`; (c) instead mark `static`, `cos`, and `bgp-healthcheck` `RunsInProcessOnly: true` | Pending |
 | C-4 | `trafficstat/service.go` and `web/page_interfaces.go` still calling `iface.ListRates`/`iface.GetRate` now that `interface` declares `RunsInProcessOnly: true` and `show interface rate` already dispatches via `RateCommand` | (a) Recommended: migrate `trafficstat` and `web` to `plugindispatch.Dispatcher` / `iface.RateCommand` (matching `iface/cmd/interface_rate.go`) and delete `iface.ListRates`/`GetRate` so no daemon component reads `iface` globals; (b) keep `ListRates`/`GetRate` in-process alongside `interface`'s `RunsInProcessOnly: true` and drop the rate-tracker cleanup | Pending |
-| C-5 | Firewall selector lowering scope across kernel `nft` and VPP firewall | (a) Recommended: fix both kernel `nft` (`lowerIfaceMatch`, `MatchOutputInterface`, `isEnslavedMember`, `@interface-group`, VLAN `<entry>.<vlan-id>`, `resolveTopologyDevices` for `mac match`, `applyFlowtable`, `firewall-irr`, plus trailing `*` wildcard refusal on selector entries) AND VPP firewall (`interfaceInstanceMap` and NAT44 `resolveOutsideInterface` via `iface.ResolveVPPIndex`/`ResolveDevice`) in this spec; (b) fix only the kernel firewall here and split VPP firewall `mac match` / NAT44 resolution into a separate spec | Pending |
 
 ## Implementation Steps
 
@@ -612,15 +589,14 @@ None. Design follows `Owner decisions (2026-11-24)` and existing architecture.
    - Tests: `TestTrafficStatAndWebReadRatesOverDispatcher`, `TestBoundaryGateRejectsForkableIfaceResolver`
 3. **Phase: Migrate Forkable Plugin Callers** -- convert `bfd`, `ldp`, `isis`, `ospf` (removing `ipsec_install.go` raw-name fallback), `static`, `cos`, and `bgp-healthcheck` (`C-3`) to use the boundary-safe SDK client instead of `iface` globals; verify `./le plugin boundary check` passes cleanly and external `.ci` tests pass.
    - Tests: `TestForkableCallersWorkWithoutDirectIfaceGlobals`, `iface-forked-routing-os-name.ci`, `iface-forked-static-subscribe.ci`
-4. **Phase: Kernel `nft` and VPP Firewall Selector Lowering** -- fix `resolveTopologyDevices` (`mac match`), `nft` `lowerIfaceMatch` / `isEnslavedMember` / sets / VLAN / flowtable / wildcard verification, and VPP `interfaceInstanceMap` / `resolveOutsideInterface` (`C-5`); update docs and retire both owned journal rows.
-   - Tests: `TestFirewallResolvesSelectorAndVRFMemberNames`, `firewall-os-name-mac-match.ci`
+   - Close the owned journal rows and correct the pages here.
 
 ### Critical Review Checklist
 | Check | What to verify for this spec |
 |-------|------------------------------|
-| Completeness | All `124` call sites classified, forkable plugins migrated, firewall kernel+VPP lowerings fixed, `pluginboundary.go` enforces the `14` resolver calls |
-| Feature completeness | Every End-to-End User Story has a passing unit test and `.ci` external-plugin / firewall proof |
-| Correctness | Failed selector never silently passes raw logical name through `ResolveDevice`, `ipsec_install.go`, or `resolveTopologyDevices` |
+| Completeness | All `124` call sites classified, forkable plugins migrated, `pluginboundary.go` enforces the `14` resolver calls |
+| Feature completeness | Every End-to-End User Story has a passing unit test and `.ci` external-plugin proof |
+| Correctness | Failed selector never silently passes raw logical name through `ResolveDevice` or `ipsec_install.go` |
 | Naming | New `ze-iface:*` methods and JSON fields follow `owned_devices.go` kebab-case conventions |
 | Data flow | Only `internal/component/iface` owns selector tables; forkable plugins hold no independent hardware-matching logic |
 | Operator errors and doctor codes | Missing backend, unresolved selector, and `IFNAMSIZ` length errors preserve `opererr` cause and `fix` across the RPC boundary |
@@ -657,8 +633,6 @@ None. Design follows `Owner decisions (2026-11-24)` and existing architecture.
 | `process-global-read-across-the-plugin-boundary.md` | 2026-10-29 | Forkable plugins read `iface` package globals (`Resolve*`, `Subscribe`, `Addresses`, `ListRates`/`GetRate`); `pluginboundary.go` omits resolver calls and waivers `warnIfExternal` |
 | `process-global-read-across-the-plugin-boundary.md` | 2026-11-02 | `trafficstat` `Service.tick` (`internal/component/trafficstat/service.go`) reads `iface.ListRates` across the process boundary |
 | `process-global-read-across-the-plugin-boundary.md` | 2026-11-02 | Web interfaces page rate columns (`internal/component/web/page_interfaces.go`) read `iface.ListRates` and `iface.GetRate` across the process boundary |
-| `identity-default-hides-a-mapping.md` | 2026-10-29 | `ResolveDevice` unguarded in external process and `firewall` `nft`/`vpp` lowerings emit raw logical names (`wan`) instead of resolved OS/VPP names |
-| `identity-default-hides-a-mapping.md` | 2026-11-02 | `lowerIfaceMatch` (`internal/plugins/firewall/nft/lower_linux.go`) lowers raw logical interface names instead of resolved OS devices |
 
 ## Key Design Decisions
 
@@ -690,7 +664,7 @@ None. Design follows `Owner decisions (2026-11-24)` and existing architecture.
 - [ ] AC-1..AC-6 all demonstrated
 - [ ] Every user story has a working path and a passing test
 - [ ] Wiring Test table complete: every row a concrete test name, none deferred
-- [ ] Targeted tests pass cleanly in the main checkout across `internal/component/iface`, `pkg/plugin/{rpc,sdk}`, `internal/le/plugin/boundary`, `internal/component/{trafficstat,web,firewall}`, `internal/plugins/firewall`, and forkable caller packages + `.ci` scenarios (no `./le verify` invocation)
+- [ ] Targeted tests pass cleanly in the main checkout: `./le test unit pkg path <dir>/` for `internal/component/iface`, `pkg/plugin/{rpc,sdk}`, `internal/le/plugin/boundary`, `internal/component/{trafficstat,web}` and the forkable caller packages, and `./le test functional plugin` for the `.ci` scenarios (no `./le verify` invocation)
 - [ ] Feature code integrated (`internal/*`, `pkg/*`), not library-only
 - [ ] Integration and Documentation checklists answered Yes/No/N-A with evidence
 - [ ] Architectural Verification table filled, including registration over hardcoding

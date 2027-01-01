@@ -8,7 +8,7 @@
 | Subsystem | forwarding |
 | Release reason | It changes configuration that people will have written, and until it is done a protocol can run on the wrong port after a restart. Before the first release the old form can go without a migration |
 | RFC gaps | - |
-| Depends | plan/release/fixes/spec-iface-apply-on-device-appear.md, plan/release/fixes/spec-iface-resolution-across-the-plugin-boundary.md |
+| Depends | plan/release/fixes/spec-iface-apply-on-device-appear.md, plan/release/fixes/spec-firewall-follows-the-interface-name.md, plan/release/fixes/spec-iface-resolution-across-the-plugin-boundary.md |
 | Phase | - |
 | Handoff | - |
 | Updated | 2027-01-01 |
@@ -43,7 +43,8 @@ The design has to settle:
 - What a start does with a stored configuration that breaks the rule. Ze always starts (`docs/architecture/core-design.md`), and a later row there makes the routing protocols hold the start, so the two have to be read together.
 - `iface.EnsureBackend`, which loads a backend for a configuration with no `interface` block. Part of its callers lose their reason.
 - Places that take the configured name and pass it on as it is, so that the name of a card with a `mac match` does not work there. By reading, on 2027-01-01:
-  - The firewall, its NAT rules and its IRR plugin: `input-interface uplink` matches no packet. This is the work of `plan/release/fixes/spec-iface-resolution-across-the-plugin-boundary.md` (gap 2). It has to land before this spec and before the phase of `spec-iface-apply-on-device-appear.md` that refuses an entry with a name alone. Otherwise no rule can name a real card.
+  - The firewall, its NAT rules and its IRR plugin: `input-interface uplink` matches no packet. This is the work of `plan/release/fixes/spec-firewall-follows-the-interface-name.md` (its phase 2). It has to land before this spec and before the phase of `spec-iface-apply-on-device-appear.md` that refuses an entry with a name alone. Otherwise no rule can name a real card.
+  - A protocol that runs in a process of its own (`bfd`, `ldp`, `isis`, `ospf`, `static`) cannot ask which card `uplink` is, and takes the name as it is. Today an operator can write the name that Linux gives the card there. When this spec refuses that name, nothing is left, so `plan/release/fixes/spec-iface-resolution-across-the-plugin-boundary.md` has to land first too.
   - `show interface` and `show interface rate`, when given a name (`ShowInterfaceQuery.matchedByName`, `rateAnswer`).
   - `show traffic stat` and `monitor interface rate`, by the same reading.
   - RSVP-TE: its package has no call to the resolver.
@@ -129,7 +130,7 @@ Every configuration of the repository that uses the old form is converted in the
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestEveryInterfaceSettingIsAReference` | Over the loaded schema: each setting that names an interface has the type, or a reason not to | |
+| `TestEveryInterfaceSettingIsAReference` | Over the loaded schema: each setting that names an interface has the type, or a reason not to. And each setting with the type works on a card that Linux names otherwise: a setting with no such case fails the test | |
 
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
