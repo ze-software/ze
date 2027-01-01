@@ -58,11 +58,19 @@ func leDiscoveryAnswers(ctx context.Context) error {
 		return err
 	}
 
+	// Before it runs anything, le links tmp/.ze-jobs of a checkout to the job
+	// registry of this machine. With a registry named in the environment it plants
+	// no link, so each comparison below still covers the whole of tmp/, and no run
+	// here touches the registry that the real jobs of this machine share.
+	registry := filepath.Join(here, "job-registry")
 	runLE := func(tree string, args ...string) uiLeDiscoveryAnswersCommandResult {
 		if tree == "" {
 			tree = wiringTree
 		}
-		return uiLeDiscoveryAnswersRunCommand(ctx, here, map[string]string{envRepoRoot: tree}, binary, leArgv(args)...)
+		return uiLeDiscoveryAnswersRunCommand(ctx, here, map[string]string{
+			envRepoRoot:           tree,
+			"ZE_JOB_REGISTRY_DIR": registry,
+		}, binary, leArgv(args)...)
 	}
 
 	// Exercise each generator over authored source and documentation. Its
