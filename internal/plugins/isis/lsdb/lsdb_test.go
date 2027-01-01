@@ -10,6 +10,7 @@ package lsdb
 
 import (
 	"net/netip"
+	"slices"
 	"testing"
 
 	"github.com/ze-software/ze/internal/plugins/isis/packet"
@@ -382,4 +383,25 @@ func ext135TLV(t *testing.T, prefix netip.Prefix, metric uint32) packet.TLV {
 	cp := make([]byte, len(value))
 	copy(cp, value)
 	return packet.TLV{Type: packet.TLVExtendedIPReach, Value: cp}
+}
+
+// VALIDATES: the sorted LSP-ID cache has each new ID in its place, in whatever order
+// the IDs arrive, and a slice a reader holds does not change.
+func TestSortedIDsFollowEachNewLSP(t *testing.T) {
+	store := newDB()
+	for _, last := range []byte{5, 1, 9, 3, 0, 255, 4} {
+		held := store.idsSorted
+		before := slices.Clone(held)
+		id := types.LSPID{0, 0, 0, 0, 0, last, 0, 0}
+		store.entries[id] = &Entry{}
+		store.addIDLocked(id)
+		added := slices.Clone(store.idsSorted)
+		if !slices.Equal(held, before) {
+			t.Fatal("adding an ID changed a slice that a reader holds")
+		}
+		store.rebuildIDsLocked()
+		if !slices.Equal(added, store.idsSorted) {
+			t.Fatalf("after ID %d the cache is %v, want %v", last, added, store.idsSorted)
+		}
+	}
 }

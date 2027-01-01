@@ -954,8 +954,7 @@ func (e *engine) emitLSPChange(level, lspID string, sequence uint32, action stri
 // duplicates must not thrash it. A nil bus makes this a no-op. A refused emit is
 // counted, and its first one logged, by noteLSPChangeRefused (events.go).
 func (e *engine) publishLSPChange(level, lspID string, sequence uint32, action string) {
-	e.publishBGPLS()
-	e.publishLocatorOrigin()
+	e.requestExport()
 	bus := getEventBus()
 	if bus == nil {
 		return

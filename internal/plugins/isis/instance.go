@@ -98,6 +98,7 @@ func (v *vrfISIS) startWiring(p *sdk.Plugin, exportCfg exportChainConfig, rt *is
 	if !v.isNamed() {
 		v.eng.startBGPLS()
 		v.eng.startLocatorOrigin(p)
+		v.eng.startExportWorker()
 	}
 
 	consumer := isisredistribute.NewConsumer(v.eng)

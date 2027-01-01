@@ -95,6 +95,17 @@ func (s *db) rebuildIDsLocked() {
 	s.idsSorted = ids
 }
 
+// addIDLocked puts id in its place in the sorted-ID cache. The caller holds the
+// LSDB write lock. Any host on the link can send a new LSP ID, so adding one does not
+// sort the others again. Readers can hold the old slice, so it is copied.
+func (s *db) addIDLocked(id types.LSPID) {
+	at := sort.Search(len(s.idsSorted), func(i int) bool { return !s.idsSorted[i].Less(id) })
+	ids := make([]types.LSPID, 0, len(s.idsSorted)+1)
+	ids = append(ids, s.idsSorted[:at]...)
+	ids = append(ids, id)
+	s.idsSorted = append(ids, s.idsSorted[at:]...)
+}
+
 // LSDB is the two-level Link-State Database.
 type LSDB struct {
 	mu sync.RWMutex
@@ -403,7 +414,7 @@ func (d *LSDB) replaceLocked(level Level, store *db, id types.LSPID, lsp *packet
 	if prev == nil {
 		// A brand-new LSP ID: the key set changed, so refresh the sorted-ID cache.
 		// An overwrite (prev != nil) leaves the key set -- and the cache -- intact.
-		store.rebuildIDsLocked()
+		store.addIDLocked(id)
 	}
 }
 

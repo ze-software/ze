@@ -76,6 +76,21 @@ request always reads as older and sets SRM to supply.
 A re-flood re-transmits the stored raw LSP bytes, preserving unknown TLVs byte
 for byte (clause 7.3.14) and making no per-LSP allocation on the periodic timer.
 
+## Decision: the database is exported away from the receive path
+
+A changed LSP asks for an export of the database, to BGP-LS and to the consumers of
+SRv6 locators. One export decodes every stored LSP, and one receive goroutine reads
+the PDUs of every circuit. Any host on the link can send the LSP that asks, a
+repeated one included, so an export on that goroutine would keep the Hellos of every
+circuit waiting.
+
+`requestExport` therefore wakes one worker, which starts at most one export in 100
+milliseconds (`exportSpacing`). One waiting request stands for every one that follows
+it, because an export reads the whole database when it starts. A consumer is at most
+that much behind. OSPF exports its database the same way.
+
+<!-- source: internal/plugins/isis/export_worker.go -- startExportWorker, runExports, requestExport -->
+
 ## Decision: registration through the shared dispatcher
 
 LSP, CSNP and PSNP arrive through the component's PDU dispatcher; this layer

@@ -176,6 +176,8 @@ func (d *dispatcher) dropped() uint64 {
 // engine is the running IS-IS instance: config, transport, dispatcher, the
 // adjacency circuits, and the per-circuit goroutine lifecycle.
 type engine struct {
+	// exportWake wakes the export worker, and is nil while there is none.
+	exportWake      atomic.Pointer[chan struct{}]
 	networkInstance string // "" for default instance; VRF name for named network instances
 	table           uint32 // 254 for default instance; 1000..1999 for named network instances
 
