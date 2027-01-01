@@ -3,22 +3,22 @@
     "rid": "RFC7705-4.2-4",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc7705_live_behavior_test.go::TestRFC7705MigrationWireSemantics",
-    "unit-sha": "e3f10fa72c398e06",
+    "unit-sha": "d6bc3458117ec658",
     "claim-sha": "aad006038c879786",
-    "route": "revert",
-    "producer": "internal/component/bgp/reactor/reactor_api_forward.go::reactorAPIAdapter.forwardUpdateSection",
-    "producer-sha": "6f84751cecbe0a44",
-    "break": "body of reactorAPIAdapter.forwardUpdateSection replaced by panic(\"BUG: ./le rfc record disabled this producer to observe the red\")"
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_api_forward.go::forwardUpdateSection",
+    "producer-sha": "851c9c28c9797eb2",
+    "break": "line 1112: \"if !srcInfo.isRRClient \u0026\u0026 !facts.rrClient {\" -\u003e \"if false {\""
   },
   {
     "rid": "RFC7705-4.2-4",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc7705_live_behavior_test.go::TestRFC7705MigrationWireSemantics",
-    "unit-sha": "e3f10fa72c398e06",
+    "unit-sha": "d6bc3458117ec658",
     "claim-sha": "58daee7a472de973",
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/reactor_api_forward.go::forwardUpdateSection",
     "producer-sha": "851c9c28c9797eb2",
-    "break": "line 1575: \"if facts.isEBGP \u0026\u0026 !mods.IsWithdraw() {\" -\u003e \"if !mods.IsWithdraw() {\""
+    "break": "line 1571: \"if facts.isEBGP \u0026\u0026 !mods.IsWithdraw() {\" -\u003e \"if !mods.IsWithdraw() {\""
   }
 ]

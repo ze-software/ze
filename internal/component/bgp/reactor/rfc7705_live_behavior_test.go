@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"net"
 	"net/netip"
 	"sync"
@@ -371,9 +372,9 @@ func TestRFC7705MigrationWireSemantics(t *testing.T) {
 			}
 			if err := (&reactorAPIAdapter{r: f.r}).forwardUpdateCore(
 				update, id, []*Peer{f.destination},
-				forwardSourceInfo{resolved: true, isIBGP: true, globalLocalAS: 65000},
-			); err == nil {
-				t.Fatal("non-client internal route unexpectedly forwarded")
+				forwardSourceInfo{resolved: true, isIBGP: !f.source.forwardFacts().isEBGP, globalLocalAS: 65000, peer: f.source},
+			); !errors.Is(err, errAllDestinationsSuppressed) {
+				t.Fatalf("non-client internal route error = %v, want %v", err, errAllDestinationsSuppressed)
 			}
 			f.drain(t)
 			if len(f.conn.written()) != 0 {
