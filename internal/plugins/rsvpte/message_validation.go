@@ -157,13 +157,15 @@ func (msg *ParsedMessage) appendFilter(filter senderTemplateIPv4) error {
 	if msg.Header.MsgType == MsgTypeResv && len(last.Filters) > 0 && !last.Filters[len(last.Filters)-1].HasLabel {
 		return fmt.Errorf("rsvp: filter lacks LABEL")
 	}
-	for _, descriptor := range msg.FlowDescriptors {
-		for _, existing := range descriptor.Filters {
-			if existing.Filter == filter {
-				return fmt.Errorf("rsvp: duplicate FILTER_SPEC")
-			}
-		}
+	// A 64 KB message holds thousands of filters, so each one is looked up rather
+	// than compared with all the others.
+	if _, duplicate := msg.filters[filter]; duplicate {
+		return fmt.Errorf("rsvp: duplicate FILTER_SPEC")
 	}
+	if msg.filters == nil {
+		msg.filters = make(map[senderTemplateIPv4]struct{})
+	}
+	msg.filters[filter] = struct{}{}
 	if msg.Style == StyleFixedFilter && len(last.Filters) > 0 {
 		// RFC 2205 Section 3.1.4: "A FLOWSPEC object can be omitted if it is
 		// identical to the most recent such object that appeared in the list".

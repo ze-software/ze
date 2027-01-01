@@ -605,6 +605,19 @@ under the same code, through the plugin report queue:
 |------|---------|-----|
 | `doctor-rsvpte-ttl-exhausted` | `messages in transit` | `ze show traceroute <destination of the last message>` |
 | `doctor-rsvpte-address-lookup-failed` | `local address lookup` | `ze show interface` |
+| `doctor-rsvpte-lsp-table-full` | `LSP table` | `ze show rsvp-te lsp` |
+
+RSVP-TE does not authenticate a PATH, and the refresh period in it can keep its state
+for two days. Ze therefore holds at most 10,000 LSPs that other routers set up through
+it (`receivedLSPsMax`). Past that it refuses a PATH for a new LSP with a PathErr
+carrying Traffic Control System error, and the LSPs it holds stay. The log keeps one
+line for each event of this cause, not one for each message. `reservation-policy` with
+`default-action deny` is what limits who can set up an LSP at all.
+
+One read of the node's addresses serves the messages of the next 100 milliseconds
+(`localAddressesFresh`), because a read lists every link and address of the router.
+<!-- source: internal/plugins/rsvpte/fsm.go -- receivedLSPsMax, hasRoom -->
+<!-- source: internal/plugins/rsvpte/peer_identity.go -- refreshLocalAddresses, localAddressesFresh -->
 
 A sender chooses how many of these messages arrive and which addresses they carry, so
 neither may reach the bus unbounded. The subject is a constant, the addresses are in the

@@ -300,6 +300,22 @@ func (t *lspTable) releaseLabel(label uint32) {
 	t.freed = append(t.freed, label)
 }
 
+// receivedLSPsMax bounds the table for LSPs that a received PATH creates. Nothing
+// authenticates a PATH, its source can be forged, and the refresh period in it can
+// keep its state for two days. Ze's own LSPs are not bounded by it.
+const receivedLSPsMax = 10_000
+
+// hasRoom reports whether a received PATH for key can be stored: its LSP is known,
+// or the table has fewer than receivedLSPsMax.
+func (t *lspTable) hasRoom(key lspKey) bool {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	if _, known := t.lsps[key]; known {
+		return true
+	}
+	return len(t.lsps) < receivedLSPsMax
+}
+
 // GetOrCreate returns the LSP for the given key, creating it if absent.
 func (t *lspTable) GetOrCreate(key lspKey) (*LSP, bool) {
 	t.mu.Lock()

@@ -538,6 +538,14 @@ func (e *engine) handlePath(src netip.Addr, msg *ParsedMessage) {
 		e.sendPathErr(src, msg, ErrCodePolicyControlFailure, 0)
 		return
 	}
+	// The LSPs this node holds keep their labels and their bandwidth. RFC 2205
+	// Appendix B, Error Code 22, "Traffic Control System error", tells the sender:
+	// its value is specific to the system, and RSVP does not read it.
+	if !e.table.hasRoom(keyFromMessage(msg)) {
+		e.noteLSPTableFull(src, msg)
+		e.sendPathErr(src, msg, ErrCodeTrafficControlSystem, 0)
+		return
+	}
 	// RFC 4090 Section 6.4.3: a refresh of an LSP under local repair keeps the
 	// selection made before the failure instead of resolving it again.
 	selected, repaired := e.repairedPathSelection(msg)

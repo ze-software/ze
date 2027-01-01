@@ -169,7 +169,7 @@ func TestDroppedMessageEventRefusalIsLogged(t *testing.T) {
 // PREVENTS: the daemon refusing every raise of an undeclared event code.
 func TestDroppedMessageCodesAreDeclared(t *testing.T) {
 	require.Equal(t, rpc.DoctorPhaseRuntime, droppedMessagesCheckDecl.Phase)
-	require.Equal(t, []string{"doctor-rsvpte-ttl-exhausted", "doctor-rsvpte-address-lookup-failed"}, droppedMessagesCheckDecl.Codes)
+	require.Equal(t, []string{"doctor-rsvpte-ttl-exhausted", "doctor-rsvpte-address-lookup-failed", "doctor-rsvpte-lsp-table-full"}, droppedMessagesCheckDecl.Codes)
 	for _, code := range droppedMessagesCheckDecl.Codes {
 		require.NotNil(t, diagnostic.Lookup(code), code)
 		require.Contains(t, diagnostic.EventCodes(), code)

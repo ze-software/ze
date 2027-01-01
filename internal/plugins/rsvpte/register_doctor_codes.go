@@ -14,6 +14,7 @@ const (
 
 	codeDoctorRSVPTETTLExhausted        = "doctor-rsvpte-ttl-exhausted"
 	codeDoctorRSVPTEAddressLookupFailed = "doctor-rsvpte-address-lookup-failed"
+	codeDoctorRSVPTELSPTableFull        = "doctor-rsvpte-lsp-table-full"
 	droppedMessagesCheckName            = "rsvp-te-dropped-messages"
 )
 
@@ -27,7 +28,7 @@ var routerIDRestartCheckDecl = rpc.DoctorCheckDecl{
 var droppedMessagesCheckDecl = rpc.DoctorCheckDecl{
 	Name:  droppedMessagesCheckName,
 	Phase: rpc.DoctorPhaseRuntime,
-	Codes: []string{codeDoctorRSVPTETTLExhausted, codeDoctorRSVPTEAddressLookupFailed},
+	Codes: []string{codeDoctorRSVPTETTLExhausted, codeDoctorRSVPTEAddressLookupFailed, codeDoctorRSVPTELSPTableFull},
 }
 
 // doctorEventCodes are the codes this package raises on the report bus. The
@@ -35,6 +36,7 @@ var droppedMessagesCheckDecl = rpc.DoctorCheckDecl{
 var doctorEventCodes = []diagnostic.EventCode{
 	{Code: codeDoctorRSVPTETTLExhausted},
 	{Code: codeDoctorRSVPTEAddressLookupFailed},
+	{Code: codeDoctorRSVPTELSPTableFull},
 }
 
 // doctorDiagnosticCodes is the explanation metadata for the doctor codes this package owns.
@@ -62,6 +64,12 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "RSVP-TE message dropped: this router's addresses could not be read",
 		Description: "RSVP-TE reads this router's interface addresses to tell a message for this router from one in transit. The read failed, so Ze dropped the message. The finding carries the cause. The sender's next refresh sets the state up again if the read then works; otherwise the LSP times out. If the cause is \"table still changing\", addresses or interfaces are being changed all the time: run ze show interface and stop what changes them. For any other cause, run ze show interface: if it fails too, Linux does not answer Ze, and ze request restart opens the connection to it again.",
 		Examples:    []string{"ze show doctor", "ze show errors", "ze show diagnostic doctor-rsvpte-address-lookup-failed"},
+	},
+	{
+		Code:        codeDoctorRSVPTELSPTableFull,
+		Title:       "RSVP-TE refused a new LSP: the table is full",
+		Description: "Ze holds at most 10,000 LSPs that other routers set up through it. At that number it refuses a PATH for a new one with a PathErr, and the LSPs it has stay up. RSVP-TE does not authenticate a PATH, so a host that can reach this router can cause this. Run ze show rsvp-te lsp and check that the senders are your routers. Then permit only those with rsvp-te reservation-policy, default-action deny. Ze raises at most one event in ten minutes, and the finding counts every refused message.",
+		Examples:    []string{"ze show doctor", "ze show errors", "ze show diagnostic doctor-rsvpte-lsp-table-full"},
 	},
 }
 

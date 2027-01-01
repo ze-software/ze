@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/netip"
 	"sync"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/linkstateevents"
 )
@@ -14,21 +15,42 @@ type peerDomain struct {
 	domain linkstateevents.Domain
 }
 
+// localAddressesFresh is how long one read of the addresses of this router serves
+// the messages that arrive after it.
+const localAddressesFresh = 100 * time.Millisecond
+
 type peerIdentity struct {
 	sync.RWMutex
-	local   []InterfaceAddress
+	local []InterfaceAddress
+	// localRead is when local was read, and zero when the read failed.
+	localRead time.Time
+	// fresh is how long one read serves later messages. Zero reads for each one.
+	// It is set before the engine handles a message, and never after.
+	fresh   time.Duration
 	domains map[peerDomain]map[netip.Addr]map[netip.Addr]struct{}
 }
 
 // refreshLocalAddresses runs outside LSP locks. Readers use the owned snapshot
 // while deciding ERO membership and choosing a distinct local repair sender.
+//
+// It reads the kernel at most once in peers.fresh, which is localAddressesFresh on
+// a running router. A read lists every link and address of the router, and each
+// received message asks for one, so on a router with thousands of interfaces a
+// flood of messages would do nothing else.
 func (e *engine) refreshLocalAddresses() error {
+	e.peers.RLock()
+	fresh := !e.peers.localRead.IsZero() && time.Since(e.peers.localRead) < e.peers.fresh
+	e.peers.RUnlock()
+	if fresh {
+		return nil
+	}
 	addresses, err := e.transport.LocalAddresses()
+	read := time.Now()
 	if err != nil {
-		addresses = nil
+		addresses, read = nil, time.Time{}
 	}
 	e.peers.Lock()
-	e.peers.local = addresses
+	e.peers.local, e.peers.localRead = addresses, read
 	e.peers.Unlock()
 	return err
 }

@@ -1097,6 +1097,7 @@ func attachRSVPTEEngine(act *rsvpteActivation, t Transport, boundCfg rsvpteConfi
 	}
 	fib := &busFIB{bus: act.bus, loc: loc, remote: remote}
 	e := newEngine(t, act.lspTable, act.admission, fib, boundCfg, act.log)
+	e.peers.fresh = localAddressesFresh
 	e.drops.issues = act.reports
 	e.startPeerIdentity(act.ctx)
 	act.tx.installAttachedEngine(e, fib, boundCfg)

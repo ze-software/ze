@@ -1,6 +1,6 @@
 // Design: docs/architecture/rsvpte/mpls-rsvp-te.md -- how a dropped message reaches the operator
 // Related: engine.go -- handlePacket drops the messages and logs each one
-// Related: register_doctor_codes.go -- the two codes and the check that declares them
+// Related: register_doctor_codes.go -- the codes and the check that declares them
 // Related: register.go -- starts the report queue and answers the check
 //
 // A sender decides how many messages this router drops, so nothing here grows
@@ -34,8 +34,10 @@ const (
 	// addresses, and each new subject would be a new row in show doctor.
 	subjectTTLExhausted  = "messages in transit"
 	subjectAddressLookup = "local address lookup"
+	subjectLSPTableFull  = "LSP table"
 
 	fixAddressLookup = "ze show interface"
+	fixLSPTableFull  = "ze show rsvp-te lsp"
 	fixUndelivered   = "ze show doctor"
 )
 
@@ -59,6 +61,7 @@ type droppedMessages struct {
 	mu            sync.Mutex
 	ttlExhausted  dropRecord
 	addressLookup dropRecord
+	lspTableFull  dropRecord
 }
 
 // note counts one dropped message in record, a field of d. It answers a copy
@@ -108,11 +111,32 @@ func (e *engine) noteAddressLookupFailed(pkt Packet, cause error) {
 	}
 }
 
+// noteLSPTableFull records a PATH from src refused because the LSP table holds
+// receivedLSPsMax. Unlike the other causes it writes one line for each event and not
+// for each message, because one sender can make the table full and keep sending.
+func (e *engine) noteLSPTableFull(src netip.Addr, msg *ParsedMessage) {
+	refused := Packet{Src: src, Dst: msg.Session.TunnelEndpoint}
+	record, eventDue := e.drops.note(&e.drops.lspTableFull, refused, nil, time.Now())
+	if !eventDue {
+		return
+	}
+	e.log.Warn("rsvp-te: PATH refused, the LSP table is full", "src", src, "max", receivedLSPsMax,
+		"refused", record.count, "code", codeDoctorRSVPTELSPTableFull, "fix", fixLSPTableFull)
+	undelivered := func(err error) {
+		e.log.Warn("rsvp-te: the daemon did not take the report of a full LSP table, so show errors does not list it",
+			"code", codeDoctorRSVPTELSPTableFull, "error", err, "fix", fixUndelivered)
+	}
+	if err := e.drops.issues.RaiseError(codeDoctorRSVPTELSPTableFull, subjectLSPTableFull,
+		record.lspTableFullMessage(), fixLSPTableFull, undelivered); err != nil {
+		undelivered(err)
+	}
+}
+
 // findings answers the rsvp-te-dropped-messages check: one warning per cause
 // that dropped a message in the last dropShownFor.
 func (d *droppedMessages) findings(now time.Time) []rpc.DoctorCheckDiagnostic {
 	d.mu.Lock()
-	ttlExhausted, addressLookup := d.ttlExhausted, d.addressLookup
+	ttlExhausted, addressLookup, lspTableFull := d.ttlExhausted, d.addressLookup, d.lspTableFull
 	d.mu.Unlock()
 
 	var findings []rpc.DoctorCheckDiagnostic
@@ -130,6 +154,14 @@ func (d *droppedMessages) findings(now time.Time) []rpc.DoctorCheckDiagnostic {
 			Severity: string(diagnostic.SeverityWarning),
 			Message:  addressLookup.addressLookupMessage(),
 			Fix:      fixAddressLookup,
+		})
+	}
+	if lspTableFull.shown(now) {
+		findings = append(findings, rpc.DoctorCheckDiagnostic{
+			Code:     codeDoctorRSVPTELSPTableFull,
+			Severity: string(diagnostic.SeverityWarning),
+			Message:  lspTableFull.lspTableFullMessage(),
+			Fix:      fixLSPTableFull,
 		})
 	}
 	return findings
@@ -163,6 +195,14 @@ func (r *dropRecord) addressLookupMessage() string {
 		message.Str(". Last cause: ").Str(r.lastErr.Error())
 	}
 	return report.FitMessage(message.String())
+}
+
+func (r *dropRecord) lspTableFullMessage() string {
+	var message textbuf.Buffer
+	r.writeDrops(&message)
+	message.Str(". Other routers set up ").Int(receivedLSPsMax).
+		Str(" LSPs on this router, which is its limit, so it refuses new ones. The LSPs it has stay up")
+	return message.String()
 }
 
 // writeDrops writes how many messages were dropped, and which one was last.

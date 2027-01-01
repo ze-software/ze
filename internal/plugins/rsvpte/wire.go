@@ -835,6 +835,8 @@ func encodeStyle(buf []byte, style uint32) int {
 
 // ParsedMessage is a decoded RSVP message with all its objects.
 type ParsedMessage struct {
+	// filters holds the FILTER_SPECs read so far, for the duplicate check.
+	filters        map[senderTemplateIPv4]struct{}
 	Header         Header
 	Session        sessionIPv4
 	SenderTemplate senderTemplateIPv4
