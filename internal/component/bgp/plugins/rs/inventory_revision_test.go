@@ -3,7 +3,6 @@
 package rs
 
 import (
-	"encoding/hex"
 	"fmt"
 	"net/netip"
 	"testing"
@@ -222,7 +221,7 @@ func TestCurrentStoredRouteAndSourceCountDirectLookup(t *testing.T) {
 		MsgID:              603,
 		Family:             family.IPv4Unicast.String(),
 		PathID:             7,
-		NLRIHex:            hex.EncodeToString([]byte{24, 203, 0, 132}),
+		NLRI:               []byte{24, 203, 0, 132},
 		NLRIFraming:        rpc.NLRIFramingPrefixOnly,
 	}
 	require.True(t, rs.adoptStoredRouteLocked(source, adoptedRoute))
@@ -233,7 +232,7 @@ func TestCurrentStoredRouteAndSourceCountDirectLookup(t *testing.T) {
 	plainStored := rpc.StoredRoute{
 		SourcePeer: source.address.String(), SourceOwner: source.owner, SourceConnectionID: source.connectionID,
 		SourceReceipt: 301, SourcePolicyEpoch: 5, MsgID: 601,
-		Family: family.IPv4Unicast.String(), NLRIHex: hex.EncodeToString([]byte{24, 203, 0, 130}),
+		Family: family.IPv4Unicast.String(), NLRI: []byte{24, 203, 0, 130},
 		NLRIFraming: rpc.NLRIFramingSourceWire,
 	}
 	require.True(t, rs.currentStoredRouteLocked(plainStored))
@@ -245,7 +244,7 @@ func TestCurrentStoredRouteAndSourceCountDirectLookup(t *testing.T) {
 	addPathStored := rpc.StoredRoute{
 		SourcePeer: source.address.String(), SourceOwner: source.owner, SourceConnectionID: source.connectionID,
 		SourceReceipt: 301, SourcePolicyEpoch: 5, MsgID: 602,
-		Family: family.IPv4Unicast.String(), PathID: 42, NLRIHex: hex.EncodeToString([]byte{24, 203, 0, 131}),
+		Family: family.IPv4Unicast.String(), PathID: 42, NLRI: []byte{24, 203, 0, 131},
 		NLRIFraming: rpc.NLRIFramingPrefixOnly,
 	}
 	require.True(t, rs.currentStoredRouteLocked(addPathStored))
@@ -253,7 +252,7 @@ func TestCurrentStoredRouteAndSourceCountDirectLookup(t *testing.T) {
 	// SourceWire with 4-byte path ID matching the adopted entry (entry.addPath=true).
 	adoptedSourceWire := adoptedRoute
 	adoptedSourceWire.NLRIFraming = rpc.NLRIFramingSourceWire
-	adoptedSourceWire.NLRIHex = hex.EncodeToString([]byte{0, 0, 0, 7, 24, 203, 0, 132})
+	adoptedSourceWire.NLRI = []byte{0, 0, 0, 7, 24, 203, 0, 132}
 	require.True(t, rs.currentStoredRouteLocked(adoptedRoute))
 	require.True(t, rs.currentStoredRouteLocked(adoptedSourceWire))
 

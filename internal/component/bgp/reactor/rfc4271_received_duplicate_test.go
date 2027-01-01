@@ -5,9 +5,9 @@
 package reactor
 
 import (
-	"encoding/hex"
 	"encoding/json"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -82,7 +82,7 @@ func TestSelectedReceivedDuplicateIPv4Unicast(t *testing.T) {
 	repeat(5)
 
 	changed := *route.Route
-	changed.AttrHex += "c00804fde80001" // COMMUNITIES 65000:1.
+	changed.Attr = slices.Concat(changed.Attr, []byte{0xc0, 0x08, 0x04, 0xfd, 0xe8, 0x00, 0x01}) // COMMUNITIES 65000:1.
 	route.Route, route.Revision = &changed, 6
 	require.Equal(t, rpc.SelectedWritten, receivedSubmit(t, f, route, false), "a changed attribute must be written")
 	bodies := updateBodies(t, f.conn.written())
@@ -163,7 +163,7 @@ func TestPolicyReloadRelaySendsOnlyChangedRoutes(t *testing.T) {
 			SourcePeer: source.Settings().Address.String(), SourceOwner: original.owner, SourceReceipt: original.receipt,
 			SourceConnectionID: session.connectionID, SourcePolicyEpoch: source.sourcePolicyEpoch.Load(),
 			Family: family.IPv4Unicast.String(), MsgID: id, NLRIFraming: rpc.NLRIFramingPrefixOnly,
-			AttrHex: hex.EncodeToString(body[4 : len(body)-len(nlri)]), NextHopHex: "0a000001", NLRIHex: hex.EncodeToString(nlri),
+			Attr: body[4 : len(body)-len(nlri)], NextHop: []byte{0x0a, 0x00, 0x00, 0x01}, NLRI: nlri,
 		})
 	}
 	page.LastIndex = uint64(len(page.Routes))
@@ -229,8 +229,8 @@ func TestPolicyReloadUpdatesContestedRoute(t *testing.T) {
 	elected := owedSurvivorMessage(original, epoch, syncOrderPrefixWire, message)
 	route := rpc.StoredRoute{SourcePeer: original.address.String(), SourceOwner: original.owner, SourceReceipt: original.receipt,
 		SourceConnectionID: session.connectionID, SourcePolicyEpoch: epoch, Family: family.IPv4Unicast.String(), MsgID: message,
-		NLRIFraming: rpc.NLRIFramingPrefixOnly, AttrHex: "40010100400200400304c0000201", NextHopHex: "c0000201",
-		NLRIHex: hex.EncodeToString(syncOrderPrefixWire)}
+		NLRIFraming: rpc.NLRIFramingPrefixOnly, Attr: []byte{0x40, 0x01, 0x01, 0x00, 0x40, 0x02, 0x00, 0x40, 0x03, 0x04, 0xc0, 0x00, 0x02, 0x01}, NextHop: []byte{0xc0, 0x00, 0x02, 0x01},
+		NLRI: syncOrderPrefixWire}
 	api := &reactorAPIAdapter{r: rail.r}
 	relay := func(replay relayReplay) {
 		t.Helper()

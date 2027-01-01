@@ -154,7 +154,7 @@ func TestRSColdReplayRejectsWithdrawnPathAndKeepsUnseenSiblingBothTransports(t *
 				return false, k.prefix.String() == "10.0.2.0/24"
 			})
 			c := a
-			c.NLRIHex = "180a0003"
+			c.NLRI = []byte{0x18, 0x0a, 0x00, 0x03}
 			c.MsgID = 303
 			var delivered []rpc.StoredRoute
 			var queried []ribevents.EligibilityQuery
@@ -237,7 +237,7 @@ func TestRSColdReplayRechecksOriginalProgressAcrossHeldQueryBothTransports(t *te
 				return false, k.prefix.String() == "10.0.2.0/24"
 			})
 			c := a
-			c.NLRIHex = "180a0003"
+			c.NLRI = []byte{0x18, 0x0a, 0x00, 0x03}
 			c.MsgID = 303
 			entered, release := make(chan struct{}), make(chan struct{})
 			var once sync.Once
@@ -448,9 +448,9 @@ func TestRSColdFlowSpecUsesMandatoryCurrentOriginalPathBothTransports(t *testing
 						return false, k.prefix.String() == "10.0.2.0/24"
 					})
 					b.Family = (family.Family{AFI: family.AFIIPv4, SAFI: family.SAFIFlowSpec}).String()
-					b.NLRIHex = "0501180a0000"
+					b.NLRI = []byte{0x05, 0x01, 0x18, 0x0a, 0x00, 0x00}
 					c := b
-					c.NLRIHex = "0501180a0001"
+					c.NLRI = []byte{0x05, 0x01, 0x18, 0x0a, 0x00, 0x01}
 					c.MsgID = 303
 					rs.flowSpecGate = "request bgp rib flowspec-gate"
 					calls := 0

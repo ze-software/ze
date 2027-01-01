@@ -11,9 +11,11 @@
 package adj_rib_in
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -49,20 +51,42 @@ func TestRelayRouteJSONMaxBoundsMarshal(t *testing.T) {
 		{"prefix-only-framing", rpc.StoredRoute{
 			SourcePeer:  "2001:db8:0000:0000:0000:0000:0000:0001",
 			Family:      "ipv6-flowspec",
-			AttrHex:     strings.Repeat("ab", 2048),
-			NextHopHex:  strings.Repeat("cd", 32),
-			NLRIHex:     strings.Repeat("ef", 64),
+			Attr:        bytes.Repeat([]byte{0xab}, 2048),
+			NextHop:     bytes.Repeat([]byte{0xcd}, 32),
+			NLRI:        bytes.Repeat([]byte{0xef}, 64),
 			PathID:      ^uint32(0),
 			NLRIFraming: rpc.NLRIFramingPrefixOnly,
 		}},
 		{"unrecorded-framing", rpc.StoredRoute{
 			SourcePeer: "10.0.0.1",
 			Family:     "ipv4-unicast",
-			AttrHex:    "40010100",
-			NextHopHex: "0a000001",
-			NLRIHex:    "180a0000",
+			Attr:       []byte{0x40, 0x01, 0x01, 0x00},
+			NextHop:    []byte{0x0a, 0x00, 0x00, 0x01},
+			NLRI:       []byte{0x18, 0x0a, 0x00, 0x00},
 		}},
 	}
+
+	// Base64 rounds each field up to a multiple of four, so every remainder is
+	// driven, and a large field. The JSON leaves an empty Attr and NextHop out and
+	// writes a nil NLRI as null, so the members are widest where Attr and NextHop
+	// hold bytes and NLRI is nil. A route of a VRF adds its instance name.
+	add := func(name string, attr, nextHop, nlri []byte) {
+		for _, instance := range []string{"", "customer-red"} {
+			route := cases[1].route
+			route.SourceNetworkInstance = instance
+			route.SourcePeer, route.Family = "2001:db8::1", "ipv6/unicast"
+			route.Attr, route.NextHop, route.NLRI = attr, nextHop, nlri
+			cases = append(cases, struct {
+				name  string
+				route rpc.StoredRoute
+			}{name + "-instance-" + strconv.Quote(instance), route})
+		}
+	}
+	for _, octets := range []int{0, 1, 2, 3, 4, 5, 65535} {
+		field := bytes.Repeat([]byte{0xab}, octets)
+		add("field-octets-"+strconv.Itoa(octets), field, field, field)
+	}
+	add("nil-nlri", []byte{0x40, 0x01, 0x01}, []byte{0x0a, 0x00, 0x00}, nil)
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -80,21 +104,22 @@ func TestRelayRouteJSONMaxBoundsMarshal(t *testing.T) {
 //
 // VALIDATES: a replay of routes carrying a full-size attribute block is cut into
 // chunks that each serialize below rpc.MaxMessageSize.
-// PREVENTS: the count-based chunk this replaced. AttrHex is hex, so it is twice
-// the attribute block, and 130 routes carrying a 64 KiB block serialize to about
-// 17 MB in ONE frame -- which WriteMessage refuses whole, losing every route.
+// PREVENTS: the count-based chunk this replaced. Attr serializes as base64, a
+// third longer than the attribute block, and 200 routes carrying a 64 KiB block
+// serialize to about 17 MB in ONE frame -- which WriteMessage refuses whole,
+// losing every route.
 func TestRelayChunkStaysUnderFrameCeiling(t *testing.T) {
-	// One shared string: a Go string is copied by header, so 130 routes carrying
-	// the same 64 KiB attribute block cost 131 KB, not 17 MB.
-	attrHex := strings.Repeat("ab", 65535)
-	routes := make([]rpc.StoredRoute, 130)
+	// One shared slice: a slice is copied by header, so 200 routes carrying the
+	// same 64 KiB attribute block cost 64 KB, not 13 MB.
+	attrs := bytes.Repeat([]byte{0xab}, 65535)
+	routes := make([]rpc.StoredRoute, 200)
 	for i := range routes {
 		routes[i] = rpc.StoredRoute{
 			SourcePeer: "10.0.0.1",
 			Family:     "ipv4-unicast",
-			AttrHex:    attrHex,
-			NextHopHex: "0a000001",
-			NLRIHex:    "180a0000",
+			Attr:       attrs,
+			NextHop:    []byte{0x0a, 0x00, 0x00, 0x01},
+			NLRI:       []byte{0x18, 0x0a, 0x00, 0x00},
 		}
 	}
 
@@ -134,7 +159,7 @@ func TestRelayChunkCoversEveryRouteOnce(t *testing.T) {
 		routes[i] = rpc.StoredRoute{
 			SourcePeer: "10.0.0.1",
 			Family:     "ipv4-unicast",
-			NLRIHex:    "180a0000",
+			NLRI:       []byte{0x18, 0x0a, 0x00, 0x00},
 		}
 	}
 	perRoute := relayRouteJSONMax(&routes[0])
@@ -166,8 +191,8 @@ func TestRelayChunkCoversEveryRouteOnce(t *testing.T) {
 // test is what says the guarantee is deliberate.
 func TestRelayChunkAlwaysAdvances(t *testing.T) {
 	routes := []rpc.StoredRoute{
-		{AttrHex: strings.Repeat("a", 4096)},
-		{AttrHex: "40010100"},
+		{Attr: bytes.Repeat([]byte{'a'}, 4096)},
+		{Attr: []byte{0x40, 0x01, 0x01, 0x00}},
 	}
 	assert.Equal(t, 1, relayChunkEnd(routes, 0, 16), "an oversized route travels alone")
 	assert.Equal(t, 2, relayChunkEnd(routes, 1, 16), "the walk resumes after it")
@@ -183,9 +208,9 @@ func TestRelayChunkAlwaysAdvances(t *testing.T) {
 func TestReplayLastIndexSurvivesMultiChunkRelay(t *testing.T) {
 	r := newTestManager(t)
 
-	// Same shared-string trick as the ceiling test: 130 routes, 131 KB of memory.
+	// Large enough that the base64 form of the whole replay exceeds one frame.
 	attrHex := strings.Repeat("ab", 65535)
-	const routeCount = 130
+	const routeCount = 200
 	m := seqmap.New[compactRouteKey, *RawRoute]()
 	for i := range routeCount {
 		prefix := netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(i / 256), byte(i % 256), 0}), 24)

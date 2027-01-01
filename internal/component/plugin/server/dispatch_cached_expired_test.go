@@ -90,7 +90,7 @@ func TestLateCachedWriteKeepsItsOutcome(t *testing.T) {
 					} else {
 						output, err = host.relayStoredRouteRequest(work, proc, rpc.RelayStoredRouteInput{NetworkInstance: instance,
 							Destination: "192.0.2.7", DestinationOwner: 3, DestinationSession: 5, DeadlineMS: deadline,
-							Routes: []rpc.StoredRoute{{SourcePeer: "10.0.0.1", Family: "ipv4/unicast", NLRIHex: "180a0000"}}})
+							Routes: []rpc.StoredRoute{{SourcePeer: "10.0.0.1", Family: "ipv4/unicast", NLRI: []byte{0x18, 0x0a, 0x00, 0x00}}}})
 					}
 					require.NoError(t, err)
 					require.ErrorIs(t, work.Err(), context.Canceled, "control: the reactor was asked, and the time ended meanwhile")
@@ -120,7 +120,7 @@ func TestExpiredCachedWriteGetsItsReceipt(t *testing.T) {
 	forward := rpc.ForwardCachedInput{IDs: []uint64{17}, DeadlineMS: expired,
 		Targets: []rpc.ForwardTarget{{Destination: "192.0.2.7", DestinationOwner: 3, DestinationSession: 5}}}
 	relay := rpc.RelayStoredRouteInput{Destination: "192.0.2.7", DestinationOwner: 3, DestinationSession: 5, DeadlineMS: expired,
-		Routes: []rpc.StoredRoute{{SourcePeer: "10.0.0.1", Family: "ipv4/unicast", NLRIHex: "180a0000"}}}
+		Routes: []rpc.StoredRoute{{SourcePeer: "10.0.0.1", Family: "ipv4/unicast", NLRI: []byte{0x18, 0x0a, 0x00, 0x00}}}}
 	for _, method := range []string{rpc.MethodForwardCached, rpc.MethodRelayStoredRoute} {
 		for _, socket := range []bool{false, true} {
 			name := method + "/in process"

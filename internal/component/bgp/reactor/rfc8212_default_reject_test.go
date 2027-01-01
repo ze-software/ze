@@ -4,7 +4,6 @@ package reactor
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -685,9 +684,9 @@ func TestRFC8212StoredReplayEpochFences(t *testing.T) {
 				SourcePeer: f.source.addrString, Family: family.IPv4Unicast.String(),
 				MsgID: update.WireUpdate.MessageID(), SourcePolicyEpoch: update.SourcePolicyEpoch,
 				NLRIFraming: rpc.NLRIFramingPrefixOnly,
-				NLRIHex:     hex.EncodeToString(sections.NLRI(update.WireUpdate.Payload())),
-				AttrHex:     hex.EncodeToString(sections.Attrs(update.WireUpdate.Payload())),
-				NextHopHex:  "0a000001",
+				NLRI:        bytes.Clone(sections.NLRI(update.WireUpdate.Payload())),
+				Attr:        bytes.Clone(sections.Attrs(update.WireUpdate.Payload())),
+				NextHop:     []byte{0x0a, 0x00, 0x00, 0x01},
 			}
 			switch transition {
 			case "reconnect":

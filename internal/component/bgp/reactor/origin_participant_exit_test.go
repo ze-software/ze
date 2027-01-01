@@ -6,7 +6,6 @@ package reactor
 
 import (
 	"context"
-	"encoding/hex"
 	"net"
 	"net/netip"
 	"slices"
@@ -174,7 +173,7 @@ func newMultiProducerRIBFixture(t *testing.T, providerName string) *multiProduce
 						StaleLevel:    rpc.SelectedFresh,
 						Route: &rpc.StoredRoute{
 							Family:      winner.family,
-							NLRIHex:     hex.EncodeToString(winner.keyNLRI),
+							NLRI:        winner.keyNLRI,
 							NLRIFraming: rpc.NLRIFramingPrefixOnly,
 						},
 					}
@@ -212,7 +211,7 @@ func newMultiProducerRIBFixture(t *testing.T, providerName string) *multiProduce
 					StaleLevel:    rpc.SelectedFresh,
 					Route: &rpc.StoredRoute{
 						Family:      winner.family,
-						NLRIHex:     hex.EncodeToString(winner.keyNLRI),
+						NLRI:        winner.keyNLRI,
 						NLRIFraming: rpc.NLRIFramingPrefixOnly,
 					},
 				}

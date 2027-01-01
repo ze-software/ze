@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -568,7 +567,7 @@ func TestExportPolicyReloadReconcilesRSRoutes(t *testing.T) {
 			rt.SourceConnectionID = sourceSession.connectionID
 			rt.SourcePolicyEpoch = source.sourcePolicyEpoch.Load()
 			rt.MsgID = msgID
-			rt.NLRIHex = hex.EncodeToString(buildNLRI(p))
+			rt.NLRI = buildNLRI(p)
 			rt.NLRIFraming = rpc.NLRIFramingPrefixOnly
 			return rt
 		}

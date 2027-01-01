@@ -5,6 +5,7 @@ package rs
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"testing"
 	"testing/synctest"
@@ -32,7 +33,7 @@ func newPurgeRig(t *testing.T) *purgeRig {
 	rig.rs.seenMsgID = replayRigCut
 	rig.start = time.Now()
 	rig.purged = rig.member
-	rig.purged.NLRIHex = "180a0002"
+	rig.purged.NLRI = []byte{0x18, 0x0a, 0x00, 0x02}
 	rig.purged.MsgID = rig.member.MsgID + 1
 	native, err := storedKey(rig.purged, false)
 	require.NoError(t, err)
@@ -41,8 +42,8 @@ func newPurgeRig(t *testing.T) *purgeRig {
 		sourceReceipt: rig.purged.SourceReceipt, sourcePolicyEpoch: rig.purged.SourcePolicyEpoch, msgID: rig.purged.MsgID, retained: true, noLLGR: true})
 	rig.rs.withdrawalMu.Unlock()
 	rig.rs.relayStoredRouteHook = func(_ string, routes []rpc.StoredRoute) error {
-		for _, route := range routes {
-			rig.relayed = append(rig.relayed, route.NLRIHex)
+		for i := range routes {
+			rig.relayed = append(rig.relayed, hex.EncodeToString(routes[i].NLRI))
 		}
 		return nil
 	}
@@ -111,7 +112,7 @@ func TestPurgeDoesNotWaitForARunningReplay(t *testing.T) {
 			require.Less(t, time.Since(rig.start), 10*time.Second, "the page has not arrived yet")
 
 			require.NoError(t, rig.rs.settleReplays(t.Context()))
-			require.Equal(t, []string{rig.member.NLRIHex}, rig.relayed, "the page goes out without the purged route")
+			require.Equal(t, []string{hex.EncodeToString(rig.member.NLRI)}, rig.relayed, "the page goes out without the purged route")
 			require.Equal(t, []string{"eor", "ready"}, rig.sent())
 		}},
 		{name: "repeat whose store still refuses", run: func(t *testing.T, rig *purgeRig) {

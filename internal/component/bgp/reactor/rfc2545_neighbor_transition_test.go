@@ -283,9 +283,10 @@ func transitionNeighborSourceWithdrawn(t *testing.T, source, destination *Peer) 
 	var page ribevents.ReplayPage
 	require.NoError(t, json.Unmarshal(fixtureRIBCommand(t, source.reactor.api, ribevents.ReplayRoutesCommand, "2001:db8:1::2", "0"), &page))
 	require.False(t, page.More)
-	for _, route := range page.Routes {
+	for i := range page.Routes {
+		route := &page.Routes[i]
 		if route.SourcePeer == source.Settings().Address.String() {
-			require.NotEqual(t, "4020010db857090000", route.NLRIHex, "Adj-RIB-In must remove the source's route before queued replay resumes")
+			require.NotEqual(t, []byte{0x40, 0x20, 0x01, 0x0d, 0xb8, 0x57, 0x09, 0x00, 0x00}, route.NLRI, "Adj-RIB-In must remove the source's route before queued replay resumes")
 		}
 	}
 }

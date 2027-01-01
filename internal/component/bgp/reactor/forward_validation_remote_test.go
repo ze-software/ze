@@ -30,7 +30,7 @@ import (
 // ribevents.AnswerEligibility behind a counting GateDispatch.
 func TestForwardValidationRemoteGateBatches(t *testing.T) {
 	api, src, dst, capture := validationForwardFixture(t, false)
-	attrs := mustHex(t, storedIPv4Route("10.0.0.1").AttrHex)
+	attrs := storedIPv4Route("10.0.0.1").Attr
 	payload := buildUpdatePayload(attrs, []byte{24, 10, 0, 0, 24, 10, 0, 1})
 	payload = append([]byte{0, 4, 24, 10, 0, 2}, payload[2:]...)
 	update, id := newLeakTestUpdate(t, api.r.recentUpdates, payload, src.recvCtxID)

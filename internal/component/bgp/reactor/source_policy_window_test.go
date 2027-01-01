@@ -50,7 +50,7 @@ func (w *policyWindow) abort(t *testing.T) {
 // parkChange relays 198.18.8.0/24 to the fenced client, whose queue keeps it.
 func parkChange(t *testing.T, f *boundRelayWireFixture) {
 	t.Helper()
-	require.NoError(t, handoverResult(t, runBoundForwardQueueRelay(t.Context(), f, f.change("18c61208", 20))))
+	require.NoError(t, handoverResult(t, runBoundForwardQueueRelay(t.Context(), f, f.change([]byte{0x18, 0xc6, 0x12, 0x08}, 20))))
 	requireOverflowOwed(t, f.target.peer, 1)
 }
 

@@ -122,7 +122,7 @@ func replayedNLRIs(r *AdjRIBInManager, target, source netip.Addr) []string {
 	var out []string
 	for i := range routes {
 		if routes[i].SourcePeer == source.String() {
-			out = append(out, routes[i].NLRIHex)
+			out = append(out, hex.EncodeToString(routes[i].NLRI))
 		}
 	}
 	slices.Sort(out)

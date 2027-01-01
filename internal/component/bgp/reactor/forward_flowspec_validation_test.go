@@ -3,7 +3,6 @@ package reactor
 import (
 	"bytes"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"net/netip"
 	"testing"
@@ -98,7 +97,7 @@ func TestFlowSpecForwardingRequiresAuthorizationAcrossRails(t *testing.T) {
 				return got == key && eligible && (msgID == 0 || msgID == generation)
 			}, func(got ribevents.ValidationRoute) bool { return got == key && present }, nil, nil)
 			route := rpc.StoredRoute{SourcePeer: src.Settings().Address.String(), SourcePolicyEpoch: src.sourcePolicyEpoch.Load(), Family: fam.String(),
-				NLRIHex: hex.EncodeToString(raw), AttrHex: hex.EncodeToString(attrs), MsgID: id, NLRIFraming: rpc.NLRIFramingPrefixOnly}
+				NLRI: raw, Attr: attrs, MsgID: id, NLRIFraming: rpc.NLRIFramingPrefixOnly}
 			relay := func() [][]byte {
 				t.Helper()
 				if err := api.RelayStoredRoute(dst.Settings().Address, []rpc.StoredRoute{route}, plugin.OperatorSender()); err != nil {
@@ -359,7 +358,7 @@ func TestFlowSpecLiveForwardDefersToRIBVerdict(t *testing.T) {
 				t.Fatalf("live forward of an authorized generation sent %x", live)
 			}
 			route := rpc.StoredRoute{SourcePeer: src.Settings().Address.String(), SourcePolicyEpoch: src.sourcePolicyEpoch.Load(), Family: fam.String(),
-				NLRIHex: hex.EncodeToString(raw), AttrHex: hex.EncodeToString(attrs), MsgID: id, NLRIFraming: rpc.NLRIFramingPrefixOnly}
+				NLRI: raw, Attr: attrs, MsgID: id, NLRIFraming: rpc.NLRIFramingPrefixOnly}
 			if err := api.RelayStoredRoute(dst.Settings().Address, []rpc.StoredRoute{route}, plugin.OperatorSender()); err != nil {
 				t.Fatal(err)
 			}

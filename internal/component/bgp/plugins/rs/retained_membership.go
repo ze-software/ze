@@ -100,16 +100,16 @@ func textNoLLGR(text string) bool {
 
 func textInventoryEntry(fam family.Family, text string, pathID uint32, addPath, withdraw bool, entry withdrawalEntry) (withdrawalKey, withdrawalEntry, error) {
 	if payload, raw := strings.CutPrefix(text, "raw "); raw {
-		route := rpc.StoredRoute{Family: fam.String(), SourceOwner: entry.owner, NLRIHex: payload, PathID: pathID, NLRIFraming: rpc.NLRIFramingPrefixOnly, Withdraw: withdraw}
+		wire, err := hex.DecodeString(payload)
+		if err != nil {
+			return withdrawalKey{}, entry, err
+		}
+		route := rpc.StoredRoute{Family: fam.String(), SourceOwner: entry.owner, NLRI: wire, PathID: pathID, NLRIFraming: rpc.NLRIFramingPrefixOnly, Withdraw: withdraw}
 		native, err := storedKey(route, false)
 		if err != nil {
 			return withdrawalKey{}, entry, err
 		}
 		native.addPath = addPath
-		wire, err := hex.DecodeString(payload)
-		if err != nil {
-			return withdrawalKey{}, entry, err
-		}
 		if addPath {
 			framed := make([]byte, 4+len(wire))
 			binary.BigEndian.PutUint32(framed, pathID)
@@ -136,11 +136,9 @@ func storedKey(route rpc.StoredRoute, addPath bool) (withdrawalKey, error) {
 	if !known {
 		return withdrawalKey{}, errors.New("route-server stored route has unknown family")
 	}
-	raw, err := hex.DecodeString(route.NLRIHex)
-	if err != nil {
-		return withdrawalKey{}, err
-	}
+	raw := route.NLRI
 	pathID := route.PathID
+	var err error
 	switch route.NLRIFraming {
 	case rpc.NLRIFramingPrefixOnly:
 	case rpc.NLRIFramingSourceWire:
@@ -320,7 +318,8 @@ type sourceReservation struct {
 func (rs *routeServer) prepareStoredSources(ctx context.Context, routes []rpc.StoredRoute) ([]sourceReservation, error) {
 	var reservations []sourceReservation
 	seen := make(map[workerKey]bool)
-	for _, route := range routes {
+	for i := range routes {
+		route := &routes[i]
 		if route.Withdraw {
 			continue
 		}
@@ -519,7 +518,8 @@ func (rs *routeServer) waitColdRouteSource(ctx context.Context, source workerKey
 // This asks the current store even when optional validation is disabled.
 func (rs *routeServer) checkColdRoutes(ctx context.Context, routes []rpc.StoredRoute) (map[int]coldRouteCheck, error) {
 	checked := make(map[int]coldRouteCheck)
-	for index, route := range routes {
+	for index := range routes {
+		route := &routes[index]
 		if route.Withdraw {
 			continue
 		}
@@ -527,7 +527,7 @@ func (rs *routeServer) checkColdRoutes(ctx context.Context, routes []rpc.StoredR
 		if err != nil {
 			return nil, err
 		}
-		state, err := rs.waitColdRouteSource(ctx, source, route)
+		state, err := rs.waitColdRouteSource(ctx, source, *route)
 		if err != nil {
 			return nil, err
 		}
@@ -543,17 +543,13 @@ func (rs *routeServer) checkColdRoutes(ctx context.Context, routes []rpc.StoredR
 		if route.NLRIFraming != rpc.NLRIFramingPrefixOnly {
 			return nil, errors.New("route-server cold replay requires the original prefix-only framing")
 		}
-		native, err := storedKey(route, false)
+		native, err := storedKey(*route, false)
 		if err != nil {
 			return nil, err
 		}
-		raw, err := hex.DecodeString(route.NLRIHex)
-		if err != nil {
-			return nil, err
-		}
-		query := ribevents.ValidationRoute{Peer: source.address, PeerOwner: source.owner, ConnectionID: source.connectionID, Family: native.fam, Prefix: native.prefix, PathID: native.pathID, NLRI: string(raw)}
+		query := ribevents.ValidationRoute{Peer: source.address, PeerOwner: source.owner, ConnectionID: source.connectionID, Family: native.fam, Prefix: native.prefix, PathID: native.pathID, NLRI: string(route.NLRI)}
 		if ribevents.IsFlowSpec(native.fam) {
-			eligible, err := rs.currentColdFlowSpec(ctx, state.flowCommand, query, route, state.processed)
+			eligible, err := rs.currentColdFlowSpec(ctx, state.flowCommand, query, *route, state.processed)
 			if err != nil {
 				return nil, err
 			}
@@ -702,22 +698,13 @@ func (rs *routeServer) adoptStoredRouteLocked(source workerKey, route rpc.Stored
 	if err != nil {
 		return false
 	}
-	attrs, err := hex.DecodeString(route.AttrHex)
-	if err != nil {
-		return false
-	}
 	// Command framing is normalized explicitly: every native withdrawal carries
 	// the original scalar identifier including zero, independent of whether the
 	// source context negotiated it. This flag describes these command bytes.
-	raw, err := hex.DecodeString(route.NLRIHex)
-	// refuse-by-default: guards admitStoredRoutesLocked -- corrupt stored hex rejects adoption so the caller refuses the cold page.
-	if err != nil {
-		return false
-	}
-	framed := make([]byte, 4+len(raw))
+	framed := make([]byte, 4+len(route.NLRI))
 	binary.BigEndian.PutUint32(framed, route.PathID)
-	copy(framed[4:], raw)
-	entry := withdrawalEntry{owner: source.owner, connectionID: source.connectionID, sourceReceipt: route.SourceReceipt, sourcePolicyEpoch: route.SourcePolicyEpoch, msgID: route.MsgID, noLLGR: wireNoLLGR(attribute.NewAttributesWire(attrs, 0)), wire: hex.EncodeToString(framed), addPath: true}
+	copy(framed[4:], route.NLRI)
+	entry := withdrawalEntry{owner: source.owner, connectionID: source.connectionID, sourceReceipt: route.SourceReceipt, sourcePolicyEpoch: route.SourcePolicyEpoch, msgID: route.MsgID, noLLGR: wireNoLLGR(attribute.NewAttributesWire(route.Attr, 0)), wire: hex.EncodeToString(framed), addPath: true}
 	rs.setWithdrawalLocked(source.address.String(), native, entry)
 	return true
 }
@@ -740,25 +727,26 @@ func (rs *routeServer) admitStoredRoutesLocked(ctx context.Context, routes []rpc
 		}
 	}
 	selected := make([]rpc.StoredRoute, 0, len(routes))
-	for index, route := range routes {
+	for index := range routes {
+		route := &routes[index]
 		if route.Withdraw {
 			if route.SourceOwner == 0 || route.SourceConnectionID == 0 {
 				rs.warnLifecycle("stored withdrawal has no original source actor", "code", lifecycleDoctorCode, "fix", lifecycleDoctorFix)
 				continue
 			}
-			selected = append(selected, route)
+			selected = append(selected, *route)
 			continue
 		}
-		if rs.currentStoredRouteLocked(route) {
-			selected = append(selected, route)
+		if rs.currentStoredRouteLocked(*route) {
+			selected = append(selected, *route)
 			continue
 		}
 		check, queried := checked[index]
 		if !queried {
 			continue
 		}
-		if rs.adoptStoredRouteLocked(check.source, route) {
-			selected = append(selected, route)
+		if rs.adoptStoredRouteLocked(check.source, *route) {
+			selected = append(selected, *route)
 		}
 	}
 	return selected, nil
@@ -1405,9 +1393,9 @@ func (rs *routeServer) fetchRSOfferFlowSpec(ctx context.Context, flowCommand str
 			SourcePolicyEpoch:  cand.entry.sourcePolicyEpoch,
 			Family:             fam.String(),
 			PathID:             cand.key.pathID,
-			NLRIHex:            offer.bareHex,
+			NLRI:               offer.bareRaw,
 			NLRIFraming:        rpc.NLRIFramingPrefixOnly,
-			AttrHex:            hex.EncodeToString(res.Path.Attributes),
+			Attr:               res.Path.Attributes,
 			MsgID:              cand.entry.msgID,
 		}, offerFetchFound, nil
 	}
@@ -1483,7 +1471,7 @@ func (rs *routeServer) fetchRSOfferSimplePrefix(ctx context.Context, destination
 	if storedFam != fam {
 		return rpc.StoredRoute{}, offerFetchUnresolved, nil
 	}
-	if stored.NLRIHex == "" {
+	if len(stored.NLRI) == 0 {
 		return rpc.StoredRoute{}, offerFetchUnresolved, nil
 	}
 	stored.PathID = cand.key.pathID
@@ -1510,7 +1498,8 @@ func (rs *routeServer) fetchRSOfferComplex(ctx context.Context, destination stri
 		if err := json.Unmarshal(data, &page); err != nil {
 			return rpc.StoredRoute{}, offerFetchUnresolved, err
 		}
-		for _, route := range page.Routes {
+		for i := range page.Routes {
+			route := &page.Routes[i]
 			if route.Withdraw {
 				continue
 			}
@@ -1539,7 +1528,7 @@ func (rs *routeServer) fetchRSOfferComplex(ctx context.Context, destination stri
 			if route.PathID != cand.key.pathID {
 				continue
 			}
-			native, err := storedKey(route, cand.key.addPath)
+			native, err := storedKey(*route, cand.key.addPath)
 			if err != nil {
 				continue
 			}
@@ -1547,7 +1536,7 @@ func (rs *routeServer) fetchRSOfferComplex(ctx context.Context, destination stri
 			if !rsKeyMatchesOffer(native, offer) {
 				continue
 			}
-			return route, offerFetchFound, nil
+			return *route, offerFetchFound, nil
 		}
 		if !page.More {
 			return rpc.StoredRoute{}, offerFetchIneligible, nil

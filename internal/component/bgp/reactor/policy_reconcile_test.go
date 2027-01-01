@@ -572,7 +572,7 @@ func testPolicyFinalReplayWithdrawnAddPath(t *testing.T, gapEviction bool) {
 	route.SourceConnectionID = sourceSession.connectionID
 	route.SourcePolicyEpoch = source.sourcePolicyEpoch.Load()
 	route.PathID = 7
-	route.NLRIHex = "18c00002"
+	route.NLRI = []byte{0x18, 0xc0, 0x00, 0x02}
 	route.NLRIFraming = rpc.NLRIFramingPrefixOnly
 	route.InitialUpdate = true
 	page := ribevents.ReplayPage{Routes: []rpc.StoredRoute{route}, LastIndex: 1}

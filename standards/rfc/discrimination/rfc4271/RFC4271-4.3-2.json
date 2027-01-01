@@ -3,7 +3,7 @@
     "rid": "RFC4271-4.3-2",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc4271_relay_partial_test.go::TestRFC4271PartialClearedOnTheRelayedWire",
-    "unit-sha": "2bb87a33c5e0bbcf",
+    "unit-sha": "4c2ddbd614a69c7d",
     "claim-sha": "4ee1ccb23011dd99",
     "route": "mutant",
     "producer": "internal/core/bgp/attribute/partial.go::ClearPartialOnWellKnownAndNonTransitive",

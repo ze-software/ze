@@ -109,7 +109,7 @@ func TestDeltaReplayDistinguishesAbsentFromZero(t *testing.T) {
 	prev := replayProgress{cursor: 2}
 
 	t.Run("omitted stays nil", func(t *testing.T) {
-		rs := answer(`{"routes":[{"source-peer":"10.0.0.9","source-owner":"9","source-connection-id":"109","source-receipt":"309","source-policy-epoch":5,"msg-id":9,"nlri-framing":"prefix-only","family":"ipv4/unicast","nlri-hex":"180a0000"}],"last-index":3,"more":false}`)
+		rs := answer(`{"routes":[{"source-peer":"10.0.0.9","source-owner":"9","source-connection-id":"109","source-receipt":"309","source-policy-epoch":5,"msg-id":9,"nlri-framing":"prefix-only","family":"ipv4/unicast","nlri":"GAoAAA=="}],"last-index":3,"more":false}`)
 		p, err := rs.deltaReplay(context.WithValue(t.Context(), replayTargetKey{}, rsFixtureTarget("10.0.0.1", 1, 201)), "10.0.0.1", "0", prev)
 		if err != nil {
 			t.Fatal(err)

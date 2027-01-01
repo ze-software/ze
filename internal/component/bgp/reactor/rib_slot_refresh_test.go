@@ -7,7 +7,6 @@ package reactor
 import (
 	"bufio"
 	"context"
-	"encoding/hex"
 	"errors"
 	"net"
 	"net/netip"
@@ -830,9 +829,9 @@ func TestReactorAnswersRefreshForPeerRIBDoesNotFeed(t *testing.T) {
 		SourceOwner:   srcPeer.sourceOwner,
 		SourceReceipt: srcPeer.session.sourceReceiptID(),
 		Family:        family.IPv4Unicast.String(),
-		NLRIHex:       hex.EncodeToString([]byte{24, 203, 0, 113}),
-		AttrHex:       hex.EncodeToString(rawBody[4:18]),
-		NextHopHex:    hex.EncodeToString([]byte{192, 0, 2, 50}),
+		NLRI:          []byte{24, 203, 0, 113},
+		Attr:          rawBody[4:18],
+		NextHop:       []byte{192, 0, 2, 50},
 		NLRIFraming:   rpc.NLRIFramingPrefixOnly,
 	}}
 	err = adapter.RelayStoredRoute(peerErr.Settings().Address, stored, plugin.SenderOf("other-fwd"))

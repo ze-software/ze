@@ -6,7 +6,7 @@ package reactor
 
 import (
 	"encoding/binary"
-	"encoding/hex"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -37,7 +37,7 @@ func TestValidationRelayAfterInitialRelay(t *testing.T) {
 	route := rpc.StoredRoute{SourcePeer: original.address.String(), SourceOwner: original.owner, SourceReceipt: original.receipt,
 		SourceConnectionID: session.connectionID, SourcePolicyEpoch: rail.source.sourcePolicyEpoch.Load(),
 		Family: family.IPv4Unicast.String(), MsgID: 7, NLRIFraming: rpc.NLRIFramingPrefixOnly,
-		AttrHex: "40010100400200400304c0000201", NextHopHex: "c0000201", NLRIHex: hex.EncodeToString(syncOrderPrefixWire)}
+		Attr: []byte{0x40, 0x01, 0x01, 0x00, 0x40, 0x02, 0x00, 0x40, 0x03, 0x04, 0xc0, 0x00, 0x02, 0x01}, NextHop: []byte{0xc0, 0x00, 0x02, 0x01}, NLRI: syncOrderPrefixWire}
 	api := &reactorAPIAdapter{r: rail.r}
 	relay := func(initial, validation bool, want int, why string) {
 		t.Helper()
@@ -53,7 +53,7 @@ func TestValidationRelayAfterInitialRelay(t *testing.T) {
 	relay(false, false, 2, "a relay with no mark is always written")
 
 	relay(true, false, 3, "a second initial relay is always written")
-	route.AttrHex += "c00804fde80001" // COMMUNITIES 65000:1.
+	route.Attr = slices.Concat(route.Attr, []byte{0xc0, 0x08, 0x04, 0xfd, 0xe8, 0x00, 0x01}) // COMMUNITIES 65000:1.
 	relay(false, true, 4, "a validation relay with other attributes is written")
 	written := recoveryWrittenUpdates(t, rail.conn.written())
 	_, _, community, found := attribute.AttrFind(written[3].PathAttributes, attribute.AttrCommunity)
@@ -85,7 +85,7 @@ func TestSelectedReceivedDuplicateWithPathsLimit(t *testing.T) {
 	require.Len(t, f.peer.adjOut.routes, 1)
 
 	changed := *route.Route
-	changed.AttrHex += "c00804fde80001" // COMMUNITIES 65000:1.
+	changed.Attr = slices.Concat(changed.Attr, []byte{0xc0, 0x08, 0x04, 0xfd, 0xe8, 0x00, 0x01}) // COMMUNITIES 65000:1.
 	route.Route, route.Revision = &changed, 3
 	require.Equal(t, rpc.SelectedWritten, receivedSubmit(t, f, route, false), "a changed attribute must be written")
 

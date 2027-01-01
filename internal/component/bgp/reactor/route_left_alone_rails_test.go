@@ -8,7 +8,6 @@ package reactor
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"net/netip"
 	"testing"
 
@@ -307,8 +306,8 @@ func newOriginRenewal(t *testing.T) *originRenewal {
 			TxID: in.TxID, Cut: in.Cut, Family: in.Family, KeyNLRI: bytes.Clone(in.KeyNLRI),
 			Status: rpc.CurrentExportOfferOffered, Revision: 1,
 			Offer: &rpc.CurrentExportOfferPayload{OriginReceipt: f.receipt, Route: rpc.StoredRoute{
-				Family: in.Family, NLRIHex: hex.EncodeToString(in.KeyNLRI), NLRIFraming: rpc.NLRIFramingPrefixOnly,
-				AttrHex: hex.EncodeToString(attrs), NextHopHex: "c00002fe",
+				Family: in.Family, NLRI: in.KeyNLRI, NLRIFraming: rpc.NLRIFramingPrefixOnly,
+				Attr: attrs, NextHop: []byte{0xc0, 0x00, 0x02, 0xfe},
 			}},
 		}, nil
 	})

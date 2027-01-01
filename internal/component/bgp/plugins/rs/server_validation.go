@@ -4,7 +4,6 @@ package rs
 
 import (
 	"context"
-	"encoding/hex"
 	"slices"
 	"strconv"
 	"time"
@@ -167,11 +166,11 @@ func (rs *routeServer) relayFlowSpecValidation(key workerKey, route ribevents.Va
 	}
 	stored := rpc.StoredRoute{
 		SourcePeer: key.address.String(), SourceOwner: key.owner, SourceConnectionID: key.connectionID, Family: route.Family.String(), PathID: route.PathID,
-		NLRIHex: hex.EncodeToString([]byte(route.NLRI)), NLRIFraming: rpc.NLRIFramingPrefixOnly, Withdraw: true,
+		NLRI: []byte(route.NLRI), NLRIFraming: rpc.NLRIFramingPrefixOnly, Withdraw: true,
 		ValidationChange: true,
 	}
 	if present {
-		stored.AttrHex = hex.EncodeToString(path.Attributes)
+		stored.Attr = path.Attributes
 		stored.MsgID = path.MsgID
 		stored.SourceReceipt = path.SourceReceipt
 		stored.SourcePolicyEpoch = path.SourcePolicyEpoch
@@ -396,7 +395,7 @@ func (rs *routeServer) replayFlowSpecs(parent context.Context, run *replayRun, f
 		route := rpc.StoredRoute{SourcePeer: key.Peer.String(), SourceNetworkInstance: rs.networkInstance, SourceOwner: key.PeerOwner, SourceConnectionID: key.ConnectionID, SourceReceipt: path.SourceReceipt, Family: key.Family.String(),
 			PathID: key.PathID, MsgID: path.MsgID, NLRIFraming: rpc.NLRIFramingPrefixOnly,
 			SourcePolicyEpoch: path.SourcePolicyEpoch,
-			NLRIHex:           hex.EncodeToString([]byte(key.NLRI)), AttrHex: hex.EncodeToString(path.Attributes),
+			NLRI:              []byte(key.NLRI), Attr: path.Attributes,
 			InitialUpdate: true} // peer-up replay: passes the destination's replay fence
 		step, endStep := timer.Bound(ctx)
 		written, err := rs.relayReplayRoutes(step, destination, []rpc.StoredRoute{route})

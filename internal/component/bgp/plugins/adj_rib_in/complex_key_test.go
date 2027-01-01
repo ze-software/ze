@@ -222,14 +222,14 @@ func TestReplayRelaysComplexRoutesAsStored(t *testing.T) {
 	got := relayed[0]
 	assert.Equal(t, source.String(), got.SourcePeer)
 	assert.Equal(t, ipv4Labeled.String(), got.Family)
-	assert.Equal(t, hex.EncodeToString(route), got.NLRIHex)
+	assert.Equal(t, route, got.NLRI)
 	assert.Equal(t, uint32(7), got.PathID)
 	assert.Equal(t, rpc.NLRIFramingPrefixOnly, got.NLRIFraming)
-	assert.Equal(t, "0a000001", got.NextHopHex)
+	assert.Equal(t, []byte{0x0a, 0x00, 0x00, 0x01}, got.NextHop)
 	// The whole attribute section as received, MP_REACH_NLRI included: the
-	// engine strips types 14 and 15 and re-synthesizes MP_REACH from NLRIHex and
-	// NextHopHex (reactor_api_relay.go), so those two fields are what it relays.
-	assert.Equal(t, "40010100400200"+"900e0014000104040a000001000000000730003e810a0001", got.AttrHex)
+	// engine strips types 14 and 15 and re-synthesizes MP_REACH from NLRI and
+	// NextHop (reactor_api_relay.go), so those two fields are what it relays.
+	assert.Equal(t, "40010100400200"+"900e0014000104040a000001000000000730003e810a0001", hex.EncodeToString(got.Attr))
 }
 
 // TestAddPathIdentifierZeroIsAnIdentifier verifies the show key names the RFC

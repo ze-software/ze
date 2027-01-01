@@ -60,7 +60,7 @@ func TestBoundForwardOrdersAfterRunnableOverflow(t *testing.T) {
 		return worker.overflowPending.Load() == 2
 	}, time.Second, time.Millisecond, "one predecessor and one bound carrier remain owed")
 	later := f.route
-	later.NLRIHex = "18c61208"
+	later.NLRI = []byte{0x18, 0xc6, 0x12, 0x08}
 	later.MsgID++
 	second := runBoundForwardQueueRelay(work, f, later)
 	select {
@@ -199,7 +199,7 @@ func TestBoundForwardDefersLiveUntilInitialReplayFinishes(t *testing.T) {
 	}, time.Second, time.Millisecond, "first live carrier is already admitted to the bounded channel")
 	require.True(t, pool.TryDispatch(key, &fwdItem{sourceMessageID: policyMarker}))
 	secondRoute := f.route
-	secondRoute.NLRIHex = "18c61208"
+	secondRoute.NLRI = []byte{0x18, 0xc6, 0x12, 0x08}
 	secondRoute.MsgID++
 	second := runBoundForwardQueueRelay(work, f, secondRoute)
 	require.Eventually(t, func() bool {
@@ -208,20 +208,20 @@ func TestBoundForwardDefersLiveUntilInitialReplayFinishes(t *testing.T) {
 	peer.initialUpdateOwed.Store(true)
 
 	thirdRoute := f.route
-	thirdRoute.NLRIHex = "18c6120a"
+	thirdRoute.NLRI = []byte{0x18, 0xc6, 0x12, 0x0a}
 	thirdRoute.MsgID += 2
 	third := runBoundForwardQueueRelay(work, f, thirdRoute)
 	require.Eventually(t, peer.forwardOverflowPending, time.Second, time.Millisecond,
 		"third live carrier is parked")
 	fourthRoute := f.route
-	fourthRoute.NLRIHex = "18c6120b"
+	fourthRoute.NLRI = []byte{0x18, 0xc6, 0x12, 0x0b}
 	fourthRoute.MsgID += 3
 	fourth := runBoundForwardQueueRelay(work, f, fourthRoute)
 	require.Eventually(t, func() bool {
 		return peer.fwdOverflowPending.Load().Load() == 2
 	}, time.Second, time.Millisecond, "both post-fence live carriers are parked")
 	replay := f.route
-	replay.NLRIHex = "18c61209"
+	replay.NLRI = []byte{0x18, 0xc6, 0x12, 0x09}
 	replay.MsgID += 4
 	replay.InitialUpdate = true
 	initial := runBoundForwardQueueRelay(work, f, replay)

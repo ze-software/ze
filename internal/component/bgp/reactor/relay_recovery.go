@@ -5,7 +5,6 @@ package reactor
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1080,8 +1079,8 @@ func (a *reactorAPIAdapter) queueRecoveryOutcome(outcome *ribevents.RecoveryOutc
 			continue
 		}
 		stored := rpc.StoredRoute{SourcePeer: survivor.Source.String(), Family: fam.String(),
-			NLRIHex: hex.EncodeToString(survivor.NLRI), AttrHex: hex.EncodeToString(survivor.Attributes),
-			NextHopHex: hex.EncodeToString(survivor.NextHop), MsgID: survivor.MessageID,
+			NLRI: survivor.NLRI, Attr: survivor.Attributes,
+			NextHop: survivor.NextHop, MsgID: survivor.MessageID,
 			SourcePolicyEpoch: survivor.SourcePolicyEpoch,
 			NLRIFraming:       rpc.NLRIFramingSourceWire}
 		first := len(admission.items)
@@ -1331,7 +1330,7 @@ func recoverySourceLive(source *relaySource, sources map[*Peer]recoverySourceRec
 // Identifier can be used to identify a route advertised by a BGP speaker.".
 func queueRecoveryWithdrawal(destination *Peer, rawNLRI []byte, fam family.Family, admission *recoveryAdmission, demotion bool) error {
 	if len(rawNLRI) == 0 {
-		return errRelayHex
+		return errRelayIncompleteRoute
 	}
 	if recoveryWithdrawBodyLen(fam, len(rawNLRI)) > maxUpdateBody {
 		return errRelayTooLarge

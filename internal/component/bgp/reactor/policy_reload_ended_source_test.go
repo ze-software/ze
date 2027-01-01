@@ -266,9 +266,9 @@ func (f *endedReloadFixture) route(source endedReloadSource, prefix string) rpc.
 		SourceReceipt: source.session.sourceReceiptID(), SourceConnectionID: source.session.connectionID,
 		SourcePolicyEpoch: source.peer.sourcePolicyEpoch.Load(),
 		Family:            family.IPv4Unicast.String(), NLRIFraming: rpc.NLRIFramingPrefixOnly,
-		NLRIHex:    hex.EncodeToString([]byte{24, octets[0], octets[1], octets[2]}),
-		AttrHex:    hex.EncodeToString(synthesizedNextHopAttrs(settings.Address, settings.PeerAS)),
-		NextHopHex: hex.EncodeToString(settings.Address.AsSlice())}
+		NLRI:    []byte{24, octets[0], octets[1], octets[2]},
+		Attr:    synthesizedNextHopAttrs(settings.Address, settings.PeerAS),
+		NextHop: settings.Address.AsSlice()}
 }
 
 // page is the page most cases read: two retained routes between live ones.

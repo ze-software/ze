@@ -2,8 +2,8 @@
 package rib
 
 import (
+	"bytes"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"math"
@@ -99,7 +99,7 @@ func TestSelectedDispatchSDKTransportsPreserveOriginalReceipt(t *testing.T) {
 			require.True(t, got.Retained)
 			require.Equal(t, rpc.SelectedStale, got.StaleLevel)
 			require.Equal(t, route.keyNLRI, got.KeyNLRI)
-			require.Equal(t, hex.EncodeToString(route.route.NLRI), got.Route.NLRIHex)
+			require.Equal(t, route.route.NLRI, got.Route.NLRI)
 			require.Equal(t, uint32(0), got.Route.PathID)
 			require.Equal(t, uint64(34), got.Route.MsgID)
 			require.Equal(t, uint64(32), got.Route.SourcePolicyEpoch)
@@ -116,12 +116,12 @@ func TestSelectedDispatchSDKTransportsPreserveOriginalReceipt(t *testing.T) {
 }
 
 func TestSelectedDispatchEncodedExchangeSplitsBatch(t *testing.T) {
-	attributes := strings.Repeat("a", rpc.MaxMessageSize/3)
+	attributes := bytes.Repeat([]byte{'a'}, rpc.MaxMessageSize/3)
 	items := make([]selectedDispatchItem, 5)
 	for i := range items {
 		items[i] = selectedDispatchItem{route: rpc.SelectedRoute{Kind: rpc.SelectedRouteReceived,
 			Family: family.IPv4Unicast.String(), KeyNLRI: []byte{24, 198, 18, byte(i)}, Revision: uint64(i + 1),
-			Route: &rpc.StoredRoute{Family: family.IPv4Unicast.String(), AttrHex: attributes}}}
+			Route: &rpc.StoredRoute{Family: family.IPv4Unicast.String(), Attr: attributes}}}
 	}
 	batch, selected, err := selectedDispatchBatch(rpc.SelectRoutesInput{Destination: "192.0.2.89", DestinationSession: 889}, slices.Values(items))
 	require.NoError(t, err)
@@ -157,13 +157,17 @@ func TestSelectedDispatchOrdinaryAndRefreshFrameLimits(t *testing.T) {
 	}{{"ordinary", false, dst.envelope}, {"refresh", true, dst.refreshEnvelope}} {
 		t.Run(tc.name, func(t *testing.T) {
 			route := rpc.SelectedRoute{Kind: rpc.SelectedRouteReceived, Family: "ipv4/unicast",
-				KeyNLRI: []byte{24, 198, 18, 1}, Revision: math.MaxUint64, Route: &rpc.StoredRoute{AttrHex: "a"}}
+				KeyNLRI: []byte{24, 198, 18, 1}, Revision: math.MaxUint64, Route: &rpc.StoredRoute{Attr: []byte("aaa")}}
 			input := rpc.SelectRoutesInput{Destination: peer.String(), DestinationSession: 889,
 				Refresh: tc.refresh, DeadlineMS: math.MaxInt64, Routes: []rpc.SelectedRoute{route}}
 			encoded, err := json.Marshal(input)
 			require.NoError(t, err)
 			base := len(rpc.AppendRequest(nil, math.MaxUint64, rpc.MethodSelectRoutes, encoded))
-			route.Route.AttrHex += strings.Repeat("a", rpc.MaxMessageSize-base)
+			// Base64 writes four octets for every three, so the attributes fill
+			// the frame by fours and the source peer text takes what is left.
+			free := rpc.MaxMessageSize - base
+			route.Route.Attr = append(route.Route.Attr, bytes.Repeat([]byte{'a'}, free/4*3)...)
+			route.Route.SourcePeer = strings.Repeat("a", free%4)
 			items := []selectedDispatchItem{{route: route}}
 			batch, chosen, err := tc.envelope.pack(slices.Values(items))
 			require.NoError(t, err)
@@ -174,7 +178,7 @@ func TestSelectedDispatchOrdinaryAndRefreshFrameLimits(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, rpc.MaxMessageSize, size)
 
-			route.Route.AttrHex += "a"
+			route.Route.SourcePeer += "a"
 			_, chosen, err = tc.envelope.pack(slices.Values(items))
 			require.ErrorContains(t, err, "IPC frame limit")
 			require.Empty(t, chosen)
@@ -185,7 +189,7 @@ func TestSelectedDispatchOrdinaryAndRefreshFrameLimits(t *testing.T) {
 func TestSelectedDispatchOversizedRouteDoesNotBlockUsefulKey(t *testing.T) {
 	large := selectedDispatchItem{route: rpc.SelectedRoute{Kind: rpc.SelectedRouteReceived,
 		Family: family.IPv4Unicast.String(), KeyNLRI: []byte{24, 198, 18, 1}, Revision: 1,
-		Route: &rpc.StoredRoute{AttrHex: strings.Repeat("a", rpc.MaxMessageSize)}}}
+		Route: &rpc.StoredRoute{Attr: bytes.Repeat([]byte{'a'}, rpc.MaxMessageSize)}}}
 	useful := selectedDispatchItem{route: rpc.SelectedRoute{Kind: rpc.SelectedRouteAbsent,
 		Family: family.IPv4Unicast.String(), KeyNLRI: []byte{24, 198, 18, 2}, Revision: 2}}
 	batch, selected, err := selectedDispatchBatch(rpc.SelectRoutesInput{Destination: "192.0.2.89", DestinationSession: 889}, slices.Values([]selectedDispatchItem{large, useful}))

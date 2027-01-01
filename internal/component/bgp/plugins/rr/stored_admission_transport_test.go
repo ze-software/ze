@@ -113,11 +113,11 @@ func TestRRColdReplayRechecksWithdrawnRowAcrossRegisteredTransports(t *testing.T
 				target := plugin.PeerInfo{Address: netip.MustParseAddr("192.0.2.2"), PeerAS: rpc.RemoteASOf(65002), PeerOwner: 702,
 					ConnectionID: 42, SessionGeneration: 1042, DestinationSession: 142, InitialReplay: 142, IsIBGP: true, RouteReflectorClient: true}
 				receipt := engine.IssueSource(source.Address.String(), source.PeerOwner)
-				route := func(id uint64, hex string) rpc.StoredRoute {
+				route := func(id uint64, nlri []byte) rpc.StoredRoute {
 					return rpc.StoredRoute{SourcePeer: source.Address.String(), SourceOwner: source.PeerOwner,
-						SourceConnectionID: source.ConnectionID, SourceReceipt: receipt, MsgID: id, SourcePolicyEpoch: 5, InitialUpdate: true, AttrHex: "40010100400200400304c0000201", NextHopHex: "c0000201", Family: "ipv4/unicast", NLRIHex: hex, NLRIFraming: rpc.NLRIFramingPrefixOnly}
+						SourceConnectionID: source.ConnectionID, SourceReceipt: receipt, MsgID: id, SourcePolicyEpoch: 5, InitialUpdate: true, Attr: []byte{0x40, 0x01, 0x01, 0x00, 0x40, 0x02, 0x00, 0x40, 0x03, 0x04, 0xc0, 0x00, 0x02, 0x01}, NextHop: []byte{0xc0, 0x00, 0x02, 0x01}, Family: "ipv4/unicast", NLRI: nlri, NLRIFraming: rpc.NLRIFramingPrefixOnly}
 				}
-				rows := []rpc.StoredRoute{route(80, "180a0000"), route(81, "180a0001"), route(82, "180a0002")}
+				rows := []rpc.StoredRoute{route(80, []byte{0x18, 0x0a, 0x00, 0x00}), route(81, []byte{0x18, 0x0a, 0x00, 0x01}), route(82, []byte{0x18, 0x0a, 0x00, 0x02})}
 				entered := make(chan struct{})
 				release := make(chan struct{})
 				unblock := sync.OnceFunc(func() { close(release) })

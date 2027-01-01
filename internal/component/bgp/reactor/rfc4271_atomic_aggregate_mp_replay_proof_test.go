@@ -7,7 +7,6 @@ package reactor
 import (
 	"bytes"
 	"encoding/binary"
-	"encoding/hex"
 	"net/netip"
 	"testing"
 
@@ -327,9 +326,9 @@ func TestRFC4271AtomicAggregateStoredReplayRefusesDeaggregationAndWithdraws(t *t
 					SourcePolicyEpoch:  f.source.sourcePolicyEpoch.Load(),
 					MsgID:              id,
 					Family:             famCase.fam.String(),
-					AttrHex:            hex.EncodeToString(storedAttrs),
-					NextHopHex:         famCase.nhHex,
-					NLRIHex:            hex.EncodeToString(famCase.orig),
+					Attr:               storedAttrs,
+					NextHop:            mustHex(t, famCase.nhHex),
+					NLRI:               famCase.orig,
 					NLRIFraming:        rpc.NLRIFramingPrefixOnly,
 				}
 				require.NoError(t, (&reactorAPIAdapter{r: f.r}).RelayStoredRoute(
@@ -369,7 +368,7 @@ func TestRFC4271AtomicAggregateStoredReplayRefusesDeaggregationAndWithdraws(t *t
 
 // storedReplayBaseAttrs strips MP_REACH_NLRI/MP_UNREACH_NLRI from raw path
 // attributes because buildRelayUpdate reconstructs MP_REACH_NLRI from the
-// stored family, NextHopHex and NLRIHex fields.
+// stored family, NextHop and NLRI fields.
 func storedReplayBaseAttrs(t *testing.T, raw []byte) []byte {
 	t.Helper()
 	var out []byte

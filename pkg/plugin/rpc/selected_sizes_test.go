@@ -23,9 +23,9 @@ func checkSelectedItemSizes(t *testing.T, refresh bool) {
 	routes := []SelectedRoute{
 		{Kind: SelectedRouteAbsent, Family: "ipv4/unicast", KeyNLRI: []byte{24, 198, 18, 1}, Revision: math.MaxUint64},
 		{Kind: SelectedRouteReceived, Family: "l2vpn/evpn", KeyNLRI: []byte{1, 2, 3}, Revision: 17,
-			SourceReceipt: 31, Route: &StoredRoute{SourcePeer: "192.0.2.1", AttrHex: "quoted\"value\\tail", InitialUpdate: true}},
+			SourceReceipt: 31, Route: &StoredRoute{SourcePeer: "quoted\"value\\tail", Attr: []byte("quoted\"value\\tail"), InitialUpdate: true}},
 		{Kind: SelectedRouteReceived, Family: "ipv6/unicast", KeyNLRI: []byte{32, 0x20, 1, 0xd, 0xb8}, Revision: 99,
-			SourceReceipt: 37, Route: &StoredRoute{SourcePeer: "2001:db8::2", NLRIHex: "2020010db8"}},
+			SourceReceipt: 37, Route: &StoredRoute{SourcePeer: "2001:db8::2", NLRI: []byte{0x20, 0x20, 0x01, 0x0d, 0xb8}}},
 	}
 	for i, route := range routes {
 		itemRequest, itemResponse, err := SelectRoutesItemSizes(route)

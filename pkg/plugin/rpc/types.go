@@ -1582,7 +1582,7 @@ func (input *ReleaseCachedInput) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// NLRIFraming records how a StoredRoute's NLRIHex bytes are framed, so the
+// NLRIFraming records how a StoredRoute's NLRI bytes are framed, so the
 // engine can rebuild the framing the source session used instead of guessing it
 // from the bytes.
 //
@@ -1606,12 +1606,12 @@ const (
 	// declares ADD-PATH: emitting a bare prefix there corrupts the destination,
 	// and inventing an identifier of 0 silently merges paths.
 	NLRIFramingUnrecorded NLRIFraming = iota
-	// NLRIFramingPrefixOnly means NLRIHex holds RFC 4271 NLRI bytes with no path
+	// NLRIFramingPrefixOnly means NLRI holds RFC 4271 NLRI bytes with no path
 	// identifier, and PathID carries the RFC 7911 identifier the source used. It
 	// is 0 when the source session negotiated no ADD-PATH, which is the value an
 	// NLRI iterator reports for such a session.
 	NLRIFramingPrefixOnly
-	// NLRIFramingSourceWire means NLRIHex holds the NLRI bytes exactly as the
+	// NLRIFramingSourceWire means NLRI holds the NLRI bytes exactly as the
 	// source framed them, path identifiers included. PathID is not consulted.
 	// The JSON ingest path of bgp-adj-rib-in (handleReceived, a forked plugin)
 	// stores a whole NLRI section of a family other than plain unicast and
@@ -1674,10 +1674,17 @@ func (f *NLRIFraming) UnmarshalText(text []byte) error {
 // (as the older "update hex ... add" replay command did) is what let the replay and
 // forward rails diverge.
 //
-// Hex fields are the stored wire bytes: AttrHex is the whole path-attribute
-// section as received (it INCLUDES MP_REACH/MP_UNREACH for MP families -- see
-// the A-1 note in spec-fixit-bgp-egress-rail-divergence), NextHopHex is
-// the next hop in wire form, NLRIHex is this route's own NLRI bytes.
+// Attr, NextHop and NLRI are the stored wire bytes. Attr is the path-attribute
+// section the producer holds: it can still carry the MP_REACH_NLRI and
+// MP_UNREACH_NLRI of the received UPDATE, which the engine leaves out, and it
+// can lack NEXT_HOP, which the engine adds from NextHop. NextHop is the next-hop
+// field in wire form. NLRI is this route's own NLRI bytes. JSON carries each as
+// base64 and leaves Attr and NextHop out when they are empty.
+//
+// Every holder reads the three slices and MUST NOT write into them. The input of
+// a call borrows them: over the DirectBridge the receiver MUST copy what it keeps
+// before it returns, and the caller MUST keep the bytes unchanged until then. A
+// route that a call returns owns its bytes, so its producer MUST NOT reuse them.
 type StoredRoute struct {
 	SourceNetworkInstance string `json:"source-network-instance,omitempty"`
 	SourcePeer            string `json:"source-peer"`
@@ -1691,9 +1698,9 @@ type StoredRoute struct {
 	// withdrawal can constrain only acknowledged output of this owner/physical.
 	SourceConnectionID uint64 `json:"source-connection-id,string"`
 	Family             string `json:"family"`
-	AttrHex            string `json:"attr-hex"`
-	NextHopHex         string `json:"next-hop-hex"`
-	NLRIHex            string `json:"nlri-hex"`
+	Attr               []byte `json:"attr,omitempty"`
+	NextHop            []byte `json:"next-hop,omitempty"`
+	NLRI               []byte `json:"nlri"`
 	// MsgID is the original received UPDATE generation, independent of any
 	// temporary message-cache identifier the relay allocates.
 	MsgID uint64 `json:"msg-id,omitempty"`
@@ -1701,7 +1708,7 @@ type StoredRoute struct {
 	// Zero is unrecorded and MUST NOT be replaced with the current source epoch.
 	SourcePolicyEpoch uint64 `json:"source-policy-epoch"`
 	// Withdraw explicitly removes a path no longer held by the receive store.
-	// AttrHex and NextHopHex are then unused; NLRIHex still names the path.
+	// Attr and NextHop are then unused; NLRI still names the path.
 	Withdraw bool `json:"withdraw,omitempty"`
 	// InitialUpdate marks the route as part of the destination's initial
 	// routing update: a peer-up replay. While a process still owes that peer
@@ -1718,7 +1725,7 @@ type StoredRoute struct {
 	// PathID is the RFC 7911 Path Identifier the source session used for this
 	// route. It is meaningful only when NLRIFraming is NLRIFramingPrefixOnly.
 	PathID uint32 `json:"path-id,omitempty"`
-	// NLRIFraming says how NLRIHex is framed. Its zero value refuses the relay
+	// NLRIFraming says how NLRI is framed. Its zero value refuses the relay
 	// under an ADD-PATH source, which is what a producer built before this field
 	// existed gets.
 	NLRIFraming NLRIFraming `json:"nlri-framing,omitempty"`

@@ -5,6 +5,7 @@ package rs
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -167,8 +168,8 @@ func testReplayOfAWithdrawnRoute(t *testing.T, transport pluginengine.Transport,
 				return nil, err
 			}
 			mu.Lock()
-			for _, route := range input.Routes {
-				relayed = append(relayed, route.NLRIHex)
+			for i := range input.Routes {
+				relayed = append(relayed, hex.EncodeToString(input.Routes[i].NLRI))
 			}
 			mu.Unlock()
 			return rpc.CompletedCachedWrite(input.DeadlineMS, nil), nil

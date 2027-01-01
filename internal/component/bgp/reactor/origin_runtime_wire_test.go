@@ -5,7 +5,6 @@ package reactor
 import (
 	"bufio"
 	"context"
-	"encoding/hex"
 	"net"
 	"net/netip"
 	"testing"
@@ -24,7 +23,7 @@ import (
 func originRuntimeRoute(record *originReceiptRecord) rpc.SelectedRoute {
 	return rpc.SelectedRoute{Kind: rpc.SelectedRouteOrigin, Family: record.build.family.String(), KeyNLRI: record.build.native,
 		Revision: 2, OriginReceipt: record.id, StaleLevel: rpc.SelectedFresh,
-		Route: &rpc.StoredRoute{Family: record.build.family.String(), NLRIHex: hex.EncodeToString(record.build.native), NLRIFraming: rpc.NLRIFramingPrefixOnly}}
+		Route: &rpc.StoredRoute{Family: record.build.family.String(), NLRI: record.build.native, NLRIFraming: rpc.NLRIFramingPrefixOnly}}
 }
 
 func originRuntimeCurrent(t *testing.T, store *originReceiptStore, key originContributionKey) *originReceiptRecord {

@@ -65,13 +65,13 @@ type retiredSourceKey struct {
 type readvertiseReplayKey struct {
 	sourcePeer string
 	family     string
-	nlriHex    string
+	nlri       string // the NLRI octets
 	pathID     uint32
 }
 
 func readvertiseKeyOf(route *rpc.StoredRoute) readvertiseReplayKey {
 	return readvertiseReplayKey{sourcePeer: route.SourcePeer, family: route.Family,
-		nlriHex: route.NLRIHex, pathID: route.PathID}
+		nlri: string(route.NLRI), pathID: route.PathID}
 }
 
 // readvertiseCooldownDuration returns this peer's per-pass cooldown interval,

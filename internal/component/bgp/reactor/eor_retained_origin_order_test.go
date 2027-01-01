@@ -9,7 +9,6 @@ package reactor
 import (
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"net"
 	"net/netip"
 	"sync"
@@ -239,7 +238,7 @@ func (f *eorRetainedOriginFixture) issueOrigin(t *testing.T) (rpc.SelectedRoute,
 		StaleLevel:    rpc.SelectedFresh,
 		Route: &rpc.StoredRoute{
 			Family:      value.family.String(),
-			NLRIHex:     hex.EncodeToString(value.native),
+			NLRI:        value.native,
 			NLRIFraming: rpc.NLRIFramingPrefixOnly,
 		},
 	}

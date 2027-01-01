@@ -2,13 +2,13 @@
 package rib
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"math"
 	"net/netip"
 	"runtime"
 	"slices"
-	"strings"
 	"testing"
 	"weak"
 
@@ -24,9 +24,9 @@ func selectedBatchWeakRoutes(t *testing.T) (rpc.SelectRoutesInput, []selectedDis
 	t.Helper()
 	items := make([]selectedDispatchItem, 4)
 	tracked := make([]weak.Pointer[rpc.StoredRoute], len(items))
-	attributes := strings.Repeat("a", rpc.MaxMessageSize/2)
+	attributes := bytes.Repeat([]byte{'a'}, rpc.MaxMessageSize/2)
 	for i := range items {
-		stored := &rpc.StoredRoute{SourcePeer: "192.0.2.77", Family: family.IPv4Unicast.String(), AttrHex: attributes}
+		stored := &rpc.StoredRoute{SourcePeer: "192.0.2.77", Family: family.IPv4Unicast.String(), Attr: attributes}
 		tracked[i] = weak.Make(stored)
 		items[i] = selectedDispatchItem{route: rpc.SelectedRoute{Kind: rpc.SelectedRouteReceived,
 			Family: family.IPv4Unicast.String(), KeyNLRI: []byte{24, 198, 18, byte(i)}, Revision: uint64(i + 1), Route: stored}}

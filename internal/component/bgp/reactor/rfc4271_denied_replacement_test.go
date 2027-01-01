@@ -7,6 +7,7 @@ package reactor
 import (
 	"bytes"
 	"cmp"
+	"encoding/hex"
 	"net/netip"
 	"slices"
 	"strings"
@@ -117,7 +118,7 @@ func TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath(t *testing.T) {
 	stored := func() []deniedReplacementKey {
 		var keys []deniedReplacementKey
 		for _, route := range followWithdrawalRoutes(t, store.Conn()) {
-			keys = append(keys, deniedReplacementKey{family: route.Family, nlri: route.NLRIHex, pathID: route.PathID})
+			keys = append(keys, deniedReplacementKey{family: route.Family, nlri: hex.EncodeToString(route.NLRI), pathID: route.PathID})
 		}
 		slices.SortFunc(keys, func(a, b deniedReplacementKey) int {
 			return cmp.Or(strings.Compare(a.family, b.family), strings.Compare(a.nlri, b.nlri), cmp.Compare(a.pathID, b.pathID))

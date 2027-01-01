@@ -4,7 +4,6 @@ package reactor
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"errors"
 	"net/netip"
 	"sync/atomic"
@@ -485,9 +484,9 @@ func TestReplayCommitRenewGRLeasedSourceVerifiesRenewOwner(t *testing.T) {
 					SourceConnectionID: srcSession.connectionID,
 					SourcePolicyEpoch:  1,
 					Family:             family.IPv4Unicast.String(),
-					NLRIHex:            hex.EncodeToString(keyNLRI),
-					AttrHex:            hex.EncodeToString(attrBytes),
-					NextHopHex:         "0a000013",
+					NLRI:               keyNLRI,
+					Attr:               attrBytes,
+					NextHop:            []byte{0x0a, 0x00, 0x00, 0x13},
 					MsgID:              88,
 				},
 			},
@@ -731,8 +730,8 @@ func TestReplayOfferAndRenewLockReleaseRaces(t *testing.T) {
 						SourcePeer: srcPeer.addrString, SourceOwner: srcPeer.sourceOwner,
 						SourceReceipt: liveReceipt.ID(), SourceConnectionID: srcSession.connectionID,
 						SourcePolicyEpoch: 1, Family: family.IPv4Unicast.String(),
-						NLRIHex: hex.EncodeToString(keyNLRI), AttrHex: hex.EncodeToString(attrBytes),
-						NextHopHex: "0a000015", MsgID: 44,
+						NLRI: keyNLRI, Attr: attrBytes,
+						NextHop: []byte{0x0a, 0x00, 0x00, 0x15}, MsgID: 44,
 					},
 				},
 			}, nil

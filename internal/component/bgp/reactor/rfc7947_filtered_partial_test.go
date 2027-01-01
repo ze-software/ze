@@ -129,7 +129,7 @@ func TestRFC7947PartialMultiNLRIDenialRetained(t *testing.T) {
 			wantAccepted := hex.EncodeToString(ownershipLiveNLRI([]netip.Prefix{acceptedPrefix}))
 			foundAccepted := false
 			for _, rt := range page.Routes {
-				if rt.NLRIHex == wantAccepted {
+				if hex.EncodeToString(rt.NLRI) == wantAccepted {
 					foundAccepted = true
 					require.False(t, rt.Withdraw)
 				}

@@ -6,7 +6,11 @@
 
 package adj_rib_in
 
-import "github.com/ze-software/ze/pkg/plugin/rpc"
+import (
+	"encoding/base64"
+
+	"github.com/ze-software/ze/pkg/plugin/rpc"
+)
 
 // relayFrameReserve is what relayChunkBudget leaves free inside
 // rpc.MaxMessageSize for the parts of a relay frame that are not routes.
@@ -24,13 +28,17 @@ const relayChunkBudget = rpc.MaxMessageSize - relayFrameReserve
 //
 // The derivation, for the widest form of each non-string field:
 //
-//	{"source-peer":"","source-owner":"18446744073709551615","source-receipt":"18446744073709551615","source-connection-id":"18446744073709551615","family":"","attr-hex":"","next-hop-hex":"","nlri-hex":"","msg-id":18446744073709551615,"source-policy-epoch":18446744073709551615,"withdraw":true,"initial-update":true,"validation-change":true,"path-id":4294967295,"nlri-framing":"source-wire"},
+//	{"source-peer":"","source-owner":"18446744073709551615","source-receipt":"18446744073709551615","source-connection-id":"18446744073709551615","family":"","attr":"","next-hop":"","nlri":"","msg-id":18446744073709551615,"source-policy-epoch":18446744073709551615,"withdraw":true,"initial-update":true,"validation-change":true,"path-id":4294967295,"nlri-framing":"source-wire"},
 //
-// The widest encoded route plus its comma costs 387 bytes, and the bound keeps
+// The widest encoded route plus its comma costs 375 bytes, and the bound keeps
 // three bytes of slack.
 // TestRelayRouteJSONMaxBoundsMarshal pins the number against encoding/json, so a
 // field added to rpc.StoredRoute reddens a test rather than losing a chunk.
-const relayRouteJSONFixed = 390
+const relayRouteJSONFixed = 378
+
+// relayInstanceJSONFixed is what the source network instance of a route of a VRF
+// adds with an empty name. A route of the default instance leaves the member out.
+const relayInstanceJSONFixed = len(`"source-network-instance":"",`)
 
 // relayRouteJSONMax reports how many bytes one route adds to the serialized
 // rpc.RelayStoredRouteInput.
@@ -39,12 +47,19 @@ const relayRouteJSONFixed = 390
 // the framing REFUSES. A bound that reads low loses the whole chunk
 // (ai/rules/evidence.md).
 //
-// Each of the five string fields encodes to its own byte length. They carry an
-// IP address, a family name and hex digits, and JSON escapes none of those.
+// A string field encodes to its own byte length: it carries an IP address, a
+// family name or an instance name, and JSON escapes none of those. A bytes field
+// encodes to padded base64.
 func relayRouteJSONMax(route *rpc.StoredRoute) int {
-	return relayRouteJSONFixed +
+	octets := relayRouteJSONFixed +
 		len(route.SourcePeer) + len(route.Family) +
-		len(route.AttrHex) + len(route.NextHopHex) + len(route.NLRIHex)
+		base64.StdEncoding.EncodedLen(len(route.Attr)) +
+		base64.StdEncoding.EncodedLen(len(route.NextHop)) +
+		base64.StdEncoding.EncodedLen(len(route.NLRI))
+	if route.SourceNetworkInstance != "" {
+		octets += relayInstanceJSONFixed + len(route.SourceNetworkInstance)
+	}
+	return octets
 }
 
 // relayChunkEnd returns the exclusive end of the chunk that starts at start.
@@ -55,10 +70,9 @@ func relayRouteJSONMax(route *rpc.StoredRoute) int {
 // rpc.MaxMessageSize and does not split one. An oversized chunk therefore
 // loses every route in it at once.
 //
-// A route COUNT bounds nothing here. AttrHex is hex, so it is twice the
-// attribute block it carries. The 4096-route chunk this replaced serialized to
-// about 33 MB for a table whose routes carry a 4 KiB block, which large
-// communities or a long AS_PATH reach.
+// A route COUNT bounds nothing here. Base64 makes an attribute block a third
+// longer, so a 4096-route chunk serializes to about 22 MB for a table whose
+// routes carry a 4 KiB block, which large communities or a long AS_PATH reach.
 //
 // The count did not bound the engine's reconstruction buffers either.
 // RelayStoredRoute (internal/component/bgp/reactor/reactor_api_relay.go)
@@ -69,8 +83,8 @@ func relayRouteJSONMax(route *rpc.StoredRoute) int {
 // A chunk always carries at least one route, so the walk in relayRoutes always
 // advances. That escape cannot fire on a real route. RFC 4271 Section 4 caps an
 // UPDATE at 4096 octets and RFC 8654 Section 3 at 65535, so one route's
-// attribute and NLRI hex together reach 131070 characters at the very most.
-// That is an eightieth of the budget.
+// attribute and NLRI base64 together reach 87384 characters at the very most.
+// That is less than a hundredth of the budget.
 func relayChunkEnd(routes []rpc.StoredRoute, start, budget int) int {
 	used := relayRouteJSONMax(&routes[start])
 	for end := start + 1; end < len(routes); end++ {

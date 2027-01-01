@@ -183,9 +183,9 @@ func TestBuildReplayRoutesCarriesFraming(t *testing.T) {
 	assert.Equal(t, rpc.StoredRoute{
 		SourcePeer:  "10.0.0.1",
 		Family:      "ipv4/unicast",
-		AttrHex:     "40010100",
-		NextHopHex:  "0a000001",
-		NLRIHex:     "180a0000",
+		Attr:        []byte{0x40, 0x01, 0x01, 0x00},
+		NextHop:     []byte{0x0a, 0x00, 0x00, 0x01},
+		NLRI:        []byte{0x18, 0x0a, 0x00, 0x00},
 		PathID:      0,
 		NLRIFraming: rpc.NLRIFramingPrefixOnly,
 		// A replay is the destination's initial update.
@@ -453,7 +453,7 @@ func TestMPReachNextHopHexFromUpdate(t *testing.T) {
 //
 // VALIDATES: real format=full JSON strips MP_REACH_NLRI from raw.attributes and
 // emits it inside raw.update; bgp.ParseEvent + handleReceived recover all 32
-// octets from raw.update and replayRoutesCommand returns NextHopHex of length 64.
+// octets from raw.update and replayRoutesCommand returns a NextHop of 32 octets.
 // PREVENTS: a forked bgp-adj-rib-in truncating 32-octet IPv6 next hops to 16
 // octets on live format=full JSON events while synthetic raw.attributes tests stay green.
 func TestFullJSONRoundTripPreservesRFC2545NextHop(t *testing.T) {
@@ -516,7 +516,7 @@ func TestFullJSONRoundTripPreservesRFC2545NextHop(t *testing.T) {
 	require.Len(t, page.Routes, 1)
 	assert.Equal(t, "2001:db8:5750::9", page.Routes[0].SourcePeer)
 	assert.Equal(t, "ipv6/unicast", page.Routes[0].Family)
-	assert.Equal(t, nextHopHex, page.Routes[0].NextHopHex)
-	assert.Len(t, page.Routes[0].NextHopHex, 64, "replayed NextHopHex must keep all 32 octets")
-	assert.Equal(t, nlriHex, page.Routes[0].NLRIHex)
+	assert.Equal(t, nextHopHex, hex.EncodeToString(page.Routes[0].NextHop))
+	assert.Len(t, page.Routes[0].NextHop, 32, "replayed NextHop must keep all 32 octets")
+	assert.Equal(t, nlriHex, hex.EncodeToString(page.Routes[0].NLRI))
 }

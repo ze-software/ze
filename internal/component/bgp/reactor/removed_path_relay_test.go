@@ -5,7 +5,6 @@
 package reactor
 
 import (
-	"encoding/hex"
 	"slices"
 	"strconv"
 	"testing"
@@ -150,7 +149,7 @@ func TestEndedRemovalStopsAtItsMessage(t *testing.T) {
 		require.NoError(t, api.RelayStoredRoute(f.destination.Settings().Address, []rpc.StoredRoute{{
 			SourcePeer: source.addrString, SourceOwner: update.SourceOwner, SourceReceipt: update.SourceReceipt,
 			SourceConnectionID: source.currentSession().connectionID, Family: family.IPv4Unicast.String(),
-			NLRIHex: hex.EncodeToString(syncOrderPrefixWire), NLRIFraming: rpc.NLRIFramingPrefixOnly,
+			NLRI: syncOrderPrefixWire, NLRIFraming: rpc.NLRIFramingPrefixOnly,
 			MsgID: message, Withdraw: true, ValidationChange: true,
 		}}, plugin.OperatorSender()))
 		require.NoError(t, f.r.fwdPool.Barrier(t.Context()))

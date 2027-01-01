@@ -1,6 +1,7 @@
 package reactor
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -28,9 +29,13 @@ func storedIPv4Route(sourcePeer string) rpc.StoredRoute {
 	return rpc.StoredRoute{
 		SourcePeer: sourcePeer,
 		Family:     "ipv4/unicast",
-		AttrHex:    "4001010040020E02030000FBF00000FC000000FBF140030401010101",
-		NextHopHex: "01010101",
-		NLRIHex:    "180A0000",
+		Attr: []byte{
+			0x40, 0x01, 0x01, 0x00, // ORIGIN IGP
+			0x40, 0x02, 0x0e, 0x02, 0x03, 0x00, 0x00, 0xfb, 0xf0, 0x00, 0x00, 0xfc, 0x00, 0x00, 0x00, 0xfb, 0xf1, // AS_PATH
+			0x40, 0x03, 0x04, 0x01, 0x01, 0x01, 0x01, // NEXT_HOP
+		},
+		NextHop: []byte{0x01, 0x01, 0x01, 0x01},
+		NLRI:    []byte{0x18, 0x0a, 0x00, 0x00},
 	}
 }
 
@@ -166,7 +171,7 @@ func relayBodyASPath(t *testing.T, body []byte) []uint32 {
 // stored attribute bytes. It is the "before" half of the transform assertions.
 func storedRouteASPath(t *testing.T) []uint32 {
 	t.Helper()
-	attrs := mustHex(t, storedIPv4Route("10.0.0.1").AttrHex)
+	attrs := storedIPv4Route("10.0.0.1").Attr
 	path := forwardBodyFindASPath(t, attrs, true)
 	require.NotNil(t, path, "the stored route must carry an AS_PATH")
 	require.Len(t, path.Segments, 1)
@@ -468,16 +473,16 @@ func TestRelayStoredRouteRejectsMalformedInput(t *testing.T) {
 		mut  func(*rpc.StoredRoute)
 	}{
 		{"unknown family", errRelayFamily, func(r *rpc.StoredRoute) { r.Family = "ipv9/unicast" }},
-		{"attr hex not hex", errRelayHex, func(r *rpc.StoredRoute) { r.AttrHex = "zzzz" }},
-		{"nlri missing", errRelayHex, func(r *rpc.StoredRoute) { r.NLRIHex = "" }},
-		{"next-hop missing", errRelayHex, func(r *rpc.StoredRoute) { r.NextHopHex = "" }},
-		{"attr block truncated", errRelayAttrs, func(r *rpc.StoredRoute) { r.AttrHex = "4001" }},
+		{"attr block not attributes", errRelayAttrs, func(r *rpc.StoredRoute) { r.Attr = []byte("zzzz") }},
+		{"nlri missing", errRelayIncompleteRoute, func(r *rpc.StoredRoute) { r.NLRI = nil }},
+		{"next-hop missing", errRelayIncompleteRoute, func(r *rpc.StoredRoute) { r.NextHop = nil }},
+		{"attr block truncated", errRelayAttrs, func(r *rpc.StoredRoute) { r.Attr = []byte{0x40, 0x01} }},
 		// This source context negotiated no RFC 8950 IPv4/IPv6-next-hop pair.
 		// A stored 16-byte next hop cannot invent that negotiation or become
 		// a malformed legacy type-3 attribute.
 		{"unnegotiated IPv6 next-hop", errRelayNextHopLen, func(r *rpc.StoredRoute) {
-			r.AttrHex = "4001010040020602010000FBF1" // ORIGIN + AS_PATH, no type-3
-			r.NextHopHex = "20010db8000000000000000000000001"
+			r.Attr = []byte{0x40, 0x01, 0x01, 0x00, 0x40, 0x02, 0x06, 0x02, 0x01, 0x00, 0x00, 0xfb, 0xf1} // ORIGIN + AS_PATH, no type-3
+			r.NextHop = []byte{0x20, 0x01, 0x0d, 0xb8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01}
 		}},
 	}
 	for _, tc := range cases {
@@ -642,7 +647,7 @@ func relayAddPathContexts(t *testing.T, api *reactorAPIAdapter, srcAddPath, dest
 }
 
 // storedAddPathRoute is storedIPv4Route from the fixture source with the RFC
-// 7911 fields an ADD-PATH source records: the bare prefix in NLRIHex, the
+// 7911 fields an ADD-PATH source records: the bare prefix in NLRI, the
 // identifier beside it.
 func storedAddPathRoute(src *Peer, pathID uint32) rpc.StoredRoute {
 	route := storedIPv4Route("10.0.0.1")
@@ -684,18 +689,18 @@ var relayStoredNLRIWire = []byte{0x18, 0x0a, 0x00, 0x00}
 // lowercased the way hex.EncodeToString writes it.
 const relayStoredNLRIHex = "180a0000"
 
-// relayStoredAttrHexAlternate is storedIPv4Route's attribute block with the
+// relayStoredAttrsAlternateHex is storedIPv4Route's attribute block with the
 // AS_PATH's first ASN changed (64496 -> 64498), so two fixtures differ in the
 // one field a single UPDATE can state only once.
-const relayStoredAttrHexAlternate = "4001010040020E02030000FBF20000FC000000FBF140030401010101"
+const relayStoredAttrsAlternateHex = "4001010040020E02030000FBF20000FC000000FBF140030401010101"
 
 // storedIPv4RouteNLRI is storedIPv4Route carrying a caller-chosen prefix, for
 // the tests that need several prefixes under one attribute block. The source is
 // the fixture's own established peer, because a run is defined by sharing one,
 // so a caller that could vary it could only build routes that never coalesce.
-func storedIPv4RouteNLRI(nlriHex string) rpc.StoredRoute {
+func storedIPv4RouteNLRI(nlri []byte) rpc.StoredRoute {
 	route := storedIPv4Route("10.0.0.1")
-	route.NLRIHex = nlriHex
+	route.NLRI = nlri
 	return route
 }
 
@@ -823,9 +828,9 @@ func TestRelayCoalescesARunIntoTheMessageTheSourceSent(t *testing.T) {
 	relayAddPathContexts(t, api, false, false)
 
 	routes := []rpc.StoredRoute{
-		storedIPv4RouteNLRI("180a0000"),
-		storedIPv4RouteNLRI("180a0100"),
-		storedIPv4RouteNLRI("180a0200"),
+		storedIPv4RouteNLRI([]byte{0x18, 0x0a, 0x00, 0x00}),
+		storedIPv4RouteNLRI([]byte{0x18, 0x0a, 0x01, 0x00}),
+		storedIPv4RouteNLRI([]byte{0x18, 0x0a, 0x02, 0x00}),
 	}
 	require.NoError(t, api.RelayStoredRoute(netip.MustParseAddr("10.0.0.2"), routes, plugin.OperatorSender()))
 
@@ -857,10 +862,10 @@ func TestRelaySplitsARunOnAChangeOfAttributes(t *testing.T) {
 	api, _, dispatched, mu, done := relayFixture(t)
 	relayAddPathContexts(t, api, false, false)
 
-	first := storedIPv4RouteNLRI("180a0000")
-	second := storedIPv4RouteNLRI("180a0100")
-	second.AttrHex = relayStoredAttrHexAlternate
-	require.NotEqual(t, first.AttrHex, second.AttrHex, "the fixture must actually differ, or this proves nothing")
+	first := storedIPv4RouteNLRI([]byte{0x18, 0x0a, 0x00, 0x00})
+	second := storedIPv4RouteNLRI([]byte{0x18, 0x0a, 0x01, 0x00})
+	second.Attr = mustHex(t, relayStoredAttrsAlternateHex)
+	require.NotEqual(t, first.Attr, second.Attr, "the fixture must actually differ, or this proves nothing")
 
 	require.NoError(t, api.RelayStoredRoute(netip.MustParseAddr("10.0.0.2"),
 		[]rpc.StoredRoute{first, second}, plugin.OperatorSender()))
@@ -1010,7 +1015,7 @@ func TestRelayStoredRouteRefusesUnrecordedFraming(t *testing.T) {
 //
 // VALIDATES: standard 4K peer replays never fail with errRelayBufferPool when
 // the shared pool budget leaves no room for an 8 MB bufMuxExt block.
-// PREVENTS: buildRelayUpdate requesting a 64K buffer because stored AttrHex
+// PREVENTS: buildRelayUpdate requesting a 64K buffer because stored Attr
 // still carries the source's full MP_REACH_NLRI alongside all run NLRIs.
 func TestRelayStoredRouteIPv6RunStaysInStdPool(t *testing.T) {
 	bufMuxGlobalMu.Lock()
@@ -1043,12 +1048,12 @@ func TestRelayStoredRouteIPv6RunStaysInStdPool(t *testing.T) {
 	api, cache, dispatched, mu, done := relayFixture(t)
 
 	// Build 500 distinct IPv6 /48 NLRIs (7 bytes each = 3500 bytes) and a
-	// realistic stored AttrHex carrying ORIGIN + AS_PATH + a ~3525-byte
-	// MP_REACH_NLRI (total AttrHex ~3555 bytes, so attrLen + runNLRILen > 7000).
+	// realistic stored Attr carrying ORIGIN + AS_PATH + a ~3525-byte
+	// MP_REACH_NLRI (total Attr ~3555 bytes, so attrLen + runNLRILen > 7000).
 	nextHop := mustHex(t, "20010db8000000000000000000000001")
 	const routeCount = 500
 	var allNLRIs []byte
-	nlriHexes := make([]string, routeCount)
+	nlris := make([][]byte, routeCount)
 	for i := range routeCount {
 		var p [7]byte
 		p[0] = 48
@@ -1059,24 +1064,22 @@ func TestRelayStoredRouteIPv6RunStaysInStdPool(t *testing.T) {
 		p[5] = byte(i >> 8)
 		p[6] = byte(i)
 		allNLRIs = append(allNLRIs, p[:]...)
-		nlriHexes[i] = hex.EncodeToString(p[:])
+		nlris[i] = bytes.Clone(p[:])
 	}
 
 	var attrBuf [message.MaxMsgLen]byte
 	off := 0
 	off += copy(attrBuf[off:], mustHex(t, "4001010040020602010000FDE9")) // ORIGIN IGP + AS_PATH [65001]
 	off += writeMPReach(attrBuf[:], off, family.IPv6Unicast, nextHop, allNLRIs)
-	attrHex := hex.EncodeToString(attrBuf[:off])
-	nextHopHex := hex.EncodeToString(nextHop)
 
 	routes := make([]rpc.StoredRoute, routeCount)
 	for i := range routeCount {
 		routes[i] = rpc.StoredRoute{
 			SourcePeer:  "10.0.0.1",
 			Family:      "ipv6/unicast",
-			AttrHex:     attrHex,
-			NextHopHex:  nextHopHex,
-			NLRIHex:     nlriHexes[i],
+			Attr:        attrBuf[:off],
+			NextHop:     nextHop,
+			NLRI:        nlris[i],
 			NLRIFraming: rpc.NLRIFramingPrefixOnly,
 		}
 	}

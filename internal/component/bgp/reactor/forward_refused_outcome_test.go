@@ -7,7 +7,6 @@ package reactor
 
 import (
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"testing"
 
@@ -161,8 +160,8 @@ func TestRelayCountsRefusedRouteAsSettled(t *testing.T) {
 		require.True(t, found, "setup: the stored announcement has a next hop")
 		return rpc.StoredRoute{SourcePeer: f.source.Settings().Address.String(),
 			SourcePolicyEpoch: f.source.sourcePolicyEpoch.Load(), Family: family.IPv4Unicast.String(),
-			AttrHex: hex.EncodeToString(parsed.PathAttributes), NLRIHex: hex.EncodeToString(refusedOutcomeA),
-			NextHopHex: hex.EncodeToString(nextHop), MsgID: nextMsgID(), NLRIFraming: rpc.NLRIFramingPrefixOnly}
+			Attr: parsed.PathAttributes, NLRI: refusedOutcomeA,
+			NextHop: nextHop, MsgID: nextMsgID(), NLRIFraming: rpc.NLRIFramingPrefixOnly}
 	}
 	api := &reactorAPIAdapter{r: f.r}
 	first := ownershipRailBody(family.IPv4Unicast, false, refusedOutcomeA, 1)

@@ -14,7 +14,7 @@ func selectedBoundaryInput() rpc.SelectRoutesInput {
 			Family: "ipv4/unicast", KeyNLRI: []byte{24, 10, 0, 0}, Revision: math.MaxUint64,
 			SourceReceipt: 5, SourceAddPath: true, StaleLevel: rpc.SelectedFresh,
 			Route: &rpc.StoredRoute{SourcePeer: "192.0.2.8", Family: "ipv4/unicast",
-				NLRIHex: "180a0000", AttrHex: "40010100", NextHopHex: "c0000201",
+				NLRI: []byte{0x18, 0x0a, 0x00, 0x00}, Attr: []byte{0x40, 0x01, 0x01, 0x00}, NextHop: []byte{0xc0, 0x00, 0x02, 0x01},
 				MsgID: 7, SourcePolicyEpoch: 11, NLRIFraming: rpc.NLRIFramingPrefixOnly}}}}
 }
 
@@ -49,7 +49,7 @@ func TestSelectedBatchAdmissionAndOwnedSnapshot(t *testing.T) {
 		{"source-epoch", func(in *rpc.SelectRoutesInput) { in.Routes[0].Route.SourcePolicyEpoch = 0 }},
 		{"unknown-framing", func(in *rpc.SelectRoutesInput) { in.Routes[0].Route.NLRIFraming = 99 }},
 		{"unknown-stale", func(in *rpc.SelectRoutesInput) { in.Routes[0].StaleLevel = 99 }},
-		{"invalid-hex", func(in *rpc.SelectRoutesInput) { in.Routes[0].Route.NLRIHex = "zz" }},
+		{"missing-nlri", func(in *rpc.SelectRoutesInput) { in.Routes[0].Route.NLRI = nil }},
 		{"withdraw-as-announce", func(in *rpc.SelectRoutesInput) { in.Routes[0].Route.Withdraw = true }},
 		{"absence-with-route", func(in *rpc.SelectRoutesInput) { in.Routes[0].Kind = rpc.SelectedRouteAbsent }},
 	}

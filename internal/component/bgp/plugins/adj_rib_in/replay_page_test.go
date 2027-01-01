@@ -37,7 +37,7 @@ import (
 // TestReplayRoutesWholeTableAcrossPages proves that a table larger than one
 // page reaches the destination whole.
 //
-// Method: store 130 routes whose attributes are each 131 KB of hex, about
+// Method: store 200 routes whose attributes are each 87 KB of base64, about
 // 17 MB serialized, so the walk must cross at least two page boundaries. Answer
 // the owner's reads from handleCommand, marshaled as the transport carries
 // them, and collect what the owner relays.
@@ -55,7 +55,7 @@ func TestReplayRoutesWholeTableAcrossPages(t *testing.T) {
 	}
 
 	attrHex := strings.Repeat("ab", 65535)
-	const routeCount = 130
+	const routeCount = 200
 	m := seqmap.New[compactRouteKey, *RawRoute]()
 	for i := range routeCount {
 		prefix := netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(i / 256), byte(i % 256), 0}), 24)
@@ -85,7 +85,7 @@ func TestReplayRoutesWholeTableAcrossPages(t *testing.T) {
 		require.NoError(t, err)
 		assert.Less(t, len(frame), rpc.MaxMessageSize, "the owner's relay of one page must fit one frame")
 		for i := range routes {
-			relayed = append(relayed, routes[i].NLRIHex)
+			relayed = append(relayed, hex.EncodeToString(routes[i].NLRI))
 		}
 		return nil
 	}
@@ -131,7 +131,7 @@ func replayTestRoute(i int, attrHex string) (compactRouteKey, *RawRoute) {
 // lowest store sequences across EVERY source, not one source's run, and that
 // the store changing between pages neither loses nor repeats a route.
 //
-// Method: two sources hold 130 large routes whose sequences interleave (the
+// Method: two sources hold 200 large routes whose sequences interleave (the
 // even indexes on one, the odd on the other), so a page cut from one source's
 // walk alone would skip the other's lower sequences when the next page resumes
 // past it. After the first page the test deletes a route not yet relayed and
@@ -150,12 +150,12 @@ func TestReplayRoutesInterleavedSourcesAcrossPages(t *testing.T) {
 	}
 	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.1")}] = sources[0]
 	r.ribIn[receivedPeer{address: netip.MustParseAddr("10.0.0.3")}] = sources[1]
-	const routeCount = 130
+	const routeCount = 200
 	for i := range routeCount {
 		key, route := replayTestRoute(i, attrHex)
 		sources[i%2].Put(key, uint64(i+1), route)
 	}
-	const deleted, added = 127, routeCount // index 127 sits on sources[1]
+	const deleted, added = 197, routeCount // index 197 sits on sources[1], past the first page
 
 	answers := 0
 	dispatch := func(_ context.Context, command string, args ...string) (string, json.RawMessage, error) {
@@ -177,7 +177,7 @@ func TestReplayRoutesInterleavedSourcesAcrossPages(t *testing.T) {
 	var relayed []string
 	relay := func(_ context.Context, _ string, routes []rpc.StoredRoute) error {
 		for i := range routes {
-			relayed = append(relayed, routes[i].NLRIHex)
+			relayed = append(relayed, hex.EncodeToString(routes[i].NLRI))
 		}
 		return nil
 	}
@@ -269,7 +269,7 @@ func TestReplayPageAsymmetricSourcesAcrossPages(t *testing.T) {
 			octets := 0
 			for i := range page.Routes {
 				octets += relayRouteJSONMax(&page.Routes[i])
-				relayed = append(relayed, page.Routes[i].NLRIHex)
+				relayed = append(relayed, hex.EncodeToString(page.Routes[i].NLRI))
 			}
 			if len(page.Routes) > 1 {
 				assert.LessOrEqual(t, octets, budget, "round %d page %d: past the budget", round, pages)
@@ -486,7 +486,7 @@ func TestAdjRIBInReplayRoutesFamilySelector(t *testing.T) {
 		page, ok = data.(ribevents.ReplayPage)
 		require.True(t, ok)
 		require.Len(t, page.Routes, 1)
-		assert.Equal(t, rt4.NLRIHex, page.Routes[0].NLRIHex)
+		assert.Equal(t, rt4.NLRIHex, hex.EncodeToString(page.Routes[0].NLRI))
 		assert.Equal(t, uint64(1), page.LastIndex)
 		assert.Empty(t, page.Family)
 		assert.Empty(t, page.LastCursor)
@@ -598,7 +598,7 @@ func TestAdjRIBInReplayRoutesFamilySelector(t *testing.T) {
 				for i := range page.Routes {
 					assert.Equal(t, family.IPv6Unicast.String(), page.Routes[i].Family)
 					octets += relayRouteJSONMax(&page.Routes[i])
-					relayed = append(relayed, page.Routes[i].NLRIHex)
+					relayed = append(relayed, hex.EncodeToString(page.Routes[i].NLRI))
 				}
 				if len(page.Routes) == 1 && octets > budget {
 					sawOversizedSolo = true
@@ -790,11 +790,11 @@ func TestAdjRIBInReplayRoutesFamilySelector(t *testing.T) {
 				require.Equal(t, 3, progV6.Replayed)
 				require.Len(t, relayedV6, 3)
 				assert.Equal(t, uint64(102), relayedV6[0].MsgID)
-				assert.Equal(t, "3020010db80003", relayedV6[0].NLRIHex)
+				assert.Equal(t, []byte{0x30, 0x20, 0x01, 0x0d, 0xb8, 0x00, 0x03}, relayedV6[0].NLRI)
 				assert.Equal(t, uint64(105), relayedV6[1].MsgID)
-				assert.Equal(t, "3020010db80001", relayedV6[1].NLRIHex)
+				assert.Equal(t, []byte{0x30, 0x20, 0x01, 0x0d, 0xb8, 0x00, 0x01}, relayedV6[1].NLRI)
 				assert.Equal(t, uint64(105), relayedV6[2].MsgID)
-				assert.Equal(t, "3020010db80002", relayedV6[2].NLRIHex)
+				assert.Equal(t, []byte{0x30, 0x20, 0x01, 0x0d, 0xb8, 0x00, 0x02}, relayedV6[2].NLRI)
 				for i := range relayedV6 {
 					assert.Equal(t, "ipv6/unicast", relayedV6[i].Family)
 				}
@@ -816,9 +816,9 @@ func TestAdjRIBInReplayRoutesFamilySelector(t *testing.T) {
 				require.Equal(t, 2, progV4.Replayed)
 				require.Len(t, relayedV4, 2)
 				assert.Equal(t, uint64(100), relayedV4[0].MsgID)
-				assert.Equal(t, "180a0100", relayedV4[0].NLRIHex)
+				assert.Equal(t, []byte{0x18, 0x0a, 0x01, 0x00}, relayedV4[0].NLRI)
 				assert.Equal(t, uint64(108), relayedV4[1].MsgID)
-				assert.Equal(t, "180a0200", relayedV4[1].NLRIHex)
+				assert.Equal(t, []byte{0x18, 0x0a, 0x02, 0x00}, relayedV4[1].NLRI)
 			})
 		}
 	})

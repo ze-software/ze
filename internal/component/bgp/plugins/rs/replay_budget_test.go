@@ -117,8 +117,8 @@ func newReplayRig(t *testing.T) *replayRig {
 	// store is asked neither about its progress nor about its cold routes.
 	rs.peers[source].Up = true
 	rig.cold = rig.member
-	rig.cold.NLRIHex = "180a0001"
-	rig.cold.AttrHex = "40010100"
+	rig.cold.NLRI = []byte{0x18, 0x0a, 0x00, 0x01}
+	rig.cold.Attr = []byte{0x40, 0x01, 0x01, 0x00}
 	rig.sources = []ribevents.ReplaySource{{Address: source.address, PeerOwner: source.owner, ConnectionID: source.connectionID, MessageID: replayRigCut}}
 
 	rule := ribevents.ValidationRoute{Peer: netip.MustParseAddr("192.0.2.1"), PeerOwner: 11, ConnectionID: 101, Family: flow, NLRI: string([]byte{5, 1, 24, 10, 0, 0})}

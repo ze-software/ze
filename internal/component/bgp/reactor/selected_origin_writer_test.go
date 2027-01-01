@@ -4,7 +4,6 @@ package reactor
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"net/netip"
 	"testing"
@@ -75,7 +74,7 @@ func (f *selectedOriginFixture) issue(t *testing.T, input originBuildInput, revi
 	require.NoError(t, err)
 	route := rpc.SelectedRoute{Kind: rpc.SelectedRouteOrigin, Family: value.family.String(), KeyNLRI: value.native,
 		Revision: revision, OriginReceipt: receipt, StaleLevel: rpc.SelectedFresh,
-		Route: &rpc.StoredRoute{Family: value.family.String(), NLRIHex: hex.EncodeToString(value.native), NLRIFraming: rpc.NLRIFramingPrefixOnly}}
+		Route: &rpc.StoredRoute{Family: value.family.String(), NLRI: value.native, NLRIFraming: rpc.NLRIFramingPrefixOnly}}
 	return route, value
 }
 
@@ -88,9 +87,9 @@ func TestSelectedOriginWriterUsesIssuedBuild(t *testing.T) {
 	route, value := f.issue(t, input, 1)
 	input.attributes[len(input.attributes)-1] = 0xff
 	input.native[3] = 99
-	route.Route.AttrHex = "4001010240020602010000fdff"
-	route.Route.NextHopHex = "c00002fd"
-	route.Route.NLRIHex = "18c61209"
+	route.Route.Attr = []byte{0x40, 0x01, 0x01, 0x02, 0x40, 0x02, 0x06, 0x02, 0x01, 0x00, 0x00, 0xfd, 0xff}
+	route.Route.NextHop = []byte{0xc0, 0x00, 0x02, 0xfd}
+	route.Route.NLRI = []byte{0x18, 0xc6, 0x12, 0x09}
 	route.Route.PathID = 99
 	answer, err := f.send(t, t.Context(), route)
 	require.NoError(t, err)

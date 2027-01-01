@@ -6,7 +6,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"net"
 	"net/netip"
 	"sync"
@@ -145,7 +144,7 @@ func (f *selectedWriterFixture) route(t *testing.T, revision uint64, sourceAddre
 		Kind: rpc.SelectedRouteReceived, SourceReceipt: live.ID(), SourceAddPath: sourceAddPath, StaleLevel: rpc.SelectedFresh,
 		Route: &rpc.StoredRoute{Family: family.IPv4Unicast.String(), SourcePeer: sourceAddress,
 			MsgID: 19, SourcePolicyEpoch: peer.sourcePolicyEpoch.Load(), NLRIFraming: rpc.NLRIFramingPrefixOnly, PathID: pathID,
-			NLRIHex: hex.EncodeToString(key), AttrHex: hex.EncodeToString(attrs), NextHopHex: hex.EncodeToString(netip.MustParseAddr(sourceAddress).AsSlice())}}
+			NLRI: key, Attr: attrs, NextHop: netip.MustParseAddr(sourceAddress).AsSlice()}}
 }
 
 func (f *selectedWriterFixture) send(t *testing.T, ctx context.Context, route rpc.SelectedRoute) (*rpc.SelectRoutesOutput, error) {

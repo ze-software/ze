@@ -6,8 +6,8 @@
 package reactor
 
 import (
+	"bytes"
 	"context"
-	"encoding/hex"
 	"net/netip"
 	"slices"
 	"sync"
@@ -91,10 +91,8 @@ func (e *electionFixture) answer(request ribevents.RecoveryRequest) []ribevents.
 
 func (e *electionFixture) survivorOf(source endedReloadSource, raw []byte) ribevents.RecoveryRoute {
 	route := e.route(source, electionPrefix)
-	attrs, err := hex.DecodeString(route.AttrHex)
-	require.NoError(e.t, err)
-	nextHop, err := hex.DecodeString(route.NextHopHex)
-	require.NoError(e.t, err)
+	attrs := bytes.Clone(route.Attr)
+	nextHop := bytes.Clone(route.NextHop)
 	survivor := ribevents.RecoveryRoute{Source: source.peer.settings.Address, SourceOwner: route.SourceOwner,
 		SourceReceipt: route.SourceReceipt, SourcePolicyEpoch: route.SourcePolicyEpoch,
 		MessageID: 100 + route.SourceReceipt, NLRI: slices.Clone(raw), Attributes: attrs, NextHop: nextHop}

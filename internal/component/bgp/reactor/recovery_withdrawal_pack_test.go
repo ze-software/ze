@@ -516,13 +516,13 @@ func TestRecoveryWithdrawalPackExcludesRejectedKeys(t *testing.T) {
 // sections and that queueRecoveryWithdrawal refuses empty or oversized NLRIs.
 //
 // VALIDATES: IPv4 unicast and IPv6 unicast withdrawals never pack together,
-// empty NLRI returns errRelayHex, and oversized NLRI returns errRelayTooLarge.
+// empty NLRI returns errRelayIncompleteRoute, and oversized NLRI returns errRelayTooLarge.
 // PREVENTS: mixing address families in one UPDATE or staging malformed
 // zero-length / over-length withdrawal NLRIs.
 func TestRecoveryWithdrawalPackSeparatesFamiliesAndGuardsInput(t *testing.T) {
 	admission := (&reactorAPIAdapter{r: &Reactor{}}).newRecoveryAdmission(t.Context(), nil, nil, nil)
-	if err := queueRecoveryWithdrawal(nil, nil, family.IPv4Unicast, admission, false); !errors.Is(err, errRelayHex) {
-		t.Fatalf("empty NLRI err = %v, want errRelayHex", err)
+	if err := queueRecoveryWithdrawal(nil, nil, family.IPv4Unicast, admission, false); !errors.Is(err, errRelayIncompleteRoute) {
+		t.Fatalf("empty NLRI err = %v, want errRelayIncompleteRoute", err)
 	}
 	oversized := make([]byte, maxUpdateBody)
 	if err := queueRecoveryWithdrawal(nil, oversized, family.IPv4Unicast, admission, false); !errors.Is(err, errRelayTooLarge) {

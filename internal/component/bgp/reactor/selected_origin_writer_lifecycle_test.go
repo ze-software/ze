@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"net"
 	"net/netip"
 	"testing"
@@ -40,7 +39,7 @@ func TestSelectedOriginWriterKeepsLocalExportKind(t *testing.T) {
 	require.Equal(t, rpc.SelectedWritten, answer.Results[0].Outcome)
 	learned := f.route(t, 2, "192.0.2.79", 0, false)
 	learned.KeyNLRI = []byte{24, 198, 18, 8}
-	learned.Route.NLRIHex = hex.EncodeToString(learned.KeyNLRI)
+	learned.Route.NLRI = learned.KeyNLRI
 	answer, err = f.send(t, t.Context(), learned)
 	require.NoError(t, err)
 	require.Equal(t, rpc.SelectedSuppressed, answer.Results[0].Outcome)
@@ -104,7 +103,7 @@ func TestSelectedOriginWriterKeepsOriginalASNWidth(t *testing.T) {
 	require.NoError(t, err)
 	input.attributeContext = original
 	route, _ := f.issue(t, input, 1)
-	route.Route.AttrHex = "4001010040020602010000fdff"
+	route.Route.Attr = []byte{0x40, 0x01, 0x01, 0x00, 0x40, 0x02, 0x06, 0x02, 0x01, 0x00, 0x00, 0xfd, 0xff}
 	answer, err := f.send(t, t.Context(), route)
 	require.NoError(t, err)
 	require.Equal(t, rpc.SelectedWritten, answer.Results[0].Outcome)
@@ -123,7 +122,7 @@ func TestSelectedOriginWriterKeepsOriginASIntent(t *testing.T) {
 	input.attributes = []byte{0x40, 1, 1, 0}
 	input.originAS = 64512
 	route, _ := f.issue(t, input, 1)
-	route.Route.AttrHex = "4001010040020602010000fdff"
+	route.Route.Attr = []byte{0x40, 0x01, 0x01, 0x00, 0x40, 0x02, 0x06, 0x02, 0x01, 0x00, 0x00, 0xfd, 0xff}
 	_, err := f.send(t, t.Context(), route)
 	require.NoError(t, err)
 	bodies := updateBodies(t, f.conn.written())
@@ -296,7 +295,7 @@ func TestSelectedOriginWriterRefusesWrongAuthority(t *testing.T) {
 			require.Len(t, updateBodies(t, f.conn.written()), 1, "refused input cannot replace the useful unrelated prefix")
 			healthy := f.route(t, 3, "192.0.2.79", 0, false)
 			healthy.KeyNLRI = []byte{24, 198, 18, 10}
-			healthy.Route.NLRIHex = hex.EncodeToString(healthy.KeyNLRI)
+			healthy.Route.NLRI = healthy.KeyNLRI
 			answer, err := f.send(t, t.Context(), healthy)
 			require.NoError(t, err)
 			require.Equal(t, rpc.SelectedWritten, answer.Results[0].Outcome)
@@ -325,7 +324,7 @@ func TestSelectedOriginWriterRevocationJoinsBlockedFlush(t *testing.T) {
 	otherRoute := route
 	otherRoute.KeyNLRI, otherRoute.Revision, otherRoute.OriginReceipt = otherValue.native, 2, otherID
 	stored := *route.Route
-	stored.NLRIHex = hex.EncodeToString(otherValue.native)
+	stored.NLRI = otherValue.native
 	otherRoute.Route = &stored
 	writer, remote := net.Pipe()
 	t.Cleanup(func() { require.NoError(t, writer.Close()); require.NoError(t, remote.Close()) })

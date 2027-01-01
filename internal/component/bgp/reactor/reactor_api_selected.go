@@ -278,9 +278,9 @@ func selectedNativeKey(route rpc.SelectedRoute) (family.Family, fwdPathKey, erro
 	return fam, key, nil
 }
 
-// selectedStoredPath validates the bytes the shared reconstruction decoded
-// into its retained pool buffer. It never decodes the same hex NLRI again or
-// creates a separate per-route byte slice solely to compare the native key.
+// selectedStoredPath validates the bytes the shared reconstruction copied
+// into its retained pool buffer. It creates no separate per-route byte slice
+// solely to compare the native key.
 func selectedStoredPath(route rpc.SelectedRoute, fam family.Family, key fwdPathKey, update *wireu.WireUpdate) error {
 	data, err := update.NLRI()
 	if err != nil {

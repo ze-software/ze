@@ -3,6 +3,7 @@ package adj_rib_in
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"net/netip"
 	"strconv"
@@ -72,7 +73,7 @@ func TestAdjStoreSamePrefixOwnersAndReconnectBothRails(t *testing.T) {
 			require.Len(t, routes, 2)
 			generations := map[uint64]string{}
 			for _, route := range routes {
-				generations[route.MsgID] = route.NLRIHex
+				generations[route.MsgID] = hex.EncodeToString(route.NLRI)
 			}
 			require.Equal(t, map[uint64]string{72: "180a4d00", 73: "180a4d00"}, generations)
 			p.withdraw(43, 76)
@@ -165,7 +166,7 @@ func TestAdjReplayPathKeepsOriginalSourceBothRails(t *testing.T) {
 			require.Len(t, page.Routes, 1)
 			require.False(t, page.Routes[0].Withdraw)
 			require.Equal(t, uint64(72), page.Routes[0].MsgID)
-			require.Equal(t, "180a4d00", page.Routes[0].NLRIHex)
+			require.Equal(t, []byte{0x18, 0x0a, 0x4d, 0x00}, page.Routes[0].NLRI)
 			args[6] = "43"
 			_, data, err = p.r.replayPathCommand(args)
 			require.NoError(t, err)
@@ -245,7 +246,7 @@ func TestAdjNativeOwnerIsolationKeepsPathIDZeroBothRails(t *testing.T) {
 			require.Equal(t, uint32(0), routes[0].PathID)
 			require.Equal(t, rpc.NLRIFramingPrefixOnly, routes[0].NLRIFraming)
 			require.Equal(t, uint64(72), routes[0].MsgID)
-			require.Equal(t, "700000110000fde8000000010a0100", routes[0].NLRIHex)
+			require.Equal(t, []byte{0x70, 0x00, 0x00, 0x11, 0x00, 0x00, 0xfd, 0xe8, 0x00, 0x00, 0x00, 0x01, 0x0a, 0x01, 0x00}, routes[0].NLRI)
 		})
 	}
 }
@@ -338,7 +339,7 @@ func TestAdjObservedStateKeepsBookkeepingWithoutAuthorityBothRails(t *testing.T)
 // data carriage only: scalar values here are not issued capabilities or leases.
 func TestStoredRouteOriginalFieldsUseLosslessJSON(t *testing.T) {
 	original := rpc.StoredRoute{SourcePeer: "192.0.2.188", SourceOwner: ^uint64(0), SourceReceipt: ^uint64(0) - 1, SourceConnectionID: ^uint64(0) - 2,
-		Family: "ipv4/unicast", NLRIHex: "180a4d00", NLRIFraming: rpc.NLRIFramingPrefixOnly}
+		Family: "ipv4/unicast", NLRI: []byte{0x18, 0x0a, 0x4d, 0x00}, NLRIFraming: rpc.NLRIFramingPrefixOnly}
 	encoded, err := json.Marshal(original)
 	require.NoError(t, err)
 	require.Contains(t, string(encoded), `"source-owner":"18446744073709551615"`)

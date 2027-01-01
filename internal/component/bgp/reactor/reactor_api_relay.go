@@ -18,9 +18,9 @@
 package reactor
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -43,24 +43,24 @@ import (
 // Relay reconstruction failures. Each names the specific defect so a malformed
 // stored route is greppable rather than an anonymous drop (ai/rules/cli.md).
 //
-// Reconstruction is not a detail that can be guessed. A stored AttrHex holds the
-// WHOLE path-attribute section as received, MP_REACH/MP_UNREACH included, carrying
-// every NLRI of the originating UPDATE rather than just this route's (assumption
-// A-1 in the spec, verified against wireu.WireUpdate.Attrs). So the build strips
-// attribute types 14/15, re-synthesizes a single-NLRI MP_REACH, and preserves the
-// order of the surviving attributes -- see relay_payload.go.
+// Reconstruction is not a detail that can be guessed. A stored attribute section
+// can be the WHOLE section as received, MP_REACH/MP_UNREACH included, carrying
+// every NLRI of the originating UPDATE rather than just this route's
+// (wireu.WireUpdate.Attrs). So the build strips attribute types 14/15,
+// re-synthesizes a single-NLRI MP_REACH, and preserves the order of the surviving
+// attributes -- see relay_payload.go.
 //
 // Every one of these fails the route CLOSED. A silent success that relayed
 // nothing would look exactly like a working replay (ai/rules/evidence.md).
 var (
-	errRelayFamily     = errors.New("relay-stored-route: unknown address family")
-	errRelayHex        = errors.New("relay-stored-route: stored route hex does not decode")
-	errRelayTooLarge   = errors.New("relay-stored-route: stored route exceeds the maximum UPDATE size")
-	errRelayAttrs      = errors.New("relay-stored-route: stored attribute block is malformed")
-	errRelayNoSource   = routeSourceEnded("relay-stored-route: source peer is not established")
-	errRelayBufferPool = errors.New("relay-stored-route: read buffer pool exhausted")
-	errRelayNextHopLen = errors.New("relay-stored-route: ipv4 unicast next-hop is not 4 bytes")
-	errRelayIncomplete = errors.New("relay-stored-route: replay incomplete, some routes were not relayed")
+	errRelayFamily          = errors.New("relay-stored-route: unknown address family")
+	errRelayIncompleteRoute = errors.New("relay-stored-route: stored route lacks its NLRI or its next hop")
+	errRelayTooLarge        = errors.New("relay-stored-route: stored route exceeds the maximum UPDATE size")
+	errRelayAttrs           = errors.New("relay-stored-route: stored attribute block is malformed")
+	errRelayNoSource        = routeSourceEnded("relay-stored-route: source peer is not established")
+	errRelayBufferPool      = errors.New("relay-stored-route: read buffer pool exhausted")
+	errRelayNextHopLen      = errors.New("relay-stored-route: ipv4 unicast next-hop is not 4 bytes")
+	errRelayIncomplete      = errors.New("relay-stored-route: replay incomplete, some routes were not relayed")
 
 	// errRelayNLRIFraming refuses a route whose producer did not record how its
 	// stored NLRI bytes are framed, when the source session negotiated ADD-PATH
@@ -623,13 +623,13 @@ func relaySameRun(a, b *rpc.StoredRoute) bool {
 		a.SourcePeer == b.SourcePeer &&
 		a.Family == b.Family &&
 		a.NLRIFraming == b.NLRIFraming &&
-		a.NextHopHex == b.NextHopHex &&
 		a.MsgID == b.MsgID &&
 		a.SourcePolicyEpoch == b.SourcePolicyEpoch &&
 		a.Withdraw == b.Withdraw &&
 		a.InitialUpdate == b.InitialUpdate &&
 		a.ValidationChange == b.ValidationChange &&
-		a.AttrHex == b.AttrHex
+		bytes.Equal(a.NextHop, b.NextHop) &&
+		bytes.Equal(a.Attr, b.Attr)
 }
 
 // relayRebuiltMeta is the ordinary stored-relay metadata. Selected operations
@@ -637,7 +637,7 @@ func relaySameRun(a, b *rpc.StoredRoute) bool {
 // These maps MUST NOT be written: egress and sent-event consumers only read.
 var relayRebuiltMeta = map[string]any{filterapi.MetaKeyRebuilt: true}
 
-// relayBuildScratch holds caller-scoped decode/compaction storage for
+// relayBuildScratch holds caller-scoped copy/compaction storage for
 // buildRelayUpdateWithScratch so reconstruction consumes only ONE read-pool
 // buffer (the output WireUpdate buffer) instead of two. That prevents a 1-slot
 // read pool from deadlocking against itself during peer-up replay.
@@ -826,34 +826,30 @@ func (a *reactorAPIAdapter) buildRelayUpdateWithScratch(routes []rpc.StoredRoute
 
 	const stdBodyMax = message.MaxMsgLen - message.HeaderLen
 
-	attrLen := hex.DecodedLen(len(route.AttrHex))
-	nhLen := hex.DecodedLen(len(route.NextHopHex))
-	firstNLRILen := hex.DecodedLen(len(route.NLRIHex))
-	if firstNLRILen == 0 || (nhLen == 0 && fam.NeedsNextHop()) {
-		return nil, 0, 0, false, errRelayHex
+	attrLen := len(route.Attr)
+	firstNLRILen := len(route.NLRI)
+	if firstNLRILen == 0 {
+		return nil, 0, 0, false, errRelayIncompleteRoute
 	}
-	if len(route.NextHopHex)%2 != 0 {
-		return nil, 0, 0, false, errRelayHex
+	// nextHop borrows the caller's bytes: nothing below writes into it.
+	nextHop := route.NextHop
+	if len(nextHop) == 0 {
+		if fam.NeedsNextHop() {
+			return nil, 0, 0, false, errRelayIncompleteRoute
+		}
 	}
-	if nhLen > maxNextHopLen {
+	if len(nextHop) > maxNextHopLen {
 		if fam == family.IPv4Unicast {
 			return nil, 0, 0, false, errRelayNextHopLen
 		}
 		return nil, 0, 0, false, errRelayTooLarge
 	}
-	var nextHopBuf [maxNextHopLen]byte
-	nextHop := nextHopBuf[:nhLen]
-	// hex.Decode does not leak src, so the []byte conversions are elided by the
-	// compiler ("zero-copy string->[]byte conversion") and cost nothing per
-	// route. A hand-rolled decoder was tried here and reverted: it was premised
-	// on an allocation that measurement showed does not happen.
-	if _, err := hex.Decode(nextHop, []byte(route.NextHopHex)); err != nil {
-		return nil, 0, 0, false, errRelayHex
-	}
 
-	// Decode the stored attribute block and NLRI run into the caller-scoped
+	// Copy the stored attribute block and NLRI run into the caller-scoped
 	// scratch buffer so reconstruction borrows only ONE read-pool slot (out)
-	// rather than two. Compacting surviving attributes in place after
+	// rather than two. The copy is required: the build rewrites NEXT_HOP and
+	// moves attributes in place, and the stored bytes belong to the caller
+	// (rpc.StoredRoute). Compacting surviving attributes in place after
 	// scanAttrBlock strips MP_REACH/MP_UNREACH first, leaving the rest of the
 	// 4K scratch buffer free for the contiguous NLRI region.
 	//
@@ -872,7 +868,7 @@ func (a *reactorAPIAdapter) buildRelayUpdateWithScratch(routes []rpc.StoredRoute
 			if !wantExt {
 				runNLRILen := 0
 				for i := range routes {
-					runNLRILen += pathIDLen + hex.DecodedLen(len(routes[i].NLRIHex))
+					runNLRILen += pathIDLen + len(routes[i].NLRI)
 					if runNLRILen > stdBodyMax {
 						wantExt = true
 						break
@@ -886,9 +882,7 @@ func (a *reactorAPIAdapter) buildRelayUpdateWithScratch(routes []rpc.StoredRoute
 		return nil, 0, 0, false, errRelayTooLarge
 	}
 	attrs := scratchSlice[:attrLen]
-	if _, err := hex.Decode(attrs, []byte(route.AttrHex)); err != nil {
-		return nil, 0, 0, false, errRelayHex
-	}
+	copy(attrs, route.Attr)
 
 	scanned, ok := scanAttrBlock(*spans, attrs)
 	*spans = scanned
@@ -897,9 +891,8 @@ func (a *reactorAPIAdapter) buildRelayUpdateWithScratch(routes []rpc.StoredRoute
 	}
 
 	if len(nextHop) == 0 && !fam.NeedsNextHop() {
-		if fsNH := relayFlowSpecNextHop(attrs, fam); len(fsNH) > 0 {
-			nextHop = nextHopBuf[:copy(nextHopBuf[:], fsNH)]
-		}
+		// Read from the stored block, which the compaction below leaves as it is.
+		nextHop = relayFlowSpecNextHop(route.Attr, fam)
 	}
 
 	needNextHop := relayNeedsNextHopAttr(scanned, fam)
@@ -975,7 +968,7 @@ func (a *reactorAPIAdapter) buildRelayUpdateWithScratch(routes []rpc.StoredRoute
 	size := 0
 	consumed := 0
 	for i := range routes {
-		elemLen := pathIDLen + hex.DecodedLen(len(routes[i].NLRIHex))
+		elemLen := pathIDLen + len(routes[i].NLRI)
 		if elemLen == pathIDLen {
 			// An element with no NLRI bytes. Refused outright as the first
 			// route, and it stops the run otherwise.
@@ -985,12 +978,7 @@ func (a *reactorAPIAdapter) buildRelayUpdateWithScratch(routes []rpc.StoredRoute
 			break
 		}
 		elem := nlriRegion[nlriLen : nlriLen+elemLen]
-		if _, err := hex.Decode(elem[pathIDLen:], []byte(routes[i].NLRIHex)); err != nil {
-			if consumed == 0 {
-				return nil, 0, 0, false, errRelayHex
-			}
-			break
-		}
+		copy(elem[pathIDLen:], routes[i].NLRI)
 		if pathIDLen != 0 {
 			binary.BigEndian.PutUint32(elem, routes[i].PathID)
 		}
@@ -1009,7 +997,7 @@ func (a *reactorAPIAdapter) buildRelayUpdateWithScratch(routes []rpc.StoredRoute
 		consumed++
 	}
 	if consumed == 0 {
-		return nil, 0, 0, false, errRelayHex
+		return nil, 0, 0, false, errRelayIncompleteRoute
 	}
 	nlri := nlriRegion[:nlriLen]
 
@@ -1137,9 +1125,9 @@ func relayUseOriginalRetirement(route *rpc.StoredRoute) bool {
 // buildRelayWithdrawal carries a removed validation path through the same
 // source identity and ADD-PATH regeneration as its former advertisement.
 func (a *reactorAPIAdapter) buildRelayWithdrawal(route *rpc.StoredRoute, src *relaySource, fam family.Family, pathIDLen int) (*ReceivedUpdate, uint64, int, bool, error) {
-	nlriLen := pathIDLen + hex.DecodedLen(len(route.NLRIHex))
+	nlriLen := pathIDLen + len(route.NLRI)
 	if nlriLen == pathIDLen {
-		return nil, 0, 0, false, errRelayHex
+		return nil, 0, 0, false, errRelayIncompleteRoute
 	}
 	size := 4 + nlriLen
 	if fam != family.IPv4Unicast {
@@ -1171,10 +1159,7 @@ func (a *reactorAPIAdapter) buildRelayWithdrawal(route *rpc.StoredRoute, src *re
 		binary.BigEndian.PutUint32(buf[off:off+4], route.PathID)
 		off += 4
 	}
-	if _, err := hex.Decode(buf[off:off+nlriLen-pathIDLen], []byte(route.NLRIHex)); err != nil {
-		returnReadBuffer(out)
-		return nil, 0, 0, false, errRelayHex
-	}
+	copy(buf[off:], route.NLRI)
 	var sourceOwner uint64
 	if src.info.peer != nil {
 		sourceOwner = src.info.peer.sourceOwner

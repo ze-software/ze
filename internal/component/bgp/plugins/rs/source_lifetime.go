@@ -576,7 +576,8 @@ func (rs *routeServer) rememberRelayResult(target rpc.ForwardTarget, routes []rp
 	superseded := ribevents.SupersededPolicy(cause)
 	rs.withdrawalMu.Lock()
 	defer rs.withdrawalMu.Unlock()
-	for _, route := range routes {
+	for i := range routes {
+		route := &routes[i]
 		txn := rs.sourcePolicy[route.SourceOwner]
 		if txn == nil {
 			continue
@@ -584,7 +585,7 @@ func (rs *routeServer) rememberRelayResult(target rpc.ForwardTarget, routes []rp
 		if txn.source.connectionID != route.SourceConnectionID {
 			continue
 		}
-		key, err := storedKey(route, false)
+		key, err := storedKey(*route, false)
 		if err != nil {
 			continue
 		}
@@ -593,7 +594,7 @@ func (rs *routeServer) rememberRelayResult(target rpc.ForwardTarget, routes []rp
 			delete(txn.relayFailures, named)
 			continue
 		}
-		if superseded && settledOutsidePolicyChange(&route) {
+		if superseded && settledOutsidePolicyChange(route) {
 			delete(txn.relayFailures, named)
 			continue
 		}

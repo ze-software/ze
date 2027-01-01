@@ -3,8 +3,8 @@ package reactor
 
 import (
 	"bufio"
+	"bytes"
 	"context"
-	"encoding/hex"
 	"net"
 	"sync"
 	"testing"
@@ -146,10 +146,10 @@ func TestBoundStoredRetirementKeepsOtherEVPNNativeKey(t *testing.T) {
 	native[0], native[1], native[26] = 1, 25, 1
 	first := f.route
 	first.Family = fam.String()
-	first.NLRIHex = hex.EncodeToString(native)
+	first.NLRI = bytes.Clone(native)
 	second := first
 	native[9] = 1
-	second.NLRIHex = hex.EncodeToString(native)
+	second.NLRI = native
 	second.MsgID++
 	require.NoError(t, f.relay(t, first))
 	require.NoError(t, f.relay(t, second))
@@ -161,8 +161,7 @@ func TestBoundStoredRetirementKeepsOtherEVPNNativeKey(t *testing.T) {
 	require.Len(t, bodies, 3)
 	withdrawn, present := bodyPathAttr(t, bodies[2], 15)
 	require.True(t, present)
-	expected, err := hex.DecodeString(first.NLRIHex)
-	require.NoError(t, err)
+	expected := bytes.Clone(first.NLRI)
 	require.Equal(t, expected, withdrawn[3:], "retirement uses the current exact native outgoing bytes")
 	require.Len(t, f.target.peer.adjOut.routes, 1)
 	require.NoError(t, f.relay(t, first))

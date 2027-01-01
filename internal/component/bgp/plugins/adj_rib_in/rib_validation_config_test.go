@@ -1,6 +1,7 @@
 package adj_rib_in
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/hex"
@@ -43,8 +44,8 @@ func TestRPKIDisablePreservesReceivedGenerations(t *testing.T) {
 	routes, _ := retainedRelay(t, r, "request bgp adj-rib-in replay peer", "192.0.2.99")
 	require.Equal(t, []rpc.StoredRoute{{
 		SourcePeer: "192.0.2.1", SourceOwner: 1, SourceConnectionID: 41, Family: "ipv4/unicast", MsgID: 40, PathID: 1,
-		AttrHex: hex.EncodeToString(body[4:18]), NextHopHex: "0a000001",
-		NLRIHex: "18cb0071", NLRIFraming: rpc.NLRIFramingPrefixOnly, InitialUpdate: true,
+		Attr: body[4:18], NextHop: []byte{0x0a, 0x00, 0x00, 0x01},
+		NLRI: []byte{0x18, 0xcb, 0x00, 0x71}, NLRIFraming: rpc.NLRIFramingPrefixOnly, InitialUpdate: true,
 	}}, routes, "only the unsuperseded pending sibling is released")
 	// A queued decision after disable must not recreate its removed policy.
 	retainedDecision(t, r, "i", 1, 40)
@@ -73,8 +74,8 @@ func TestRPKIDisablePreservesReceivedGenerations(t *testing.T) {
 	recovered, _ := retainedRelay(t, r, "request bgp adj-rib-in replay peer", "192.0.2.99")
 	require.Equal(t, []rpc.StoredRoute{{
 		SourcePeer: "192.0.2.1", SourceOwner: 1, SourceConnectionID: 41, Family: "ipv4/unicast", MsgID: 41,
-		AttrHex: hex.EncodeToString(newBody[4:18]), NextHopHex: "0a000002",
-		NLRIHex: "18cb0071", NLRIFraming: rpc.NLRIFramingPrefixOnly, InitialUpdate: true,
+		Attr: newBody[4:18], NextHop: []byte{0x0a, 0x00, 0x00, 0x02},
+		NLRI: []byte{0x18, 0xcb, 0x00, 0x71}, NLRIFraming: rpc.NLRIFramingPrefixOnly, InitialUpdate: true,
 	}}, recovered, "re-enabled validation replays only the accepted current generation")
 }
 
@@ -139,7 +140,7 @@ func TestReplayDelegatesFlowSpecToSelectingRIB(t *testing.T) {
 	routes, _ := retainedRelay(t, r, "request bgp adj-rib-in replay peer", "192.0.2.99")
 	require.Len(t, routes, 1)
 	require.Equal(t, "ipv4/unicast", routes[0].Family)
-	require.Equal(t, "18c63364", routes[0].NLRIHex)
+	require.Equal(t, []byte{0x18, 0xc6, 0x33, 0x64}, routes[0].NLRI)
 	require.Equal(t, uint64(42), routes[0].MsgID)
 }
 
@@ -176,8 +177,8 @@ func TestSelfOwnedPeerUpReplaysFlowSpecBeforeReady(t *testing.T) {
 					destination, routes := input.Destination, input.Routes
 					if destination != target || len(routes) != 1 || routes[0].SourcePeer != source ||
 						routes[0].MsgID != 42 || routes[0].PathID != 7 || routes[0].Withdraw ||
-						routes[0].NLRIFraming != rpc.NLRIFramingPrefixOnly || routes[0].NLRIHex != "0501180a0000" ||
-						routes[0].AttrHex != hex.EncodeToString(attrs) {
+						routes[0].NLRIFraming != rpc.NLRIFramingPrefixOnly || !bytes.Equal(routes[0].NLRI, []byte{0x05, 0x01, 0x18, 0x0a, 0x00, 0x00}) ||
+						!bytes.Equal(routes[0].Attr, attrs) {
 						t.Errorf("wrong authoritative FlowSpec replay: %s %+v", destination, routes)
 					}
 					delivered = append(delivered, "rule")

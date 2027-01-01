@@ -44,7 +44,7 @@ func script(pairs ...string) *replayScript {
 	return s
 }
 
-const oneRoute = `{"source-peer":"10.0.0.9","family":"ipv4/unicast","nlri-hex":"180a0000"}`
+const oneRoute = `{"source-peer":"10.0.0.9","family":"ipv4/unicast","nlri":"GAoAAA=="}`
 
 // TestRelayReplayRelaysEveryPageThroughTheCaller covers the owner's loop.
 //
@@ -135,7 +135,7 @@ func TestRelayReplayStopsOnFailure(t *testing.T) {
 // PREVENTS: a revalidated path that reaches the destination only when the
 // store, which holds no send grant, relays it.
 func TestRelayReplayPathRelaysTheAnsweredPath(t *testing.T) {
-	const route = `{"source-peer":"192.0.2.1","family":"ipv4/unicast","nlri-hex":"18cb0071","withdraw":true}`
+	const route = `{"source-peer":"192.0.2.1","family":"ipv4/unicast","nlri":"GMsAcQ==","withdraw":true}`
 	cases := []struct {
 		name, status, page string
 		want               int
@@ -184,7 +184,7 @@ func TestRelayReplayPathRelaysTheAnsweredPath(t *testing.T) {
 	}
 }
 
-const oneIPv6Route = `{"source-peer":"10.0.0.9","family":"ipv6/unicast","nlri-hex":"3020010db80001","msg-id":10}`
+const oneIPv6Route = `{"source-peer":"10.0.0.9","family":"ipv6/unicast","nlri":"MCABDbgAAQ==","msg-id":10}`
 
 // TestAdjRIBInReplayRoutesFamilySelector covers the family-scoped replay loop
 // (RelayReplayFamily) and tuple-cursor parsing/ordering contract.

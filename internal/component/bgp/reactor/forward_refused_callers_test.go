@@ -5,9 +5,9 @@
 package reactor
 
 import (
-	"encoding/hex"
 	"errors"
 	"net/netip"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -40,7 +40,7 @@ func TestSelectedRefusedRouteWithdrawsHeldVersion(t *testing.T) {
 	second := first
 	second.Revision = 2
 	stored := *first.Route
-	stored.AttrHex += hex.EncodeToString(communitiesAttr(1100))
+	stored.Attr = slices.Concat(stored.Attr, communitiesAttr(1100))
 	second.Route = &stored
 	out, err = f.send(t, t.Context(), second)
 	require.NoError(t, err)

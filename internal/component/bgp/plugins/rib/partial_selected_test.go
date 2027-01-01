@@ -7,7 +7,6 @@ package rib
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"net/netip"
 	"testing"
 	"time"
@@ -209,10 +208,9 @@ func partialSelectedProjection(t *testing.T, capture *advertiseRoute, flags byte
 	require.Equal(t, rpc.SelectedRouteReceived, projected.Kind)
 	require.NotNil(t, projected.Route)
 	assert.Equal(t, capture.keyNLRI, projected.KeyNLRI)
-	assert.Equal(t, hex.EncodeToString(capture.route.NLRI), projected.Route.NLRIHex)
+	assert.Equal(t, capture.route.NLRI, projected.Route.NLRI)
 	assert.Equal(t, capture.route.Source.String(), projected.Route.SourcePeer)
 	assert.Equal(t, capture.route.SourceReceipt, projected.SourceReceipt, "a projection preserves its issued Session receipt")
-	attrs, err := hex.DecodeString(projected.Route.AttrHex)
-	require.NoError(t, err)
+	attrs := bytes.Clone(projected.Route.Attr)
 	partialSelectedExpect(t, attrs, flags, values)
 }

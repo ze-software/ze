@@ -1,6 +1,7 @@
 package rr
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -82,7 +83,7 @@ func TestForkedRRReflectsFlowSpecThroughGate(t *testing.T) {
 	bridge.SetRelayStoredRoute(func(_ context.Context, input rpc.RelayStoredRouteInput) (*rpc.CachedWriteOutput, error) {
 		destination, routes := input.Destination, input.Routes
 		if destination != target || len(routes) != 1 || routes[0].SourcePeer != source ||
-			routes[0].NLRIHex != "0501180a0000" || routes[0].Withdraw {
+			!bytes.Equal(routes[0].NLRI, []byte{0x05, 0x01, 0x18, 0x0a, 0x00, 0x00}) || routes[0].Withdraw {
 			t.Errorf("wrong FlowSpec replay: %s %+v", destination, routes)
 		}
 		delivered = append(delivered, "rule-"+strconv.FormatUint(routes[0].MsgID, 10))

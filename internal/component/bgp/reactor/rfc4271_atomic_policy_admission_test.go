@@ -7,7 +7,6 @@ package reactor
 import (
 	"bytes"
 	"encoding/binary"
-	"encoding/hex"
 	"testing"
 	"time"
 
@@ -239,7 +238,7 @@ func TestAtomicPolicyAdmissionStoredReplayOutlivesCache(t *testing.T) {
 	body := rfc4271ProofRelayBody(prefix, true, 10)
 	sections, err := wire.ParseUpdateSections(body)
 	require.NoError(t, err)
-	attrs := hex.EncodeToString(sections.Attrs(body))
+	attrs := bytes.Clone(sections.Attrs(body))
 	id := f.receive(t, body)
 	f.forward(t, id)
 	f.drain(t)
@@ -251,8 +250,8 @@ func TestAtomicPolicyAdmissionStoredReplayOutlivesCache(t *testing.T) {
 		SourceOwner: f.source.sourceOwner, SourceReceipt: f.source.currentSession().sourceReceiptID(),
 		SourceConnectionID: f.source.currentSession().connectionID,
 		SourcePolicyEpoch:  f.source.sourcePolicyEpoch.Load(), MsgID: id,
-		Family: "ipv4/unicast", AttrHex: attrs, NextHopHex: "c612e701",
-		NLRIHex: hex.EncodeToString(prefix), NLRIFraming: rpc.NLRIFramingPrefixOnly}
+		Family: "ipv4/unicast", Attr: attrs, NextHop: []byte{0xc6, 0x12, 0xe7, 0x01},
+		NLRI: prefix, NLRIFraming: rpc.NLRIFramingPrefixOnly}
 	require.NoError(t, (&reactorAPIAdapter{r: f.r}).RelayStoredRoute(
 		f.destination.Settings().Address, []rpc.StoredRoute{stored}, plugin.SenderOf("aigp-forwarder")))
 	f.drain(t)

@@ -329,8 +329,8 @@ func (payload *CurrentExportOfferPayload) validate(family string) error {
 	if payload.Route.Family != family {
 		return errors.New("current-export-offer offer route family differs from requested family")
 	}
-	if payload.Route.NLRIHex == "" {
-		return errors.New("current-export-offer offer route nlri-hex is missing")
+	if len(payload.Route.NLRI) == 0 {
+		return errors.New("current-export-offer offer route nlri is missing")
 	}
 	return nil
 }

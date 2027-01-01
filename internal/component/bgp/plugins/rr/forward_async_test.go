@@ -148,12 +148,12 @@ func TestRRReplayRetriesWhenSourceDepartsMidPage(t *testing.T) {
 
 	liveRow := rpc.StoredRoute{
 		SourcePeer: "192.0.2.1", SourceOwner: 701, SourceConnectionID: 41, SourceReceipt: 70,
-		MsgID: 80, SourcePolicyEpoch: 5, Family: "ipv4/unicast", NLRIHex: "180a0000",
+		MsgID: 80, SourcePolicyEpoch: 5, Family: "ipv4/unicast", NLRI: []byte{0x18, 0x0a, 0x00, 0x00},
 		NLRIFraming: rpc.NLRIFramingPrefixOnly, InitialUpdate: true,
 	}
 	departingRow := rpc.StoredRoute{
 		SourcePeer: "192.0.2.3", SourceOwner: 703, SourceConnectionID: 43, SourceReceipt: 73,
-		MsgID: 81, SourcePolicyEpoch: 5, Family: "ipv4/unicast", NLRIHex: "180a0001",
+		MsgID: 81, SourcePolicyEpoch: 5, Family: "ipv4/unicast", NLRI: []byte{0x18, 0x0a, 0x00, 0x01},
 		NLRIFraming: rpc.NLRIFramingPrefixOnly, InitialUpdate: true,
 	}
 

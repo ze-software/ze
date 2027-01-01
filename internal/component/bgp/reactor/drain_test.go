@@ -15,7 +15,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"net"
 	"net/netip"
@@ -646,9 +645,9 @@ func TestBGPDrainTagEveryRail(t *testing.T) {
 					SourcePeer:        f.source.Settings().Address.String(),
 					SourcePolicyEpoch: f.source.sourcePolicyEpoch.Load(),
 					Family:            family.IPv4Unicast.String(),
-					AttrHex:           hex.EncodeToString(attrs),
-					NLRIHex:           hex.EncodeToString(nlriBytes),
-					NextHopHex:        hex.EncodeToString(nh[:]),
+					Attr:              attrs,
+					NLRI:              nlriBytes,
+					NextHop:           nh[:],
 					MsgID:             nextMsgID(),
 					NLRIFraming:       rpc.NLRIFramingPrefixOnly,
 				}

@@ -2,7 +2,6 @@
 package reactor
 
 import (
-	"encoding/hex"
 	"net/netip"
 	"testing"
 
@@ -44,7 +43,7 @@ func newBoundRelayWireFixture(t *testing.T, addPath bool) *boundRelayWireFixture
 	require.NoError(t, err)
 	route := rpc.StoredRoute{SourcePeer: source.addrString, SourceOwner: source.sourceOwner, SourceReceipt: session.sourceReceiptID(), SourceConnectionID: session.connectionID,
 		Family: family.IPv4Unicast.String(), MsgID: 19, SourcePolicyEpoch: source.sourcePolicyEpoch.Load(), NLRIFraming: rpc.NLRIFramingPrefixOnly, PathID: 0,
-		NLRIHex: "18c61207", AttrHex: hex.EncodeToString(synthesizedNextHopAttrs(source.settings.Address, 65003)), NextHopHex: hex.EncodeToString(source.settings.Address.AsSlice())}
+		NLRI: []byte{0x18, 0xc6, 0x12, 0x07}, Attr: synthesizedNextHopAttrs(source.settings.Address, 65003), NextHop: source.settings.Address.AsSlice()}
 	return &boundRelayWireFixture{target: target, source: source, session: session, route: route, sender: sender}
 }
 func (f *boundRelayWireFixture) relay(t *testing.T, route rpc.StoredRoute) error {

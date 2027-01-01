@@ -6,8 +6,8 @@ package rr
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -27,8 +27,8 @@ type cutUpdate struct {
 	ended bool // from the source that ends before the client comes up
 }
 
-// nlri is what the UPDATE announces, in the hex form of a stored route.
-func (u cutUpdate) nlri() string { return fmt.Sprintf("180a00%02x", u.id) }
+// nlri is what the UPDATE announces, as a stored route carries it.
+func (u cutUpdate) nlri() []byte { return []byte{0x18, 0x0a, 0x00, byte(u.id)} }
 
 // VALIDATES: child 2 A-3: a client that comes up between two UPDATEs gets every route,
 // for each way the cut is taken. An UPDATE that the reflector handles after the peer-up
@@ -132,7 +132,7 @@ func TestEveryUpdateReachesTheClientOnOneSideOfTheCut(t *testing.T) {
 						source, receipt := from(sent)
 						row := rig.member
 						row.SourcePeer, row.SourceOwner, row.SourceConnectionID = source.address.String(), source.owner, source.connection
-						row.SourceReceipt, row.MsgID, row.NLRIHex = receipt, sent.id, sent.nlri()
+						row.SourceReceipt, row.MsgID, row.NLRI = receipt, sent.id, sent.nlri()
 						stored = append(stored, row)
 					}
 					return stored
@@ -181,7 +181,7 @@ func TestEveryUpdateReachesTheClientOnOneSideOfTheCut(t *testing.T) {
 				var all []uint64
 				for _, sent := range slices.Concat(test.before, test.after) {
 					all = append(all, sent.id)
-					if slices.Contains(rig.relayed, sent.nlri()) {
+					if slices.Contains(rig.relayed, hex.EncodeToString(sent.nlri())) {
 						continue
 					}
 					require.Contains(t, live[newSession], sent.id, "the client was not sent this UPDATE on either path")

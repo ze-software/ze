@@ -5,9 +5,9 @@ package rr
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
 	"net/netip"
 	"slices"
@@ -123,8 +123,8 @@ func newReplayRig(t *testing.T) *replayRig {
 			return rpc.CompletedCachedWrite(input.DeadlineMS, nil), nil
 		}
 		rig.note("page")
-		for _, route := range input.Routes {
-			rig.relayed = append(rig.relayed, route.NLRIHex)
+		for i := range input.Routes {
+			rig.relayed = append(rig.relayed, hex.EncodeToString(input.Routes[i].NLRI))
 		}
 		return rpc.CompletedCachedWrite(input.DeadlineMS, nil), nil
 	})
@@ -189,7 +189,7 @@ func newReplayRig(t *testing.T) *replayRig {
 	client.Families = map[family.Family]bool{flow: true}
 	rig.member = rig.row(t, rig.source, 0, 80)
 	rig.cold = rig.member
-	rig.cold.NLRIHex = "180a0001"
+	rig.cold.NLRI = []byte{0x18, 0x0a, 0x00, 0x01}
 	rig.cold.MsgID = 81
 	return rig
 }
@@ -200,7 +200,7 @@ func (rig *replayRig) row(t *testing.T, source peerIdentity, octet int, msgID ui
 	t.Helper()
 	route := rpc.StoredRoute{SourcePeer: source.address.String(), SourceOwner: source.owner, SourceConnectionID: source.connection,
 		SourceReceipt: rig.rr.peers[source].SourceReceipt, SourcePolicyEpoch: 5, MsgID: msgID, Family: "ipv4/unicast",
-		NLRIHex: fmt.Sprintf("180a00%02x", octet), NLRIFraming: rpc.NLRIFramingPrefixOnly, InitialUpdate: true}
+		NLRI: []byte{0x18, 0x0a, 0x00, byte(octet)}, NLRIFraming: rpc.NLRIFramingPrefixOnly, InitialUpdate: true}
 	rrFixtureInventory(t, rig.rr, source, route)
 	return route
 }

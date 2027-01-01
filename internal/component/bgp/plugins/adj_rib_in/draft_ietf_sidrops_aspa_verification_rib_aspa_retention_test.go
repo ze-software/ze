@@ -1,7 +1,6 @@
 package adj_rib_in
 
 import (
-	"encoding/hex"
 	"slices"
 	"strconv"
 	"testing"
@@ -91,8 +90,8 @@ func TestASPARetainedPathReplayRecovery(t *testing.T) {
 		"192.0.2.99", "192.0.2.1", "ipv4/unicast", "203.0.113.0/24", "0", "1", "41")
 	require.Equal(t, []rpc.StoredRoute{{
 		SourcePeer: "192.0.2.1", SourceOwner: 1, SourceConnectionID: 41, Family: "ipv4/unicast", MsgID: 40,
-		AttrHex: hex.EncodeToString(body[4:18]), NextHopHex: "0a000001",
-		NLRIHex: "18cb0071", NLRIFraming: rpc.NLRIFramingPrefixOnly,
+		Attr: body[4:18], NextHop: []byte{0x0a, 0x00, 0x00, 0x01},
+		NLRI: []byte{0x18, 0xcb, 0x00, 0x71}, NLRIFraming: rpc.NLRIFramingPrefixOnly,
 	}}, retained, "targeted reconciliation retains original bytes for the reactor gate")
 
 	retainedDecision(t, r, "a", 0, 40)
@@ -113,7 +112,7 @@ func TestASPARetainedPathReplayRecovery(t *testing.T) {
 		"192.0.2.99", "192.0.2.1", "ipv4/unicast", "203.0.113.0/24", "0", "1", "41")
 	require.Equal(t, []rpc.StoredRoute{{
 		SourcePeer: "192.0.2.1", SourceOwner: 1, SourceConnectionID: 41, Family: "ipv4/unicast", Withdraw: true,
-		NLRIHex: "18cb0071", NLRIFraming: rpc.NLRIFramingPrefixOnly,
+		NLRI: []byte{0x18, 0xcb, 0x00, 0x71}, NLRIFraming: rpc.NLRIFramingPrefixOnly,
 	}}, gone, "an absent path is an explicit withdrawal, not an empty announcement")
 	routes, _ = retainedRelay(t, r, "request bgp adj-rib-in replay peer", "192.0.2.99")
 	require.Len(t, routes, 1)
@@ -159,7 +158,7 @@ func TestASPARetainedEarlyReplacementSurvivesTimeout(t *testing.T) {
 	routes, _ = retainedRelay(t, r, "request bgp adj-rib-in replay peer", "192.0.2.99")
 	require.Equal(t, []rpc.StoredRoute{{
 		SourcePeer: "192.0.2.1", SourceOwner: 1, SourceConnectionID: 41, Family: "ipv4/unicast", MsgID: 51,
-		AttrHex: hex.EncodeToString(body[4:18]), NextHopHex: "0a000002",
-		NLRIHex: "18cb0071", NLRIFraming: rpc.NLRIFramingPrefixOnly, InitialUpdate: true,
+		Attr: body[4:18], NextHop: []byte{0x0a, 0x00, 0x00, 0x02},
+		NLRI: []byte{0x18, 0xcb, 0x00, 0x71}, NLRIFraming: rpc.NLRIFramingPrefixOnly, InitialUpdate: true,
 	}}, routes, "recovery must use the replacement's bytes, never the expired predecessor")
 }

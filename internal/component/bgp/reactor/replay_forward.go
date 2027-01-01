@@ -8,7 +8,6 @@ package reactor
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"slices"
 
@@ -149,7 +148,8 @@ func (a *reactorAPIAdapter) replayForwardInput(ctx context.Context, sel *selecto
 
 // replayStoredRoutes answers batch as the stored routes the relay rebuilds:
 // one per NLRI, sharing the input block, the raw next hop and the source, so
-// the relay coalesces them into the message shape the source sent.
+// the relay coalesces them into the message shape the source sent. The routes
+// borrow the block and the next hop from batch, which MUST outlive them.
 //
 // A source that used ADD-PATH names its own Path Identifier for the route
 // (RFC 7911 Section 3), which the relay writes in front of each NLRI. A source
@@ -173,22 +173,25 @@ func replayStoredRoutes(batch *bgptypes.NLRIBatch, receipt uint64) ([]rpc.Stored
 	shared := rpc.StoredRoute{
 		SourcePeer: source.Peer, SourceOwner: source.Owner, SourceReceipt: receipt,
 		SourceConnectionID: source.ConnectionID, Family: batch.Family.String(),
-		AttrHex: hex.EncodeToString(input.Attributes), NextHopHex: hex.EncodeToString(nextHop),
+		Attr: input.Attributes, NextHop: nextHop,
 		MsgID: source.Message, SourcePolicyEpoch: batch.SourcePolicyEpoch,
 		PathID: source.Path, NLRIFraming: framing,
 	}
+	octets := 0
+	for _, item := range batch.NLRIs {
+		octets += item.Len()
+	}
 	routes := make([]rpc.StoredRoute, len(batch.NLRIs))
-	var payload []byte
+	// One allocation for the batch. Each route keeps its own octets of it.
+	payload := make([]byte, octets)
+	off := 0
 	for i, item := range batch.NLRIs {
 		// The payload alone: the command's own Path Identifier is the one the
 		// destination was sent, never the source's.
-		octets := item.Len()
-		if cap(payload) < octets {
-			payload = make([]byte, octets)
-		}
-		written := item.WriteTo(payload[:octets], 0)
+		written := item.WriteTo(payload, off)
 		routes[i] = shared
-		routes[i].NLRIHex = hex.EncodeToString(payload[:written])
+		routes[i].NLRI = payload[off : off+written : off+written]
+		off += written
 	}
 	return routes, nil
 }

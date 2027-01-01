@@ -39,7 +39,7 @@ func TestRemovedPathNamesItsSession(t *testing.T) {
 				peers: map[peerIdentity]*peerState{source: {Address: "192.0.2.1", Identity: source, Up: !tc.ended,
 					processedMsgID: last, processedReceipt: receipt, processedPolicyEpoch: epoch}}}
 			route := rpc.StoredRoute{SourcePeer: "192.0.2.1", SourceOwner: 701, SourceConnectionID: 41, Family: "ipv4/unicast",
-				NLRIHex: "18cb0071", NLRIFraming: rpc.NLRIFramingPrefixOnly, Withdraw: true, ValidationChange: true}
+				NLRI: []byte{0x18, 0xcb, 0x00, 0x71}, NLRIFraming: rpc.NLRIFramingPrefixOnly, Withdraw: true, ValidationChange: true}
 			if tc.row != 0 {
 				held := route
 				held.SourceReceipt, held.MsgID = receipt, tc.row

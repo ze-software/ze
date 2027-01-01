@@ -8,7 +8,6 @@ package reactor
 import (
 	"cmp"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"slices"
 
@@ -426,8 +425,8 @@ func (a *reactorAPIAdapter) queuePathsLimitElection(outcome *ribevents.RecoveryO
 		i := plan.announce[staged]
 		survivor := &survivors[i]
 		stored := rpc.StoredRoute{SourcePeer: survivor.Source.String(), Family: fam.String(),
-			NLRIHex: hex.EncodeToString(survivor.NLRI), AttrHex: hex.EncodeToString(survivor.Attributes),
-			NextHopHex: hex.EncodeToString(survivor.NextHop), MsgID: survivor.MessageID,
+			NLRI: survivor.NLRI, Attr: survivor.Attributes,
+			NextHop: survivor.NextHop, MsgID: survivor.MessageID,
 			SourcePolicyEpoch: survivor.SourcePolicyEpoch,
 			NLRIFraming:       rpc.NLRIFramingSourceWire}
 		start := len(admission.items)

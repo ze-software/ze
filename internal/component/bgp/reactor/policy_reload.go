@@ -6,7 +6,6 @@ package reactor
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -220,7 +219,7 @@ func (p *Peer) replayNonSelectedRoutes(ctx context.Context, session *Session, re
 	type replayedRouteKey struct {
 		sourcePeer string
 		family     string
-		nlriHex    string
+		nlri       string // the NLRI octets
 		pathID     uint32
 	}
 	seenOrdinary := make(map[replayedRouteKey]struct{})
@@ -258,7 +257,7 @@ func (p *Peer) replayNonSelectedRoutes(ctx context.Context, session *Session, re
 			}
 			ordinaryKey := func(route *rpc.StoredRoute) replayedRouteKey {
 				return replayedRouteKey{sourcePeer: route.SourcePeer, family: route.Family,
-					nlriHex: route.NLRIHex, pathID: route.PathID}
+					nlri: string(route.NLRI), pathID: route.PathID}
 			}
 			unique := make([]rpc.StoredRoute, 0, len(routes))
 			for i := range routes {
@@ -302,7 +301,7 @@ func (p *Peer) replayNonSelectedRoutes(ctx context.Context, session *Session, re
 				fsKey := replayedRouteKey{
 					sourcePeer: key.Peer.String(),
 					family:     key.Family.String(),
-					nlriHex:    key.NLRI,
+					nlri:       key.NLRI,
 					pathID:     key.PathID,
 				}
 				if _, dup := seenFlowSpec[fsKey]; dup {
@@ -316,7 +315,7 @@ func (p *Peer) replayNonSelectedRoutes(ctx context.Context, session *Session, re
 					SourceReceipt: path.SourceReceipt, SourceConnectionID: key.ConnectionID, Family: key.Family.String(),
 					PathID: key.PathID, MsgID: path.MsgID, NLRIFraming: rpc.NLRIFramingPrefixOnly,
 					SourcePolicyEpoch: path.SourcePolicyEpoch,
-					NLRIHex:           hex.EncodeToString([]byte(key.NLRI)), AttrHex: hex.EncodeToString(path.Attributes),
+					NLRI:              []byte(key.NLRI), Attr: path.Attributes,
 					InitialUpdate: true}
 				err = walk.relay(ctx, []rpc.StoredRoute{route}, func([]rpc.StoredRoute) {
 					seenFlowSpec[fsKey] = struct{}{}

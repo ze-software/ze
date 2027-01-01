@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/netip"
@@ -199,8 +198,7 @@ func TestRecoveryFinalWorkerRequestsCausalReresolution(t *testing.T) {
 			setup := len(conn.written())
 			stored := storedIPv4Route(source.Settings().Address.String())
 			stored.SourcePolicyEpoch = source.sourcePolicyEpoch.Load()
-			attrs, err := hex.DecodeString(stored.AttrHex)
-			require.NoError(t, err)
+			attrs := bytes.Clone(stored.Attr)
 			recoveryOwnerStart(t, r, destination)
 			var calls atomic.Int32
 			owner := ribevents.PublishRecovery(func(request ribevents.RecoveryRequest) ([]ribevents.RecoveryOutcome, error) {
@@ -249,8 +247,7 @@ func TestRecoveryLookupRejectsReconnectedSource(t *testing.T) {
 	setup := len(conn.written())
 	stored := storedIPv4Route(source.Settings().Address.String())
 	stored.SourcePolicyEpoch = source.sourcePolicyEpoch.Load()
-	attrs, err := hex.DecodeString(stored.AttrHex)
-	require.NoError(t, err)
+	attrs := bytes.Clone(stored.Attr)
 	recoveryOwnerStart(t, r, destination)
 	var lookups recoveryLookups
 	owner := ribevents.PublishRecovery(func(request ribevents.RecoveryRequest) ([]ribevents.RecoveryOutcome, error) {
@@ -326,8 +323,7 @@ func TestRecoveryMixedPolicySectionsCompleteOnce(t *testing.T) {
 			r.orderedEgressSteps = buildOrderedEgressSteps()
 			stored := storedIPv4Route(source.Settings().Address.String())
 			stored.SourcePolicyEpoch = source.sourcePolicyEpoch.Load()
-			original, err := hex.DecodeString(stored.AttrHex)
-			require.NoError(t, err)
+			original := bytes.Clone(stored.Attr)
 			owner := ribevents.PublishRecovery(func(request ribevents.RecoveryRequest) ([]ribevents.RecoveryOutcome, error) {
 				return recoverySurvivorAnswer(request, syncOrderPrefixWire, ribevents.RecoveryRoute{Source: originalSource.address, SourceOwner: originalSource.owner, SourceReceipt: originalSource.receipt, SourcePolicyEpoch: source.sourcePolicyEpoch.Load(),
 					NLRI: syncOrderPrefixWire, Attributes: original, NextHop: []byte{1, 1, 1, 1}, MessageID: 81}), nil
@@ -606,8 +602,7 @@ func TestRecoverySourceLossBeforeEnqueueReowes(t *testing.T) {
 	recoveryOwnerStart(t, r, destination)
 	stored := storedIPv4Route(source.Settings().Address.String())
 	stored.SourcePolicyEpoch = source.sourcePolicyEpoch.Load()
-	attrs, err := hex.DecodeString(stored.AttrHex)
-	require.NoError(t, err)
+	attrs := bytes.Clone(stored.Attr)
 	var lookups recoveryLookups
 	owner := ribevents.PublishRecovery(func(request ribevents.RecoveryRequest) ([]ribevents.RecoveryOutcome, error) {
 		if lookups.add(request) == 1 {
@@ -799,8 +794,7 @@ func TestRecoveryWriterFailureOverridesPartialRetry(t *testing.T) {
 			session.bufWriter = bufio.NewWriterSize(conn, size)
 			stored := storedIPv4Route(source.Settings().Address.String())
 			stored.SourcePolicyEpoch = source.sourcePolicyEpoch.Load()
-			attrs, err := hex.DecodeString(stored.AttrHex)
-			require.NoError(t, err)
+			attrs := bytes.Clone(stored.Attr)
 			var lookups recoveryLookups
 			owner := ribevents.PublishRecovery(func(request ribevents.RecoveryRequest) ([]ribevents.RecoveryOutcome, error) {
 				if lookups.add(request) > 1 {

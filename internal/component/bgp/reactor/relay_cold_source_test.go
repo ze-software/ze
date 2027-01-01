@@ -64,7 +64,7 @@ func TestBoundColdRetainedOriginalDoesNotBorrowSuccessorPublication(t *testing.T
 	useful.SourceReceipt = next.sourceReceiptID()
 	useful.SourceConnectionID = next.connectionID
 	useful.MsgID++
-	useful.NLRIHex = "18c61208"
+	useful.NLRI = []byte{0x18, 0xc6, 0x12, 0x08}
 	require.NoError(t, f.target.api.RelayStoredRouteBound(work, f.target.peer.settings.Address, []rpc.StoredRoute{useful}, f.sender, f.target.owner), "new physical source has its own useful original receipt")
 	require.Len(t, updateBodies(t, f.target.conn.written()), 2)
 }

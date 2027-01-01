@@ -248,7 +248,7 @@ func (h *forkedForwardabilityHarness) handleSelectRoutes(params json.RawMessage)
 		if route.Route == nil {
 			return nil, fmt.Errorf("selected route %s missing stored route payload", prefix)
 		}
-		emittedNH, err := decodeForkedNextHopAttr(route.Route.AttrHex)
+		emittedNH, err := decodeForkedNextHopAttr(route.Route.Attr)
 		if err != nil {
 			return nil, err
 		}
@@ -321,11 +321,7 @@ func decodeForkedIPv4Prefix(wire []byte) (netip.Prefix, error) {
 	return netip.PrefixFrom(netip.AddrFrom4(raw), bits), nil
 }
 
-func decodeForkedNextHopAttr(attrHex string) (netip.Addr, error) {
-	attrs, err := hex.DecodeString(attrHex)
-	if err != nil {
-		return netip.Addr{}, err
-	}
+func decodeForkedNextHopAttr(attrs []byte) (netip.Addr, error) {
 	for len(attrs) > 0 {
 		_, code, length, header, err := attribute.ParseHeader(attrs)
 		if err != nil {

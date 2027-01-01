@@ -951,6 +951,15 @@ that delivers them. What that means for your handler:
   without stopping its event delivery.
 <!-- source: pkg/plugin/sdk/sdk_source_policy.go -- SourcePolicyHandler, sourcePolicyWorker, sourcePolicyQueueDepth -->
 
+A `StoredRoute` carries wire bytes: `attr`, `next-hop` and `nlri` in JSON, each
+base64, and `Attr`, `NextHop` and `NLRI` (`[]byte`) in Go. Leave `attr` and
+`next-hop` out when they are empty. `nlri` is always required. In the Go SDK,
+keep the slices unchanged until `RelayStoredRoute` or `SelectRoutes` returns. A
+route you return from a callback must own its bytes. The
+[process protocol](../architecture/api/process-protocol.md) says what each
+member holds.
+<!-- source: pkg/plugin/rpc/types.go -- StoredRoute -->
+
 Retained/replayed received routes MUST preserve their original
 `StoredRoute.SourcePolicyEpoch` (`source-policy-epoch`), never stamp the current
 epoch onto old work. Zero is unrecorded, independently of session generation.

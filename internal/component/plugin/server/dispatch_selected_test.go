@@ -64,7 +64,7 @@ func selectedServerInput() rpc.SelectRoutesInput {
 		Routes: []rpc.SelectedRoute{{Kind: rpc.SelectedRouteReceived, Family: "ipv4/unicast",
 			KeyNLRI: []byte{24, 10, 0, 0}, Revision: 7, SourceReceipt: 11, StaleLevel: rpc.SelectedFresh,
 			Route: &rpc.StoredRoute{SourcePeer: "192.0.2.8", Family: "ipv4/unicast",
-				AttrHex: "40010100", NextHopHex: "c0000201", NLRIHex: "180a0000",
+				Attr: []byte{0x40, 0x01, 0x01, 0x00}, NextHop: []byte{0xc0, 0x00, 0x02, 0x01}, NLRI: []byte{0x18, 0x0a, 0x00, 0x00},
 				MsgID: 13, SourcePolicyEpoch: 17, NLRIFraming: rpc.NLRIFramingPrefixOnly}}}}
 }
 

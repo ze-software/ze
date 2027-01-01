@@ -6,7 +6,6 @@ package rr
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"time"
 
@@ -261,10 +260,10 @@ func (rr *routeReflector) relayValidationPath(ctx context.Context, target peerTa
 func (rr *routeReflector) relayValidationRule(ctx context.Context, target peerTarget, key ribevents.ValidationRoute) (removed bool, err error) {
 	stored := rpc.StoredRoute{SourcePeer: key.Peer.String(), Family: key.Family.String(), PathID: key.PathID,
 		SourceOwner: key.PeerOwner, SourceConnectionID: key.ConnectionID,
-		NLRIHex: hex.EncodeToString([]byte(key.NLRI)), NLRIFraming: rpc.NLRIFramingPrefixOnly, Withdraw: true,
+		NLRI: []byte(key.NLRI), NLRIFraming: rpc.NLRIFramingPrefixOnly, Withdraw: true,
 		ValidationChange: true}
 	if path, present := ribevents.LookupFlowSpecPath(key); present {
-		stored.AttrHex = hex.EncodeToString(path.Attributes)
+		stored.Attr = path.Attributes
 		stored.MsgID = path.MsgID
 		stored.SourcePolicyEpoch = path.SourcePolicyEpoch
 		stored.SourceReceipt = path.SourceReceipt
@@ -317,7 +316,7 @@ func (rr *routeReflector) nameRemovedPath(route *rpc.StoredRoute) {
 		return
 	}
 	last := state.processedMsgID
-	if info, held := rr.lookupNativeLocked(route.SourcePeer, route.SourceOwner, route.SourceConnectionID, route.Family, route.PathID, route.NLRIHex, false); held {
+	if info, held := rr.lookupNativeLocked(route.SourcePeer, route.SourceOwner, route.SourceConnectionID, route.Family, route.PathID, route.NLRI); held {
 		if !live {
 			return
 		}
@@ -353,7 +352,7 @@ func (rr *routeReflector) fillValidationReceipt(route *rpc.StoredRoute) {
 	}
 	rr.withdrawalMu.Lock()
 	defer rr.withdrawalMu.Unlock()
-	info, found := rr.lookupNativeLocked(route.SourcePeer, route.SourceOwner, route.SourceConnectionID, route.Family, route.PathID, route.NLRIHex, true)
+	info, found := rr.lookupNativeLocked(route.SourcePeer, route.SourceOwner, route.SourceConnectionID, route.Family, route.PathID, route.NLRI)
 	if !found {
 		return
 	}
@@ -406,7 +405,7 @@ func (rr *routeReflector) replayFlowSpecs(parent context.Context, timer *ribeven
 		stored := rpc.StoredRoute{SourcePeer: key.Peer.String(), SourceNetworkInstance: rr.networkInstance, Family: key.Family.String(),
 			PathID: key.PathID, MsgID: path.MsgID, NLRIFraming: rpc.NLRIFramingPrefixOnly,
 			SourcePolicyEpoch: path.SourcePolicyEpoch, SourceOwner: key.PeerOwner, SourceConnectionID: key.ConnectionID, SourceReceipt: path.SourceReceipt,
-			NLRIHex: hex.EncodeToString([]byte(key.NLRI)), AttrHex: hex.EncodeToString(path.Attributes),
+			NLRI: []byte(key.NLRI), Attr: path.Attributes,
 			InitialUpdate: true} // peer-up replay: passes the destination's replay fence
 		bounded, cancelRelay := timer.Bound(ctx)
 		written, err := rr.relayToPeer(bounded, captured, destination, []rpc.StoredRoute{stored})

@@ -63,7 +63,7 @@ func TestValidationHeldPathWithdrawsOnlyAdvertised(t *testing.T) {
 	prefix := []byte{24, 10, 20, 0}
 	route := storedIPv4Route(f.source.Settings().Address.String())
 	route.SourcePolicyEpoch = f.source.sourcePolicyEpoch.Load()
-	route.NLRIHex = "180A1400"
+	route.NLRI = []byte{0x18, 0x0a, 0x14, 0x00}
 	api := &reactorAPIAdapter{r: f.r}
 	relay := func() {
 		t.Helper()

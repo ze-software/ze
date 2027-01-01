@@ -127,7 +127,7 @@ func newReplayQuestion(t *testing.T, relay func(context.Context, []rpc.StoredRou
 			return &rpc.DispatchCommandOutput{Status: statusDone, Data: json.RawMessage(`{"routes":[],"last-index":0,"more":false,"ingested-msg-id":0}`)}, nil
 		}
 		message := next.Add(1)
-		page := `{"routes":[{"source-peer":"192.0.2.247","source-owner":"171","source-connection-id":"181","source-receipt":"191","msg-id":` + strconv.FormatUint(message, 10) + `,"family":"ipv4/unicast","nlri-framing":"prefix-only","nlri-hex":"18c00002"}],"last-index":` + strconv.FormatUint(message, 10) + `,"more":false,"ingested-msg-id":0}`
+		page := `{"routes":[{"source-peer":"192.0.2.247","source-owner":"171","source-connection-id":"181","source-receipt":"191","msg-id":` + strconv.FormatUint(message, 10) + `,"family":"ipv4/unicast","nlri-framing":"prefix-only","nlri":"GMAAAg=="}],"last-index":` + strconv.FormatUint(message, 10) + `,"more":false,"ingested-msg-id":0}`
 		return &rpc.DispatchCommandOutput{Status: statusDone, Data: json.RawMessage(page)}, nil
 	})
 	bridge.SetRelayStoredRoute(func(ctx context.Context, input rpc.RelayStoredRouteInput) (*rpc.CachedWriteOutput, error) {

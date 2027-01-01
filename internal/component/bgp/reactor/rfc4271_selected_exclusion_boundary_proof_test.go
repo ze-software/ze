@@ -9,7 +9,6 @@ package reactor
 import (
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"net"
 	"net/netip"
 	"sync"
@@ -80,9 +79,9 @@ func selectedExclusionReceivedRoute(t *testing.T, owner plugin.SelectedOwner, ke
 			MsgID:             19 + revision,
 			SourcePolicyEpoch: peer.sourcePolicyEpoch.Load(),
 			NLRIFraming:       rpc.NLRIFramingPrefixOnly,
-			NLRIHex:           hex.EncodeToString(keyCopy),
-			AttrHex:           hex.EncodeToString(attrs),
-			NextHopHex:        hex.EncodeToString(address.AsSlice()),
+			NLRI:              keyCopy,
+			Attr:              attrs,
+			NextHop:           address.AsSlice(),
 		},
 	}
 }

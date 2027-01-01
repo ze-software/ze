@@ -443,8 +443,8 @@ func (m *mockReactor) ReleaseUpdates([]uint64, string) error { return nil }
 func TestCoordinatorRelayStoredRoute(t *testing.T) {
 	dest := netip.MustParseAddr("192.0.2.7")
 	routes := []rpc.StoredRoute{
-		{SourcePeer: "198.51.100.1", Family: "ipv4/unicast", NLRIHex: "180a0000"},
-		{SourcePeer: "198.51.100.2", Family: "ipv4/unicast", NLRIHex: "10c000"},
+		{SourcePeer: "198.51.100.1", Family: "ipv4/unicast", NLRI: []byte{0x18, 0x0a, 0x00, 0x00}},
+		{SourcePeer: "198.51.100.2", Family: "ipv4/unicast", NLRI: []byte{0x10, 0xc0, 0x00}},
 	}
 
 	c := NewCoordinator(map[string]any{})

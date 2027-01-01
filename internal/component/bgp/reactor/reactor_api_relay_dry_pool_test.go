@@ -6,7 +6,6 @@ package reactor
 import (
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"net/netip"
 	"sync"
 	"testing"
@@ -43,9 +42,9 @@ func storedIPv4RouteWithMED(sourcePeer string, idx int) rpc.StoredRoute {
 	return rpc.StoredRoute{
 		SourcePeer: sourcePeer,
 		Family:     "ipv4/unicast",
-		AttrHex:    hex.EncodeToString(attrs[:]),
-		NextHopHex: "01010101",
-		NLRIHex:    hex.EncodeToString(nlriBytes[:]),
+		Attr:       attrs[:],
+		NextHop:    []byte{0x01, 0x01, 0x01, 0x01},
+		NLRI:       nlriBytes[:],
 	}
 }
 

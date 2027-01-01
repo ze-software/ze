@@ -83,17 +83,17 @@ func newProgressWireFixture(t *testing.T) *boundRelayWireFixture {
 // numberedRoute is the fixture's route as an owner replays it, for another prefix
 // and with the number of an UPDATE received now. Made after newTimedFence, it is a
 // version that is newer than the peer-up notification.
-func numberedRoute(f *boundRelayWireFixture, nlriHex string) rpc.StoredRoute {
+func numberedRoute(f *boundRelayWireFixture, nlri []byte) rpc.StoredRoute {
 	route := f.route
 	route.InitialUpdate = true
-	route.NLRIHex = nlriHex
+	route.NLRI = nlri
 	route.MsgID = nextMsgID()
 	return route
 }
 
-const (
-	progressRouteA = "18c61207" // 198.18.7.0/24
-	progressRouteB = "18c61208" // 198.18.8.0/24
+var (
+	progressRouteA = []byte{0x18, 0xc6, 0x12, 0x07} // 198.18.7.0/24
+	progressRouteB = []byte{0x18, 0xc6, 0x12, 0x08} // 198.18.8.0/24
 )
 
 // TestReplayFenceCountsFromTheLastProgress proves what starts the 150 seconds of
@@ -136,7 +136,7 @@ func TestReplayFenceCountsFromTheLastProgress(t *testing.T) {
 	t.Run("every first route in a newer version", func(t *testing.T) {
 		f := newProgressWireFixture(t)
 		fence := newTimedFence(t, f.target.peer, selectedWriterProcess)
-		for _, prefix := range []string{progressRouteA, progressRouteB} {
+		for _, prefix := range [][]byte{progressRouteA, progressRouteB} {
 			fence.clock.Add(149 * time.Second)
 			require.NoError(t, f.relay(t, numberedRoute(f, prefix)))
 		}
@@ -331,7 +331,7 @@ func TestReplayFenceIgnoresAnAnswerToAnotherSession(t *testing.T) {
 			t.Helper()
 			sender, err := f.owner.Sender().WithDestination(f.peer.sourceOwner, session)
 			require.NoError(t, err)
-			f.peer.noteRelayed(sender, []rpc.StoredRoute{{Family: family.IPv4Unicast.String(), NLRIHex: progressRouteA, InitialUpdate: true}})
+			f.peer.noteRelayed(sender, []rpc.StoredRoute{{Family: family.IPv4Unicast.String(), NLRI: progressRouteA, InitialUpdate: true}})
 		},
 		"selected output": func(t *testing.T, f *selectedWriterFixture, session uint64) {
 			t.Helper()

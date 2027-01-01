@@ -290,7 +290,7 @@ func selectedResultRevision(result *SelectedRouteResult, kind SelectedRouteKind,
 
 // SelectRoutesFrameSize measures the actual JSON envelope with the widest RPC
 // correlation ID. Batch producers MUST keep this at or below MaxMessageSize;
-// route count alone cannot bound hex/base64 payloads or escaped family names.
+// route count alone cannot bound base64 payloads or escaped family names.
 func SelectRoutesFrameSize(input SelectRoutesInput) (int, error) {
 	encoded, err := json.Marshal(input)
 	if err != nil {

@@ -157,13 +157,14 @@ func (rr *routeReflector) enrollStoredRoutes(judged []rpc.StoredRoute) ([]rpc.St
 	rr.withdrawalMu.Lock()
 	defer rr.withdrawalMu.Unlock()
 	current := judged[:0]
-	for _, route := range judged {
-		if removesPath(&route) {
-			current = append(current, route)
+	for i := range judged {
+		route := &judged[i]
+		if removesPath(route) {
+			current = append(current, *route)
 			continue
 		}
-		if rr.storedMemberLocked(route) {
-			current = append(current, route)
+		if rr.storedMemberLocked(*route) {
+			current = append(current, *route)
 		}
 	}
 	var entered []forwardEntry
@@ -834,9 +835,9 @@ func (rr *routeReflector) fetchRROfferFlowSpec(ctx context.Context, fam family.F
 			SourcePolicyEpoch:  cand.info.SourcePolicyEpoch,
 			Family:             fam.String(),
 			PathID:             cand.info.PathID,
-			NLRIHex:            offer.bareHex,
+			NLRI:               offer.bareRaw,
 			NLRIFraming:        rpc.NLRIFramingPrefixOnly,
-			AttrHex:            hex.EncodeToString(res.Path.Attributes),
+			Attr:               res.Path.Attributes,
 			MsgID:              cand.info.MsgID,
 		}, rrOfferFetchFound, nil
 	}
@@ -912,7 +913,7 @@ func (rr *routeReflector) fetchRROfferSimplePrefix(ctx context.Context, destinat
 	if storedFam != fam {
 		return rpc.StoredRoute{}, rrOfferFetchUnresolved, nil
 	}
-	if stored.NLRIHex == "" {
+	if len(stored.NLRI) == 0 {
 		return rpc.StoredRoute{}, rrOfferFetchUnresolved, nil
 	}
 	stored.PathID = cand.info.PathID
@@ -939,7 +940,8 @@ func (rr *routeReflector) fetchRROfferComplex(ctx context.Context, destination s
 		if err := json.Unmarshal(data, &page); err != nil {
 			return rpc.StoredRoute{}, rrOfferFetchUnresolved, err
 		}
-		for _, route := range page.Routes {
+		for i := range page.Routes {
+			route := &page.Routes[i]
 			if route.Withdraw {
 				continue
 			}
@@ -968,7 +970,7 @@ func (rr *routeReflector) fetchRROfferComplex(ctx context.Context, destination s
 			if route.PathID != cand.info.PathID {
 				continue
 			}
-			_, info, _, err := storedInventory(route)
+			_, info, _, err := storedInventory(*route)
 			if err != nil {
 				continue
 			}
@@ -980,7 +982,7 @@ func (rr *routeReflector) fetchRROfferComplex(ctx context.Context, destination s
 			if !matched {
 				continue
 			}
-			return route, rrOfferFetchFound, nil
+			return *route, rrOfferFetchFound, nil
 		}
 		if !page.More {
 			return rpc.StoredRoute{}, rrOfferFetchIneligible, nil

@@ -78,7 +78,7 @@ func TestRejectedRouteIsRelayedForItsWithdrawal(t *testing.T) {
 			rig.change(t, 1)
 			require.NoError(t, rig.rr.settleValidation(t.Context()))
 			require.Equal(t, []uint64{702}, rig.changed)
-			require.Equal(t, "180a0000", rig.changes[0].NLRIHex)
+			require.Equal(t, []byte{0x18, 0x0a, 0x00, 0x00}, rig.changes[0].NLRI)
 			require.Equal(t, uint64(80), rig.changes[0].MsgID)
 			require.False(t, rig.changes[0].Withdraw, "the engine reads the verdict and decides")
 		})

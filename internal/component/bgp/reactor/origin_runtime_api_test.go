@@ -4,7 +4,6 @@ package reactor
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -217,7 +216,7 @@ func newOriginRuntimeSDKFixtureWithIntakeSession(t *testing.T, typed bool, intak
 						route.Kind = rpc.SelectedRouteOrigin
 						route.OriginReceipt = in.OriginReceipt
 						route.StaleLevel = rpc.SelectedFresh
-						route.Route = &rpc.StoredRoute{Family: in.Route.Family, NLRIHex: hex.EncodeToString(in.Route.KeyNLRI), NLRIFraming: rpc.NLRIFramingPrefixOnly}
+						route.Route = &rpc.StoredRoute{Family: in.Route.Family, NLRI: in.Route.KeyNLRI, NLRIFraming: rpc.NLRIFramingPrefixOnly}
 					}
 					answer, err := provider.SelectRoutes(work, rpc.SelectRoutesInput{Destination: in.Destination, DestinationSession: destinationSession(), Routes: []rpc.SelectedRoute{route}})
 					if err != nil {

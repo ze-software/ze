@@ -4,6 +4,7 @@ package rs
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -158,19 +159,19 @@ func newReplayQuestion(t *testing.T, relay func(context.Context, []rpc.StoredRou
 		// simultaneous destination replays may capture either page first.
 		// Distinct original native rows preserve message1/2 and the SAME source
 		// receipt without replacing the other held producer's membership.
-		var nlri string
+		var nlri []byte
 		switch message {
 		case 1:
-			nlri = "18c00002"
+			nlri = []byte{0x18, 0xc0, 0x00, 0x02}
 		case 2:
-			nlri = "18c00003"
+			nlri = []byte{0x18, 0xc0, 0x00, 0x03}
 		default:
 			return nil, fmt.Errorf("unexpected original replay page %d", message)
 		}
-		row := rpc.StoredRoute{SourcePeer: "192.0.2.247", SourceOwner: 171, SourceConnectionID: 181, SourceReceipt: 191, SourcePolicyEpoch: 5, MsgID: message, Family: "ipv4/unicast", NLRIFraming: rpc.NLRIFramingPrefixOnly, NLRIHex: nlri}
+		row := rpc.StoredRoute{SourcePeer: "192.0.2.247", SourceOwner: 171, SourceConnectionID: 181, SourceReceipt: 191, SourcePolicyEpoch: 5, MsgID: message, Family: "ipv4/unicast", NLRIFraming: rpc.NLRIFramingPrefixOnly, NLRI: nlri}
 		// The page carries an actual current original receive row before replay
 		// admission; the source lease was acquired through this same SDK process.
-		rsFixtureCurrentFlowSpec(t, role, source, 191, 5, message, family.IPv4Unicast, row.NLRIHex)
+		rsFixtureCurrentFlowSpec(t, role, source, 191, 5, message, family.IPv4Unicast, hex.EncodeToString(row.NLRI))
 		ingested := uint64(0)
 		page, err := json.Marshal(ribevents.ReplayPage{Routes: []rpc.StoredRoute{row}, LastIndex: message, IngestedMsgID: &ingested})
 		return &rpc.DispatchCommandOutput{Status: "done", Data: page}, err

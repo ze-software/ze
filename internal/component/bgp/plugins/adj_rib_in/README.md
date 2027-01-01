@@ -1,6 +1,6 @@
 # BGP Adj-RIB-In Plugin (`internal/component/bgp/plugins/adj_rib_in`)
 
-Owns the `bgp-adj-rib-in` plugin: per-peer received Adj-RIB-In storage (raw hex replay), opt-in pre-policy route storage, RPKI and FlowSpec validation gating, retained Graceful Restart lifetimes, peer-up replay paging, and runtime doctor checks. Does not own best-path selection or Loc-RIB mirroring (`internal/component/bgp/plugins/rib/`), or the BGP FSM and wire transport (`internal/component/bgp/reactor/`).
+Owns the `bgp-adj-rib-in` plugin: per-peer received Adj-RIB-In storage (held as hex text, replayed as wire bytes), opt-in pre-policy route storage, RPKI and FlowSpec validation gating, retained Graceful Restart lifetimes, peer-up replay paging, and runtime doctor checks. Does not own best-path selection or Loc-RIB mirroring (`internal/component/bgp/plugins/rib/`), or the BGP FSM and wire transport (`internal/component/bgp/reactor/`).
 
 ## Primary design document (read first)
 

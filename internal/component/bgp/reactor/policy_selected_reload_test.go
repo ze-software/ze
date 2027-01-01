@@ -124,7 +124,7 @@ func TestPolicySelectedRetirementUsesRecordedKind(t *testing.T) {
 	require.Equal(t, rpc.SelectedWritten, answer.Results[0].Outcome)
 	learned := f.route(t, 2, "192.0.2.79", 0, false)
 	learned.KeyNLRI[3] = 8
-	learned.Route.NLRIHex = "18c61208"
+	learned.Route.NLRI = []byte{0x18, 0xc6, 0x12, 0x08}
 	answer, err = f.send(t, t.Context(), learned)
 	require.NoError(t, err)
 	require.Equal(t, rpc.SelectedWritten, answer.Results[0].Outcome)

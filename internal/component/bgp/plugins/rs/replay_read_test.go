@@ -2,6 +2,7 @@
 package rs
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -189,9 +190,9 @@ func TestRSReplayRetriesWhenSourceDepartsMidPage(t *testing.T) {
 					SourcePolicyEpoch:  7,
 					MsgID:              42,
 					Family:             "ipv4/unicast",
-					AttrHex:            "40010100",
-					NextHopHex:         "01010101",
-					NLRIHex:            "180a0000",
+					Attr:               []byte{0x40, 0x01, 0x01, 0x00},
+					NextHop:            []byte{0x01, 0x01, 0x01, 0x01},
+					NLRI:               []byte{0x18, 0x0a, 0x00, 0x00},
 					NLRIFraming:        rpc.NLRIFramingPrefixOnly,
 				}},
 				IngestedMsgID: 42,
@@ -301,9 +302,9 @@ func TestRSUnannouncedReceiveGateDoesNotWedgeReplayFence(t *testing.T) {
 		SourcePolicyEpoch:  7,
 		MsgID:              42,
 		Family:             "ipv4/unicast",
-		AttrHex:            "40010100",
-		NextHopHex:         "01010101",
-		NLRIHex:            "180a0002",
+		Attr:               []byte{0x40, 0x01, 0x01, 0x00},
+		NextHop:            []byte{0x01, 0x01, 0x01, 0x01},
+		NLRI:               []byte{0x18, 0x0a, 0x00, 0x02},
 		NLRIFraming:        rpc.NLRIFramingPrefixOnly,
 	}
 
@@ -408,7 +409,7 @@ func TestRSUnannouncedReceiveGateDoesNotWedgeReplayFence(t *testing.T) {
 	if err := repeatOwedReplays(t, rs); err != nil {
 		t.Fatalf("retryCurrentReplays failed after receiveGate announced: %v", err)
 	}
-	if len(relayed) != 1 || relayed[0].NLRIHex != coldRoute.NLRIHex {
+	if len(relayed) != 1 || !bytes.Equal(relayed[0].NLRI, coldRoute.NLRI) {
 		t.Fatalf("retryCurrentReplays did not relay owed cold route: %#v", relayed)
 	}
 	if !slices.Equal(delivered, []string{"route", "eor", "ready"}) {
@@ -461,9 +462,9 @@ func TestRSReplayWaitsForInFlightSourceWorkerBeforeColdLookup(t *testing.T) {
 		SourcePolicyEpoch:  7,
 		MsgID:              42,
 		Family:             "ipv4/unicast",
-		AttrHex:            "40010100",
-		NextHopHex:         "01010101",
-		NLRIHex:            "180a0002",
+		Attr:               []byte{0x40, 0x01, 0x01, 0x00},
+		NextHop:            []byte{0x01, 0x01, 0x01, 0x01},
+		NLRI:               []byte{0x18, 0x0a, 0x00, 0x02},
 		NLRIFraming:        rpc.NLRIFramingPrefixOnly,
 	}
 
@@ -576,7 +577,7 @@ func TestRSReplayWaitsForInFlightSourceWorkerBeforeColdLookup(t *testing.T) {
 	ctx = context.WithValue(ctx, replayTargetKey{}, rsFixtureTarget(target.address.String(), 19, 209))
 	rs.replayForPeer(ctx, target, 1, 42, 17, make(chan struct{}))
 
-	if len(relayed) != 1 || relayed[0].NLRIHex != inFlightRoute.NLRIHex {
+	if len(relayed) != 1 || !bytes.Equal(relayed[0].NLRI, inFlightRoute.NLRI) {
 		t.Fatalf("expected in-flight route to be relayed after worker finished applyNLRIRecords, got %#v", relayed)
 	}
 	if !slices.Equal(delivered, []string{"route", "eor", "ready"}) {

@@ -4,7 +4,6 @@ package reactor
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 
 	"github.com/ze-software/ze/internal/component/bgp/message"
@@ -47,10 +46,6 @@ func (a *reactorAPIAdapter) retireOriginalStoredRoute(ctx context.Context, peers
 	if !known {
 		return errRelayFamily
 	}
-	raw, err := hex.DecodeString(route.NLRIHex)
-	if err != nil {
-		return errRelayHex
-	}
 	received := route.PathID
 	switch route.NLRIFraming {
 	case rpc.NLRIFramingPrefixOnly:
@@ -66,7 +61,7 @@ func (a *reactorAPIAdapter) retireOriginalStoredRoute(ctx context.Context, peers
 	}
 	var native fwdPathKey
 	var scratch [nlrisplit.PrefixKeyScratchSize]byte
-	if err := fwdPathKeyFor(&native, fam, 0, raw, true, scratch[:]); err != nil {
+	if err := fwdPathKeyFor(&native, fam, 0, route.NLRI, true, scratch[:]); err != nil {
 		return err
 	}
 	if route.ValidationChange {

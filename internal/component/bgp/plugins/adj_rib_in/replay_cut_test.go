@@ -85,7 +85,7 @@ func TestReplayCutOmittedIsUnbounded(t *testing.T) {
 	assert.Equal(t, statusDone, status)
 
 	require.Len(t, *relayed, 1, "no cut argument means no bound")
-	assert.Equal(t, "180a0000", (*relayed)[0].NLRIHex)
+	assert.Equal(t, []byte{0x18, 0x0a, 0x00, 0x00}, (*relayed)[0].NLRI)
 }
 
 // TestReplayCutKeepsUnknownMessageID pins the one route a bounded replay still

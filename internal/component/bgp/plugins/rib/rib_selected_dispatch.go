@@ -4,7 +4,6 @@ package rib
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"iter"
@@ -228,8 +227,9 @@ func newSelectedDispatch(parent context.Context, send rpc.SelectRoutesHandler, r
 	return d, nil
 }
 
-// publish borrows a capture's owned immutable bytes. The hex wire projection
-// is made once for the changed winner and shared by all destination batches.
+// publish borrows a capture's owned immutable bytes. The wire projection
+// shares them, is made once for the changed winner and serves all destination
+// batches.
 // The caller MUST supply a nonnil capture and keep its fields unchanged until
 // return. publish MUST NOT retain the pointer or change the capture; its shared
 // immutable byte slices retain their existing lifetime contract.
@@ -249,8 +249,8 @@ func (d *selectedDispatch) publish(capture *advertiseRoute) error {
 	}
 	fam := capture.key.family.String()
 	stored := &rpc.StoredRoute{SourcePeer: capture.route.Source.String(), Family: fam,
-		AttrHex: hex.EncodeToString(capture.route.Attributes), NextHopHex: hex.EncodeToString(capture.route.NextHop),
-		NLRIHex: hex.EncodeToString(capture.route.NLRI), MsgID: capture.route.MessageID,
+		Attr: capture.route.Attributes, NextHop: capture.route.NextHop,
+		NLRI: capture.route.NLRI, MsgID: capture.route.MessageID,
 		SourcePolicyEpoch: capture.route.SourcePolicyEpoch, PathID: capture.route.PathID,
 		NLRIFraming: rpc.NLRIFramingSourceWire}
 	route := rpc.SelectedRoute{Kind: rpc.SelectedRouteReceived, Family: fam,

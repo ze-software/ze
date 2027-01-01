@@ -141,7 +141,7 @@ func TestAdjRIBInFilteredLifecycleAndViews(t *testing.T) {
 	routes1, cursor1 := r.buildReplayRoutes(dest, 0, replayCut{})
 	require.Len(t, routes1, 2, "only the two accepted routes may be replayed")
 	for _, rt := range routes1 {
-		assert.NotEqual(t, "180a0001", rt.NLRIHex, "filtered route must never appear in replay")
+		assert.NotEqual(t, []byte{0x18, 0x0a, 0x00, 0x01}, rt.NLRI, "filtered route must never appear in replay")
 	}
 	assert.GreaterOrEqual(t, cursor1, uint64(3), "cursor must advance past the filtered entry")
 

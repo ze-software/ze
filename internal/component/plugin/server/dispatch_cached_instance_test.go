@@ -90,7 +90,7 @@ func TestCachedWritesKeepTheNetworkInstance(t *testing.T) {
 			host := &Server{ctx: t.Context(), reactor: reactor}
 			proc := nativeOwnerProcess(t, host)
 			deadline := time.Now().Add(10 * time.Second).UnixMilli()
-			routes := []rpc.StoredRoute{{SourcePeer: "10.0.0.1", Family: "ipv4/unicast", NLRIHex: "180a0000"}}
+			routes := []rpc.StoredRoute{{SourcePeer: "10.0.0.1", Family: "ipv4/unicast", NLRI: []byte{0x18, 0x0a, 0x00, 0x00}}}
 
 			_, err := host.forwardCachedRequest(t.Context(), proc, rpc.ForwardCachedInput{NetworkInstance: instance,
 				IDs: []uint64{7}, Destinations: []string{"192.0.2.7"}})

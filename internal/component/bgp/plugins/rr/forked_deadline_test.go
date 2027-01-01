@@ -108,7 +108,7 @@ func TestForkedReflectorOwesNothingAfterASlowRelay(t *testing.T) {
 			rrFixtureStart(t, rr, client, 0, 7, 142)
 			target := peerTarget{identity: client, session: 142, generation: rr.peers[client].ReplayGen}
 			change := rpc.StoredRoute{SourcePeer: source.address.String(), SourceOwner: source.owner, SourceConnectionID: source.connection,
-				SourceReceipt: 70, SourcePolicyEpoch: 5, MsgID: 80, Family: "ipv4/unicast", NLRIHex: "180a0000",
+				SourceReceipt: 70, SourcePolicyEpoch: 5, MsgID: 80, Family: "ipv4/unicast", NLRI: []byte{0x18, 0x0a, 0x00, 0x00},
 				NLRIFraming: rpc.NLRIFramingPrefixOnly, ValidationChange: true}
 			rrFixtureInventory(t, rr, source, change)
 

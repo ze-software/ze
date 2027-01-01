@@ -249,7 +249,7 @@ func (h *replayPageHeap) popMax() {
 	last := len(h.routes) - 1
 	h.octets -= relayRouteJSONMax(&h.routes[0].route)
 	h.routes[0] = h.routes[last]
-	h.routes[last] = replaySeqRoute{} // Drop the strings the slot still references.
+	h.routes[last] = replaySeqRoute{} // Drop the bytes the slot still references.
 	h.routes = h.routes[:last]
 	i := 0
 	for {
@@ -423,7 +423,7 @@ func (h *replayTupleHeap) popMax() {
 	last := len(h.routes) - 1
 	h.octets -= relayRouteJSONMax(&h.routes[0].route)
 	h.routes[0] = h.routes[last]
-	h.routes[last] = replayTupleRoute{} // Drop the strings the slot still references.
+	h.routes[last] = replayTupleRoute{} // Drop the bytes the slot still references.
 	h.routes = h.routes[:last]
 	i := 0
 	for {

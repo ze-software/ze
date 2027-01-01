@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"net/netip"
 	"strconv"
@@ -530,9 +529,9 @@ func TestRefreshDeniedDesiredSourceLifetime(t *testing.T) {
 						SourceConnectionID: srcSession.connectionID,
 						SourcePolicyEpoch:  1,
 						Family:             family.IPv4Unicast.String(),
-						NLRIHex:            hex.EncodeToString(keyNLRI),
-						AttrHex:            hex.EncodeToString(attrBytes),
-						NextHopHex:         "0a000009",
+						NLRI:               keyNLRI,
+						Attr:               attrBytes,
+						NextHop:            []byte{0x0a, 0x00, 0x00, 0x09},
 						MsgID:              77,
 					},
 				}

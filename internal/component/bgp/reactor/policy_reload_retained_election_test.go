@@ -5,7 +5,7 @@
 package reactor
 
 import (
-	"encoding/hex"
+	"bytes"
 	"slices"
 	"testing"
 
@@ -52,14 +52,9 @@ func (f *endedReloadFixture) elect(survivor *rpc.StoredRoute, sources ...*Peer) 
 
 func (f *endedReloadFixture) survivor(route *rpc.StoredRoute) ribevents.RecoveryRoute {
 	f.t.Helper()
-	decode := func(text string) []byte {
-		raw, err := hex.DecodeString(text)
-		require.NoError(f.t, err)
-		return raw
-	}
 	return ribevents.RecoveryRoute{Source: f.live.peer.settings.Address, SourceOwner: route.SourceOwner,
 		SourceReceipt: route.SourceReceipt, SourcePolicyEpoch: route.SourcePolicyEpoch, MessageID: route.MsgID,
-		NLRI: decode(route.NLRIHex), Attributes: decode(route.AttrHex), NextHop: decode(route.NextHopHex)}
+		NLRI: bytes.Clone(route.NLRI), Attributes: bytes.Clone(route.Attr), NextHop: bytes.Clone(route.NextHop)}
 }
 
 // holder is the source of the only route the destination holds, nil for none.

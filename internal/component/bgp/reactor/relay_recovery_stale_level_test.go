@@ -5,7 +5,7 @@
 package reactor
 
 import (
-	"encoding/hex"
+	"bytes"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -55,8 +55,7 @@ func TestRecoveryJudgesSurvivorAtItsStaleLevel(t *testing.T) {
 			destination.refreshForwardFacts()
 
 			stored := storedIPv4Route(source.Settings().Address.String())
-			attrs, err := hex.DecodeString(stored.AttrHex)
-			require.NoError(t, err)
+			attrs := bytes.Clone(stored.Attr)
 			epoch := source.sourcePolicyEpoch.Load()
 			owner := ribevents.PublishRecovery(func(request ribevents.RecoveryRequest) ([]ribevents.RecoveryOutcome, error) {
 				return recoverySurvivorAnswer(request, syncOrderPrefixWire, ribevents.RecoveryRoute{Source: origin.address,

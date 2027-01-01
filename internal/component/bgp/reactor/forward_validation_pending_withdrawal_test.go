@@ -46,7 +46,7 @@ func newPendingWithdrawalRails(t *testing.T) *pendingWithdrawalRails {
 	f.metric(7)
 	route := storedIPv4Route(f.source.Settings().Address.String())
 	route.SourcePolicyEpoch = f.source.sourcePolicyEpoch.Load()
-	route.NLRIHex = "180A1400"
+	route.NLRI = []byte{0x18, 0x0a, 0x14, 0x00}
 	return &pendingWithdrawalRails{f: f, api: &reactorAPIAdapter{r: f.r}, route: route,
 		prefix: []byte{24, 10, 20, 0}, eligible: eligible}
 }

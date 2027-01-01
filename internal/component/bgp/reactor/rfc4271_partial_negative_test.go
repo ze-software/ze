@@ -7,7 +7,6 @@
 package reactor
 
 import (
-	"encoding/hex"
 	"net/netip"
 	"testing"
 	"time"
@@ -154,9 +153,9 @@ func TestRFC4271PartialClearedOutsideOptionalTransitiveOnRelayedWire(t *testing.
 	route := rpc.StoredRoute{
 		SourcePeer: "10.0.0.1",
 		Family:     "ipv4/unicast",
-		AttrHex:    hex.EncodeToString(published.Packed()),
-		NextHopHex: "01010101",
-		NLRIHex:    "180a0001",
+		Attr:       published.Packed(),
+		NextHop:    []byte{0x01, 0x01, 0x01, 0x01},
+		NLRI:       []byte{0x18, 0x0a, 0x00, 0x01},
 	}
 
 	api, _, dispatched, mu, done := relayFixture(t)

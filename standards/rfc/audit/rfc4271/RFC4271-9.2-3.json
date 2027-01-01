@@ -5,11 +5,11 @@
     "internal/component/bgp/reactor/rfc4271_egress_exclusion_withdraw_proof_test.go::TestRFC4271AcceptedGenerationRemainsAnnounced": "e42b508cac02042a",
     "internal/component/bgp/reactor/rfc4271_egress_exclusion_withdraw_proof_test.go::TestRFC4271ExportExclusionWithdrawsPreviouslyAdvertisedRoute": "e42b508cac02042a",
     "internal/component/bgp/reactor/rfc4271_selected_advertisement_test.go::TestRFC4271OrdinarySelectedExportDenialWithdraws": "6e7badf28dd2fa49",
-    "internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go::TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute": "6e6c7548fb2ec652",
-    "internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go::TestRFC4271RouteServerExportExclusionWithdrawsPreviouslyAdvertisedRoute": "6e6c7548fb2ec652",
-    "internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go::TestRFC4271SelectedExclusionAllowsAcceptedControl": "6e6c7548fb2ec652",
-    "internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go::TestRFC4271SelectedMixedOriginExclusionWithdrawsPriorRoute": "6e6c7548fb2ec652",
-    "internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go::TestRFC4271SelectedRefreshAndStaleReplayExclusionWithdrawsPriorRoute": "6e6c7548fb2ec652"
+    "internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go::TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute": "1d351f7d3953918e",
+    "internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go::TestRFC4271RouteServerExportExclusionWithdrawsPreviouslyAdvertisedRoute": "1d351f7d3953918e",
+    "internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go::TestRFC4271SelectedExclusionAllowsAcceptedControl": "1d351f7d3953918e",
+    "internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go::TestRFC4271SelectedMixedOriginExclusionWithdrawsPriorRoute": "1d351f7d3953918e",
+    "internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go::TestRFC4271SelectedRefreshAndStaleReplayExclusionWithdrawsPriorRoute": "1d351f7d3953918e"
   },
   "units": {
     "internal/component/bgp/reactor/rfc4271_egress_exclusion_withdraw_proof_test.go::TestRFC4271AcceptedGenerationRemainsAnnounced": "996654e65a065ff2",

@@ -4,7 +4,6 @@ package reactor
 
 import (
 	"encoding/binary"
-	"encoding/hex"
 	"net/netip"
 	"testing"
 
@@ -98,8 +97,8 @@ func TestRSWithdrawalOwnershipStoredReplay(t *testing.T) {
 	// AdjRIBInManager.buildReplayRoutes carries the retained next hop separately,
 	// even when the immutable attributes also include legacy NEXT_HOP.
 	stored := rpc.StoredRoute{SourcePeer: f.source.Settings().Address.String(), SourcePolicyEpoch: f.source.sourcePolicyEpoch.Load(), Family: family.IPv4Unicast.String(),
-		AttrHex: hex.EncodeToString(parsed.PathAttributes), NLRIHex: hex.EncodeToString(syncOrderPrefixWire),
-		NextHopHex: hex.EncodeToString(nextHop), MsgID: nextMsgID(), NLRIFraming: rpc.NLRIFramingPrefixOnly}
+		Attr: parsed.PathAttributes, NLRI: syncOrderPrefixWire,
+		NextHop: nextHop, MsgID: nextMsgID(), NLRIFraming: rpc.NLRIFramingPrefixOnly}
 	api := &reactorAPIAdapter{r: f.r}
 	if err := api.RelayStoredRoute(f.destination.Settings().Address, []rpc.StoredRoute{stored}, plugin.OperatorSender()); err != nil {
 		t.Fatal(err)
@@ -107,7 +106,7 @@ func TestRSWithdrawalOwnershipStoredReplay(t *testing.T) {
 	f.await(t, 31, syncOrderPrefixWire)
 	f.send(t, "cached", f.other, f.ctxID, ownershipRailBody(family.IPv4Unicast, false, syncOrderPrefixWire, 32)) // RFC 4271 Section 4.3.
 	f.await(t, 32, syncOrderPrefixWire)
-	stored.Withdraw, stored.AttrHex = true, ""
+	stored.Withdraw, stored.Attr = true, nil
 	if err := api.RelayStoredRoute(f.destination.Settings().Address, []rpc.StoredRoute{stored}, plugin.OperatorSender()); err != nil {
 		t.Fatal(err)
 	}

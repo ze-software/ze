@@ -107,19 +107,24 @@ func isSimplePrefixFamily(fam family.Family) bool {
 	return false
 }
 
-// prefixToWireHex converts a text prefix to bare RFC 4271 NLRI wire hex.
-// Only correct for simple prefix families (IPv4/IPv6 unicast/multicast).
-// Called as fallback when raw NLRI bytes are not available.
+// prefixToWireHex is prefixToWire as the hex text RawRoute stores.
+func prefixToWireHex(fam family.Family, prefix string) string {
+	return hex.EncodeToString(prefixToWire(fam, prefix))
+}
+
+// prefixToWire converts a text prefix to bare RFC 4271 NLRI wire bytes, or to nil
+// when the text is no prefix of fam. Only correct for simple prefix families
+// (IPv4/IPv6 unicast/multicast), where no raw NLRI bytes are available.
 //
 // It writes no Path Identifier, whatever the source session negotiated. The
 // identifier is carried on RawRoute.PathID, so putting it in the bytes as well
 // would give one route two framings again -- and the branch that did so wrote
 // the four octets only when the identifier was non-zero, which lost the legal
 // identifier 0 (RFC 7911 Section 3 reserves no value).
-func prefixToWireHex(fam family.Family, prefix string) string {
+func prefixToWire(fam family.Family, prefix string) []byte {
 	_, ipnet, err := net.ParseCIDR(prefix)
 	if err != nil {
-		return ""
+		return nil
 	}
 
 	prefixLen, _ := ipnet.Mask.Size()
@@ -138,14 +143,14 @@ func prefixToWireHex(fam family.Family, prefix string) string {
 	}
 
 	if ipBytes == nil {
-		return ""
+		return nil
 	}
 
 	wire := make([]byte, 1+prefixBytes)
 	wire[0] = byte(prefixLen)
 	copy(wire[1:], ipBytes[:prefixBytes])
 
-	return hex.EncodeToString(wire)
+	return wire
 }
 
 // nhopHexFromWireAttr extracts next-hop from wire NEXT_HOP attribute and hex-encodes it.

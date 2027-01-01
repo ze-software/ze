@@ -37,7 +37,7 @@ func TestRRCurrentReplayFailureReconcilesWithoutRestart(t *testing.T) {
 	original := rrOriginalFixture(t, "192.0.2.1", 701, 41)
 	recipient := rrOriginalFixture(t, "192.0.2.2", 702, 42)
 	row := rpc.StoredRoute{SourcePeer: "192.0.2.1", SourceOwner: 701, SourceConnectionID: 41, SourceReceipt: 70,
-		MsgID: 80, SourcePolicyEpoch: 5, Family: "ipv4/unicast", NLRIHex: "180a0000", NLRIFraming: rpc.NLRIFramingPrefixOnly, InitialUpdate: true}
+		MsgID: 80, SourcePolicyEpoch: 5, Family: "ipv4/unicast", NLRI: []byte{0x18, 0x0a, 0x00, 0x00}, NLRIFraming: rpc.NLRIFramingPrefixOnly, InitialUpdate: true}
 	allowed := false
 	ready, relayed := 0, 0
 	bridge.SetDispatchCommandArgs(func(_ context.Context, command string, _ []string, _ string) (*rpc.DispatchCommandOutput, error) {
@@ -133,7 +133,7 @@ func TestRREndedOriginalReleaseDischargesOnlyItsUnknownOutput(t *testing.T) {
 	rr.peers[source].Up = false
 	rr.peers[source].DownSeen = true
 	rr.mu.Unlock()
-	key := rrFixtureInventory(t, rr, source, rpc.StoredRoute{Family: "ipv4/unicast", NLRIHex: "180a0000", SourceReceipt: 70, MsgID: 80})
+	key := rrFixtureInventory(t, rr, source, rpc.StoredRoute{Family: "ipv4/unicast", NLRI: []byte{0x18, 0x0a, 0x00, 0x00}, SourceReceipt: 70, MsgID: 80})
 	require.NoError(t, rr.reconcileEndedOutput(ctx))
 	require.Empty(t, releases, "useful retained original membership cannot lose its authority")
 	rr.withdrawalMu.Lock()
@@ -194,7 +194,7 @@ func TestRRUnknownOriginalKeepsCapturedDepartureUntilRelease(t *testing.T) {
 	t.Cleanup(rr.stopDepartures)
 	rrFixtureStart(t, rr, source, 70, 7, 141)
 	rrFixtureStart(t, rr, recipient, 0, 7, 142)
-	rrFixtureInventory(t, rr, source, rpc.StoredRoute{Family: "ipv4/unicast", NLRIHex: "180a0000", SourceReceipt: 70, MsgID: 80})
+	rrFixtureInventory(t, rr, source, rpc.StoredRoute{Family: "ipv4/unicast", NLRI: []byte{0x18, 0x0a, 0x00, 0x00}, SourceReceipt: 70, MsgID: 80})
 	rr.noteSourceOutputFailure(source, "cached reflection", errors.New("remote cancellation has no writer completion"))
 	rr.handleStateDown(source, 7)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
@@ -226,7 +226,7 @@ func TestRRValidationReadFailureRetriesAtNextSettlement(t *testing.T) {
 	source := rrOriginalFixture(t, "192.0.2.1", 701, 41)
 	target := rrOriginalFixture(t, "192.0.2.2", 702, 42)
 	row := rpc.StoredRoute{SourcePeer: "192.0.2.1", SourceOwner: 701, SourceConnectionID: 41, SourceReceipt: 70, MsgID: 80,
-		SourcePolicyEpoch: 5, Family: "ipv4/unicast", NLRIHex: "180a0000", NLRIFraming: rpc.NLRIFramingPrefixOnly}
+		SourcePolicyEpoch: 5, Family: "ipv4/unicast", NLRI: []byte{0x18, 0x0a, 0x00, 0x00}, NLRIFraming: rpc.NLRIFramingPrefixOnly}
 	// The store answers the path with no mark. A validation relay sets it.
 	marked := row
 	marked.ValidationChange = true
@@ -516,9 +516,9 @@ func TestRRHeldReadinessKeepsItsOriginalActor(t *testing.T) {
 // could not be judged.
 func TestRRUnannouncedReceiveGateDoesNotWedgeReplayFence(t *testing.T) {
 	memberRow := rpc.StoredRoute{SourcePeer: "192.0.2.1", SourceOwner: 701, SourceConnectionID: 41, SourceReceipt: 70,
-		MsgID: 80, SourcePolicyEpoch: 5, Family: "ipv4/unicast", NLRIHex: "180a0004", NLRIFraming: rpc.NLRIFramingPrefixOnly, InitialUpdate: true}
+		MsgID: 80, SourcePolicyEpoch: 5, Family: "ipv4/unicast", NLRI: []byte{0x18, 0x0a, 0x00, 0x04}, NLRIFraming: rpc.NLRIFramingPrefixOnly, InitialUpdate: true}
 	coldRow := rpc.StoredRoute{SourcePeer: "192.0.2.1", SourceOwner: 701, SourceConnectionID: 41, SourceReceipt: 70,
-		MsgID: 81, SourcePolicyEpoch: 5, Family: "ipv4/unicast", NLRIHex: "180a0005", NLRIFraming: rpc.NLRIFramingPrefixOnly, InitialUpdate: true}
+		MsgID: 81, SourcePolicyEpoch: 5, Family: "ipv4/unicast", NLRI: []byte{0x18, 0x0a, 0x00, 0x05}, NLRIFraming: rpc.NLRIFramingPrefixOnly, InitialUpdate: true}
 
 	cases := []struct {
 		name        string

@@ -1897,9 +1897,9 @@ func TestResolveDestinationPeersAndRelayStoredRouteZoneScoped(t *testing.T) {
 		stored := rpc.StoredRoute{
 			SourcePeer:    srcAddrStr,
 			Family:        "ipv6/unicast",
-			AttrHex:       "40010100" + "40020602010000fde9",
-			NextHopHex:    "20010db8000000000000000000000009" + "fe800000000000000000000000000009",
-			NLRIHex:       "3020010db80001",
+			Attr:          []byte{0x40, 0x01, 0x01, 0x00, 0x40, 0x02, 0x06, 0x02, 0x01, 0x00, 0x00, 0xfd, 0xe9},
+			NextHop:       mustHex(t, "20010db8000000000000000000000009"+"fe800000000000000000000000000009"),
+			NLRI:          []byte{0x30, 0x20, 0x01, 0x0d, 0xb8, 0x00, 0x01},
 			NLRIFraming:   rpc.NLRIFramingPrefixOnly,
 			InitialUpdate: true,
 		}

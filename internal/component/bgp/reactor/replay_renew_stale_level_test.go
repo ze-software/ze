@@ -7,7 +7,6 @@ package reactor
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"errors"
 	"net/netip"
 	"testing"
@@ -112,7 +111,7 @@ func renewStale(t *testing.T, named bool, level uint8, changes ...func(*Reactor,
 				Route: rpc.StoredRoute{
 					SourcePeer: source.addrString, SourceOwner: source.sourceOwner, SourceReceipt: receipt.ID(),
 					SourceConnectionID: session.connectionID, SourcePolicyEpoch: 1, Family: family.IPv4Unicast.String(),
-					NLRIHex: hex.EncodeToString(key), AttrHex: hex.EncodeToString(attrs), NextHopHex: "0a000013", MsgID: 88,
+					NLRI: key, Attr: attrs, NextHop: []byte{0x0a, 0x00, 0x00, 0x13}, MsgID: 88,
 				},
 			},
 		}, nil

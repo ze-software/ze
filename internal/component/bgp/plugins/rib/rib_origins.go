@@ -5,7 +5,6 @@ package rib
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
@@ -208,7 +207,7 @@ func newOriginContribution(input rpc.OriginIntakeInput) (*originContribution, ad
 	wire, err := newSelectedScopedRoute(rpc.SelectedRoute{Kind: rpc.SelectedRouteOrigin,
 		Family: owned.Route.Family, KeyNLRI: owned.Route.KeyNLRI, OriginReceipt: owned.OriginReceipt,
 		StaleLevel: rpc.SelectedFresh, Route: &rpc.StoredRoute{Family: owned.Route.Family,
-			NLRIHex: hex.EncodeToString(owned.Route.KeyNLRI), NLRIFraming: rpc.NLRIFramingPrefixOnly}})
+			NLRI: owned.Route.KeyNLRI, NLRIFraming: rpc.NLRIFramingPrefixOnly}})
 	if err != nil {
 		return nil, key, id, err
 	}

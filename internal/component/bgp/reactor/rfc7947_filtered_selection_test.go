@@ -201,12 +201,13 @@ func (f *filteredSelectedLive) assertReplayWithheld(t *testing.T, prefix netip.P
 	control := hex.EncodeToString(ownershipLiveNLRI([]netip.Prefix{filteredReceivedControl()}))
 	denied := hex.EncodeToString(ownershipLiveNLRI([]netip.Prefix{prefix}))
 	controlFound := false
-	for _, route := range page.Routes {
-		assert.NotEqual(t, denied, route.NLRIHex, "the policy-denied entry escaped the peer-up replay walk")
-		if route.NLRIHex == control {
+	for i := range page.Routes {
+		route := &page.Routes[i]
+		assert.NotEqual(t, denied, hex.EncodeToString(route.NLRI), "the policy-denied entry escaped the peer-up replay walk")
+		if hex.EncodeToString(route.NLRI) == control {
 			controlFound = true
 			require.False(t, route.Withdraw)
-			require.Equal(t, hex.EncodeToString(firstASAttrs(4, 65003)), route.AttrHex)
+			require.Equal(t, firstASAttrs(4, 65003), route.Attr)
 		}
 	}
 	require.True(t, controlFound, "the accepted control must remain available to the peer-up replay walk")
@@ -224,7 +225,7 @@ func (f *filteredSelectedLive) assertReplayWithheld(t *testing.T, prefix netip.P
 		f.control.peer.Settings().Address.String(), "ipv4/unicast", filteredReceivedControl().String(), "0", controlOwner, controlConn), &accepted))
 	require.Len(t, accepted.Routes, 1)
 	require.False(t, accepted.Routes[0].Withdraw)
-	require.Equal(t, hex.EncodeToString(firstASAttrs(4, 65003)), accepted.Routes[0].AttrHex)
+	require.Equal(t, firstASAttrs(4, 65003), accepted.Routes[0].Attr)
 }
 
 // TestRFC7947FilteredReceivedExcludedFromSelection observes the denied UPDATE

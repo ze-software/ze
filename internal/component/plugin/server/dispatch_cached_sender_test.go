@@ -48,7 +48,7 @@ func TestCachedRailsNameTheProcessAsTheSender(t *testing.T) {
 
 	params, err := json.Marshal(rpc.RelayStoredRouteInput{
 		Destination: "192.0.2.7",
-		Routes:      []rpc.StoredRoute{{SourcePeer: "10.0.0.1", Family: "ipv4/unicast", NLRIHex: "180a0000"}},
+		Routes:      []rpc.StoredRoute{{SourcePeer: "10.0.0.1", Family: "ipv4/unicast", NLRI: []byte{0x18, 0x0a, 0x00, 0x00}}},
 	})
 	require.NoError(t, err)
 
@@ -83,7 +83,7 @@ func TestRelayStoredRouteFromAnUnnamedCallerStaysUnnamed(t *testing.T) {
 
 	params, err := json.Marshal(rpc.RelayStoredRouteInput{
 		Destination: "192.0.2.7",
-		Routes:      []rpc.StoredRoute{{SourcePeer: "10.0.0.1", Family: "ipv4/unicast", NLRIHex: "180a0000"}},
+		Routes:      []rpc.StoredRoute{{SourcePeer: "10.0.0.1", Family: "ipv4/unicast", NLRI: []byte{0x18, 0x0a, 0x00, 0x00}}},
 	})
 	require.NoError(t, err)
 

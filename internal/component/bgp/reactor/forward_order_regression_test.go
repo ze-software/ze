@@ -60,7 +60,7 @@ func TestForwardValidationOverflowRecoveryReachesSocket(t *testing.T) {
 	route.SourcePolicyEpoch = f.source.sourcePolicyEpoch.Load()
 	// The validation withdrawal reaches only a destination that was advertised
 	// the path, so the destination first holds the source's announcement.
-	f.advertiseFirst(t, makeUpdateBody(nil, mustHex(t, route.AttrHex), []byte{24, 10, 0, 0}))
+	f.advertiseFirst(t, makeUpdateBody(nil, route.Attr, []byte{24, 10, 0, 0}))
 	mux := newMixedBufMux()
 	mux.setByteBudget(1 << 20)
 	f.r.fwdPool.setOverflowMux(mux)
@@ -89,7 +89,7 @@ func TestForwardValidationOverflowRecoveryReachesSocket(t *testing.T) {
 	announce, err := wire.ParseUpdateSections(bodies[1])
 	require.NoError(t, err)
 	require.Equal(t, []byte{24, 10, 0, 0}, announce.NLRI(bodies[1]), "eligible path must be installed last")
-	expectedAttrs := mustHex(t, route.AttrHex)
+	expectedAttrs := bytes.Clone(route.Attr)
 	_, _, nextHop, found := attribute.AttrFind(expectedAttrs, attribute.AttrNextHop)
 	require.True(t, found)
 	copy(nextHop, f.destination.Settings().LocalAddress.AsSlice())
@@ -396,7 +396,7 @@ func TestForwardFlowSpecOnlyGatePreservesUnicastSections(t *testing.T) {
 				return allowed && key.NLRI == string(rule)
 			}, nil, nil, nil)
 			t.Cleanup(func() { ribevents.RegisterFlowSpecLookup(nil, nil, nil, nil) })
-			attrs := mustHex(t, storedIPv4Route(f.source.Settings().Address.String()).AttrHex)
+			attrs := storedIPv4Route(f.source.Settings().Address.String()).Attr
 			// A refused rule is withdrawn only from a destination that was
 			// advertised it, so the destination first holds the rule.
 			var seed [64]byte

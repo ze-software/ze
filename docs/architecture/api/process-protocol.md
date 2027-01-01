@@ -8159,7 +8159,30 @@ written, so a relay that answers a refresh MUST leave `validation-change` out.
 <!-- source: internal/component/bgp/reactor/session_ownership_received.go -- comparesReceived -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_replay_path.go -- replayPathCommand -->
 
-A stored replay route carries `source-owner`, `source-receipt` and
+A stored replay route carries its wire bytes in three members, each base64 in
+JSON and `[]byte` in the Go SDK:
+
+| Member | Bytes | When absent |
+|--------|-------|-------------|
+| `attr` | The path-attribute section the store holds. It can carry the `MP_REACH_NLRI` and `MP_UNREACH_NLRI` of the received UPDATE, which the engine leaves out | The route is withdrawn |
+| `next-hop` | The next-hop field as the source framed it. The engine writes `NEXT_HOP` from it when `attr` has none | The route is withdrawn, or `attr` carries the next hop (FlowSpec) |
+| `nlri` | The NLRI of this one route, framed as `nlri-framing` says | Never: a route without it is refused |
+
+For `10.0.0.0/24` with next hop 1.1.1.1, `nlri` is `"GAoAAA=="` and `next-hop` is
+`"AQEBAQ=="`. Over the DirectBridge the same call passes the slices themselves.
+The engine reads or copies them before the call returns and never writes into
+them, and the caller keeps them unchanged until then. A route that a call or a
+callback returns owns its bytes. The selected-route `route` member has the same
+shape.
+
+When the engine adds `NEXT_HOP`, it takes the place of the received
+`MP_REACH_NLRI`, or goes before the first attribute of a higher type code when
+there was none (RFC 4271 Section 5), as on the live forward.
+<!-- source: internal/core/ipc/yang/ze-plugin-engine.yang -- grouping stored-route-attributes -->
+<!-- source: internal/component/bgp/reactor/relay_payload.go -- relayNextHopIndex, writeRelayPayload -->
+<!-- test: internal/component/bgp/reactor/relay_stored_bytes_test.go TestRelayPlacesAddedNextHop, TestRelayLeavesStoredBytesUnchanged -->
+
+It also carries `source-owner`, `source-receipt` and
 `source-connection-id` as lossless
 uint64 decimal strings. They are the original received facts retained with the
 current route, not a source selected by its address at replay. The engine must

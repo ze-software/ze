@@ -3,6 +3,7 @@
 package rs
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,9 +26,9 @@ func retainedRSTestOwner(t *testing.T) (*routeServer, workerKey, rpc.StoredRoute
 	}
 	rs := &routeServer{peers: make(map[workerKey]*PeerState)}
 	rs.peers[key] = &PeerState{Address: key.address.String(), Up: false, RSClient: true, StateSeen: true, sourceLease: true, sourceReceipt: 201}
-	a := rpc.StoredRoute{SourcePeer: key.address.String(), SourceOwner: key.owner, SourceConnectionID: key.connectionID, SourceReceipt: 201, SourcePolicyEpoch: 7, MsgID: 301, Family: family.IPv4Unicast.String(), NLRIFraming: rpc.NLRIFramingPrefixOnly, NLRIHex: "180a0001"}
+	a := rpc.StoredRoute{SourcePeer: key.address.String(), SourceOwner: key.owner, SourceConnectionID: key.connectionID, SourceReceipt: 201, SourcePolicyEpoch: 7, MsgID: 301, Family: family.IPv4Unicast.String(), NLRIFraming: rpc.NLRIFramingPrefixOnly, NLRI: []byte{0x18, 0x0a, 0x00, 0x01}}
 	b := a
-	b.NLRIHex = "180a0002"
+	b.NLRI = []byte{0x18, 0x0a, 0x00, 0x02}
 	b.MsgID = 302
 	ka, err := storedKey(a, false)
 	if err != nil {
@@ -69,7 +70,7 @@ func TestRSRetainedCurrentMembershipSeparatesSameReceiptNO_LLGR(t *testing.T) {
 	if err := rs.relayToTarget(context.Background(), target, []rpc.StoredRoute{a, b}); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].NLRIHex != a.NLRIHex {
+	if len(got) != 1 || !bytes.Equal(got[0].NLRI, a.NLRI) {
 		t.Fatalf("removed NO_LLGR B survived its shared source receipt: %#v", got)
 	}
 	// The original receipt cannot be borrowed by an address sibling/successor.

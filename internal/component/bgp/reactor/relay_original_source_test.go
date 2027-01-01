@@ -3,7 +3,7 @@
 package reactor
 
 import (
-	"encoding/hex"
+	"bytes"
 	"net/netip"
 	"sync"
 	"testing"
@@ -158,8 +158,7 @@ func TestOriginalRelayManualVariantDoesNotAbsorbOwnedInput(t *testing.T) {
 	source, err := f.api.originalRelaySource(f.source.settings.Address, &manual, plugin.OperatorSender())
 	require.NoError(t, err)
 	require.True(t, source.ok)
-	body, decodeErr := hex.DecodeString(manual.NLRIHex)
-	require.NoError(t, decodeErr)
+	body := bytes.Clone(manual.NLRI)
 	require.NotEmpty(t, body)
 	_, err = f.api.originalRelaySource(f.source.settings.Address, &manual, plugin.SenderOf("unattached"))
 	require.Error(t, err)

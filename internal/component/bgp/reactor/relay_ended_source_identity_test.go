@@ -6,8 +6,8 @@
 package reactor
 
 import (
+	"bytes"
 	"context"
-	"encoding/hex"
 	"strconv"
 	"testing"
 	"time"
@@ -97,10 +97,8 @@ func TestRelayOfEndedSourceHandsItsIdentity(t *testing.T) {
 			requireAsked("peer-up and validation relay")
 
 			// held is the request bgp-rib builds for the row the relay recorded.
-			attributes, err := hex.DecodeString(f.route.AttrHex)
-			require.NoError(t, err)
-			prefix, err := hex.DecodeString(f.route.NLRIHex)
-			require.NoError(t, err)
+			attributes := bytes.Clone(f.route.Attr)
+			prefix := bytes.Clone(f.route.NLRI)
 			held := func() bgptypes.NLRIBatch {
 				route, err := nlri.NewWireNLRI(family.IPv4Unicast, prefix, false)
 				require.NoError(t, err)

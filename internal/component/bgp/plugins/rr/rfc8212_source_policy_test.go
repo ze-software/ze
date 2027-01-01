@@ -94,7 +94,7 @@ func newSourcePolicyReflector(t *testing.T) (*routeReflector, *spEngine) {
 	bridge.SetDispatchCommandArgs(func(_ context.Context, command string, args []string, _ string) (*rpc.DispatchCommandOutput, error) {
 		engine.call("dispatch " + command)
 		page, err := json.Marshal(ribevents.ReplayPage{Routes: []rpc.StoredRoute{{SourcePeer: spSource,
-			Family: "ipv4/unicast", NLRIHex: "180a0100", NLRIFraming: rpc.NLRIFramingPrefixOnly, SourceOwner: 1, SourceConnectionID: 41, SourceReceipt: 70, MsgID: 80, Withdraw: true}}})
+			Family: "ipv4/unicast", NLRI: []byte{0x18, 0x0a, 0x01, 0x00}, NLRIFraming: rpc.NLRIFramingPrefixOnly, SourceOwner: 1, SourceConnectionID: 41, SourceReceipt: 70, MsgID: 80, Withdraw: true}}})
 		if err != nil {
 			return nil, err
 		}

@@ -5,7 +5,6 @@ package reactor
 import (
 	"bytes"
 	"encoding/binary"
-	"encoding/hex"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -29,13 +28,13 @@ func TestSelectedWriterOpaqueKeysRetireIndependently(t *testing.T) {
 	left.Family, left.Route.Family = fam.String(), fam.String()
 	left.KeyNLRI = make([]byte, 27)
 	left.KeyNLRI[0], left.KeyNLRI[1] = 1, 25
-	left.Route.NLRIHex = hex.EncodeToString(left.KeyNLRI)
+	left.Route.NLRI = left.KeyNLRI
 	right := left
 	right.Revision, right.KeyNLRI = 2, bytes.Clone(left.KeyNLRI)
 	right.KeyNLRI[9] = 1
 	rightStored := *left.Route
 	right.Route = &rightStored
-	right.Route.NLRIHex = hex.EncodeToString(right.KeyNLRI)
+	right.Route.NLRI = right.KeyNLRI
 	for _, route := range []rpc.SelectedRoute{left, right} {
 		answer, err := f.send(t, t.Context(), route)
 		require.NoError(t, err)

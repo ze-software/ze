@@ -63,7 +63,8 @@ func TestWithdrawalIndexTracksPutSupersedeWithdrawAndLookup(t *testing.T) {
 	// old NativeHex must leave nativeIndex and new NativeHex must resolve.
 	route0RawOld := []byte{24, 10, 0, 0}
 	route0HexOld := hex.EncodeToString(route0RawOld)
-	route0HexNew := hex.EncodeToString([]byte{24, 10, 250, 0})
+	route0RawNew := []byte{24, 10, 250, 0}
+	route0HexNew := hex.EncodeToString(route0RawNew)
 	key0 := withdrawalKey{owner: owner, connection: oldSource.connection, route: "ipv4/unicast|0|" + route0HexOld}
 	rr.putWithdrawalLocked(addr, key0, withdrawalInfo{
 		Family:            family.IPv4Unicast,
@@ -77,15 +78,16 @@ func TestWithdrawalIndexTracksPutSupersedeWithdrawAndLookup(t *testing.T) {
 	require.Equal(t, total, rr.addressTracked[addr])
 	require.False(t, rr.storedMemberLocked(rpc.StoredRoute{
 		SourcePeer: addr, SourceOwner: owner, SourceConnectionID: oldSource.connection,
-		SourceReceipt: 501, MsgID: 1, Family: family.IPv4Unicast.String(), NLRIHex: route0HexOld,
+		SourceReceipt: 501, MsgID: 1, Family: family.IPv4Unicast.String(), NLRI: route0RawOld,
 	}))
 	require.True(t, rr.storedMemberLocked(rpc.StoredRoute{
 		SourcePeer: addr, SourceOwner: owner, SourceConnectionID: oldSource.connection,
-		SourceReceipt: 501, MsgID: 2000, Family: family.IPv4Unicast.String(), NLRIHex: route0HexNew,
+		SourceReceipt: 501, MsgID: 2000, Family: family.IPv4Unicast.String(), NLRI: route0RawNew,
 	}))
 
 	// Newer connection supersedes route 1; older connection cannot overwrite it back.
-	route1Hex := hex.EncodeToString([]byte{24, 10, 0, 1})
+	route1Raw := []byte{24, 10, 0, 1}
+	route1Hex := hex.EncodeToString(route1Raw)
 	route1Key := "ipv4/unicast|0|" + route1Hex
 	newKey1 := withdrawalKey{owner: owner, connection: newSource.connection, route: route1Key}
 	rr.putWithdrawalLocked(addr, newKey1, withdrawalInfo{
@@ -107,14 +109,14 @@ func TestWithdrawalIndexTracksPutSupersedeWithdrawAndLookup(t *testing.T) {
 	require.True(t, rr.sourceMemberLocked(newSource))
 	require.True(t, rr.storedMemberLocked(rpc.StoredRoute{
 		SourcePeer: addr, SourceOwner: owner, SourceConnectionID: newSource.connection,
-		SourceReceipt: 502, MsgID: 3001, Family: family.IPv4Unicast.String(), NLRIHex: route1Hex,
+		SourceReceipt: 502, MsgID: 3001, Family: family.IPv4Unicast.String(), NLRI: route1Raw,
 	}))
 
 	// fillValidationReceipt must resolve via the O(1) nativeIndex.
 	rr.withdrawalMu.Unlock()
 	stored := rpc.StoredRoute{
 		SourcePeer: addr, SourceOwner: owner, SourceConnectionID: newSource.connection,
-		Family: family.IPv4Unicast.String(), NLRIHex: route1Hex,
+		Family: family.IPv4Unicast.String(), NLRI: route1Raw,
 	}
 	rr.fillValidationReceipt(&stored)
 	require.Equal(t, uint64(502), stored.SourceReceipt)
@@ -169,22 +171,22 @@ func TestWithdrawalIndexTracksPutSupersedeWithdrawAndLookup(t *testing.T) {
 // peer-up replay because validation.Prefix was left zero.
 func TestStoredInventoryMulticastValidationPrefix(t *testing.T) {
 	cases := []struct {
-		name    string
-		fam     string
-		nlriHex string
-		want    netip.Prefix
+		name string
+		fam  string
+		nlri []byte
+		want netip.Prefix
 	}{
 		{
-			name:    "ipv4 multicast",
-			fam:     "ipv4/multicast",
-			nlriHex: "18ec014c", // 236.1.76.0/24
-			want:    netip.MustParsePrefix("236.1.76.0/24"),
+			name: "ipv4 multicast",
+			fam:  "ipv4/multicast",
+			nlri: []byte{0x18, 0xec, 0x01, 0x4c}, // 236.1.76.0/24
+			want: netip.MustParsePrefix("236.1.76.0/24"),
 		},
 		{
-			name:    "ipv6 multicast",
-			fam:     "ipv6/multicast",
-			nlriHex: "30ff0e00000001", // ff0e:0:1::/48
-			want:    netip.MustParsePrefix("ff0e:0:1::/48"),
+			name: "ipv6 multicast",
+			fam:  "ipv6/multicast",
+			nlri: []byte{0x30, 0xff, 0x0e, 0x00, 0x00, 0x00, 0x01}, // ff0e:0:1::/48
+			want: netip.MustParsePrefix("ff0e:0:1::/48"),
 		},
 	}
 
@@ -196,8 +198,8 @@ func TestStoredInventoryMulticastValidationPrefix(t *testing.T) {
 				SourceConnectionID: 99,
 				SourceReceipt:      77,
 				Family:             tc.fam,
-				AttrHex:            "40010100",
-				NLRIHex:            tc.nlriHex,
+				Attr:               []byte{0x40, 0x01, 0x01, 0x00},
+				NLRI:               tc.nlri,
 				NLRIFraming:        rpc.NLRIFramingPrefixOnly,
 				MsgID:              42,
 			}

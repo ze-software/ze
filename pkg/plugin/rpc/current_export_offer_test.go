@@ -30,8 +30,8 @@ func currentExportOfferOutputOfferedFixture(input CurrentExportOfferInput) *Curr
 		SourceOwner:       3,
 		SourceReceipt:     9007199254740993,
 		Family:            input.Family,
-		AttrHex:           "40010100",
-		NLRIHex:           "18c63364",
+		Attr:              []byte{0x40, 0x01, 0x01, 0x00},
+		NLRI:              []byte{0x18, 0xc6, 0x33, 0x64},
 		SourcePolicyEpoch: 2,
 		NLRIFraming:       NLRIFramingPrefixOnly,
 	}
@@ -235,7 +235,7 @@ func TestCurrentExportOfferInputAndOutputValidation(t *testing.T) {
 			o.Offer.OriginReceipt = 2
 		}},
 		{"offered wrong route family", func(o *CurrentExportOfferOutput) { o.Offer.Route.Family = "ipv6/unicast" }},
-		{"offered empty route nlri", func(o *CurrentExportOfferOutput) { o.Offer.Route.NLRIHex = "" }},
+		{"offered empty route nlri", func(o *CurrentExportOfferOutput) { o.Offer.Route.NLRI = nil }},
 		{"absent with revision", func(o *CurrentExportOfferOutput) {
 			o.Status = CurrentExportOfferAbsent
 			o.Offer = nil

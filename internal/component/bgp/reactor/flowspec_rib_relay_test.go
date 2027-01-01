@@ -4,7 +4,6 @@ package reactor
 import (
 	"bytes"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"testing"
 
@@ -53,9 +52,9 @@ func (f *aigpReplayFixture) forwardViaRIB(t *testing.T, id uint64) {
 		_, err := nlrisplit.SplitFlowSpec(data, false, func(rule []byte) bool {
 			route := rpc.StoredRoute{SourcePeer: source, SourceOwner: update.SourceOwner, SourceReceipt: update.SourceReceipt,
 				SourceConnectionID: connection, SourcePolicyEpoch: update.SourcePolicyEpoch, Family: family, MsgID: id, Withdraw: withdraw,
-				NLRIHex: hex.EncodeToString([]byte(ribevents.FlowSpecKey(rule))), NLRIFraming: rpc.NLRIFramingPrefixOnly}
+				NLRI: []byte(ribevents.FlowSpecKey(rule)), NLRIFraming: rpc.NLRIFramingPrefixOnly}
 			if !withdraw {
-				route.AttrHex = hex.EncodeToString(attrs)
+				route.Attr = attrs
 			}
 			routes = append(routes, route)
 			return true

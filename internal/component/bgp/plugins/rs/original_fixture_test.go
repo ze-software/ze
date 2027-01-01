@@ -3,6 +3,7 @@ package rs
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"testing"
 
@@ -48,7 +49,6 @@ func rsFixtureRetainedRoute(t *testing.T, rs *routeServer, key workerKey) rpc.St
 		receipt uint64 = 309
 		epoch   uint64 = 5
 		message uint64 = 9
-		nlri           = "180a0000"
 	)
 	rs.mu.Lock()
 	if rs.peers[key] == nil {
@@ -58,7 +58,7 @@ func rsFixtureRetainedRoute(t *testing.T, rs *routeServer, key workerKey) rpc.St
 	if err := rs.acquireSource(key, receipt); err != nil {
 		t.Fatal(err)
 	}
-	row := rpc.StoredRoute{SourcePeer: key.address.String(), SourceOwner: key.owner, SourceConnectionID: key.connectionID, SourceReceipt: receipt, SourcePolicyEpoch: epoch, MsgID: message, Family: family.IPv4Unicast.String(), NLRIFraming: rpc.NLRIFramingPrefixOnly, NLRIHex: nlri}
+	row := rpc.StoredRoute{SourcePeer: key.address.String(), SourceOwner: key.owner, SourceConnectionID: key.connectionID, SourceReceipt: receipt, SourcePolicyEpoch: epoch, MsgID: message, Family: family.IPv4Unicast.String(), NLRIFraming: rpc.NLRIFramingPrefixOnly, NLRI: []byte{0x18, 0x0a, 0x00, 0x00}}
 	native, err := storedKey(row, false)
 	if err != nil {
 		t.Fatal(err)
@@ -145,12 +145,16 @@ func rsFixtureOriginalRecords(records *nlriRecords, source workerKey) {
 // rsFixtureCurrentFlowSpec is the original current receive membership for a
 // validation-order question. It acquires the SDK lease and records the exact
 // original path; it does not manufacture a cold provider's positive answer.
-func rsFixtureCurrentFlowSpec(t *testing.T, rs *routeServer, source workerKey, receipt, epoch, message uint64, fam family.Family, nlri string) {
+func rsFixtureCurrentFlowSpec(t *testing.T, rs *routeServer, source workerKey, receipt, epoch, message uint64, fam family.Family, nlriHex string) {
 	t.Helper()
+	nlri, err := hex.DecodeString(nlriHex)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := rs.acquireSource(source, receipt); err != nil {
 		t.Fatal(err)
 	}
-	route := rpc.StoredRoute{SourcePeer: source.address.String(), SourceOwner: source.owner, SourceConnectionID: source.connectionID, SourceReceipt: receipt, SourcePolicyEpoch: epoch, MsgID: message, Family: fam.String(), NLRIFraming: rpc.NLRIFramingPrefixOnly, NLRIHex: nlri}
+	route := rpc.StoredRoute{SourcePeer: source.address.String(), SourceOwner: source.owner, SourceConnectionID: source.connectionID, SourceReceipt: receipt, SourcePolicyEpoch: epoch, MsgID: message, Family: fam.String(), NLRIFraming: rpc.NLRIFramingPrefixOnly, NLRI: nlri}
 	key, err := storedKey(route, false)
 	if err != nil {
 		t.Fatal(err)

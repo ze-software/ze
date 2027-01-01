@@ -68,7 +68,7 @@ func TestSelectRoutesSDKResultParity(t *testing.T) {
 			origin := input
 			origin.Routes = []rpc.SelectedRoute{{Kind: rpc.SelectedRouteOrigin, Family: "ipv4/unicast",
 				KeyNLRI: []byte{24, 10, 0, 0}, Revision: 7, OriginReceipt: 11, StaleLevel: rpc.SelectedFresh,
-				Route: &rpc.StoredRoute{Family: "ipv4/unicast", NLRIHex: "180a0000", NLRIFraming: rpc.NLRIFramingPrefixOnly}}}
+				Route: &rpc.StoredRoute{Family: "ipv4/unicast", NLRI: []byte{0x18, 0x0a, 0x00, 0x00}, NLRIFraming: rpc.NLRIFramingPrefixOnly}}}
 			output.Results[0].Outcome = rpc.SelectedUnchanged
 			got, err = p.SelectRoutes(t.Context(), origin)
 			if err != nil {

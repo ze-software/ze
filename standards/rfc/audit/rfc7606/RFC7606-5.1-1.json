@@ -15,7 +15,7 @@
     "internal/component/bgp/reactor/rfc7606_forward_mp_first_test.go::TestForwardMovesTrailingMPAttributeFirstAcrossContexts": "b4e6c9a39f2b9524",
     "internal/component/bgp/reactor/rfc7606_forward_mp_first_test.go::TestForwardMovesTrailingMPAttributeFirstSameContext": "b4e6c9a39f2b9524",
     "internal/component/bgp/reactor/rfc7606_forward_mp_first_test.go::TestForwardRebuildMovesSourcedMPAttributeFirst": "b4e6c9a39f2b9524",
-    "internal/component/bgp/reactor/rfc7606_relay_payload_test.go::TestRelayPayloadLeadsWithMPReach": "d921ad9273a9cb41",
+    "internal/component/bgp/reactor/rfc7606_relay_payload_test.go::TestRelayPayloadLeadsWithMPReach": "5f58d453c0835b6d",
     "internal/component/bgp/wireu/rfc7606_split_mp_first_test.go::TestBuildUpdatePayloadMPAttributeFirst": "d514fe1b182cd89f"
   },
   "units": {

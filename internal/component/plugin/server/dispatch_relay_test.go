@@ -26,16 +26,16 @@ func TestRelayStoredRouteReachesCoordinator(t *testing.T) {
 		{
 			SourcePeer: "10.0.0.1",
 			Family:     "ipv4/unicast",
-			AttrHex:    "4001010040020602010000fe0a",
-			NextHopHex: "0a000001",
-			NLRIHex:    "180a0000",
+			Attr:       []byte{0x40, 0x01, 0x01, 0x00, 0x40, 0x02, 0x06, 0x02, 0x01, 0x00, 0x00, 0xfe, 0x0a},
+			NextHop:    []byte{0x0a, 0x00, 0x00, 0x01},
+			NLRI:       []byte{0x18, 0x0a, 0x00, 0x00},
 		},
 		{
 			SourcePeer: "10.0.0.2",
 			Family:     "ipv4/unicast",
-			AttrHex:    "4001010040020602010000fe0b",
-			NextHopHex: "0a000002",
-			NLRIHex:    "180a0001",
+			Attr:       []byte{0x40, 0x01, 0x01, 0x00, 0x40, 0x02, 0x06, 0x02, 0x01, 0x00, 0x00, 0xfe, 0x0b},
+			NextHop:    []byte{0x0a, 0x00, 0x00, 0x02},
+			NLRI:       []byte{0x18, 0x0a, 0x00, 0x01},
 		},
 	}
 
@@ -51,7 +51,7 @@ func TestRelayStoredRouteReachesCoordinator(t *testing.T) {
 	// which is what let the replay and forward rails diverge. Assert it survives.
 	assert.Equal(t, "10.0.0.1", call.routes[0].SourcePeer)
 	assert.Equal(t, "10.0.0.2", call.routes[1].SourcePeer)
-	assert.Equal(t, "180a0000", call.routes[0].NLRIHex)
+	assert.Equal(t, []byte{0x18, 0x0a, 0x00, 0x00}, call.routes[0].NLRI)
 }
 
 // VALIDATES: an unparseable destination fails closed instead of relaying nothing.
@@ -63,7 +63,7 @@ func TestRelayStoredRouteRejectsBadDestination(t *testing.T) {
 	reactor := &mockReactor{}
 	s := &Server{reactor: reactor}
 
-	routes := []rpc.StoredRoute{{SourcePeer: "10.0.0.1", Family: "ipv4/unicast", NLRIHex: "180a0000"}}
+	routes := []rpc.StoredRoute{{SourcePeer: "10.0.0.1", Family: "ipv4/unicast", NLRI: []byte{0x18, 0x0a, 0x00, 0x00}}}
 
 	err := s.relayStoredRoute(plugin.SenderOf("adj-rib-in"), "", "not-an-address", routes)
 
@@ -96,7 +96,7 @@ func TestRelayStoredRouteJSONTransport(t *testing.T) {
 	params, err := json.Marshal(rpc.RelayStoredRouteInput{
 		Destination: "192.0.2.7",
 		Routes: []rpc.StoredRoute{
-			{SourcePeer: "10.0.0.1", Family: "ipv4/unicast", NLRIHex: "180a0000"},
+			{SourcePeer: "10.0.0.1", Family: "ipv4/unicast", NLRI: []byte{0x18, 0x0a, 0x00, 0x00}},
 		},
 	})
 	require.NoError(t, err)

@@ -222,7 +222,7 @@ func TestSettlementOutOfTimeChargesOnlyTheClientItAsked(t *testing.T) {
 		for session, client := range clients {
 			rrFixtureStart(t, rr, client, 0, 7, session)
 		}
-		rrFixtureInventory(t, rr, source, rpc.StoredRoute{Family: "ipv4/unicast", NLRIHex: "180a0000", SourceReceipt: 70, MsgID: 80})
+		rrFixtureInventory(t, rr, source, rpc.StoredRoute{Family: "ipv4/unicast", NLRI: []byte{0x18, 0x0a, 0x00, 0x00}, SourceReceipt: 70, MsgID: 80})
 		// An unknown writer of the source holds the departure back until a settlement.
 		rr.noteSourceOutputFailure(source, "cached reflection", errors.New("no receipt of the writer"))
 		rr.handleStateDown(source, 7)

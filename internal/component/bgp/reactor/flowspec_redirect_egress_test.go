@@ -5,7 +5,6 @@ package reactor
 import (
 	"bytes"
 	"encoding/binary"
-	"encoding/hex"
 	"net/netip"
 	"testing"
 
@@ -297,7 +296,7 @@ func TestPrecomputeRedirectNextHopAddressFamily(t *testing.T) {
 // draft-simpson-idr-flowspec-redirect-02 Section 3 sends matching packets
 // "towards the IPv4 or IPv6 address specified in the 'Network Address of
 // Next-Hop' field of the associated MP_REACH_NLRI". A FlowSpec StoredRoute
-// carries no NextHopHex, so the field comes from its stored MP_REACH_NLRI
+// carries no NextHop, so the field comes from its stored MP_REACH_NLRI
 // (relayFlowSpecNextHop).
 //
 // Method: RelayStoredRoute replays an authorized redirect rule to a
@@ -327,7 +326,7 @@ func TestRelayFlowSpecRedirectNextHop(t *testing.T) {
 		func(got ribevents.ValidationRoute) bool { return got == key }, nil, nil)
 	t.Cleanup(func() { ribevents.RegisterFlowSpecLookup(nil, nil, nil, nil) })
 	route := rpc.StoredRoute{SourcePeer: src.Settings().Address.String(), SourcePolicyEpoch: src.sourcePolicyEpoch.Load(), Family: flowRedirectIPv4.String(),
-		NLRIHex: hex.EncodeToString(raw), AttrHex: hex.EncodeToString(attrs), MsgID: id, NLRIFraming: rpc.NLRIFramingPrefixOnly}
+		NLRI: raw, Attr: attrs, MsgID: id, NLRIFraming: rpc.NLRIFramingPrefixOnly}
 	if err := api.RelayStoredRoute(dst.Settings().Address, []rpc.StoredRoute{route}, plugin.OperatorSender()); err != nil {
 		t.Fatal(err)
 	}

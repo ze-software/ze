@@ -1,6 +1,7 @@
 package rr
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -56,7 +57,7 @@ func TestValidationReplaysRetainedUnicastDuringReentrantBurst(t *testing.T) {
 		}
 		calls <- replayDispatchCall{command: command, args: slices.Clone(args), peer: peer}
 		return &rpc.DispatchCommandOutput{Status: statusDone, Data: json.RawMessage(
-			`{"routes":[{"source-peer":"192.0.2.1","source-owner":"701","source-connection-id":"41","source-receipt":"70","msg-id":80,"nlri-framing":"prefix-only","family":"ipv4/unicast","nlri-hex":"18cb0071","path-id":7,"withdraw":true}],"last-index":0,"more":false}`)}, nil
+			`{"routes":[{"source-peer":"192.0.2.1","source-owner":"701","source-connection-id":"41","source-receipt":"70","msg-id":80,"nlri-framing":"prefix-only","family":"ipv4/unicast","nlri":"GMsAcQ==","path-id":7,"withdraw":true}],"last-index":0,"more":false}`)}, nil
 	})
 	// The store only answers the path: the reflector itself relays it, under
 	// the send grant the operator gave the reflector, not the store.
@@ -80,7 +81,7 @@ func TestValidationReplaysRetainedUnicastDuringReentrantBurst(t *testing.T) {
 	rr.peers[original].Families = map[family.Family]bool{family.IPv4Unicast: true}
 	rr.peers[target].Families = map[family.Family]bool{family.IPv4Unicast: true}
 	rr.peers[down] = &peerState{Identity: down, Up: false, Families: map[family.Family]bool{family.IPv4Unicast: true}}
-	rrFixtureInventory(t, rr, original, rpc.StoredRoute{Family: "ipv4/unicast", NLRIHex: "18cb0071", PathID: 7, SourceReceipt: 70, MsgID: 80})
+	rrFixtureInventory(t, rr, original, rpc.StoredRoute{Family: "ipv4/unicast", NLRI: []byte{0x18, 0xcb, 0x00, 0x71}, PathID: 7, SourceReceipt: 70, MsgID: 80})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	stop := rr.startValidation(ctx)
@@ -231,7 +232,7 @@ func TestPeerUpReflectsExistingFlowSpecBeforeEOR(t *testing.T) {
 			bridge.SetRelayStoredRoute(func(_ context.Context, input rpc.RelayStoredRouteInput) (*rpc.CachedWriteOutput, error) {
 				destination, routes := input.Destination, input.Routes
 				if destination != target || len(routes) != 1 || routes[0].SourcePeer != source ||
-					routes[0].MsgID != 42 || routes[0].NLRIHex != "0501180a0000" || routes[0].Withdraw {
+					routes[0].MsgID != 42 || !bytes.Equal(routes[0].NLRI, []byte{0x05, 0x01, 0x18, 0x0a, 0x00, 0x00}) || routes[0].Withdraw {
 					t.Errorf("wrong pre-existing FlowSpec reflection: %s %+v", destination, routes)
 				}
 				delivered = append(delivered, "rule")

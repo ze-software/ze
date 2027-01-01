@@ -1448,21 +1448,16 @@ func (r *AdjRIBInManager) walkReplayRoutes(targetPeer netip.Addr, fromIndex uint
 // replayStoredRoute is the rpc.StoredRoute a replay sends for rt, learned from
 // source in r's network instance.
 func (r *AdjRIBInManager) replayStoredRoute(source string, rt *RawRoute) rpc.StoredRoute {
-	sr := replayStoredRoute(source, rt)
-	sr.SourceNetworkInstance = r.networkInstance
-	return sr
-}
-
-// replayStoredRoute is the rpc.StoredRoute a replay sends for rt, learned from
-// source.
-func replayStoredRoute(source string, rt *RawRoute) rpc.StoredRoute {
+	attr, nextHop, nlriWire := r.storedRouteWire(source, rt)
 	return rpc.StoredRoute{
+		SourceNetworkInstance: r.networkInstance,
+
 		SourcePeer:  source,
 		SourceOwner: rt.SourceOwner, SourceReceipt: rt.SourceReceipt, SourceConnectionID: rt.ConnectionID,
 		Family:      rt.Family.String(),
-		AttrHex:     rt.AttrHex,
-		NextHopHex:  rt.NHopHex,
-		NLRIHex:     rt.NLRIHex,
+		Attr:        attr,
+		NextHop:     nextHop,
+		NLRI:        nlriWire,
 		PathID:      rt.PathID,
 		NLRIFraming: rt.NLRIFraming,
 		// A replay is the destination's initial update: it passes the
@@ -1471,6 +1466,30 @@ func replayStoredRoute(source string, rt *RawRoute) rpc.StoredRoute {
 		MsgID:             rt.MsgID,
 		SourcePolicyEpoch: rt.SourcePolicyEpoch,
 	}
+}
+
+// storedRouteWire decodes the wire bytes of rt, learned from source, into one
+// allocation the answer owns, because a replayed route is read after the lock of
+// the store is released.
+//
+// Stored text that is not hex is a defect of Ze. It is reported, and the answer then
+// holds no bytes at all: the relay refuses a route without an NLRI by name, so the
+// replay fails as incomplete and no route leaves with a part of its attributes.
+func (r *AdjRIBInManager) storedRouteWire(source string, rt *RawRoute) (attr, nextHop, nlriWire []byte) {
+	wire := make([]byte, 0, hex.DecodedLen(len(rt.AttrHex)+len(rt.NHopHex)+len(rt.NLRIHex)))
+	var ends [3]int
+	for i, text := range [3]string{rt.AttrHex, rt.NHopHex, rt.NLRIHex} {
+		decoded, err := hex.AppendDecode(wire, []byte(text))
+		if err != nil {
+			logger().Error("stored route not replayed: its stored bytes are not hex; this is a bgp-adj-rib-in defect, report it with this line",
+				"code", diagnostic.CodeDoctorInternalDefect, "peer", source, "peer-owner", rt.SourceOwner, "family", rt.Family, "nlri", rt.NLRIHex, "error", err)
+			r.reportInternalDefect("replay-stored-hex/"+source, "stored route bytes are not valid hex", err)
+			return nil, nil, nil
+		}
+		wire = decoded
+		ends[i] = len(wire)
+	}
+	return wire[:ends[0]:ends[0]], wire[ends[0]:ends[1]:ends[1]], wire[ends[1]:]
 }
 
 // relayRoutes hands stored routes to the engine for relay through the forward

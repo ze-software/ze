@@ -2,6 +2,7 @@
 package reactor
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/netip"
 	"strings"
@@ -140,7 +141,7 @@ func TestPolicyWithdrawalFollowUsesOriginalDecision(t *testing.T) {
 			calls.Store(0)
 			receive(body)
 			routes := followWithdrawalRoutes(t, store.Conn())
-			if len(routes) != 1 || routes[0].Family != family.IPv4Unicast.String() || routes[0].NLRIHex != "18cb0071" {
+			if len(routes) != 1 || routes[0].Family != family.IPv4Unicast.String() || !bytes.Equal(routes[0].NLRI, []byte{0x18, 0xcb, 0x00, 0x71}) {
 				t.Errorf("Adj-RIB-In after withdraw=%+v, want only unrelated 203.0.113.0/24", routes)
 			}
 			if got := calls.Load(); got != 1 {

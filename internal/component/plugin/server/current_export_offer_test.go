@@ -49,8 +49,8 @@ func currentExportOfferServerAnswer(input rpc.CurrentExportOfferInput) *rpc.Curr
 			Route: rpc.StoredRoute{
 				SourcePeer:  "192.0.2.1",
 				Family:      input.Family,
-				AttrHex:     "40010100",
-				NLRIHex:     "18c63364",
+				Attr:        []byte{0x40, 0x01, 0x01, 0x00},
+				NLRI:        []byte{0x18, 0xc6, 0x33, 0x64},
 				NLRIFraming: rpc.NLRIFramingPrefixOnly,
 			},
 		},

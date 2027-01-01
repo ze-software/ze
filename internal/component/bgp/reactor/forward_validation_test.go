@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"net/netip"
 	"sync"
 	"testing"
@@ -105,10 +104,7 @@ func validationParts(t *testing.T, bodies [][]byte) (announced, withdrawn []byte
 func TestForwardValidationRetainedRecovery(t *testing.T) {
 	api, src, dst, capture := validationForwardFixture(t, true)
 	route := storedAddPathRoute(src, 7)
-	attrs, err := hex.DecodeString(route.AttrHex)
-	if err != nil {
-		t.Fatal(err)
-	}
+	attrs := bytes.Clone(route.Attr)
 	nlri := binary.BigEndian.AppendUint32(nil, route.PathID)
 	nlri = append(nlri, 24, 10, 0, 0)
 	payload := buildUpdatePayload(attrs, nlri)
@@ -199,7 +195,7 @@ func TestForwardValidationRetainedRecovery(t *testing.T) {
 // eligible sibling or swallow a withdrawal already carried by the UPDATE.
 func TestForwardValidationMixedNLRI(t *testing.T) {
 	api, src, dst, capture := validationForwardFixture(t, false)
-	attrs := mustHex(t, storedIPv4Route("10.0.0.1").AttrHex)
+	attrs := storedIPv4Route("10.0.0.1").Attr
 	payload := buildUpdatePayload(attrs, []byte{24, 10, 0, 0, 24, 10, 0, 1})
 	payload = append([]byte{0, 4, 24, 10, 0, 2}, payload[2:]...)
 	update, id := newLeakTestUpdate(t, api.r.recentUpdates, payload, src.recvCtxID)

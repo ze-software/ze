@@ -7,7 +7,6 @@ package reactor
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net"
@@ -248,15 +247,16 @@ func lateNeighborStored(t *testing.T, source *Peer) {
 	var page ribevents.ReplayPage
 	require.NoError(t, json.Unmarshal(fixtureRIBCommand(t, source.reactor.api, ribevents.ReplayRoutesCommand, "2001:db8:1::2", "0"), &page))
 	require.False(t, page.More, "one retained route must fit a replay page")
-	for _, route := range page.Routes {
+	for i := range page.Routes {
+		route := &page.Routes[i]
 		if route.SourcePeer != source.Settings().Address.String() {
 			continue
 		}
-		if route.NLRIHex != "4020010db857090000" {
+		if !bytes.Equal(route.NLRI, []byte{0x40, 0x20, 0x01, 0x0d, 0xb8, 0x57, 0x09, 0x00, 0x00}) {
 			continue
 		}
 		require.Equal(t, family.IPv6Unicast.String(), route.Family)
-		require.Equal(t, hex.EncodeToString(netip.MustParseAddr(thirdPartyGlobal).AsSlice()), route.NextHopHex)
+		require.Equal(t, netip.MustParseAddr(thirdPartyGlobal).AsSlice(), route.NextHop)
 		require.False(t, route.Withdraw)
 		require.NotZero(t, route.MsgID)
 		require.Equal(t, source.sourcePolicyEpoch.Load(), route.SourcePolicyEpoch)
@@ -337,8 +337,8 @@ func lateNeighborReplay(t *testing.T, f *aigpReplayFixture) rpc.StoredRoute {
 	sections, err := message.UnpackUpdate(lateNeighborBody(t, false))
 	require.NoError(t, err)
 	return rpc.StoredRoute{SourcePeer: f.source.Settings().Address.String(), SourcePolicyEpoch: f.source.sourcePolicyEpoch.Load(),
-		Family: family.IPv6Unicast.String(), AttrHex: hex.EncodeToString(sections.PathAttributes),
-		NLRIHex: "4020010db857090000", NextHopHex: hex.EncodeToString(netip.MustParseAddr(thirdPartyGlobal).AsSlice()),
+		Family: family.IPv6Unicast.String(), Attr: sections.PathAttributes,
+		NLRI: []byte{0x40, 0x20, 0x01, 0x0d, 0xb8, 0x57, 0x09, 0x00, 0x00}, NextHop: netip.MustParseAddr(thirdPartyGlobal).AsSlice(),
 		MsgID: nextMsgID(), NLRIFraming: rpc.NLRIFramingPrefixOnly}
 }
 
@@ -358,7 +358,7 @@ func TestRFC2545RefreshedFactsReachStoredReplaySocket(t *testing.T) {
 	require.Len(t, initial, 1)
 	first, err := message.UnpackUpdate(initial[0])
 	require.NoError(t, err)
-	rfc2545AssertNative(t, first, netip.MustParseAddr(thirdPartyGlobal).AsSlice(), mustHex(t, route.NLRIHex), true)
+	rfc2545AssertNative(t, first, netip.MustParseAddr(thirdPartyGlobal).AsSlice(), route.NLRI, true)
 	f.destination.refreshForwardFactsIfLiveFrom([]netip.Prefix{netip.MustParsePrefix("2001:db8:1::/64")}, thirdPartyNeighborView(network.NeighborBindingValid, network.NeighborBindingValid))
 	require.NoError(t, api.RelayStoredRoute(f.destination.Settings().Address, []rpc.StoredRoute{route}, plugin.OperatorSender()))
 	forwardSocketBarrier(t, f.r)
@@ -367,7 +367,7 @@ func TestRFC2545RefreshedFactsReachStoredReplaySocket(t *testing.T) {
 	last, err := message.UnpackUpdate(bodies[1])
 	require.NoError(t, err)
 	want := append(netip.MustParseAddr(thirdPartyGlobal).AsSlice(), netip.MustParseAddr(thirdPartyLinkLocal).AsSlice()...)
-	rfc2545AssertNative(t, last, want, mustHex(t, route.NLRIHex), true)
+	rfc2545AssertNative(t, last, want, route.NLRI, true)
 }
 
 // TestRFC2545QueuedNeighborReplayEndsWithdrawn holds an already dispatched
@@ -421,13 +421,13 @@ func TestRFC2545QueuedNeighborReplayEndsWithdrawn(t *testing.T) {
 			require.GreaterOrEqual(t, len(bodies), 2)
 			last, err := message.UnpackUpdate(bodies[len(bodies)-1])
 			require.NoError(t, err)
-			rfc2545AssertNative(t, last, nil, mustHex(t, route.NLRIHex), false)
+			rfc2545AssertNative(t, last, nil, route.NLRI, false)
 			withdrawals := 0
 			for _, body := range bodies {
 				update, err := message.UnpackUpdate(body)
 				require.NoError(t, err)
 				_, _, removed, found := attribute.AttrFind(update.PathAttributes, attribute.AttrMPUnreachNLRI)
-				if found && bytes.Equal(removed, mixedUnreachValue(2, 1, mustHex(t, route.NLRIHex))) {
+				if found && bytes.Equal(removed, mixedUnreachValue(2, 1, route.NLRI)) {
 					withdrawals++
 				}
 			}

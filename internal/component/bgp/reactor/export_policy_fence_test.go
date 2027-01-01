@@ -8,7 +8,6 @@ package reactor
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"errors"
 	"strconv"
 	"strings"
@@ -37,9 +36,13 @@ import (
 // PREVENTS: a withdrawal that waits behind the change until its call runs out of time.
 // bgp-rib does not send it again, so the client kept a dead route for its session.
 func TestReceiptWithdrawalPassesTheFence(t *testing.T) {
-	for _, tc := range []struct{ name, nlri, later string }{
-		{name: "another route waits", nlri: "18c61208", later: "+198.18.8.0/24"},
-		{name: "a new version of the route waits", nlri: "18c61207", later: "+198.18.7.0/24"},
+	for _, tc := range []struct {
+		name  string
+		nlri  []byte
+		later string
+	}{
+		{name: "another route waits", nlri: []byte{0x18, 0xc6, 0x12, 0x08}, later: "+198.18.8.0/24"},
+		{name: "a new version of the route waits", nlri: []byte{0x18, 0xc6, 0x12, 0x07}, later: "+198.18.7.0/24"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newHandoverFixture(t, newBoundRelayWireFixture(t, false), 8, nil)
@@ -193,8 +196,7 @@ func (f *policyFence) change(prefix string, withdraw bool) rpc.StoredRoute {
 	f.t.Helper()
 	route := f.route(f.live, prefix)
 	settings := f.live.peer.settings
-	octets, err := hex.DecodeString(route.NLRIHex)
-	require.NoError(f.t, err)
+	octets := bytes.Clone(route.NLRI)
 	body := makeUpdateBody(nil, synthesizedNextHopAttrs(settings.Address, settings.PeerAS), octets)
 	if withdraw {
 		body = makeUpdateBody(octets, nil, nil)

@@ -409,18 +409,21 @@ module ze-plugin-engine {
             mandatory true;
             ze:help "Stored address family";
         }
-        leaf attr-hex {
-            type string;
-            ze:help "Original path attributes as hex";
+        leaf attr {
+            type binary;
+            ze:help "Original path attribute bytes.";
+            description "The path-attribute section, encoded as base64. Absent when the route is withdrawn.";
         }
-        leaf next-hop-hex {
-            type string;
-            ze:help "Stored next hop as hex";
+        leaf next-hop {
+            type binary;
+            ze:help "Stored next hop bytes.";
+            description "The next-hop field as the source framed it, encoded as base64. Absent when the route is withdrawn or carries no separate next hop.";
         }
-        leaf nlri-hex {
-            type string { length "2..max"; }
+        leaf nlri {
+            type binary { length "1..max"; }
             mandatory true;
-            ze:help "Stored native NLRI as hex";
+            ze:help "Stored native NLRI bytes.";
+            description "The NLRI of this one route, framed as nlri-framing says and encoded as base64.";
         }
         leaf msg-id {
             type uint64;

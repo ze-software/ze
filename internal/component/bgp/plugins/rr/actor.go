@@ -239,7 +239,8 @@ func (rr *routeReflector) relayToPeer(ctx context.Context, target peerTarget, _ 
 	rr.mu.RUnlock()
 	admitted := make([]rpc.StoredRoute, 0, len(routes))
 	var optionalReadErr error
-	for _, route := range routes {
+	for i := range routes {
+		route := &routes[i]
 		if !targetClient {
 			if srcID, idErr := newPeerIdentity(route.SourcePeer, route.SourceOwner, route.SourceConnectionID); idErr == nil {
 				rr.mu.RLock()
@@ -251,7 +252,7 @@ func (rr *routeReflector) relayToPeer(ctx context.Context, target peerTarget, _ 
 				}
 			}
 		}
-		accepted, err := rr.admitStoredRoute(ctx, route)
+		accepted, err := rr.admitStoredRoute(ctx, *route)
 		if err != nil {
 			if _, ok := errors.AsType[*optionalReceiveReadError](err); ok {
 				if optionalReadErr == nil {
@@ -262,7 +263,7 @@ func (rr *routeReflector) relayToPeer(ctx context.Context, target peerTarget, _ 
 			return false, &storedAdmissionError{cause: err}
 		}
 		if accepted {
-			admitted = append(admitted, route)
+			admitted = append(admitted, *route)
 		}
 	}
 	admitted, entered := rr.enrollStoredRoutes(admitted)
@@ -279,7 +280,8 @@ func (rr *routeReflector) relayToPeer(ctx context.Context, target peerTarget, _ 
 	}
 	err = rr.plugin.RelayStoredRoute(ctx, rpc.RelayStoredRouteInput{NetworkInstance: rr.networkInstance, Destination: target.identity.address.String(), Routes: admitted,
 		DestinationOwner: target.identity.owner, DestinationSession: target.session})
-	for _, route := range admitted {
+	for i := range admitted {
+		route := &admitted[i]
 		if err != nil {
 			source, identityErr := newPeerIdentity(route.SourcePeer, route.SourceOwner, route.SourceConnectionID)
 			if identityErr != nil {

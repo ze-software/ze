@@ -141,6 +141,35 @@ func writeAttrHeader(buf []byte, off int, flags byte, code attribute.AttributeCo
 	return attrHdrMinLen
 }
 
+// relayNextHopIndex returns the index of the span an added NEXT_HOP goes before,
+// or len(spans) when it goes last.
+//
+// It takes the place of the source's MP_REACH_NLRI, which carried the next hop.
+// With no such span it goes before the first attribute of a higher type code, as
+// attrEmitter.run inserts an added attribute on the live forward. MP_UNREACH_NLRI
+// is no insertion point there either: the rebuilt block does not carry it.
+//
+// RFC 4271 Section 5: "The sender of an UPDATE message SHOULD order path
+// attributes within the UPDATE message in ascending order of attribute type."
+func relayNextHopIndex(spans []relayAttrSpan) int {
+	index := len(spans)
+	for i, s := range spans {
+		if s.code == attribute.AttrMPReachNLRI {
+			return i
+		}
+		if s.code == attribute.AttrMPUnreachNLRI {
+			continue
+		}
+		if index < len(spans) {
+			continue
+		}
+		if s.code > attribute.AttrNextHop {
+			index = i
+		}
+	}
+	return index
+}
+
 // attrHeaderLen returns the header size writeAttrHeader will emit for valueLen.
 func attrHeaderLen(valueLen int) int {
 	if valueLen > 0xFF {
@@ -252,9 +281,8 @@ func relayPayloadLen(spans []relayAttrSpan, nextHop, nlri []byte, fam family.Fam
 // very first path attribute in an UPDATE message." The live forward puts a
 // trailing MP attribute first too (buildFwdBody, fwdReorderMPFirst), so one route
 // leaves the daemon as one byte string whichever rail delivered it, which is what
-// test/plugin/role-otc-unicast-scope.ci compares. A re-added legacy NEXT_HOP takes
-// the position of the source MP_REACH it stands in for, or the end of the block
-// when the source carried none.
+// test/plugin/role-otc-unicast-scope.ci compares. relayNextHopIndex places a
+// re-added legacy NEXT_HOP.
 func writeRelayPayload(buf []byte, off int, spans []relayAttrSpan, attrs, nextHop, nlri []byte, fam family.Family, needNextHopAttr bool) int {
 	start := off
 	legacyIPv4 := fam == family.IPv4Unicast && len(nextHop) == 4
@@ -284,22 +312,20 @@ func writeRelayPayload(buf []byte, off int, spans []relayAttrSpan, attrs, nextHo
 	}
 
 	nextHopOwed := legacyIPv4 && needNextHopAttr
-	for _, s := range spans {
+	nextHopIndex := len(spans)
+	if nextHopOwed {
+		nextHopIndex = relayNextHopIndex(spans)
+	}
+	for i, s := range spans {
+		if i == nextHopIndex {
+			off += writeNextHop(off)
+			nextHopOwed = false
+		}
 		if isRelayStrippedAttr(s.code, legacyIPv4) {
-			// Slot the NEXT_HOP in where the source's MP_REACH stood. Only the
-			// FIRST such span gets it: a block carrying both MP_REACH and
-			// MP_UNREACH must still yield exactly one.
-			if s.code == attribute.AttrMPReachNLRI && nextHopOwed {
-				off += writeNextHop(off)
-				nextHopOwed = false
-			}
 			continue
 		}
 		off += copy(buf[off:], attrs[s.start:s.end])
 	}
-
-	// No MP_REACH in the source block (an IPv4 unicast route that rode the body
-	// NLRI field, so there was no position to inherit). Append.
 	if nextHopOwed {
 		off += writeNextHop(off)
 	}

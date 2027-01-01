@@ -2573,26 +2573,21 @@ func shapeOriginatedReplayBody(s *Session, body []byte, overridden bool) ([]byte
 }
 
 func (a *reactorAPIAdapter) buildUpdateFromStoredOffer(peer *Peer, _ *Session, stored *rpc.StoredRoute, fam family.Family, addPath bool) (*message.Update, error) {
-	rawNLRI, err := hex.DecodeString(stored.NLRIHex)
-	if err != nil {
-		return nil, errRelayHex
+	if len(stored.NLRI) == 0 {
+		return nil, errRelayIncompleteRoute
 	}
-	rawAttrs, err := hex.DecodeString(stored.AttrHex)
-	if err != nil {
-		return nil, errRelayHex
-	}
+	// The plan can keep the body built from these bytes, and the offer owns them.
+	rawNLRI := bytes.Clone(stored.NLRI)
+	rawAttrs := bytes.Clone(stored.Attr)
+	rawNH := stored.NextHop
 	if addPath && stored.NLRIFraming == rpc.NLRIFramingPrefixOnly {
 		prefixed := make([]byte, 4+len(rawNLRI))
 		binary.BigEndian.PutUint32(prefixed[:4], stored.PathID)
 		copy(prefixed[4:], rawNLRI)
 		rawNLRI = prefixed
 	}
-	if fam == family.IPv4Unicast && stored.NextHopHex == "" {
+	if fam == family.IPv4Unicast && len(rawNH) == 0 {
 		return &message.Update{PathAttributes: rawAttrs, NLRI: rawNLRI}, nil
-	}
-	rawNH, err := hex.DecodeString(stored.NextHopHex)
-	if err != nil {
-		return nil, errRelayHex
 	}
 	if fam == family.IPv4Unicast && len(rawNH) == 4 {
 		return &message.Update{PathAttributes: rawAttrs, NLRI: rawNLRI}, nil

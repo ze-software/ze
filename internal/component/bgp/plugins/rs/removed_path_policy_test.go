@@ -43,7 +43,7 @@ func TestRemovedPathDoesNotFailThePolicyChange(t *testing.T) {
 			rs, _ := newPolicyRouteServer(t)
 			require.NoError(t, policyPhase(t, rs, rpc.SourcePolicyPrepare, 0))
 			route := rpc.StoredRoute{SourcePeer: policySource, SourceOwner: 1, SourceConnectionID: 101, SourceReceipt: 301,
-				SourcePolicyEpoch: 5, MsgID: 90, Family: "ipv4/unicast", NLRIHex: "18cb0071",
+				SourcePolicyEpoch: 5, MsgID: 90, Family: "ipv4/unicast", NLRI: []byte{0x18, 0xcb, 0x00, 0x71},
 				NLRIFraming: rpc.NLRIFramingPrefixOnly, Withdraw: tc.withdraw, ValidationChange: !tc.offer}
 			rs.rememberRelayResult(rsFixtureTarget(policyOther, 2, 202), []rpc.StoredRoute{route}, tc.refusal)
 			err := policyPhase(t, rs, rpc.SourcePolicyApply, 6)

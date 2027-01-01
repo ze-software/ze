@@ -718,10 +718,10 @@ pool and provenance ownership, and the selected request writes them after
 releasing that lock. One cancellable selected-stream lock serializes that
 destination's batches. The existing request writer owns socket cancellation,
 flush and the joined deadline cleanup.
-The stored hex NLRI is decoded once by the existing pooled reconstruction.
-Native identity and the original ADD-PATH identifier are checked against those
-retained decoded bytes before egress, rather than allocating a second decoded
-NLRI merely to validate the same path. Dispatch-lock release is deferred so
+The stored NLRI bytes are copied once by the existing pooled reconstruction.
+Native identity and the original ADD-PATH identifier are checked against that
+retained copy before egress, rather than allocating a second NLRI merely to
+validate the same path. Dispatch-lock release is deferred so
 error or panic unwinding cannot hold the shared staging gate.
 The original numeric source receipt and validated stale projection are set
 before the reconstructed update enters the recent-update cache. Reusable

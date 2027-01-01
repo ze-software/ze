@@ -5,7 +5,6 @@ package reactor
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"net/netip"
 	"sync"
 	"sync/atomic"
@@ -92,7 +91,7 @@ func TestAC18HeldOriginReplayCannotOverwriteReconnectedRecipient(t *testing.T) {
 	healthyRoute := original
 	healthyRoute.KeyNLRI, healthyRoute.Revision, healthyRoute.OriginReceipt = healthyValue.native, 2, healthyReceipt
 	stored := *original.Route
-	stored.NLRIHex = hex.EncodeToString(healthyValue.native)
+	stored.NLRI = healthyValue.native
 	healthyRoute.Route = &stored
 	f.mu.Lock()
 	f.cut = healthyRoute.Revision

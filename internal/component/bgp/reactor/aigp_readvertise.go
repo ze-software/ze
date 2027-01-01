@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"net/netip"
 	"sync"
@@ -578,7 +577,7 @@ func (r *Reactor) replayAIGP(ad *aigpAdvertisement, revision uint64) {
 		MsgID: wu.MessageID(), PathID: ad.route.key.nlri.pathID, NLRIFraming: rpc.NLRIFramingPrefixOnly,
 		SourcePolicyEpoch: ad.route.sourcePolicyEpoch,
 		SourceOwner:       ad.route.key.source.owner, SourceReceipt: wu.SourceReceipt(), SourceConnectionID: ad.route.key.source.connection,
-		NLRIHex: hex.EncodeToString(ad.route.raw), AttrHex: hex.EncodeToString(wu.Payload()[start:end]), NextHopHex: hex.EncodeToString(ad.route.nextHop)}
+		NLRI: ad.route.raw, Attr: wu.Payload()[start:end], NextHop: ad.route.nextHop}
 	var spans []relayAttrSpan
 	update, id, _, err := adapter.buildRelayUpdate([]rpc.StoredRoute{route}, &src, &spans)
 	if err != nil {

@@ -204,60 +204,6 @@ func TestScanAttrBlockRejectsMalformed(t *testing.T) {
 	}
 }
 
-// TestStoredHexDecodeRejectsMalformed verifies a malformed stored-route hex
-// field fails the route rather than being partially accepted.
-//
-// the subject function decodeHexInto was REMOVED, so its two tests
-// cannot remain as written. Its justification was false and was disproved by
-// measurement: hex.Decode does not leak src, so hex.Decode(dst, []byte(s)) is
-// elided to a zero-copy conversion and allocates ZERO per call (AllocsPerRun and
-// -gcflags=-m). TestDecodeHexIntoDoesNotAllocate is DELETED rather than ported
-// because it could not fail -- the form it claimed to guard against allocates
-// nothing either, so it pinned nothing. The malformed-input boundaries are NOT
-// dropped: they are re-pointed at encoding/hex, the call buildRelayUpdate now
-// makes, and strengthened with a high-bit case the old table never reached (its
-// "unicode digit" case was rejected on length, never on alphabet).
-//
-// VALIDATES: spec S-5 -- stored-route hex crosses the plugin RPC boundary and is
-// untrusted, so a length or alphabet defect must fail the route.
-// PREVENTS: an odd-length or non-hex field being accepted and reaching the wire.
-func TestStoredHexDecodeRejectsMalformed(t *testing.T) {
-	// decodeField mirrors buildRelayUpdate: size with DecodedLen, decode, and
-	// treat any error as "reject this route".
-	decodeField := func(s string) bool {
-		dst := make([]byte, hex.DecodedLen(len(s)))
-		_, err := hex.Decode(dst, []byte(s))
-		return err == nil
-	}
-
-	t.Run("round-trips valid hex in both cases", func(t *testing.T) {
-		dst := make([]byte, 4)
-		_, err := hex.Decode(dst, []byte("0a0B0c0D"))
-		require.NoError(t, err)
-		require.Equal(t, []byte{0x0a, 0x0b, 0x0c, 0x0d}, dst)
-	})
-
-	t.Run("empty decodes to empty", func(t *testing.T) {
-		require.True(t, decodeField(""), "a zero-length field is valid")
-	})
-
-	cases := []struct {
-		name string
-		s    string
-	}{
-		{"odd length", "0a0"},
-		{"non-hex alphabet", "0azz"},
-		{"leading space", " a0b"},
-		{"high-bit byte", "0a\xff\xfe"},
-		{"multi-byte utf8 digit", "0a0٠"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			require.False(t, decodeField(tc.s), "malformed hex must fail the route")
-		})
-	}
-}
-
 // hexByte renders a single byte as two hex digits for fixture assembly.
 func hexByte(n int) string {
 	const digits = "0123456789abcdef"

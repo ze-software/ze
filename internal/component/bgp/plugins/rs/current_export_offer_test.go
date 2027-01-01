@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net"
@@ -101,10 +100,10 @@ func newRSTestOfferFixture(t *testing.T) (*routeServer, workerKey, workerKey, rp
 		SourcePolicyEpoch:  3,
 		MsgID:              401,
 		Family:             family.IPv4Unicast.String(),
-		NLRIHex:            "18c63364",
+		NLRI:               []byte{0x18, 0xc6, 0x33, 0x64},
 		NLRIFraming:        rpc.NLRIFramingPrefixOnly,
-		AttrHex:            "40010100400200400304c0000201",
-		NextHopHex:         "c0000201",
+		Attr:               []byte{0x40, 0x01, 0x01, 0x00, 0x40, 0x02, 0x00, 0x40, 0x03, 0x04, 0xc0, 0x00, 0x02, 0x01},
+		NextHop:            []byte{0xc0, 0x00, 0x02, 0x01},
 	}
 	wKey := withdrawalKey{
 		owner:   srcKey.owner,
@@ -196,10 +195,10 @@ func TestRSCurrentExportOfferDirectAndFramedTransports(t *testing.T) {
 				SourcePolicyEpoch:  policyEpoch,
 				MsgID:              msgID,
 				Family:             family.IPv4Unicast.String(),
-				NLRIHex:            hex.EncodeToString(rawNLRI),
+				NLRI:               rawNLRI,
 				NLRIFraming:        rpc.NLRIFramingPrefixOnly,
-				AttrHex:            hex.EncodeToString(attrs),
-				NextHopHex:         "c0000201",
+				Attr:               attrs,
+				NextHop:            []byte{0xc0, 0x00, 0x02, 0x01},
 			}
 
 			var physicalWrites atomic.Int32
@@ -462,7 +461,7 @@ func TestRSCurrentExportOfferDirectAndFramedTransports(t *testing.T) {
 			require.Equal(t, stored.SourcePeer, out.Offer.Route.SourcePeer)
 			require.Equal(t, stored.SourceOwner, out.Offer.Route.SourceOwner)
 			require.Equal(t, stored.MsgID, out.Offer.Route.MsgID)
-			require.Equal(t, stored.AttrHex, out.Offer.Route.AttrHex)
+			require.Equal(t, stored.Attr, out.Offer.Route.Attr)
 			require.Greater(t, out.Offer.ExpiresMS, int64(0))
 			require.Zero(t, physicalWrites.Load(), "current-export-offer must never issue physical writes")
 		})

@@ -106,11 +106,31 @@ func NewSelectedBatch(input rpc.SelectRoutesInput) (*SelectedBatch, error) {
 	}
 	batch := &SelectedBatch{destination: destination, input: input}
 	batch.input.Routes = slices.Clone(input.Routes)
+	octets := 0
+	for i := range input.Routes {
+		octets += len(input.Routes[i].KeyNLRI)
+		if stored := input.Routes[i].Route; stored != nil {
+			octets += len(stored.Attr) + len(stored.NextHop) + len(stored.NLRI)
+		}
+	}
+	// One allocation for the batch. Each slice keeps its own octets of it.
+	owned := make([]byte, 0, octets)
+	own := func(borrowed []byte) []byte {
+		if borrowed == nil {
+			return nil
+		}
+		start := len(owned)
+		owned = append(owned, borrowed...)
+		return owned[start:len(owned):len(owned)]
+	}
 	for i := range batch.input.Routes {
 		route := &batch.input.Routes[i]
-		route.KeyNLRI = slices.Clone(route.KeyNLRI)
+		route.KeyNLRI = own(route.KeyNLRI)
 		if route.Route != nil {
 			stored := *route.Route
+			stored.Attr = own(stored.Attr)
+			stored.NextHop = own(stored.NextHop)
+			stored.NLRI = own(stored.NLRI)
 			route.Route = &stored
 		}
 	}
@@ -180,13 +200,8 @@ func validateSelectedRoute(route *rpc.SelectedRoute) error {
 	if route.Route.Family != route.Family {
 		return errors.New("stored route family differs from selected family")
 	}
-	if route.Route.NLRIHex == "" {
+	if len(route.Route.NLRI) == 0 {
 		return errors.New("selected announcement has no native NLRI")
-	}
-	for _, value := range []string{route.Route.AttrHex, route.Route.NextHopHex, route.Route.NLRIHex} {
-		if err := validateSelectedHex(value); err != nil {
-			return err
-		}
 	}
 	// NLRI framing arrives from outside; every known value is handled here.
 	switch route.Route.NLRIFraming {
@@ -224,23 +239,6 @@ func validateSelectedRoute(route *rpc.SelectedRoute) error {
 	}
 	if route.StaleLevel != rpc.SelectedFresh {
 		return errors.New("origin selection carries received stale treatment")
-	}
-	return nil
-}
-
-func validateSelectedHex(value string) error {
-	if len(value)%2 != 0 {
-		return errors.New("selected stored route has odd-length hex")
-	}
-	// Input length is bounded by the encoded IPC ceiling before this scan.
-	for i := range len(value) {
-		switch {
-		case value[i] >= '0' && value[i] <= '9':
-		case value[i] >= 'a' && value[i] <= 'f':
-		case value[i] >= 'A' && value[i] <= 'F':
-		default:
-			return errors.New("selected stored route has invalid hex")
-		}
 	}
 	return nil
 }

@@ -369,6 +369,13 @@ paths (including identifier zero), retained clones and external event delivery
 preserve them. A byte-only insertion has no source receipt and clears an old
 receipt even when the attributes are unchanged.
 
+Replay carries a route's attributes, next hop and NLRI as bytes in
+`rpc.StoredRoute` (`attr`, `next-hop`, `nlri`). `bgp-adj-rib-in` stores hex text
+and decodes it into bytes the replayed route owns, because the route is read
+after the store's lock is released. Stored text that does not decode is reported
+as an internal defect, and the relay refuses that route.
+<!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- storedRouteWire -->
+
 Replay carries the stored epoch in the typed `rpc.StoredRoute` field
 `source-policy-epoch`; selecting-RIB FlowSpec and recovery snapshots carry the
 same provenance, including the original source receipt. A replay may use the

@@ -3,6 +3,7 @@ package rr
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"net/netip"
 	"testing"
@@ -72,8 +73,10 @@ func TestRRCleanupKeepsExactRetainedRouteWithSharedReceipt(t *testing.T) {
 			Family: fam, Prefix: "prefix " + prefix, SourceOwner: owner, ConnectionID: connection,
 			SourceReceipt: 70, MsgID: 80, NoLLGR: noLLGR, Retained: true})
 		entries[withdrawalKey{owner: owner, connection: connection, route: fam.String() + "|" + prefix}] = info
+		native, err := hex.DecodeString(info.NativeHex)
+		require.NoError(t, err)
 		return rpc.StoredRoute{SourcePeer: address, SourceOwner: owner, SourceConnectionID: connection,
-			SourceReceipt: 70, MsgID: 80, Family: fam.String(), NLRIHex: info.NativeHex}
+			SourceReceipt: 70, MsgID: 80, Family: fam.String(), NLRI: native}
 	}
 	a := add(701, 41, "10.0.0.0/24", family.IPv4Unicast, false)
 	b := add(701, 41, "10.0.1.0/24", family.IPv4Unicast, true)

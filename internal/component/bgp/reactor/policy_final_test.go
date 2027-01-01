@@ -326,7 +326,7 @@ func TestPolicyFinalRecoveryWithdrawsAfterDeniedSurvivor(t *testing.T) {
 			r.orderedEgressSteps = buildOrderedEgressSteps()
 			stored := storedIPv4Route(source.Settings().Address.String())
 			stored.SourcePolicyEpoch = source.sourcePolicyEpoch.Load()
-			original := mustHex(t, stored.AttrHex)
+			original := bytes.Clone(stored.Attr)
 			owner := ribevents.PublishRecovery(func(request ribevents.RecoveryRequest) ([]ribevents.RecoveryOutcome, error) {
 				return recoverySurvivorAnswer(request, syncOrderPrefixWire, ribevents.RecoveryRoute{Source: originalSource.address, SourceOwner: originalSource.owner, SourceReceipt: originalSource.receipt, SourcePolicyEpoch: source.sourcePolicyEpoch.Load(),
 					NLRI: syncOrderPrefixWire, Attributes: original, NextHop: []byte{1, 1, 1, 1}, MessageID: 81}), nil

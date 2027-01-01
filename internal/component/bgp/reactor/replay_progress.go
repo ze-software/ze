@@ -227,7 +227,7 @@ func storedRouteKey(route *rpc.StoredRoute) uint64 {
 	writeKeyText(&key, route.SourcePeer)
 	writeKeyText(&key, route.Family)
 	writeKeyPathID(&key, route.PathID)
-	writeKeyText(&key, route.NLRIHex)
+	writeKeyBytes(&key, route.NLRI)
 	return key.Sum64()
 }
 
@@ -254,7 +254,7 @@ func writeKeyByte(key *maphash.Hash, value byte) {
 	key.WriteByte(value) //nolint:errcheck // maphash.Hash.WriteByte never fails
 }
 
-// writeKeyText ends the text with an octet that no family, address or hex text holds.
+// writeKeyText ends the text with an octet that no family and no address holds.
 func writeKeyText(key *maphash.Hash, value string) {
 	key.WriteString(value) //nolint:errcheck // maphash.Hash.WriteString never fails
 	writeKeyByte(key, 0)

@@ -3,45 +3,45 @@
     "rid": "RFC4271-9.2-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc4271_received_duplicate_test.go::TestPolicyReloadRelaySendsOnlyChangedRoutes",
-    "unit-sha": "b8bb1216bcf97532",
+    "unit-sha": "76fdbfd502e1c811",
     "claim-sha": "2f964a08d96418a5",
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_ownership_received.go::holdsReceived",
-    "producer-sha": "01f10fa831da6323",
-    "break": "line 156: \"return w.sameReceivedBytes(key, entry, raw)\" -\u003e \"return w.sameReceivedBytes(key, entry, raw) \u0026\u0026 false\""
+    "producer-sha": "cc4c091071e922cf",
+    "break": "line 166: \"return w.sameReceivedBytes(key, entry, raw)\" -\u003e \"return w.sameReceivedBytes(key, entry, raw) \u0026\u0026 false\""
   },
   {
     "rid": "RFC4271-9.2-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc4271_received_duplicate_test.go::TestPolicyReloadRelaySendsOnlyChangedRoutes",
-    "unit-sha": "b8bb1216bcf97532",
+    "unit-sha": "76fdbfd502e1c811",
     "claim-sha": "63e448548e6ac87b",
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_ownership_received.go::sameReceivedBytes",
     "producer-sha": "cd42676d95170303",
-    "break": "line 187: \"return adjOutExactNLRI(entry, key, raw) \u0026\u0026 bytes.Equal(entry.signature, w.receivedDigest())\" -\u003e \"return adjOutExactNLRI(entry, key, raw) || bytes.Equal(entry.signature, w.receivedDigest())\""
+    "break": "line 211: \"return adjOutExactNLRI(entry, key, raw) \u0026\u0026 bytes.Equal(entry.signature, w.receivedDigest())\" -\u003e \"return adjOutExactNLRI(entry, key, raw) || bytes.Equal(entry.signature, w.receivedDigest())\""
   },
   {
     "rid": "RFC4271-9.2-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc4271_received_duplicate_test.go::TestSelectedReceivedDuplicateIPv4Unicast",
-    "unit-sha": "5b07f22e1171e581",
+    "unit-sha": "eda77c79310cfcb1",
     "claim-sha": "ad718bd451f9b0f4",
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_ownership_received.go::holdsReceived",
-    "producer-sha": "01f10fa831da6323",
-    "break": "line 156: \"return w.sameReceivedBytes(key, entry, raw)\" -\u003e \"return w.sameReceivedBytes(key, entry, raw) \u0026\u0026 false\""
+    "producer-sha": "cc4c091071e922cf",
+    "break": "line 166: \"return w.sameReceivedBytes(key, entry, raw)\" -\u003e \"return w.sameReceivedBytes(key, entry, raw) \u0026\u0026 false\""
   },
   {
     "rid": "RFC4271-9.2-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc4271_received_duplicate_test.go::TestSelectedReceivedDuplicateIPv4Unicast",
-    "unit-sha": "5b07f22e1171e581",
+    "unit-sha": "eda77c79310cfcb1",
     "claim-sha": "43a05a64a9e5e8d6",
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_ownership_received.go::sameReceivedBytes",
     "producer-sha": "cd42676d95170303",
-    "break": "line 187: \"return adjOutExactNLRI(entry, key, raw) \u0026\u0026 bytes.Equal(entry.signature, w.receivedDigest())\" -\u003e \"return adjOutExactNLRI(entry, key, raw) || bytes.Equal(entry.signature, w.receivedDigest())\""
+    "break": "line 211: \"return adjOutExactNLRI(entry, key, raw) \u0026\u0026 bytes.Equal(entry.signature, w.receivedDigest())\" -\u003e \"return adjOutExactNLRI(entry, key, raw) || bytes.Equal(entry.signature, w.receivedDigest())\""
   },
   {
     "rid": "RFC4271-9.2-1",

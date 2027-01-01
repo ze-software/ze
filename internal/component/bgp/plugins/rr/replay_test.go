@@ -55,7 +55,7 @@ func TestReplayForPeerRelaysTheStoredRoutesItself(t *testing.T) {
 		_ = p.Close()
 	})
 
-	const route = `{"source-peer":"10.0.0.9","source-owner":"709","source-connection-id":"49","source-receipt":"70","msg-id":80,"nlri-framing":"prefix-only","family":"ipv4/unicast","nlri-hex":"180a0000"}`
+	const route = `{"source-peer":"10.0.0.9","source-owner":"709","source-connection-id":"49","source-receipt":"70","msg-id":80,"nlri-framing":"prefix-only","family":"ipv4/unicast","nlri":"GAoAAA=="}`
 	pages := map[string]string{
 		"0": `{"routes":[` + route + `,` + route + `],"last-index":4,"more":true}`,
 		"4": `{"routes":[` + route + `],"last-index":5,"more":false}`,
@@ -98,7 +98,7 @@ func TestReplayForPeerRelaysTheStoredRoutesItself(t *testing.T) {
 	rrFixtureStart(t, rr, target, 0, 7, 141)
 	rr.peers[target].ReplayGen = 1
 	rr.peers[target].Families = map[family.Family]bool{}
-	rrFixtureInventory(t, rr, original, rpc.StoredRoute{Family: "ipv4/unicast", NLRIHex: "180a0000", SourceReceipt: 70, MsgID: 80})
+	rrFixtureInventory(t, rr, original, rpc.StoredRoute{Family: "ipv4/unicast", NLRI: []byte{0x18, 0x0a, 0x00, 0x00}, SourceReceipt: 70, MsgID: 80})
 
 	rr.replayForPeer(context.Background(), peerTarget{identity: target, session: 141, generation: 1}, 17, make(chan struct{}))
 

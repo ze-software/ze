@@ -25,7 +25,7 @@
     "rid": "RFC4271-5-4",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc4271_partial_negative_test.go::TestRFC4271PartialClearedOutsideOptionalTransitiveOnRelayedWire",
-    "unit-sha": "df1d94873d23973a",
+    "unit-sha": "1d9cc13c8acf3924",
     "claim-sha": "34949dd2975e7374",
     "route": "mutant",
     "producer": "internal/core/bgp/attribute/partial.go::ClearPartialOnWellKnownAndNonTransitive",

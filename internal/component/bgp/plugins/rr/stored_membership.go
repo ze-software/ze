@@ -177,8 +177,10 @@ func (rr *routeReflector) sourceMemberLocked(source peerIdentity) bool {
 	return false
 }
 
-func (rr *routeReflector) lookupNativeLocked(address string, owner, connection uint64, famName string, pathID uint32, nlriHex string, exactCase bool) (withdrawalInfo, bool) {
-	if nlriHex == "" {
+// lookupNativeLocked finds the inventory row of one path by its native NLRI, which
+// the inventory holds as hex. It keeps no reference to raw. MUST hold withdrawalMu.
+func (rr *routeReflector) lookupNativeLocked(address string, owner, connection uint64, famName string, pathID uint32, raw []byte) (withdrawalInfo, bool) {
+	if len(raw) == 0 {
 		return withdrawalInfo{}, false
 	}
 	entries := rr.withdrawals[address]
@@ -189,6 +191,7 @@ func (rr *routeReflector) lookupNativeLocked(address string, owner, connection u
 	if !known {
 		return withdrawalInfo{}, false
 	}
+	nativeHex := hex.EncodeToString(raw)
 	if rr.addressTracked[address] == len(entries) {
 		key, ok := rr.nativeIndex[nativeLookupKey{
 			address:    address,
@@ -196,7 +199,7 @@ func (rr *routeReflector) lookupNativeLocked(address string, owner, connection u
 			connection: connection,
 			fam:        fam,
 			pathID:     pathID,
-			nativeHex:  strings.ToLower(nlriHex),
+			nativeHex:  nativeHex,
 		}]
 		if !ok {
 			return withdrawalInfo{}, false
@@ -204,11 +207,6 @@ func (rr *routeReflector) lookupNativeLocked(address string, owner, connection u
 		info, present := entries[key]
 		if !present {
 			return withdrawalInfo{}, false
-		}
-		if exactCase {
-			if info.NativeHex != nlriHex {
-				return withdrawalInfo{}, false
-			}
 		}
 		return info, true
 	}
@@ -225,11 +223,7 @@ func (rr *routeReflector) lookupNativeLocked(address string, owner, connection u
 		if info.PathID != pathID {
 			continue
 		}
-		if exactCase {
-			if info.NativeHex == nlriHex {
-				return info, true
-			}
-		} else if strings.EqualFold(info.NativeHex, nlriHex) {
+		if strings.EqualFold(info.NativeHex, nativeHex) {
 			return info, true
 		}
 	}
@@ -248,7 +242,7 @@ func (rr *routeReflector) storedMemberLocked(route rpc.StoredRoute) bool {
 	if route.SourceReceipt == 0 {
 		return false
 	}
-	info, found := rr.lookupNativeLocked(route.SourcePeer, route.SourceOwner, route.SourceConnectionID, route.Family, route.PathID, route.NLRIHex, false)
+	info, found := rr.lookupNativeLocked(route.SourcePeer, route.SourceOwner, route.SourceConnectionID, route.Family, route.PathID, route.NLRI)
 	if !found {
 		return false
 	}
@@ -455,10 +449,7 @@ func storedInventory(route rpc.StoredRoute) (withdrawalKey, withdrawalInfo, ribe
 	if err != nil {
 		return withdrawalKey{}, withdrawalInfo{}, ribevents.ValidationRoute{}, err
 	}
-	raw, err := hex.DecodeString(route.NLRIHex)
-	if err != nil {
-		return withdrawalKey{}, withdrawalInfo{}, ribevents.ValidationRoute{}, err
-	}
+	raw := route.NLRI
 	pathID := route.PathID
 	switch route.NLRIFraming {
 	case rpc.NLRIFramingPrefixOnly:
@@ -484,11 +475,7 @@ func storedInventory(route rpc.StoredRoute) (withdrawalKey, withdrawalInfo, ribe
 	if count != 1 {
 		return withdrawalKey{}, withdrawalInfo{}, ribevents.ValidationRoute{}, errors.New("bgp-rr: replay row must contain exactly one native route")
 	}
-	attrs, err := hex.DecodeString(route.AttrHex)
-	if err != nil {
-		return withdrawalKey{}, withdrawalInfo{}, ribevents.ValidationRoute{}, err
-	}
-	noLLGR, err := wireNoLLGR(attribute.NewAttributesWire(attrs, 0))
+	noLLGR, err := wireNoLLGR(attribute.NewAttributesWire(route.Attr, 0))
 	if err != nil {
 		return withdrawalKey{}, withdrawalInfo{}, ribevents.ValidationRoute{}, err
 	}

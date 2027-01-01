@@ -7,6 +7,7 @@ package fixture
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -14,7 +15,6 @@ import (
 	"os"
 	"runtime"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/vishvananda/netlink"
@@ -586,8 +586,8 @@ func rfc2545FlipVerifyForkedStoreBeforeWithdraw(ctx context.Context, plugin *sdk
 	if len(v6Page.Routes) != 1 {
 		return fmt.Errorf("rfc2545-condition-flip forked ipv6 replay routes count=%d, want 1", len(v6Page.Routes))
 	}
-	if !strings.EqualFold(v6Page.Routes[0].NLRIHex, rfc2545FlipSubjectV6Hex) {
-		return fmt.Errorf("rfc2545-condition-flip forked ipv6 replay routes nlri=%q, want %q", v6Page.Routes[0].NLRIHex, rfc2545FlipSubjectV6Hex)
+	if hex.EncodeToString(v6Page.Routes[0].NLRI) != rfc2545FlipSubjectV6Hex {
+		return fmt.Errorf("rfc2545-condition-flip forked ipv6 replay routes nlri=%x, want %s", v6Page.Routes[0].NLRI, rfc2545FlipSubjectV6Hex)
 	}
 	if v6Page.Routes[0].MsgID == 0 {
 		return errors.New("rfc2545-condition-flip forked ipv6 replay routes lost nonzero original receive msg-id")
@@ -607,8 +607,8 @@ func rfc2545FlipVerifyForkedStoreBeforeWithdraw(ctx context.Context, plugin *sdk
 	if len(v4Page.Routes) != 1 {
 		return fmt.Errorf("rfc2545-condition-flip forked ipv4 replay routes count=%d, want 1", len(v4Page.Routes))
 	}
-	if !strings.EqualFold(v4Page.Routes[0].NLRIHex, rfc2545FlipControlV4Hex) {
-		return fmt.Errorf("rfc2545-condition-flip forked ipv4 replay routes nlri=%q, want %q", v4Page.Routes[0].NLRIHex, rfc2545FlipControlV4Hex)
+	if hex.EncodeToString(v4Page.Routes[0].NLRI) != rfc2545FlipControlV4Hex {
+		return fmt.Errorf("rfc2545-condition-flip forked ipv4 replay routes nlri=%x, want %s", v4Page.Routes[0].NLRI, rfc2545FlipControlV4Hex)
 	}
 	if v4Page.Routes[0].MsgID == 0 {
 		return errors.New("rfc2545-condition-flip forked ipv4 replay routes lost nonzero original receive msg-id")
@@ -634,8 +634,8 @@ func rfc2545FlipWaitForkedStoreCleared(ctx context.Context, plugin *sdk.Plugin) 
 			lastErr = fmt.Errorf("replay routes count=%d, want 1 post-withdrawal control", len(page.Routes))
 			return false
 		}
-		if !strings.EqualFold(page.Routes[0].NLRIHex, rfc2545FlipControlV6Hex) {
-			lastErr = fmt.Errorf("replay routes nlri=%q, want %q", page.Routes[0].NLRIHex, rfc2545FlipControlV6Hex)
+		if hex.EncodeToString(page.Routes[0].NLRI) != rfc2545FlipControlV6Hex {
+			lastErr = fmt.Errorf("replay routes nlri=%x, want %s", page.Routes[0].NLRI, rfc2545FlipControlV6Hex)
 			return false
 		}
 		if page.Routes[0].MsgID == 0 {

@@ -630,7 +630,7 @@ func buildStaleForwardSourcePayload(batch *bgptypes.NLRIBatch, src *relaySource)
 		return nil, 0, errRelayNLRIFraming
 	}
 	if len(batch.NLRIs) == 0 {
-		return nil, 0, errRelayHex
+		return nil, 0, errRelayIncompleteRoute
 	}
 
 	attrsCopy := bytes.Clone(input.Attributes)
@@ -681,7 +681,7 @@ func buildStaleForwardSourcePayload(batch *bgptypes.NLRIBatch, src *relaySource)
 	nlriLen := 0
 	for _, item := range batch.NLRIs {
 		if item == nil {
-			return nil, 0, errRelayHex
+			return nil, 0, errRelayIncompleteRoute
 		}
 		if srcAddPath {
 			nlriLen += relayPathIDLen

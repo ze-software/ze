@@ -151,12 +151,13 @@ func (f *filteredReceivedLive) requireWithheld(t *testing.T, prefix netip.Prefix
 	control := hex.EncodeToString(ownershipLiveNLRI([]netip.Prefix{filteredReceivedControl()}))
 	denied := hex.EncodeToString(ownershipLiveNLRI([]netip.Prefix{prefix}))
 	controlFound := false
-	for _, route := range page.Routes {
-		require.NotEqual(t, denied, route.NLRIHex, "a policy-denied route escaped the peer-up replay walk")
-		if route.NLRIHex == control {
+	for i := range page.Routes {
+		route := &page.Routes[i]
+		require.NotEqual(t, denied, hex.EncodeToString(route.NLRI), "a policy-denied route escaped the peer-up replay walk")
+		if hex.EncodeToString(route.NLRI) == control {
 			controlFound = true
 			require.False(t, route.Withdraw)
-			require.Equal(t, hex.EncodeToString(firstASAttrs(4, 65003)), route.AttrHex)
+			require.Equal(t, firstASAttrs(4, 65003), route.Attr)
 		}
 	}
 	require.True(t, controlFound, "replay must still include the accepted control route")

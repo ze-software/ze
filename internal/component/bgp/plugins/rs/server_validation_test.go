@@ -1,6 +1,7 @@
 package rs
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -40,7 +41,7 @@ func TestValidationReplayFollowsBufferedForward(t *testing.T) {
 			t.Errorf("replayed the wrong retained path: %s %v", command, args)
 		}
 		return statusDone, json.RawMessage(`{"routes":[{"source-peer":"10.0.0.1","family":"ipv4/unicast",` +
-			`"nlri-hex":"18c00002","path-id":7,"source-owner":"1","source-connection-id":"101","nlri-framing":"prefix-only","withdraw":true}],"last-index":0,"more":false}`), nil
+			`"nlri":"GMAAAg==","path-id":7,"source-owner":"1","source-connection-id":"101","nlri-framing":"prefix-only","withdraw":true}],"last-index":0,"more":false}`), nil
 	}
 	// Recorded at the relay, not the read: the store only answers the path,
 	// and the route server relays it under its own send grant, so a
@@ -151,7 +152,7 @@ func TestPeerUpReplaysExistingFlowSpecBeforeEOR(t *testing.T) {
 			bridge.SetRelayStoredRoute(func(_ context.Context, input rpc.RelayStoredRouteInput) (*rpc.CachedWriteOutput, error) {
 				destination, routes := input.Destination, input.Routes
 				if destination != target || len(routes) != 1 || routes[0].SourcePeer != source ||
-					routes[0].NLRIHex != "0501180a0000" || routes[0].Withdraw {
+					!bytes.Equal(routes[0].NLRI, []byte{0x05, 0x01, 0x18, 0x0a, 0x00, 0x00}) || routes[0].Withdraw {
 					t.Errorf("wrong pre-existing FlowSpec replay: %s %+v", destination, routes)
 				}
 				delivered = append(delivered, "rule-"+strconv.FormatUint(routes[0].MsgID, 10))
@@ -363,10 +364,11 @@ func newFlowSpecOrderFixture(t *testing.T, ruleMsgID uint64) *flowSpecOrderFixtu
 	t.Cleanup(func() { _ = plugin.Close() })
 	bridge.SetRelayStoredRoute(func(_ context.Context, input rpc.RelayStoredRouteInput) (*rpc.CachedWriteOutput, error) {
 		routes := input.Routes
-		for _, route := range routes {
+		for i := range routes {
+			route := &routes[i]
 			// Every relay of this fixture answers a ValidationChange.
 			if !route.ValidationChange || route.InitialUpdate {
-				t.Errorf("relayed rule %+v, want it marked as a live validation change", route)
+				t.Errorf("relayed rule %+v, want it marked as a live validation change", *route)
 			}
 			f.record("relay rule-" + strconv.FormatUint(route.MsgID, 10))
 		}

@@ -392,13 +392,13 @@ func TestReplayAllSources(t *testing.T) {
 	assert.Len(t, cmds, 2, "should replay routes from 2 source peers, excluding target")
 	for _, rt := range cmds {
 		assert.Equal(t, "ipv4/unicast", rt.Family, "family travels with the route")
-		assert.NotEmpty(t, rt.AttrHex, "must include raw attributes")
-		assert.NotEmpty(t, rt.NextHopHex, "must include next-hop hex")
-		assert.NotEmpty(t, rt.NLRIHex, "must include NLRI")
+		assert.NotEmpty(t, rt.Attr, "must include raw attributes")
+		assert.NotEmpty(t, rt.NextHop, "must include next-hop")
+		assert.NotEmpty(t, rt.NLRI, "must include NLRI")
 		// The source peer is what lets the engine reproduce the forward rail's
 		// egress transform; the old "update hex" command form dropped it.
 		assert.NotEqual(t, "10.0.0.3", rt.SourcePeer, "target peer's own routes are excluded")
-		assert.NotEqual(t, "0a000003", rt.NextHopHex, "must not contain target peer's nhop")
+		assert.NotEqual(t, []byte{0x0a, 0x00, 0x00, 0x03}, rt.NextHop, "must not contain target peer's nhop")
 	}
 }
 
@@ -434,7 +434,7 @@ func TestReplayFromIndex(t *testing.T) {
 	// already delivered in the batch that produced the cursor).
 	cmds, _ := r.buildReplayRoutes(netip.MustParseAddr("10.0.0.99"), 5, unboundedReplay())
 	assert.Len(t, cmds, 1, "should replay only routes strictly after the cursor")
-	assert.Equal(t, "180a0002", cmds[0].NLRIHex, "the seq-10 route, not the seq-5 boundary route")
+	assert.Equal(t, []byte{0x18, 0x0a, 0x00, 0x02}, cmds[0].NLRI, "the seq-10 route, not the seq-5 boundary route")
 }
 
 // TestReplayCursorRoundTripTerminates pins the bgp-rs delta-convergence contract:
@@ -479,7 +479,7 @@ func TestReplayCursorRoundTripTerminates(t *testing.T) {
 	})
 	third, thirdLast := r.buildReplayRoutes(target, lastIndex, unboundedReplay())
 	assert.Len(t, third, 1, "the delta must still deliver genuinely new routes")
-	assert.Equal(t, "180a0002", third[0].NLRIHex)
+	assert.Equal(t, []byte{0x18, 0x0a, 0x00, 0x02}, third[0].NLRI)
 	assert.Equal(t, uint64(3), thirdLast)
 }
 
@@ -624,9 +624,9 @@ func TestReplayRouteCarriesSource(t *testing.T) {
 	assert.Equal(t, rpc.StoredRoute{
 		SourcePeer: "10.0.0.1",
 		Family:     "ipv4/unicast",
-		AttrHex:    "400101004002060201000000c8",
-		NextHopHex: "0a000001",
-		NLRIHex:    "180a0000",
+		Attr:       []byte{0x40, 0x01, 0x01, 0x00, 0x40, 0x02, 0x06, 0x02, 0x01, 0x00, 0x00, 0x00, 0xc8},
+		NextHop:    []byte{0x0a, 0x00, 0x00, 0x01},
+		NLRI:       []byte{0x18, 0x0a, 0x00, 0x00},
 		// A replay is the destination's initial update.
 		InitialUpdate: true,
 	}, routes[0])
@@ -982,7 +982,7 @@ func TestHandleState_PeerUpSelfExclusion(t *testing.T) {
 	assert.Equal(t, "10.0.0.1", sent[0].peer, "routes target the newly-up peer")
 	require.Len(t, sent[0].routes, 1, "should replay only routes from other peers")
 	assert.Equal(t, "10.0.0.2", sent[0].routes[0].SourcePeer, "the surviving route is peer B's")
-	assert.Equal(t, "0a000002", sent[0].routes[0].NextHopHex, "should contain peer B's next-hop")
+	assert.Equal(t, []byte{0x0a, 0x00, 0x00, 0x02}, sent[0].routes[0].NextHop, "should contain peer B's next-hop")
 }
 
 // TestComplexFamilyMultiNLRI verifies that multi-NLRI VPN UPDATEs split the

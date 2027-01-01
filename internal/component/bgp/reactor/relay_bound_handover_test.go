@@ -46,9 +46,9 @@ func newHandoverFixture(t *testing.T, f *boundRelayWireFixture, chanSize int, be
 }
 
 // change is a route of the source, 198.18.<third>.0/24, received as message id.
-func (f *boundRelayWireFixture) change(nlri string, id uint64) rpc.StoredRoute {
+func (f *boundRelayWireFixture) change(nlri []byte, id uint64) rpc.StoredRoute {
 	route := f.route
-	route.NLRIHex = nlri
+	route.NLRI = nlri
 	route.MsgID = id
 	return route
 }
@@ -120,7 +120,7 @@ func TestLiveChangesOutliveTheirCallersBehindTheFence(t *testing.T) {
 	work, giveUp := context.WithCancel(t.Context())
 	defer giveUp()
 
-	announced := runBoundForwardQueueRelay(work, f, f.change("18c61208", 20))
+	announced := runBoundForwardQueueRelay(work, f, f.change([]byte{0x18, 0xc6, 0x12, 0x08}, 20))
 	requireOverflowOwed(t, f.target.peer, 1)
 	withdrawn := make(chan error, 1)
 	go func() {
@@ -132,7 +132,7 @@ func TestLiveChangesOutliveTheirCallersBehindTheFence(t *testing.T) {
 	announceErr := handoverResult(t, announced)
 	withdrawErr := handoverResult(t, withdrawn)
 
-	page := f.change("18c61209", 18)
+	page := f.change([]byte{0x18, 0xc6, 0x12, 0x09}, 18)
 	page.InitialUpdate = true
 	require.NoError(t, f.relay(t, page), "the replay passes the changes that wait")
 	require.Equal(t, []string{"+198.18.7.0/24", "+198.18.9.0/24"}, wireRoutes(t, f.target.conn))
@@ -158,7 +158,7 @@ func TestFencedClientHoldsNoOtherClient(t *testing.T) {
 	work, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	want := []string{}
-	for i, nlri := range []string{"18c61207", "18c61208"} {
+	for i, nlri := range [][]byte{{0x18, 0xc6, 0x12, 0x07}, {0x18, 0xc6, 0x12, 0x08}} {
 		f.route = f.change(nlri, uint64(20+i))
 		id, targets := f.cachedForward(t, f.target.peer, other)
 		require.NoError(t, f.target.api.ForwardUpdatesBound(work, []uint64{id}, targets, "", f.target.owner.Sender(), f.target.owner))
@@ -182,7 +182,7 @@ func TestParkedChangesOfAnEndedSource(t *testing.T) {
 	f := newBoundRelayWireFixture(t, false)
 	targets := boundWithdrawal(t, f) // The client has 198.18.7.0/24.
 	f.raiseFence()
-	require.NoError(t, handoverResult(t, runBoundForwardQueueRelay(t.Context(), f, f.change("18c61208", 20))))
+	require.NoError(t, handoverResult(t, runBoundForwardQueueRelay(t.Context(), f, f.change([]byte{0x18, 0xc6, 0x12, 0x08}, 20))))
 	work, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	require.NoError(t, f.target.api.ForwardUpdatesBound(work, []uint64{endedWithdrawalNewer}, targets, "",
@@ -204,7 +204,7 @@ func TestParkedChangeDiesWithTheClientSession(t *testing.T) {
 	client := f.target.peer
 	original := client.currentSession()
 	f.raiseFence()
-	require.NoError(t, handoverResult(t, runBoundForwardQueueRelay(t.Context(), f.boundRelayWireFixture, f.change("18c61208", 20))))
+	require.NoError(t, handoverResult(t, runBoundForwardQueueRelay(t.Context(), f.boundRelayWireFixture, f.change([]byte{0x18, 0xc6, 0x12, 0x08}, 20))))
 	require.Equal(t, 1, f.target.api.r.recentUpdates.Len())
 
 	replacement, conn := newGroupUpdatesPeer(t, client.settings.Address.String(), "absent")
@@ -254,7 +254,7 @@ func TestRetainedSourceBehindTheFence(t *testing.T) {
 
 	work, giveUp := context.WithCancel(bounded)
 	defer giveUp()
-	valid := f.change("18c61208", 20)
+	valid := f.change([]byte{0x18, 0xc6, 0x12, 0x08}, 20)
 	valid.ValidationChange = true
 	announced := runBoundForwardQueueRelay(work, f.boundRelayWireFixture, valid)
 	requireOverflowOwed(t, f.target.peer, 1)
@@ -303,7 +303,7 @@ func TestParkedChangeGivesBackWhatItHolds(t *testing.T) {
 			f := newHandoverFixture(t, newBoundRelayWireFixture(t, false), 8, nil)
 			outgoing := f.pool.outgoingPool(fwdKeyForSettings(f.target.peer.settings))
 			f.raiseFence()
-			require.NoError(t, handoverResult(t, runBoundForwardQueueRelay(t.Context(), f.boundRelayWireFixture, f.change("18c61208", 20))))
+			require.NoError(t, handoverResult(t, runBoundForwardQueueRelay(t.Context(), f.boundRelayWireFixture, f.change([]byte{0x18, 0xc6, 0x12, 0x08}, 20))))
 			_, used := f.overflow.Stats()
 			require.Positive(t, used, "the change waits in an overflow buffer")
 			require.Equal(t, peerPoolSize-1, outgoing.available(), "the rebuilt body is still lent")
@@ -358,7 +358,7 @@ func TestAdmittedChangeOutlivesItsCaller(t *testing.T) {
 
 			work, giveUp := context.WithCancel(t.Context())
 			defer giveUp()
-			first := runBoundForwardQueueRelay(work, f.boundRelayWireFixture, f.change("18c61207", 20))
+			first := runBoundForwardQueueRelay(work, f.boundRelayWireFixture, f.change([]byte{0x18, 0xc6, 0x12, 0x07}, 20))
 			if tc.overflow {
 				requireOverflowOwed(t, client, 2)
 			} else {
@@ -368,7 +368,7 @@ func TestAdmittedChangeOutlivesItsCaller(t *testing.T) {
 			if tc.fence {
 				f.raiseFence()
 			}
-			next := runBoundForwardQueueRelay(t.Context(), f.boundRelayWireFixture, f.change("18c61208", 21))
+			next := runBoundForwardQueueRelay(t.Context(), f.boundRelayWireFixture, f.change([]byte{0x18, 0xc6, 0x12, 0x08}, 21))
 			switch {
 			case tc.overflow:
 				requireOverflowOwed(t, client, 3)
@@ -417,7 +417,7 @@ func TestFullChannelLosesNoLiveChange(t *testing.T) {
 	<-busy
 	require.True(t, f.pool.TryDispatch(key, &fwdItem{}), "this item fills the channel")
 
-	require.NoError(t, handoverResult(t, runBoundForwardQueueRelay(t.Context(), f.boundRelayWireFixture, f.change("18c61207", 20))))
+	require.NoError(t, handoverResult(t, runBoundForwardQueueRelay(t.Context(), f.boundRelayWireFixture, f.change([]byte{0x18, 0xc6, 0x12, 0x07}, 20))))
 	require.Empty(t, f.target.conn.written())
 	release()
 	f.drain(t)
