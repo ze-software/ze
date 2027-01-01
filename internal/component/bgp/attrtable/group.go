@@ -28,7 +28,7 @@ import (
 	"github.com/ze-software/ze/internal/core/slogutil"
 )
 
-var tableLog = slogutil.LazyLogger("bgp.attrtable")
+var tableLog = slogutil.LazyLoggerWithDesc("bgp.attributes", "BGP storage of received and sent route attributes")
 
 // Table is what a list of tables shows of each.
 type Table interface {

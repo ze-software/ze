@@ -411,6 +411,7 @@ in-process and forked plugin execution. Run `ze env list` or `ze cli -c "show lo
 | Subsystem | Description |
 |-----------|-------------|
 | `bgp` | BGP protocol event loop and peer management |
+| `bgp.attributes` | BGP storage of received and sent route attributes |
 | `bgp.cache` | BGP UPDATE cache gap-based eviction |
 | `bgp.config` | BGP configuration parsing and loading |
 | `bgp.filter` | BGP route filtering and policy statements |
