@@ -1,6 +1,7 @@
 // Design: docs/features/interfaces.md -- DHCPv6 client lifecycle
 // Related: rfc9915_dhcp_v6_exchange_linux_test.go -- testWorker and testWorkerAnswer
 // Related: rfc9915_dhcp_v6_lease_linux_test.go -- the lease fixtures these tests reuse
+// Related: rfc9915_dhcp_v6_elapsed_time_linux_test.go -- the Elapsed Time of the messages the worker sends
 // RFC: standards/rfc/short/rfc9915.md
 
 //go:build linux
@@ -146,7 +147,6 @@ func TestRFC9915Section163AdvertiseValidation(t *testing.T) {
 // IA_PD; in particular no IA_TA.
 func TestRFC9915Section1821SolicitContents(t *testing.T) {
 	// RFC requirement: RFC9915-18.2.1-1 positive -- the Solicit carries a Client Identifier option equal to the client's DUID.
-	// RFC requirement: RFC9915-18.2.1-2 positive -- the Solicit carries an Elapsed Time option.
 	// RFC requirement: RFC9915-18.2.1-4 positive -- the Solicit carries no option other than Client ID, Elapsed Time, Option Request, Rapid Commit, IA_NA and IA_PD.
 	// RFC requirement: RFC9915-A-1 positive -- the Solicit carries no IA_TA option.
 	allowed := []dhcpv6.OptionCode{
@@ -184,7 +184,6 @@ func TestRFC9915Section1821SolicitContents(t *testing.T) {
 func TestRFC9915Section1822RequestContents(t *testing.T) {
 	// RFC requirement: RFC9915-18.2.2-1 positive -- the Request carries a Server Identifier option equal to the chosen Advertise's server DUID.
 	// RFC requirement: RFC9915-18.2.2-2 positive -- the Request carries a Client Identifier option equal to the client's DUID.
-	// RFC requirement: RFC9915-18.2.2-3 positive -- the Request carries an Elapsed Time option.
 	// RFC requirement: RFC9915-18.2.2-4 positive -- the Request's Option Request option lists SOL_MAX_RT.
 	w := testWorker(t, dHCPConfig{})
 	m, err := w.buildRequest(testWorkerAnswer(w, dhcpv6.MessageTypeAdvertise, lease10x16x30()...))
@@ -275,7 +274,6 @@ func TestRFC9915Section217OptionRequestEveryMessage(t *testing.T) {
 func TestRFC9915Section1827ReleaseContents(t *testing.T) {
 	// RFC requirement: RFC9915-18.2.7-1 positive -- the Release carries a Server Identifier option equal to the leasing server's DUID.
 	// RFC requirement: RFC9915-18.2.7-2 positive -- the Release carries a Client Identifier option equal to the client's DUID.
-	// RFC requirement: RFC9915-18.2.7-3 positive -- the Release carries an Elapsed Time option.
 	// RFC requirement: RFC9915-18.2.7-4 positive -- the Release's IA_NA carries the held address.
 	w := testWorker(t, dHCPConfig{})
 	m, err := w.buildFromLease(dhcpv6.MessageTypeRelease, v6TestLease(w), time.Unix(1, 0))

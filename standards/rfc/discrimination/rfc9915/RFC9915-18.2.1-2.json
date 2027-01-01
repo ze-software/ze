@@ -2,12 +2,12 @@
   {
     "rid": "RFC9915-18.2.1-2",
     "polarity": "positive",
-    "unit": "internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go::TestRFC9915Section1821SolicitContents",
-    "unit-sha": "4389050c6e4e65e9",
-    "claim-sha": "3559f3d6d8c35996",
+    "unit": "internal/plugins/iface/dhcp/rfc9915_dhcp_v6_elapsed_time_linux_test.go::TestRFC9915SolicitSentCarriesElapsedTime",
+    "unit-sha": "55a660aff57ad3ca",
+    "claim-sha": "a86c74b84cd38eba",
     "route": "mutant",
-    "producer": "internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go::newV6Message",
-    "producer-sha": "ff61021efee8c77e",
-    "break": "line 631: \"m.AddOption(dhcpv6.OptElapsedTime(0))\" -\u003e \"if kind != dhcpv6.MessageTypeSolicit { m.AddOption(dhcpv6.OptElapsedTime(0)) }\""
+    "producer": "internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go::runExchange",
+    "producer-sha": "d85a8fddc80b2ef4",
+    "break": "line 220: \"x.msg.UpdateOption(dhcpv6.OptElapsedTime(v6ElapsedTime(elapsed)))\" -\u003e \"if x.msg.MessageType == dhcpv6.MessageTypeSolicit { x.msg.Options.Del(dhcpv6.OptionElapsedTime) } else { x.msg.UpdateOption(dhcpv6.OptElapsedTime(v6ElapsedTime(elapsed))) }\""
   }
 ]

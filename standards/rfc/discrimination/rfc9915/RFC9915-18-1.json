@@ -3,11 +3,11 @@
     "rid": "RFC9915-18-1",
     "polarity": "positive",
     "unit": "internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go::TestRFC9915Section1825ExpiryRemovesAndSolicits",
-    "unit-sha": "6c97fab7ca55afca",
-    "claim-sha": "aa4889be0d1c661d",
+    "unit-sha": "1e4a6f5f16888bc4",
+    "claim-sha": "87b3f556763c3f49",
     "route": "mutant",
     "producer": "internal/plugins/iface/dhcp/dhcp_v6_linux.go::drop",
-    "producer-sha": "d2f8254dba0db3c9",
-    "break": "line 643: \"if b.kind == v6KindAddress {\" -\u003e \"if b.kind == v6KindAddress \u0026\u0026 false {\""
+    "producer-sha": "b28fb8f3a38cf2f0",
+    "break": "line 673: \"w.removeAddress(b.prefix.String())\" -\u003e \"if m, err := w.buildSolicit(); err == nil { if link, ok := w.open(); ok { _, _ = link.exchange(w.ctx, w.clock(), time.Second, m, w.replyMatcher()) } }; w.removeAddress(b.prefix.String())\""
   }
 ]

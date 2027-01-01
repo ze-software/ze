@@ -358,7 +358,7 @@ func lease10x16x30() []dhcpv6.Option {
 func TestRFC9915Section1824RenewAtT1CarriesLease(t *testing.T) {
 	// RFC requirement: RFC9915-18.2.4-4 positive -- the Renew sent at T1 carries the leasing server's Server ID.
 	// RFC requirement: RFC9915-18.2.4-5 positive -- the Renew sent at T1 carries the Client ID of the Solicit.
-	// RFC requirement: RFC9915-18.2.4-6 positive -- the Renew sent at T1 carries an Elapsed Time of 0.
+	// RFC requirement: RFC9915-18.2.4-6 positive -- the Renew sent at T1 carries an Elapsed Time option, and its value is 0.
 	// RFC requirement: RFC9915-21.4-2 positive -- with server T1 10 s the Renew goes out at 10 s.
 	// RFC requirement: RFC9915-11.4-1 positive -- the default Client ID is a DUID-LL of hardware type Ethernet and the interface MAC.
 	r := newV6Rig(t, dHCPConfig{})
@@ -386,6 +386,10 @@ func TestRFC9915Section1824RenewAtT1CarriesLease(t *testing.T) {
 	}
 	if sid := renew.msg.Options.ServerID(); sid == nil || !sid.Equal(v6ServerA) {
 		t.Errorf("RENEW Server ID %v, want the leasing server's", sid)
+	}
+	// ElapsedTime answers 0 for an absent option too, so the option is looked for first.
+	if renew.msg.Options.GetOne(dhcpv6.OptionElapsedTime) == nil {
+		t.Error("RENEW carries no Elapsed Time option")
 	}
 	if et := renew.msg.Options.ElapsedTime(); et != 0 {
 		t.Errorf("RENEW Elapsed Time %v, want 0", et)
@@ -482,13 +486,22 @@ func TestRFC9915Section1825RebindAtT2WithoutServerID(t *testing.T) {
 //
 // VALIDATES: AC-4 -- when all valid lifetimes have run out the address is
 // removed, one dhcp-expired is published per lease (the /128 and the /56),
-// and a SOLICIT exchange starts. D-12: the prefix expiry is reported.
+// and a SOLICIT exchange starts after the removal. D-12: the prefix expiry is
+// reported.
 func TestRFC9915Section1825ExpiryRemovesAndSolicits(t *testing.T) {
-	// RFC requirement: RFC9915-18-1 positive -- when every valid lifetime has run out the address is removed once and the new Solicit starts at 30 s, after it.
+	// RFC requirement: RFC9915-18-1 positive -- when every valid lifetime has run out the address is removed once, and the removal is already done when the server receives the new Solicit at 30 s.
 	r := newV6Rig(t, dHCPConfig{PDRequested: true})
+	removal := "remove-addr " + loopKernelDevice + " " + v6TestCIDR
 	acquired := false
+	removedBeforeSolicit := -1 // removals done when the first SOLICIT after the lease arrives; -1 before it
 	r.srv.serve = func(req *dhcpv6.Message) []*dhcpv6.Message {
-		if req.MessageType != dhcpv6.MessageTypeSolicit || acquired {
+		if req.MessageType != dhcpv6.MessageTypeSolicit {
+			return nil
+		}
+		if acquired {
+			if removedBeforeSolicit < 0 {
+				removedBeforeSolicit = r.countOps(removal)
+			}
 			return nil
 		}
 		acquired = true
@@ -499,8 +512,11 @@ func TestRFC9915Section1825ExpiryRemovesAndSolicits(t *testing.T) {
 	r.startWorker()
 	r.runUntil(seconds(32))
 
-	if got := r.countOps("remove-addr " + loopKernelDevice + " " + v6TestCIDR); got != 1 {
+	if got := r.countOps(removal); got != 1 {
 		t.Errorf("address removed %d times, want 1", got)
+	}
+	if removedBeforeSolicit != 1 {
+		t.Errorf("address removed %d times before the new SOLICIT was sent, want 1", removedBeforeSolicit)
 	}
 	if got := r.countEvents(evExpired); got != 2 {
 		t.Errorf("%d dhcp-expired, want 2 (address and prefix)", got)

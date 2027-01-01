@@ -2,6 +2,17 @@
   {
     "rid": "RFC9915-21.9-1",
     "polarity": "positive",
+    "unit": "internal/plugins/iface/dhcp/rfc9915_dhcp_v6_elapsed_time_linux_test.go::TestRFC9915RebindSentCarriesElapsedTime",
+    "unit-sha": "542ad9360ee2b042",
+    "claim-sha": "b0a831a5a7d62d14",
+    "route": "mutant",
+    "producer": "internal/plugins/iface/dhcp/dhcp_v6_exchange_linux.go::runExchange",
+    "producer-sha": "d85a8fddc80b2ef4",
+    "break": "line 220: \"x.msg.UpdateOption(dhcpv6.OptElapsedTime(v6ElapsedTime(elapsed)))\" -\u003e \"if x.msg.MessageType == dhcpv6.MessageTypeRebind { x.msg.Options.Del(dhcpv6.OptionElapsedTime) } else { x.msg.UpdateOption(dhcpv6.OptElapsedTime(v6ElapsedTime(elapsed))) }\""
+  },
+  {
+    "rid": "RFC9915-21.9-1",
+    "polarity": "positive",
     "unit": "internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go::TestRFC9915Section217OptionRequestEveryMessage",
     "unit-sha": "99ebd6883e5e69ac",
     "claim-sha": "56e19de0b66a2364",
