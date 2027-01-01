@@ -3,10 +3,11 @@
 // Related: discovery.go -- AdjacencyTable carries the per-interface Hello discard record
 // Related: local.go -- allConnectedPrefixes reports a list of addresses it cannot read
 //
-// LDP reports five operating problems: an interface whose Hellos fail to
+// LDP reports six operating problems: an interface whose Hellos fail to
 // send, malformed Hellos discarded on an interface, a session that ended
 // without Ze stopping it, a session that started while the addresses of
-// this router could not be listed, and an incomplete message ze ignored. Each one is a WARN line carrying its doctor code and
+// this router could not be listed, an incomplete message ze ignored, and a
+// limit that a neighbor or an interface reached. Each one is a WARN line carrying its doctor code and
 // a raise on the daemon's report bus under the same code, through the SDK, so
 // the raise reaches the daemon whether LDP runs in it or forked. Every raise
 // goes through the plugin report queue (internal/component/plugin/issuequeue),
@@ -35,6 +36,7 @@ const (
 	codeLDPSessionEnded    = "doctor-ldp-session-ended"
 	codeLDPAddressesUnread = "doctor-ldp-addresses-unread"
 	codeLDPMessageIgnored  = "doctor-ldp-message-ignored"
+	codeLDPNeighborLimit   = "doctor-ldp-neighbor-limit"
 )
 
 // showNeighborCommand lists LDP's adjacencies and sessions, which is where an
@@ -114,6 +116,16 @@ var ldpDiagnosticCodes = []diagnostic.CodeMeta{
 			"neighbor, which ze show ldp neighbor lists.",
 		Examples: []string{"ze show errors", "ze show diagnostic doctor-ldp-message-ignored"},
 	},
+	{
+		Code:  codeLDPNeighborLimit,
+		Title: "An LDP neighbor, or an interface, reached a limit",
+		Description: "Ze holds at most 256 LDP neighbors on one interface, 1,024 interface addresses of one neighbor, and " +
+			"500,000 labels from all neighbors. Ze ignores what is past a limit and keeps what it has: every session and " +
+			"every label it learned stays. LDP does not authenticate a Hello, so a host on the link can also cause this. " +
+			"Only the first time in a session, or on an interface in a quiet minute, is reported. Remedy: check that each " +
+			"neighbor in ze show ldp neighbor is a router you know.",
+		Examples: []string{"ze show errors", "ze show diagnostic doctor-ldp-neighbor-limit"},
+	},
 }
 
 // registerLDPDiagnosticCodes registers LDP's codes and marks each as an event
@@ -139,6 +151,9 @@ func registerLDPDiagnosticCodes() {
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeLDPMessageIgnored}); err != nil {
 		panic("BUG: register LDP ignored message event: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeLDPNeighborLimit}); err != nil {
+		panic("BUG: register LDP neighbor limit event: " + err.Error())
 	}
 }
 
@@ -395,6 +410,40 @@ func reportMessageIgnored(log *slog.Logger, peer string, err error) {
 	log.LogAttrs(context.Background(), slog.LevelWarn, issue.Problem(),
 		issue.LogAttrs(slog.String("code", codeLDPMessageIgnored),
 			slog.String("peer", peer),
+			issuequeue.Outcome(reportErr))...)
+}
+
+// errTooManyNeighbors says that an interface has adjacenciesPerInterfaceMax.
+var errTooManyNeighbors = errors.New("the interface has 256 LDP neighbors, and a Hello named one more")
+
+// noteNeighborsFull reports a Hello that found no room on ifName, once per quiet
+// minute: whoever sends Hellos chooses how many arrive.
+func noteNeighborsFull(log *slog.Logger, adjTable *AdjacencyTable, ifName string) {
+	if m := ldpMetricsPtr.Load(); m != nil {
+		m.helloDiscards.With(ifName).Inc()
+	}
+	if !adjTable.discards.firstAfterQuiet(ifName, time.Now()) {
+		return
+	}
+	reportNeighborLimit(log, "interface "+ifName, errTooManyNeighbors)
+}
+
+// reportNeighborLimit reports that subject, a neighbor or an interface, reached a
+// limit. The caller bounds how often it calls.
+func reportNeighborLimit(log *slog.Logger, subject string, err error) {
+	issue := opererr.Wrap(err,
+		"LDP ignores part of what "+subject+" sends",
+		"Ze keeps the sessions and the labels it has, and ignores what is past the limit",
+		showNeighborCommand)
+	reportErr := issueQueue.Load().RaiseError(codeLDPNeighborLimit, subject,
+		report.FitMessage(issue.Problem()+": "+err.Error()), issue.Fix(),
+		func(err error) {
+			log.Warn("ldp: a neighbor limit could not be raised on the daemon's report bus, so show errors does not list it",
+				"code", codeLDPNeighborLimit, "subject", subject, "error", err, "fix", showNeighborCommand)
+		})
+	log.LogAttrs(context.Background(), slog.LevelWarn, issue.Problem(),
+		issue.LogAttrs(slog.String("code", codeLDPNeighborLimit),
+			slog.String("subject", subject),
 			issuequeue.Outcome(reportErr))...)
 }
 

@@ -1,12 +1,12 @@
 {
-  "note": "TestRFC5036HelloHoldTimeZeroUsesDefault checks Hold Time 0 keeps the adjacency with 15s for a Link Hello and 45s for a Targeted Hello and not expired; TestRFC5036HelloHoldTimeNonZeroNotDefaulted checks non-zero values below and above the default are used as sent.",
+  "note": "Rejudged against the working tree of 2027-01-01, where AdjacencyTable.Update in internal/plugins/ldp/discovery.go also takes the minimum of the two proposals. RFC 5036 Section 3.5.2: 'A value of 0 means use the default, which is 15 seconds for Link Hellos and 45 seconds for Targeted Hellos.' Update replaces a received 0 with that default BEFORE the minimum ('The hold time used is the minimum of the hold times proposed in their Hellos'), so a 0 is the proposal of the default and not the absence of one. Positive TestRFC5036HelloHoldTimeZeroUsesDefault checks that Hold Time 0 keeps the adjacency, unexpired, with exactly 15s for a Link Hello and 45s for a Targeted Hello. Negative TestRFC5036HelloHoldTimeNonZeroNotDefaulted checks that a non-zero value below or above the default is the peer's proposal and is not replaced by the default. Both use a table with no proposal of ze's own, which isolates this clause; they do not show the time a running engine uses. In production discoverOnInterface records ze's Link Hello proposal, so a Link neighbor is held for the minimum of that and its own proposal (90 against ze's 15 is held 15s), and a Targeted one for at most 45s. The untagged TestTheShorterHoldTimeIsUsed covers 0, 5 and 65535 of both kinds against a 60s proposal, and TestDiscoveryUsesItsOwnHoldTime covers the wiring. Breaks run through a go build overlay in this judgement: reading 0 as 65535 turned the positive red, and applying the default to every value turned the negative red. Not covered by this row: 0xffff means infinite, and when ze is also configured with 65535 the adjacency expires after 65535 seconds. Earlier history: enforced, on the same two tests, when Update used the peer's value alone and a non-zero value was therefore used as sent.",
   "requirement_sha": "2436e8e56f006425",
   "tests": {
-    "internal/plugins/ldp/rfc5036_test.go::TestRFC5036HelloHoldTimeNonZeroNotDefaulted": "6b1335298e98fffb",
-    "internal/plugins/ldp/rfc5036_test.go::TestRFC5036HelloHoldTimeZeroUsesDefault": "6b1335298e98fffb"
+    "internal/plugins/ldp/rfc5036_test.go::TestRFC5036HelloHoldTimeNonZeroNotDefaulted": "a2f25fa8e6d4c2d7",
+    "internal/plugins/ldp/rfc5036_test.go::TestRFC5036HelloHoldTimeZeroUsesDefault": "a2f25fa8e6d4c2d7"
   },
   "units": {
-    "internal/plugins/ldp/rfc5036_test.go::TestRFC5036HelloHoldTimeNonZeroNotDefaulted": "7b40deb43fc43277",
+    "internal/plugins/ldp/rfc5036_test.go::TestRFC5036HelloHoldTimeNonZeroNotDefaulted": "babe53cebf2ea76e",
     "internal/plugins/ldp/rfc5036_test.go::TestRFC5036HelloHoldTimeZeroUsesDefault": "b46d209e271ea52b"
   },
   "verdict": "enforced"

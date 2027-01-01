@@ -1005,6 +1005,9 @@ func closeDiscoveryConn(log *slog.Logger, conn *net.UDPConn, ifName string) {
 // multicast socket on the new kernel ifindex before closing the old one,
 // leaving adjacencies and established sessions untouched.
 func discoverOnInterface(ctx context.Context, log *slog.Logger, cfg ldpConfig, lsrID [4]byte, ifName string, adjTable *AdjacencyTable, onAdjHello func(*Adjacency)) {
+	// The Hellos sent below propose this hold time, so no adjacency lasts longer
+	// without another Hello (negotiatedHoldTime).
+	adjTable.setHoldTime(cfg.HelloHoldTime)
 	multicastAddr := &net.UDPAddr{
 		IP:   net.IPv4(224, 0, 0, 2),
 		Port: ldpHelloPort,
@@ -1258,6 +1261,11 @@ func processDiscoveryPacket(data []byte, localLSRID [4]byte, ifName string, adjT
 		return
 	}
 
+	if !adjTable.hasRoom(AdjacencyKey(pdu.LSRID, pdu.LabelSpace), ifName) {
+		noteNeighborsFull(log, adjTable, ifName)
+		return
+	}
+
 	// Every Hello reaches onAdjHello, not only the first: startSessionForAdj
 	// is where a retry after a failed setup attempt starts, and the Hello
 	// cadence is its timer (RFC 5036 Section 2.5.3).
@@ -1377,17 +1385,22 @@ func runSession(ctx context.Context, log *slog.Logger, sess *Session, lib *LIB, 
 			// needs no next hop (RFC 5036 Section 3.5.7 / RFC 3032 Section 2.1).
 			var nextHops []netip.Addr
 			if lm.Label != ImplicitNull {
-				peerAddrs := sess.peerAddresses()
-				nextHop := pickNextHop(sess.PeerAddr(), peerAddrs, localPrefixes)
-				nextHops = bindingNextHops(nextHop, peerAddrs, sess.PeerAddr())
+				nextHops = sess.candidateNextHops(localPrefixes)
 			}
 			// Record the binding and publish (mpls-fib, label-binding) atomically
 			// so concurrent session updates and binding-replay requests cannot
 			// interleave out of order.
+			stored := false
 			fib.withReconcileLock(func() {
-				lib.AddRemoteWithNextHops(lm.FEC.Prefix, lm.Label, peerKey, sess.PeerAddr(), nextHops)
-				applyRemoteBinding(fib, lm.FEC.Prefix, lm.Label, peerKey, nextHops, log)
+				stored = lib.AddRemoteWithNextHops(lm.FEC.Prefix, lm.Label, peerKey, sess.PeerAddr(), nextHops)
+				if stored {
+					applyRemoteBinding(fib, lm.FEC.Prefix, lm.Label, peerKey, nextHops, log)
+				}
 			})
+			if !stored {
+				sess.reportLimit(errTooManyLabels)
+				return
+			}
 			if m := ldpMetricsPtr.Load(); m != nil {
 				m.bindingsTotal.Inc()
 				m.bindingsActive.Set(float64(lib.Len()))

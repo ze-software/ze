@@ -11,8 +11,15 @@ import (
 	"net/netip"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
+
+// adjacenciesPerInterfaceMax bounds the neighbors of one interface. Nothing
+// authenticates a Hello, so a host on the link can name any number of LSR-IDs, and
+// each one costs an adjacency and a session attempt. The neighbors of every other
+// interface, and the ones already known here, stay.
+const adjacenciesPerInterfaceMax = 256
 
 // RFC 5036 Section 2.4.1: Default hello interval and hold time.
 //
@@ -80,6 +87,51 @@ type AdjacencyTable struct {
 	// noteHelloDiscard. It holds its own lock, so a discard never waits on
 	// the adjacency lock.
 	discards helloDiscardLog
+	// holdTimeOurs is the hold time Ze's own Link Hellos propose, in nanoseconds,
+	// and zero until discovery starts on an interface.
+	holdTimeOurs atomic.Int64
+}
+
+// setHoldTime records the hold time Ze's own Link Hellos propose.
+func (t *AdjacencyTable) setHoldTime(proposed time.Duration) { t.holdTimeOurs.Store(int64(proposed)) }
+
+// negotiatedHoldTime is how long an adjacency lasts with no further Hello, when
+// its neighbor proposed theirs.
+//
+// RFC 5036 Section 3.5.2: "A pair of LSRs negotiates the hold times they use for
+// Hellos from each other. Each proposes a hold time. The hold time used is the
+// minimum of the hold times proposed in their Hellos."
+//
+// Ze sends no Targeted Hello, so its proposal for one is the default of that
+// section, 45 seconds, and never the shorter time of its Link Hellos.
+func (t *AdjacencyTable) negotiatedHoldTime(theirs time.Duration, targeted bool) time.Duration {
+	ours := time.Duration(t.holdTimeOurs.Load())
+	if ours <= 0 {
+		return theirs
+	}
+	if targeted {
+		ours = DefaultTargetedHelloHoldTime
+	}
+	return min(ours, theirs)
+}
+
+// hasRoom reports whether a Hello of the neighbor key on ifName can be applied: it
+// is known there, or the interface has fewer than adjacenciesPerInterfaceMax
+// neighbors. A Hello moves its neighbor to the interface it arrived on (Update), so
+// one known elsewhere needs a place here like a new one.
+func (t *AdjacencyTable) hasRoom(key, ifName string) bool {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	if adj, known := t.peers[key]; known && adj.Interface == ifName {
+		return true
+	}
+	here := 0
+	for _, adj := range t.peers {
+		if adj.Interface == ifName {
+			here++
+		}
+	}
+	return here < adjacenciesPerInterfaceMax
 }
 
 // newAdjacencyTable creates an empty adjacency table.
@@ -104,6 +156,7 @@ func (t *AdjacencyTable) Update(pduHeader PDUHeader, hello HelloMessage, ifName 
 	if holdTime == 0 {
 		holdTime = defaultHoldTime(hello.Targeted)
 	}
+	holdTime = t.negotiatedHoldTime(holdTime, hello.Targeted)
 
 	t.mu.Lock()
 	defer t.mu.Unlock()

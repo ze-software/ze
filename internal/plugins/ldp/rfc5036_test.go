@@ -633,9 +633,9 @@ func TestRFC5036HelloHoldTimeZeroUsesDefault(t *testing.T) {
 	}
 }
 
-// RFC requirement: RFC5036-3.5.2-1 negative -- a Hello carrying a NON-zero Hold Time uses
-// that value verbatim; the default is applied only for 0, and never overrides a peer's
-// proposal in either direction.
+// RFC requirement: RFC5036-3.5.2-1 negative -- a Hello carrying a NON-zero Hold Time
+// proposes that value; the default is applied only for 0. The table has no proposal of
+// Ze's own here, so the peer's is used whole (TestTheShorterHoldTimeIsUsed has both).
 func TestRFC5036HelloHoldTimeNonZeroNotDefaulted(t *testing.T) {
 	tests := []struct {
 		name     string

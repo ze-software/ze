@@ -287,6 +287,23 @@ and at most 64 run at once (`setupDialsMax`). A Hello over that limit starts
 nothing, and the neighbor's next Hello tries again.
 <!-- source: internal/plugins/ldp/register.go -- startSessionForAdj, openSession, setupDialsMax -->
 
+Nothing authenticates an LDP neighbor, so what one can make Ze keep is bounded. Ze
+ignores what is past a limit, keeps the sessions and labels it has, and reports it as
+`doctor-ldp-neighbor-limit`.
+
+| Limit | Value | Constant |
+|-------|-------|----------|
+| Neighbors of one interface | 256 | `adjacenciesPerInterfaceMax` |
+| Interface addresses of one neighbor | 1,024 | `peerAddressesMax` |
+| Labels of all neighbors together | 500,000 | `remoteBindingsMax` |
+| Life of an adjacency with no Hello | the lower of the two hold times proposed (RFC 5036 section 3.5.2), 45 seconds at most for a Targeted Hello, which Ze does not send | `negotiatedHoldTime` |
+
+The labels of one neighbor share one list of candidate next hops
+(`candidateNextHops`), built again when its addresses change.
+<!-- source: internal/plugins/ldp/discovery.go -- adjacenciesPerInterfaceMax, negotiatedHoldTime, hasRoom -->
+<!-- source: internal/plugins/ldp/session.go -- peerAddressesMax, candidateNextHops -->
+<!-- source: internal/plugins/ldp/lib.go -- remoteBindingsMax -->
+
 A Message Length that is too small, or that goes past the PDU, ends the session
 with a Bad Message Length Notification (RFC 5036 section 3.5.1.2.1).
 <!-- source: internal/plugins/ldp/session.go -- processMessages, badMessageLength -->
@@ -388,6 +405,7 @@ the same code.
 | A malformed datagram on the discovery port | `doctor-ldp-hello-discarded` | `ze_ldp_hello_discards_total{interface}`, every discard | The first discard after a quiet minute on the interface, as an error event |
 | A session that ended without Ze stopping it | `doctor-ldp-session-ended` | none | Each such end, as an error event; a session Ze stopped (adjacency expiry, reload, a KeepAlive it could not send) is an INFO line |
 | The addresses of this router cannot be listed when a session starts | `doctor-ldp-addresses-unread` | none | Each such session, as an error event with the cause. No subnet counts as connected for that session, so `pickNextHop` answers the transport address |
+| A neighbor or an interface past a limit above | `doctor-ldp-neighbor-limit` | none | The first one of each session, or of an interface in a quiet minute, as an error event |
 | A Label Mapping with no label or no FEC, which ze ignored | `doctor-ldp-message-ignored` | none | The first one of each session, as an error event: the neighbor chooses how many arrive |
 
 A fatal Notification from the neighbor ends the session, so that end is the

@@ -74,12 +74,21 @@ type localBinding struct {
 	Label uint32
 }
 
+// remoteBindingsMax bounds the bindings that all peers together have in the LIB.
+// Nothing authenticates an LDP peer, and each label it maps stays until the session
+// ends. A large network has tens of thousands of prefixes, times its peers.
+const remoteBindingsMax = 500_000
+
+// errTooManyLabels says that the peers mapped more than remoteBindingsMax labels.
+var errTooManyLabels = errors.New("the LDP neighbors together mapped more than 500000 labels")
+
 // LIB is the Label Information Base. Thread-safe.
 type LIB struct {
 	mu         sync.RWMutex
 	bindings   map[string]map[string]*LabelBinding // FEC prefix string -> peer key -> binding
 	local      map[string]*localBinding            // FEC prefix string -> local binding
 	localAddrs []netip.Addr
+	remote     int             // how many bindings of peers are held
 	usedLabels map[uint32]bool // local labels currently allocated
 	nextLabel  uint32
 }
@@ -184,19 +193,26 @@ func (l *LIB) AddRemote(fec netip.Prefix, label uint32, peerKey string, peerAddr
 
 // AddRemoteWithNextHops stores a label binding received from a peer together
 // with its deduplicated candidate next-hop list for (mpls-fib, label-binding)
-// publication and replay.
-func (l *LIB) AddRemoteWithNextHops(fec netip.Prefix, label uint32, peerKey string, peerAddr netip.Addr, nextHops []netip.Addr) {
+// publication and replay. It answers false, and stores nothing, when the peers hold
+// remoteBindingsMax bindings. The bindings of a peer share nextHops, so the caller
+// MUST NOT change it afterward.
+func (l *LIB) AddRemoteWithNextHops(fec netip.Prefix, label uint32, peerKey string, peerAddr netip.Addr, nextHops []netip.Addr) bool {
 	fec = fec.Masked()
 	key := fec.String()
 	var primary netip.Addr
 	if len(nextHops) > 0 {
 		primary = nextHops[0]
 	}
-	cloned := slices.Clone(nextHops)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
 	peers, ok := l.bindings[key]
+	if _, held := peers[peerKey]; !held {
+		if l.remote >= remoteBindingsMax {
+			return false
+		}
+		l.remote++
+	}
 	if !ok {
 		peers = make(map[string]*LabelBinding)
 		l.bindings[key] = peers
@@ -207,8 +223,9 @@ func (l *LIB) AddRemoteWithNextHops(fec netip.Prefix, label uint32, peerKey stri
 		PeerKey:  peerKey,
 		PeerAddr: peerAddr,
 		NextHop:  primary,
-		NextHops: cloned,
+		NextHops: nextHops,
 	}
+	return true
 }
 
 // removeRemote removes a label binding from a peer, returning the removed
@@ -227,6 +244,7 @@ func (l *LIB) removeRemote(fec netip.Prefix, peerKey string) (*LabelBinding, boo
 		return nil, false
 	}
 	delete(peers, peerKey)
+	l.remote--
 	if len(peers) == 0 {
 		delete(l.bindings, key)
 	}
@@ -244,6 +262,7 @@ func (l *LIB) removeAllForPeer(peerKey string) []*LabelBinding {
 		if b, ok := peers[peerKey]; ok {
 			removed = append(removed, b)
 			delete(peers, peerKey)
+			l.remote--
 		}
 		if len(peers) == 0 {
 			delete(l.bindings, fecKey)
@@ -359,9 +378,5 @@ func (l *LIB) Len() int {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 
-	count := 0
-	for _, peers := range l.bindings {
-		count += len(peers)
-	}
-	return count
+	return l.remote
 }

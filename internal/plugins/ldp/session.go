@@ -157,26 +157,61 @@ type Session struct {
 	// incompleteReported records that this session reported an ignored message
 	// with a missing parameter. Only the ReadLoop goroutine uses it.
 	incompleteReported bool
+	// limitReported records that this session reported a limit its peer reached.
+	// Only the ReadLoop goroutine uses it.
+	limitReported bool
+	// nextHops is the answer of candidateNextHops, kept until the peer's addresses
+	// change. nil means it must be built. Protected by mu.
+	nextHops []netip.Addr
 }
 
-// addPeerAddresses records interface addresses learned from an Address message.
-func (s *Session) addPeerAddresses(addrs []netip.Addr) {
+// peerAddressesMax bounds the interface addresses kept for one peer. Each label of
+// the peer is matched against all of them, and 64 KB of an Address message holds
+// 16,000.
+const peerAddressesMax = 1024
+
+// errTooManyAddresses says that a peer advertised more than peerAddressesMax.
+var errTooManyAddresses = errors.New("the neighbor advertised more than 1024 interface addresses")
+
+// candidateNextHops answers the next hops a label of this peer can have
+// (bindingNextHops). The caller MUST NOT change the answer: every label of the
+// peer shares it.
+func (s *Session) candidateNextHops(localPrefixes []netip.Prefix) []netip.Addr {
+	peer := s.PeerAddr()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.nextHops == nil {
+		s.nextHops = bindingNextHops(pickNextHop(peer, s.peerAddrs, localPrefixes), s.peerAddrs, peer)
+	}
+	return s.nextHops
+}
+
+// addPeerAddresses records interface addresses learned from an Address message. It
+// keeps peerAddressesMax of them, and answers false when it dropped one.
+func (s *Session) addPeerAddresses(addrs []netip.Addr) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.nextHops = nil
 	for _, a := range addrs {
 		if !a.IsValid() {
 			continue
 		}
-		if !slices.Contains(s.peerAddrs, a) {
-			s.peerAddrs = append(s.peerAddrs, a)
+		if slices.Contains(s.peerAddrs, a) {
+			continue
 		}
+		if len(s.peerAddrs) >= peerAddressesMax {
+			return false
+		}
+		s.peerAddrs = append(s.peerAddrs, a)
 	}
+	return true
 }
 
 // removePeerAddresses drops addresses withdrawn via an Address Withdraw message.
 func (s *Session) removePeerAddresses(addrs []netip.Addr) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.nextHops = nil
 	for _, a := range addrs {
 		if i := slices.Index(s.peerAddrs, a); i >= 0 {
 			s.peerAddrs = slices.Delete(s.peerAddrs, i, i+1)
@@ -748,7 +783,9 @@ func (s *Session) processMessages(body []byte, peerLSRID [4]byte, peerLabelSpace
 				}
 				break
 			}
-			s.addPeerAddresses(am.Addresses)
+			if !s.addPeerAddresses(am.Addresses) {
+				s.reportLimit(errTooManyAddresses)
+			}
 			s.log.Debug("ldp: peer addresses learned", "count", len(am.Addresses))
 		case MsgTypeAddressWithdraw:
 			am, err := decodeAddressList(msgHdr.MessageID, msgBody)
@@ -892,6 +929,16 @@ func (s *Session) rejectInit(status, initMsgID uint32, cause error) error {
 			"status", status, "error", err)
 	}
 	return cause
+}
+
+// reportLimit reports the first limit the peer reached in this session. Only the
+// ReadLoop goroutine calls it: the peer chooses how often it happens.
+func (s *Session) reportLimit(err error) {
+	if s.limitReported {
+		return
+	}
+	s.limitReported = true
+	reportNeighborLimit(s.log, s.PeerAddr().String(), err)
 }
 
 // badMessageLength tells the peer that the length of msg is wrong, and answers the
