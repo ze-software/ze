@@ -31,13 +31,22 @@ Each plugin follows the same three-step pattern used by bgp-rib and bgp-gr:
 | An object that exists has every metric of its kind, always. The value changes, and never the set of series. Each situation has a value of its own, "not configured", "missing" and "could not be read" among them. A series goes only when its object leaves the configuration or the system. The wording is the main session's | A series that appears or goes with the state of its object or with a feature that the object does not use; an absent series that stands for a situation; one value for two situations; a label whose value changes while the object exists | plan/records/ruling-metric-series-always-present.md | 2027-01-01 |
 | Every metric of Ze's own has one form: `ze_<target>_<type>{<target>="<which one>", about="<subject>", <detail>="<option>"}`. What a target has in common is told apart inside the brackets, and not by another name. He approved the form and its rules as "Naming Policy" states them. The wording is the main session's | A name for each state, direction or subject of one target; a number code for a state; two units under one name; a word in the brackets that the configuration calls something else | plan/records/ruling-metric-series-always-present.md | 2027-01-01 |
 | The Netdata-compatible metrics keep the names and the labels of Netdata as they are, because products that read Netdata's data read Ze's too. The form is for the data of Ze's own | Renaming or relabelling a Netdata-compatible metric to fit the form, or adding a label to one | plan/records/ruling-metric-series-always-present.md | 2027-01-01 |
+| The first row above is narrowed for a feature that an object does not use. The object has the state of that feature, which says "not configured". The numbers of the feature appear at 0 when the configuration turns it on for that object, and go when it turns it off. Thomas agreed to it when he was shown that the first row gives about 20,000 values to 100 interfaces that use neither OSPF nor IS-IS. The wording is the main session's | A number that appears with its first event, or that goes with a failure; an absent state for a feature that the object does not use | plan/records/ruling-metric-series-always-present.md | 2027-01-01 |
+| The name from the configuration says which BGP peer a metric is about, beside its network instance. The wording is the main session's | The address of a peer, which can change while the peer exists, as the label that names it | plan/records/ruling-metric-series-always-present.md | 2027-01-01 |
+| A label holds only values that Ze or its configuration lists. The sub-code of a BGP notification, which the peer sends, is not a label. The wording is the main session's | A label whose values another router chooses | plan/records/ruling-metric-series-always-present.md | 2027-01-01 |
+| Ze publishes no value "per second" beside a total, because Prometheus works it out from the total. The wording is the main session's | A rate that repeats a total that Ze publishes | plan/records/ruling-metric-series-always-present.md | 2027-01-01 |
 
 ## A Series Is Always Present
 
 Somebody who watches a metric has to see it change. So give each object all its
 series when it enters the configuration, before anything is known about it, and
 take them away only when the object goes. An interface that does not use DHCP
-has the DHCP metrics too, and they say that DHCP is not configured.
+has the DHCP state too, and it says that DHCP is not configured.
+
+The numbers of a feature, such as its packets and its errors, belong to the
+feature on that object. They appear at 0 when the configuration turns the
+feature on there, before the first event, and go when it turns it off. A
+failure, a missing card or a restart of the feature changes only their value.
 
 Show a state as one series for each state that is possible. All of them are
 present: 1 for the one that holds, 0 for the others.
@@ -88,13 +97,14 @@ ze_interface_bytes_total{interface="wan0",about="traffic",direction="out"} 99120
 
 The rules:
 
-1. Everything is there from the start. All the series of a target appear with it and go with
-   it ("A Series Is Always Present").
+1. Everything is there from the start. The states of a target appear with it and go with it. The
+   numbers of a feature do so with the configuration of that feature ("A Series Is Always
+   Present").
 2. The brackets hold names, and never something that changes. What changes is the value.
 3. Every set of states has `unreadable`, and `not-configured` where the subject is optional.
 4. A state says whether a number can be trusted. Both have the same word in `about`: when
    `about="traffic"` is `unreadable` in `ze_interface_state`, the bytes of that interface are
-   not to be trusted. A number of something that is not configured is 0, and its state says why.
+   not to be trusted. Something that is not configured has its state and no number.
 5. One name has one unit, because Prometheus adds up what stands under a name. A number that
    only rises ends in `_total`.
 6. The words are those of the configuration. `network instance red` is `network_instance="red"`.

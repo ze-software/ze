@@ -598,9 +598,10 @@ Read before: changing a daemon command surface (CLI, MCP, REST, gRPC, SSH,
 web), `ze doctor`, a Prometheus metric, peer reload, filter-list insertion,
 implied config, or CLI pipe operators.
 
-- An object that exists has every metric of its kind, always, whether or not it
-  uses the feature that the metric is about. Only the value changes, because
-  somebody who watches a metric has to see it change. Each situation has its own
+- An object that exists has all its metrics, always. Only the value changes,
+  because somebody who watches a metric has to see it change. For a feature that
+  the object does not use, it has the state, which says "not configured". Only
+  the configuration adds or removes the numbers of a feature. Each situation has its own
   value, so monitoring can tell "not configured", "missing" and "could not be
   read" apart: decisions rest on this data, and one value for two situations
   misleads them. A label never holds what changes while the object exists, since

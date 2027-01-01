@@ -7,9 +7,14 @@ the state.
 
 ## The rule
 
-- An object that exists has all the metrics of its kind, always. An interface in the
-  configuration has each interface metric from the moment that it is there, whether or not
-  it uses the feature that the metric is about. Only the value changes.
+- An object that exists has all its metrics, always. Only the value changes.
+- For a feature that it does not use, it has the state, and the state says "not configured".
+  The numbers of that feature, such as its packets and its errors, appear at 0 when the
+  configuration turns the feature on for that object, and go when it turns it off. Nothing
+  else makes them appear or go: not a failure, not a missing card, not the first event.
+  Thomas agreed to this later the same day. The rule first gave an interface each number of
+  each feature, which is about 20,000 values for 100 interfaces that use neither OSPF nor
+  IS-IS.
 - Each situation has its own value. Monitoring can tell "not configured", "configured and
   there", "configured and missing" and "could not be read" apart, without a guess from a
   metric that is absent.
@@ -45,6 +50,18 @@ general terms, and approved it:
 
 The rules of the form are in `docs/plugin-development/metrics.md`, "Naming Policy". Number
 codes for a state, such as `ze_peer_state`, go.
+
+## Three more answers
+
+The main session presented its plan for the metrics that exist, and Thomas agreed to these
+recommendations with it:
+
+- The name from the configuration says which BGP peer a metric is about, beside its network
+  instance. The address can change while the peer exists, and a label never holds such a thing.
+- The sub-code of a BGP notification is not a label. The peer sends it, so the list has no end
+  that Ze controls, and it would add about 105,000 values for 500 peers. The code stays. What is
+  lost is, for example, "maximum number of prefixes reached" as a reason in this counter.
+- Ze publishes no value "per second" beside a total. Prometheus works it out from the total.
 
 ## Netdata
 
