@@ -40,6 +40,9 @@ const (
 	maxECMPGroupMembers = 255
 	// nlattrTypeMask strips NLA_F_NESTED and NLA_F_NET_BYTEORDER from rta_type.
 	nlattrTypeMask uint16 = 0x3fff
+	// pathUnreadable names a path whose nexthop object the kernel did not list, or
+	// listed with an encapsulation that does not decode.
+	pathUnreadable = "a nexthop object that could not be read"
 )
 
 // nhMemberKey uniquely identifies one kernel member nexthop object.
@@ -1227,6 +1230,8 @@ func (n *netlinkBackend) enrichListedRoutesWithNexthops(listed []installedRoute)
 	for i := range dumped {
 		dumpedByID[dumped[i].id] = &dumped[i]
 	}
+	// Many routes use one group, so its text is built once.
+	forwarding := make(map[uint32]string)
 
 	for i := range listed {
 		slot := routeNHSlot{
@@ -1241,6 +1246,12 @@ func (n *netlinkBackend) enrichListedRoutesWithNexthops(listed []installedRoute)
 		if nhid == 0 {
 			continue
 		}
+		paths, built := forwarding[nhid]
+		if !built {
+			paths = nexthopForwarding(nhid, dumpedByID)
+			forwarding[nhid] = paths
+		}
+		listed[i].paths = paths
 		nh, exists := dumpedByID[nhid]
 		if !exists {
 			listed[i].nextHops = 0
@@ -1276,6 +1287,41 @@ func (n *netlinkBackend) enrichListedRoutesWithNexthops(listed []installedRoute)
 		}
 	}
 	return listed, nil
+}
+
+// nexthopForwarding is the paths of installedRoute for a route that uses the
+// nexthop object nhid, a group or a single next hop. What the dump does not hold is
+// named as unreadable, never left out, so it does not pass for a plain path.
+func nexthopForwarding(nhid uint32, dumped map[uint32]*dumpedNexthop) string {
+	object, listed := dumped[nhid]
+	if !listed {
+		return pathUnreadable
+	}
+	if len(object.group) == 0 {
+		return object.pathForwarding()
+	}
+	paths := make([]string, 0, len(object.group))
+	for _, member := range object.group {
+		hop, memberListed := dumped[member.id]
+		if !memberListed {
+			paths = append(paths, pathUnreadable)
+			continue
+		}
+		paths = append(paths, hop.pathForwarding())
+	}
+	return joinPathForwarding(paths)
+}
+
+// pathForwarding is the text of a nexthop object that is not a group.
+func (d *dumpedNexthop) pathForwarding() string {
+	if d.encapType != unix.LWTUNNEL_ENCAP_MPLS {
+		return pathForwarding(d.gateway, nil)
+	}
+	push := &netlink.MPLSEncap{}
+	if err := push.Decode([]byte(d.encapBytes)); err != nil {
+		return pathUnreadable
+	}
+	return pathForwarding(d.gateway, pushedLabels(push))
 }
 
 // rawNexthopNetlinkOps sends raw NETLINK_ROUTE messages for RTM_*NEXTHOP and

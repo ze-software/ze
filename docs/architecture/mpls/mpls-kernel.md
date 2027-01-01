@@ -717,14 +717,46 @@ Three rules keep the check from reporting a healthy router:
   report still carries the findings of the IP routes.
 
 The 64 findings of a report cover routes and labels together, routes first, and
-`checked` and `drifted` count both. A push entry is an IP route, and the check
-compares its next hop and metric, not its label stack.
+`checked` and `drifted` count both.
+
+#### The labels of a push
+
+A push is an IP route, so the IP half of the check compares its labels, with its next
+hop and metric. Each side is written as one text, the gateway of each path and the
+labels pushed on it, such as `192.0.2.1 push 16001/24001; 192.0.2.2 push 16002`. Two
+texts that differ are one `mismatch`, with the wanted text in `expected` and the
+kernel's in `actual`. A label where Ze wants none counts, and so does a label that is
+gone.
+
+| Form | Where the kernel's side is read |
+|------|---------------------------------|
+| One path | `RTA_ENCAP`, and `RTA_GATEWAY` or, for a next hop of the other address family, `RTA_VIA` |
+| Several paths, as a group of nexthop objects | the objects themselves, because the route names no gateway and no label when `net.ipv4.nexthop_compat_mode` is 0 |
+| Several paths without objects, which another program wrote | `RTA_MULTIPATH` |
+
+What Ze leaves out of the request is not expected back: the labels of a discard route
+and of a route with a Service SID, its gateway for a discard route, and a fast-reroute
+backup. Implicit NULL is gone before the route reaches the writer. These are not
+compared:
+
+- the weight and the device of a path, so a group that loses one of two paths with the
+  same gateway and labels on different devices looks whole
+- the path MTU, the Service SID, and the table a route redirects to
+- a bypass push in a private table, because the route listing leaves those tables out
+
+A nexthop object that the kernel does not list, or whose encapsulation does not decode,
+is named as unreadable in `actual`. It never passes for a path without labels.
 
 <!-- source: internal/plugins/fib/kernel/drift.go -- checkDrift, checkRouteDrift, unmovedRoutes, compareRoute -->
+<!-- source: internal/plugins/fib/kernel/routepaths.go -- wantedForwarding, pathForwarding, joinPathForwarding -->
+<!-- source: internal/plugins/fib/kernel/backend_linux.go -- listZeRoutes, listedForwarding -->
+<!-- source: internal/plugins/fib/kernel/nexthop_object_linux.go -- enrichListedRoutesWithNexthops, nexthopForwarding -->
 <!-- source: internal/plugins/fib/kernel/mplsdrift.go -- checkLabelDrift, mplsDifferences, unmovedLabels, recordMPLSSwapLocked, errMPLSNotSupported -->
 <!-- source: internal/plugins/fib/kernel/mplsentry_linux.go -- listZeMPLSSwaps, installedSwapOf, listMPLSDevices, mplsZoneIndex -->
 <!-- test: internal/plugins/fib/kernel/mplsdrift_test.go TestFIBKernelDriftMPLS, TestFIBKernelDriftMPLSUnread, TestFIBKernelDriftIgnoresChangesDuringTheRead, TestFIBKernelDriftMPLSAndIPWiring -->
-<!-- test: internal/plugins/fib/kernel/mplsdrift_integration_linux_test.go TestMPLSIntegration_DriftCheck -->
+<!-- test: internal/plugins/fib/kernel/mplsdrift_integration_linux_test.go TestMPLSIntegration_DriftCheck, TestMPLSIntegration_PushDriftOverIPv6 -->
+<!-- test: internal/plugins/fib/kernel/routepaths_test.go TestFIBKernelDriftPushLabels, TestFIBKernelDriftPushFormsClean -->
+<!-- test: internal/plugins/fib/kernel/routepaths_linux_test.go TestListedForwarding, TestDriftReadsBackWhatTheBackendWrites -->
 
 ### Doctor checks
 

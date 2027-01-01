@@ -320,9 +320,7 @@ func (n *netlinkBackend) listZeRoutes() ([]installedRoute, error) {
 			nextHops: liveHops,
 			degraded: degraded,
 		}
-		if routes[i].Gw != nil {
-			ir.nextHop = routes[i].Gw.String()
-		}
+		ir.nextHop, ir.paths = listedForwarding(&routes[i])
 		result = append(result, ir)
 	}
 	if n.hasNexthopOps() {
@@ -353,6 +351,52 @@ func listedNextHops(route *netlink.Route) (int, bool) {
 		return 0, true
 	}
 	return 1, false
+}
+
+// listedForwarding reads where one listed kernel route sends its packets, as the
+// nextHop and paths of installedRoute. A route that uses a nexthop object is read
+// again from the object (nexthopForwarding), because the kernel names no gateway
+// and no label in such a route when net.ipv4.nexthop_compat_mode is 0.
+func listedForwarding(route *netlink.Route) (nextHop, paths string) {
+	if len(route.MultiPath) == 0 {
+		gateway := listedGateway(route.Gw, route.Via)
+		nextHop = pathForwarding(gateway, nil)
+		if labels := pushedLabels(route.Encap); len(labels) > 0 {
+			paths = pathForwarding(gateway, labels)
+		}
+		return nextHop, paths
+	}
+	hops := make([]string, 0, len(route.MultiPath))
+	for _, hop := range route.MultiPath {
+		if hop == nil {
+			continue
+		}
+		hops = append(hops, pathForwarding(listedGateway(hop.Gw, hop.Via), pushedLabels(hop.Encap)))
+	}
+	return "", joinPathForwarding(hops)
+}
+
+// listedGateway reads the gateway of a listed path from either attribute the
+// kernel names it in: RTA_GATEWAY, or RTA_VIA when its family is not the one of
+// the route. It is invalid for a path that names none.
+func listedGateway(gw net.IP, destination netlink.Destination) netip.Addr {
+	if via, ok := destination.(*netlink.Via); ok && via != nil {
+		gw = via.Addr
+	}
+	gateway, _ := netip.AddrFromSlice(gw) // the kernel sends 4 or 16 bytes, or no attribute
+	return gateway
+}
+
+// pushedLabels reads the label stack of a path, nil when its encapsulation is not
+// MPLS or it has none.
+func pushedLabels(encap netlink.Encap) []uint32 {
+	var labels []uint32
+	if push, ok := encap.(*netlink.MPLSEncap); ok && push != nil {
+		for _, label := range push.Labels {
+			labels = append(labels, uint32(label)) //nolint:gosec // netlink decodes each label from a 20-bit field.
+		}
+	}
+	return labels
 }
 
 // close removes private routes/selectors even when ordinary routes survive

@@ -329,8 +329,10 @@ counts no finding is published as `1`, never as `0`.
 
 The `fib-kernel` check compares routes by route table, prefix, and metric, in
 every route table. It retains every Ze route listed for each prefix and table,
-and reports missing routes, next-hop mismatches, and any extra Ze routes
+and reports missing routes, mismatches, and any extra Ze routes
 (including stale routes left at other metrics) with the metric in `detail`.
+A mismatch is another next hop, or another label pushed on a path, on any path of
+the route ([the labels of a push](../mpls/mpls-kernel.md#the-labels-of-a-push)).
 The same check then compares the MPLS label entries, as
 [mpls-kernel.md](../mpls/mpls-kernel.md#the-drift-check-of-the-kernels-label-entries)
 describes. `checked` counts the IP routes of all tables and the MPLS labels
@@ -339,7 +341,8 @@ a finding is the prefix alone for a route of the main table, the prefix with its
 table for any other, such as `10.0.0.0/8 table 1001`, and `mpls label 1001` for a
 label. Routes and labels that a previous run left are not reported while the
 startup sweep still owns them.
-<!-- source: internal/plugins/fib/kernel/drift.go -- checkDrift, checkRouteDrift -->
+<!-- source: internal/plugins/fib/kernel/drift.go -- checkDrift, checkRouteDrift, compareRoute -->
+<!-- source: internal/plugins/fib/kernel/routepaths.go -- wantedForwarding -->
 <!-- source: internal/plugins/fib/kernel/mplsdrift.go -- checkLabelDrift, mplsLabelSubject -->
 <!-- source: internal/plugins/fib/kernel/routekey.go -- routeKey.String -->
 

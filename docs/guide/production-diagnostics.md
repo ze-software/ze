@@ -1388,9 +1388,10 @@ show system drift | limit subsystem ipsec
 
 Each subsystem check runs with a 5-second timeout and returns up to 64 findings (`missing`, `extra`, or `mismatch`). Divergences and read errors also surface as `doctor-dataplane-drift` warnings in `show doctor`.
 
-The `fib-kernel` check compares every route table. A finding names a route of the main table by its prefix alone, and any other route by its prefix and table, such as `10.0.0.0/8 table 1001`. It names a label as `mpls label 1001`. `checked` counts routes and labels together, and the 64 findings cover both, routes first.
+The `fib-kernel` check compares every route table. For a route, it compares the metric and, for each path, the next hop and the MPLS labels pushed on it. A route with labels is shown as `192.0.2.1 push 16001/24001`, and one with several paths as `192.0.2.1; 192.0.2.2`. A finding names a route of the main table by its prefix alone, and any other route by its prefix and table, such as `10.0.0.0/8 table 1001`. It names a label as `mpls label 1001`. `checked` counts routes and labels together, and the 64 findings cover both, routes first.
 <!-- source: internal/plugins/fib/kernel/drift.go -- checkDrift -->
 <!-- source: internal/plugins/fib/kernel/mplsdrift.go -- checkLabelDrift -->
+<!-- source: internal/plugins/fib/kernel/routepaths.go -- wantedForwarding, pathForwarding -->
 <!-- source: internal/plugins/fib/kernel/routekey.go -- routeKey.String -->
 <!-- source: internal/core/drift/drift.go -- CheckAll, Check, MaxFindingsPerSubsystem, defaultCheckTimeout -->
 <!-- source: internal/core/drift/register.go -- CodeDoctorDataplaneDrift, checkDataplaneDrift -->

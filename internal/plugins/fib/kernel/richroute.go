@@ -59,6 +59,19 @@ type richRouteBackend interface {
 	replaceRichRoute(r RichRoute) error
 }
 
+// namesATarget reports whether a next-hop names somewhere to forward to: a
+// gateway address, an outgoing device, a next-table target, or a combination.
+// A member that names none is not a next-hop and never enters a multipath list.
+func namesATarget(addr netip.Addr, ifaceName string, nextHopTableID uint32) bool {
+	if addr.IsValid() {
+		return true
+	}
+	if ifaceName != "" {
+		return true
+	}
+	return nextHopTableID != 0
+}
+
 // routePriority returns the RTA_PRIORITY value fib-kernel programs in Linux.
 // When a route carries a resolved administrative distance, that distance sets
 // RTA_PRIORITY (static 10, eBGP 20, OSPF 110, IS-IS 115, iBGP 200, or any

@@ -1,5 +1,6 @@
 // Design: docs/architecture/diagnostics/production-diagnostics.md -- fib-kernel read-only drift checker
 // Detail: mplsdrift.go -- the AF_MPLS half of the check
+// Detail: routepaths.go -- the gateway and labels of each path, as compared and shown
 // Related: fibkernel.go -- fibKernel installed route state
 // Related: register.go -- plugin engine registration of OnDriftCheck
 
@@ -60,7 +61,7 @@ func expectedRouteMetric(forwarding map[routeKey]incomingChange, key routeKey) (
 }
 
 func compareInstalledRoutes(a, b installedRoute) int {
-	return cmp.Or(cmp.Compare(a.metric, b.metric), strings.Compare(a.nextHop, b.nextHop))
+	return cmp.Or(cmp.Compare(a.metric, b.metric), strings.Compare(a.forwarding(), b.forwarding()))
 }
 
 func driftMetricDetail(metric uint32) string {
@@ -225,24 +226,27 @@ func extraRoute(key routeKey, r installedRoute) rpc.DriftFinding {
 		Subject:  key.String(),
 		Kind:     string(drift.KindExtra),
 		Expected: driftStateAbsent,
-		Actual:   r.nextHop,
+		Actual:   r.forwarding(),
 		Detail:   driftMetricDetail(r.metric),
 	}
 }
 
 // compareRoute records each difference between the route Ze wants under key and
-// the Ze routes the kernel lists there: a missing route or another next hop at
-// the wanted metric, and every further Ze route as extra. A finding names its
-// route with the table (routeKey.String) and carries the metric in Detail. key
-// MUST be in want.installed.
+// the Ze routes the kernel lists there: a missing route, or other next hops or
+// labels at the wanted metric, and every further Ze route as extra. A finding
+// names its route with the table (routeKey.String), shows the next hops and labels
+// of both sides, and carries the metric in Detail. key MUST be in want.installed.
 func compareRoute(key routeKey, want *routeIntent, listed []installedRoute, record func(rpc.DriftFinding)) {
-	desiredNH := want.installed[key]
+	desired := want.installed[key]
+	if change, described := want.forwarding[key]; described {
+		desired = wantedForwarding(&change)
+	}
 	wantMetric, hasMetric := expectedRouteMetric(want.forwarding, key)
 	if len(listed) == 0 {
 		finding := rpc.DriftFinding{
 			Subject:  key.String(),
 			Kind:     string(drift.KindMissing),
-			Expected: desiredNH,
+			Expected: desired,
 			Actual:   driftStateAbsent,
 		}
 		if hasMetric {
@@ -270,18 +274,18 @@ func compareRoute(key routeKey, want *routeIntent, listed []installedRoute, reco
 		record(rpc.DriftFinding{
 			Subject:  key.String(),
 			Kind:     string(drift.KindMissing),
-			Expected: desiredNH,
+			Expected: desired,
 			Actual:   driftStateAbsent,
 			Detail:   driftMetricDetail(wantMetric),
 		})
 	} else {
-		matchedIdx := slices.IndexFunc(atMetric, func(r installedRoute) bool { return r.nextHop == desiredNH })
+		matchedIdx := slices.IndexFunc(atMetric, func(r installedRoute) bool { return r.forwarding() == desired })
 		if matchedIdx == -1 {
 			finding := rpc.DriftFinding{
 				Subject:  key.String(),
 				Kind:     string(drift.KindMismatch),
-				Expected: desiredNH,
-				Actual:   atMetric[0].nextHop,
+				Expected: desired,
+				Actual:   atMetric[0].forwarding(),
 			}
 			if hasMetric {
 				finding.Detail = driftMetricDetail(wantMetric)

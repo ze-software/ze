@@ -513,19 +513,6 @@ func buildMultiPath(r RichRoute, ecmpPaths []events.ECMPPath) ([]*netlink.Nextho
 	return paths, nil
 }
 
-// namesATarget reports whether a next-hop names somewhere to forward to: a
-// gateway address, an outgoing device, a next-table target, or a combination.
-// A member that names none is not a next-hop and never enters a multipath list.
-func namesATarget(addr netip.Addr, ifaceName string, nextHopTableID uint32) bool {
-	if addr.IsValid() {
-		return true
-	}
-	if ifaceName != "" {
-		return true
-	}
-	return nextHopTableID != 0
-}
-
 // buildNexthopInfo renders one multipath member.
 //
 // A member without a gateway, device, or next-table target rejects the whole

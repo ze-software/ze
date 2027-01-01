@@ -174,9 +174,13 @@ type routeBackend interface {
 // any other ID as itself. nextHops holds the live
 // next-hop count of this listed entry (0 defaults to 1 for synthetic mocks),
 // and degraded reports whether the kernel marked any next hop RTNH_F_DEAD.
+// nextHop is the gateway of a route with one path. paths is where a route with
+// labels or with several paths sends its packets (routepaths.go), empty for a
+// plain route. It is text because this type is compared and used as a map key.
 type installedRoute struct {
 	prefix   string
 	nextHop  string
+	paths    string
 	table    uint32
 	metric   uint32
 	nextHops int

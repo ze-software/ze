@@ -154,13 +154,17 @@ subject such as `mpls label 1001` and one of three kinds:
 - `mismatch`: the outgoing labels, the next hop, the interface or the route table of
   a pop differ. `detail` says which.
 
-For a push, the check compares the route and its next hop, not the labels. Entries
-that an earlier run of Ze left are not in this answer: `ze show errors` lists the
-ones that Ze cannot remove, under `doctor-fib-sweep-incomplete`.
+A push is an IP route, so its subject is the prefix. The check compares the next hop
+and the labels of each path, and shows both sides, such as `192.0.2.1 push 16001`
+against `192.0.2.1 push 16009`, or `192.0.2.1` alone when the labels are gone.
+
+Entries that an earlier run of Ze left are not in this answer: `ze show errors` lists
+the ones that Ze cannot remove, under `doctor-fib-sweep-incomplete`.
 
 On a kernel without MPLS, the check covers the IP routes. If Ze has label entries
 there, the status is `unavailable` and `error` gives the reason.
-<!-- source: internal/plugins/fib/kernel/drift.go -- checkDrift -->
+<!-- source: internal/plugins/fib/kernel/drift.go -- checkDrift, compareRoute -->
+<!-- source: internal/plugins/fib/kernel/routepaths.go -- wantedForwarding, pathForwarding -->
 <!-- source: internal/plugins/fib/kernel/mplsdrift.go -- checkLabelDrift, mplsDifferences -->
 
 ## Metrics
