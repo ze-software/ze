@@ -150,6 +150,20 @@ func parseSNMP6Counter(snmp6Output, key string) (uint64, error) {
 // the `rx packets <N>` counter of ifName, returning an error when the interface
 // or counter is missing or non-numeric.
 func parseVPPInterfaceRxPackets(showIntfOutput, ifName string) (uint64, error) {
+	count, err := parseVPPInterfacePackets(showIntfOutput, ifName, "rx")
+	if errors.Is(err, errVPPPacketsMissing) {
+		return 0, fmt.Errorf("%w: %s", errVPPRxPacketsMissing, ifName)
+	}
+	return count, err
+}
+
+// errVPPPacketsMissing says that VPP printed no row for a packet counter, which is
+// how it shows a counter of zero.
+var errVPPPacketsMissing = errors.New("VPP show interface has no such packets counter")
+
+// parseVPPInterfacePackets reads the packet counter of ifName in a direction, rx or
+// tx, from the output of `show interface`.
+func parseVPPInterfacePackets(showIntfOutput, ifName, direction string) (uint64, error) {
 	if ifName == "" {
 		return 0, errors.New("VPP interface name is empty")
 	}
@@ -182,7 +196,7 @@ func parseVPPInterfaceRxPackets(showIntfOutput, ifName string) (uint64, error) {
 			}
 			searchFields = fields[4:]
 		}
-		count, matched, err := parseVPPRxPacketsFields(searchFields, ifName)
+		count, matched, err := parseVPPPacketsFields(searchFields, ifName, direction)
 		if err != nil {
 			return 0, err
 		}
@@ -193,29 +207,32 @@ func parseVPPInterfaceRxPackets(showIntfOutput, ifName string) (uint64, error) {
 	if !foundInterface {
 		return 0, errors.New(joined("VPP show interface output does not list ", ifName))
 	}
-	return 0, fmt.Errorf("%w: %s", errVPPRxPacketsMissing, ifName)
+	return 0, fmt.Errorf("%w: %s %s", errVPPPacketsMissing, ifName, direction)
 }
+
+// vppNameColumn heads the first column of a table that VPP prints.
+const vppNameColumn = "Name"
 
 func isVPPInterfaceHeader(fields []string) bool {
-	return len(fields) >= 2 && fields[0] == "Name" && fields[1] == "Idx"
+	return len(fields) >= 2 && fields[0] == vppNameColumn && fields[1] == "Idx"
 }
 
-func parseVPPRxPacketsFields(fields []string, ifName string) (uint64, bool, error) {
+func parseVPPPacketsFields(fields []string, ifName, direction string) (uint64, bool, error) {
 	if len(fields) < 2 {
 		return 0, false, nil
 	}
-	if fields[0] != "rx" {
+	if fields[0] != direction {
 		return 0, false, nil
 	}
 	if fields[1] != "packets" {
 		return 0, false, nil
 	}
 	if len(fields) < 3 {
-		return 0, false, errors.New(joined("VPP show interface ", ifName, " rx packets has no count"))
+		return 0, false, errors.New(joined("VPP show interface ", ifName, " ", direction, " packets has no count"))
 	}
 	count, err := strconv.ParseUint(fields[2], 10, 64)
 	if err != nil {
-		return 0, false, fmt.Errorf("parse VPP %s rx packets %q: %w", ifName, fields[2], err)
+		return 0, false, fmt.Errorf("parse VPP %s %s packets %q: %w", ifName, direction, fields[2], err)
 	}
 	return count, true, nil
 }
@@ -524,7 +541,7 @@ func (l *bgpLab) setSLAACSysctls(device string) error {
 
 func (l *bgpLab) verifySLAACSysctls(device string) error {
 	base := joined("/proc/sys/net/ipv6/conf/", device, "/")
-	output, err := l.linux("cat", joined(base, "accept_ra"), joined(base, "autoconf"), joined(base, "disable_ipv6"))
+	output, err := l.linux(catProgram, joined(base, "accept_ra"), joined(base, "autoconf"), joined(base, "disable_ipv6"))
 	if err != nil {
 		return err
 	}
@@ -536,7 +553,7 @@ func (l *bgpLab) verifySLAACSysctls(device string) error {
 }
 
 func (l *bgpLab) readProcSys(container, sysPath string) (string, error) {
-	output, err := l.output(container, nil, "cat", sysPath)
+	output, err := l.output(container, nil, catProgram, sysPath)
 	if err != nil {
 		return "", err
 	}
@@ -544,7 +561,7 @@ func (l *bgpLab) readProcSys(container, sysPath string) (string, error) {
 }
 
 func (l *bgpLab) readSNMP6(container, key string) (uint64, error) {
-	output, err := l.output(container, nil, "cat", bgpIPv6Counters)
+	output, err := l.output(container, nil, catProgram, bgpIPv6Counters)
 	if err != nil {
 		return 0, err
 	}

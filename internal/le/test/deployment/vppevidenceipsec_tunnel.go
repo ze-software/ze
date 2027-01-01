@@ -174,7 +174,15 @@ interface {
     backend vpp;
 }
 
-vpn {
+`).Str(vppIPsecTunnelGWVPN()).Str(loginBlock)
+	return tb.String()
+}
+
+// vppIPsecTunnelGWVPN renders the vpn block of Ze #1. It is the same whether ze
+// starts VPP or finds it running.
+func vppIPsecTunnelGWVPN() string {
+	var tb textbuf.Buffer
+	tb.Str(`vpn {
     ipsec {
         backend vpp;
         interface `).Str(ipsecTunnelWanVPPIf).Str(`;
@@ -222,7 +230,7 @@ vpn {
         }
     }
 }
-`).Str(loginBlock)
+`)
 	return tb.String()
 }
 
@@ -285,107 +293,157 @@ vpn {
 	return tb.String()
 }
 
+// ipsecTunnelEnds is the two ze daemons of one tunnel and what was learned about
+// them. The caller MUST call stopIPsecTunnelEnds. NOT safe for concurrent use.
+type ipsecTunnelEnds struct {
+	// wanIndex is the sw_if_index of ipsecTunnelWanVPPIf.
+	wanIndex int
+
+	peer     *running
+	peerSeen *collector
+	gw       *running
+	gwSeen   *collector
+	// host and port answer the command line of the gateway.
+	host string
+	port string
+
+	established ipsecTunnelShowSA
+}
+
 // runIPsecVPPTunnel executes AC-12a through AC-12d against real VPP v26.06 and
 // two concurrent real ze daemons inside the shared evidence container.
 func (v *VPP) runIPsecVPPTunnel(container, work string) (VPPScenarioReport, error) {
-	tap52Index, err := v.setupIPsecVPPTunnelTopology(container, work)
+	wanIndex, err := v.setupIPsecVPPTunnelTopology(container, work)
 	if err != nil {
 		return VPPScenarioReport{}, err
 	}
 	defer v.teardownIPsecVPPTunnelTopology(container)
 
-	if err := v.writeConfig(work, ipsecTunnelPeerConfigFile, vppIPsecTunnelPeerConfig()); err != nil {
+	ends := &ipsecTunnelEnds{wanIndex: wanIndex}
+	defer v.stopIPsecTunnelEnds(ends)
+	if err := v.startIPsecTunnelPeer(container, work, ends); err != nil {
 		return VPPScenarioReport{}, err
 	}
-	peerDaemon, peerSeen, err := v.startNetnsEvidenceDaemon(container, ipsecTunnelNSPeer, ipsecTunnelPeerConfigFile, nil)
+	if err := v.startIPsecTunnelGateway(container, work, ends, vppIPsecTunnelGWConfig); err != nil {
+		return VPPScenarioReport{}, err
+	}
+
+	checks, err := v.proveIPsecTunnel(container, ends)
 	if err != nil {
 		return VPPScenarioReport{}, err
 	}
-	defer func() {
-		if peerDaemon != nil {
-			v.stopVPPProcess(peerDaemon, peerSeen)
-		}
-	}()
-
-	login, err := v.vppShowLogin(container)
-	if err != nil {
-		return VPPScenarioReport{}, err
-	}
-	if err := v.writeConfig(work, ipsecTunnelGWConfigFile, vppIPsecTunnelGWConfig(login)); err != nil {
-		return VPPScenarioReport{}, err
-	}
-	_, _ = v.containerText(container, "rm", "-f", ipsecTunnelGWSSHAddrFile)
-
-	gwDaemon, gwSeen, err := v.startEvidenceDaemonWithEnv(container, ipsecTunnelGWConfigFile, 0, []interoplab.EnvironmentVariable{
-		{Name: vppSSHEphemeralEnv, Value: ipsecTunnelGWSSHAddrFile},
-		{Name: ipsecTunnelEnvLogIKE, Value: zeLogDebug},
-		{Name: fwWaitEnvLogIface, Value: zeLogDebug},
-	})
-	if err != nil {
-		return VPPScenarioReport{}, err
-	}
-	defer func() {
-		if gwDaemon != nil {
-			v.stopVPPProcess(gwDaemon, gwSeen)
-		}
-	}()
-
-	host, port, err := v.awaitContainerAddress(container, ipsecTunnelGWSSHAddrFile)
-	if err != nil {
-		return VPPScenarioReport{}, err
-	}
-
-	checks := make([]VPPCheck, 0, 5)
-
-	// AC-12a (part 1): real IKEv2 establishes and programs VPP SAD + tap52 SPD.
-	established, installCheck, err := v.verifyIPsecTunnelInstall(container, host, port, gwSeen, peerSeen)
-	if err != nil {
-		return VPPScenarioReport{}, err
-	}
-	checks = append(checks, installCheck)
-	if installCheck.Verdict != VPPProofPass {
-		return finishVPPScenario(VPPScenarioIPsecVPPTunnel, checks), nil
-	}
-
-	// AC-12a (part 2): zero Linux XFRM state or policy in Ze #1's default netns.
-	zeroXFRMCheck, err := v.verifyIPsecTunnelZeroDefaultXFRM(container, gwSeen)
-	if err != nil {
-		return VPPScenarioReport{}, err
-	}
-	checks = append(checks, zeroXFRMCheck)
-	if zeroXFRMCheck.Verdict != VPPProofPass {
-		return finishVPPScenario(VPPScenarioIPsecVPPTunnel, checks), nil
-	}
-
-	// AC-12b: 5/5 encrypted ICMP echoes advance both VPP SAs and both peer XFRM SAs.
-	trafficCheck, err := v.verifyIPsecTunnelTraffic(container, established, gwSeen, peerSeen)
-	if err != nil {
-		return VPPScenarioReport{}, err
-	}
-	checks = append(checks, trafficCheck)
-	if trafficCheck.Verdict != VPPProofPass {
-		return finishVPPScenario(VPPScenarioIPsecVPPTunnel, checks), nil
-	}
-
-	// AC-12c: live Ze #1 CLI readback of show vpn ipsec and dataplane sa/policy/drift.
-	readbackCheck := v.verifyIPsecTunnelReadback(container, host, port, established, tap52Index, gwSeen)
-	checks = append(checks, readbackCheck)
-	if readbackCheck.Verdict != VPPProofPass {
+	if !vppChecksPass(checks) {
 		return finishVPPScenario(VPPScenarioIPsecVPPTunnel, checks), nil
 	}
 
 	// AC-12d: clean stop of Ze #1 removes every VPP SA and tap52 SPD entry.
-	v.stopVPPProcess(gwDaemon, gwSeen)
-	gwDaemon = nil
+	v.stopVPPProcess(ends.gw, ends.gwSeen)
+	ends.gw = nil
 	if stopErr := v.checkDaemonsStopped(); stopErr != nil {
 		return VPPScenarioReport{}, stopErr
 	}
-	teardownCheck, err := v.verifyIPsecTunnelTeardown(container, gwSeen)
+	teardownCheck, err := v.verifyIPsecTunnelTeardown(container, ends.gwSeen)
 	if err != nil {
 		return VPPScenarioReport{}, err
 	}
 	checks = append(checks, teardownCheck)
 	return finishVPPScenario(VPPScenarioIPsecVPPTunnel, checks), nil
+}
+
+// startIPsecTunnelPeer starts Ze #2, the responder on the Linux kernel, in its
+// network namespace, which MUST exist.
+func (v *VPP) startIPsecTunnelPeer(container, work string, ends *ipsecTunnelEnds) error {
+	if err := v.writeConfig(work, ipsecTunnelPeerConfigFile, vppIPsecTunnelPeerConfig()); err != nil {
+		return err
+	}
+	daemon, seen, err := v.startNetnsEvidenceDaemon(container, ipsecTunnelNSPeer, ipsecTunnelPeerConfigFile, nil)
+	if err != nil {
+		return err
+	}
+	ends.peer, ends.peerSeen = daemon, seen
+	return nil
+}
+
+// startIPsecTunnelGateway starts Ze #1 on the configuration that config renders
+// around the login block, and learns where its command line answers.
+func (v *VPP) startIPsecTunnelGateway(container, work string, ends *ipsecTunnelEnds, config func(login string) string) error {
+	login, err := v.vppShowLogin(container)
+	if err != nil {
+		return err
+	}
+	if err := v.writeConfig(work, ipsecTunnelGWConfigFile, config(login)); err != nil {
+		return err
+	}
+	_, _ = v.containerText(container, "rm", "-f", ipsecTunnelGWSSHAddrFile)
+
+	daemon, seen, err := v.startEvidenceDaemonWithEnv(container, ipsecTunnelGWConfigFile, 0, []interoplab.EnvironmentVariable{
+		{Name: vppSSHEphemeralEnv, Value: ipsecTunnelGWSSHAddrFile},
+		{Name: ipsecTunnelEnvLogIKE, Value: zeLogDebug},
+		{Name: fwWaitEnvLogIface, Value: zeLogDebug},
+	})
+	if err != nil {
+		return err
+	}
+	ends.gw, ends.gwSeen = daemon, seen
+	ends.host, ends.port, err = v.awaitContainerAddress(container, ipsecTunnelGWSSHAddrFile)
+	return err
+}
+
+// stopIPsecTunnelEnds stops each daemon that still runs, the gateway first.
+func (v *VPP) stopIPsecTunnelEnds(ends *ipsecTunnelEnds) {
+	if ends.gw != nil {
+		v.stopVPPProcess(ends.gw, ends.gwSeen)
+		ends.gw = nil
+	}
+	if ends.peer != nil {
+		v.stopVPPProcess(ends.peer, ends.peerSeen)
+		ends.peer = nil
+	}
+}
+
+// proveIPsecTunnel runs the checks of a tunnel that both ends are to set up. It
+// stops at the first one that fails, which is then the last check it answers.
+func (v *VPP) proveIPsecTunnel(container string, ends *ipsecTunnelEnds) ([]VPPCheck, error) {
+	checks := make([]VPPCheck, 0, 5)
+
+	// AC-12a (part 1): real IKEv2 establishes and programs VPP SAD + tap52 SPD.
+	established, installCheck, err := v.verifyIPsecTunnelInstall(container, ends.host, ends.port, ends.gwSeen, ends.peerSeen)
+	if err != nil {
+		return nil, err
+	}
+	checks = append(checks, installCheck)
+	if installCheck.Verdict != VPPProofPass {
+		return checks, nil
+	}
+	ends.established = established
+
+	// AC-12a (part 2): zero Linux XFRM state or policy in Ze #1's default netns.
+	zeroXFRMCheck, err := v.verifyIPsecTunnelZeroDefaultXFRM(container, ends.gwSeen)
+	if err != nil {
+		return nil, err
+	}
+	checks = append(checks, zeroXFRMCheck)
+	if zeroXFRMCheck.Verdict != VPPProofPass {
+		return checks, nil
+	}
+
+	// AC-12b: 5/5 encrypted ICMP echoes advance both VPP SAs and both peer XFRM SAs.
+	trafficCheck, err := v.verifyIPsecTunnelTraffic(container, established, ends.gwSeen, ends.peerSeen)
+	if err != nil {
+		return nil, err
+	}
+	checks = append(checks, trafficCheck)
+	if trafficCheck.Verdict != VPPProofPass {
+		return checks, nil
+	}
+
+	// AC-12c: live Ze #1 CLI readback of show vpn ipsec and dataplane sa/policy/drift.
+	return append(checks, v.verifyIPsecTunnelReadback(container, ends.host, ends.port, established, ends.wanIndex, ends.gwSeen)), nil
+}
+
+// vppChecksPass reports whether there are checks and every one passed.
+func vppChecksPass(checks []VPPCheck) bool {
+	return finishVPPScenario("", checks).Verdict == VPPProofPass
 }
 
 // setupIPsecVPPTunnelTopology restarts VPP with linux-cp enabled and creates
@@ -437,14 +495,41 @@ func (v *VPP) setupIPsecVPPTunnelTopology(container, work string) (int, error) {
 			Str(": ").Int(int64(tap52Index)).String())
 	}
 
-	for _, cmd := range [][]string{
+	if err := v.runLinkCommands(container, ipsecTunnelLanLinks()); err != nil {
+		return 0, err
+	}
+	if err := v.runLinkCommands(container, [][]string{{"ip", ipLink, ipSet, ipsecTunnelWanHostIf, ipNetns, ipsecTunnelNSPeer}}); err != nil {
+		return 0, err
+	}
+	if err := v.runLinkCommands(container, ipsecTunnelPeerLinks()); err != nil {
+		return 0, err
+	}
+	if err := v.runLinkCommands(container, [][]string{
+		{"ip", ipAddr, fwWaitIPReplace, ipsecTunnelGWAddr + "/24", ipDev, ipsecTunnelRtrHostIf},
+		{"ip", ipLink, ipSet, ipsecTunnelRtrHostIf, "up"},
+		{"sh", "-c", "printf 1 > /proc/sys/net/ipv4/conf/" + ipsecTunnelRtrHostIf + "/promote_secondaries"},
+	}); err != nil {
+		return 0, err
+	}
+	return tap52Index, nil
+}
+
+// ipsecTunnelLanLinks moves the LAN end of VPP's tap51 into its namespace, and
+// gives it its address and its route.
+func ipsecTunnelLanLinks() [][]string {
+	return [][]string{
 		{"ip", ipLink, ipSet, ipsecTunnelLanHostIf, ipNetns, ipsecTunnelNSLan},
 		{"ip", "-n", ipsecTunnelNSLan, ipLink, ipSet, "lo", "up"},
 		{"ip", "-n", ipsecTunnelNSLan, ipAddr, fwWaitIPReplace, ipsecTunnelLanHostIP + "/24", ipDev, ipsecTunnelLanHostIf},
 		{"ip", "-n", ipsecTunnelNSLan, ipLink, ipSet, ipsecTunnelLanHostIf, "up"},
 		{"ip", "-n", ipsecTunnelNSLan, fwWaitIPRoute, fwWaitIPReplace, "0.0.0.0/0", fwWaitIPVia, ipsecTunnelLanVPPAddr, ipDev, ipsecTunnelLanHostIf},
+	}
+}
 
-		{"ip", ipLink, ipSet, ipsecTunnelWanHostIf, ipNetns, ipsecTunnelNSPeer},
+// ipsecTunnelPeerLinks configures the peer's namespace, which MUST hold the
+// device ipsecTunnelWanHostIf already.
+func ipsecTunnelPeerLinks() [][]string {
+	return [][]string{
 		{"ip", "-n", ipsecTunnelNSPeer, ipLink, ipSet, "lo", "up"},
 		{"ip", "-n", ipsecTunnelNSPeer, ipAddr, fwWaitIPReplace, ipsecTunnelPeerAddr + "/24", ipDev, ipsecTunnelWanHostIf},
 		{"ip", "-n", ipsecTunnelNSPeer, ipLink, ipSet, ipsecTunnelWanHostIf, "up"},
@@ -452,16 +537,17 @@ func (v *VPP) setupIPsecVPPTunnelTopology(container, work string) (int, error) {
 		{"ip", "-n", ipsecTunnelNSPeer, ipAddr, fwWaitIPReplace, ipsecTunnelPeerDstIP + "/24", ipDev, ipsecTunnelDstHostIf},
 		{"ip", "-n", ipsecTunnelNSPeer, ipLink, ipSet, ipsecTunnelDstHostIf, "up"},
 		{"ip", "-n", ipsecTunnelNSPeer, fwWaitIPRoute, fwWaitIPReplace, ipsecTunnelLanSubnet, fwWaitIPVia, ipsecTunnelGWAddr, ipDev, ipsecTunnelWanHostIf},
+	}
+}
 
-		{"ip", ipAddr, fwWaitIPReplace, ipsecTunnelGWAddr + "/24", ipDev, ipsecTunnelRtrHostIf},
-		{"ip", ipLink, ipSet, ipsecTunnelRtrHostIf, "up"},
-		{"sh", "-c", "printf 1 > /proc/sys/net/ipv4/conf/" + ipsecTunnelRtrHostIf + "/promote_secondaries"},
-	} {
-		if out, ok := v.containerText(container, cmd...); !ok {
-			return 0, errors.New(tbDetail("configure IPsec tunnel link (", strings.Join(cmd, " "), "): ", out))
+// runLinkCommands runs the commands in order and stops at the first that fails.
+func (v *VPP) runLinkCommands(container string, commands [][]string) error {
+	for _, command := range commands {
+		if out, ok := v.containerText(container, command...); !ok {
+			return errors.New(tbDetail("configure IPsec tunnel link (", strings.Join(command, " "), "): ", out))
 		}
 	}
-	return tap52Index, nil
+	return nil
 }
 
 // teardownIPsecVPPTunnelTopology removes the LCP mirror, VPP TAPs, and Linux
@@ -755,7 +841,7 @@ func (v *VPP) ipsecTunnelTrafficDiagnostics(container string) string {
 	if out, _ := v.vppctl(container, "show interface"); out != "" {
 		b.Str("== show interface ==\n").Str(strings.TrimSpace(out)).Byte('\n')
 	}
-	if out, _ := v.containerText(container, "ip", ipNetns, fwWaitIPExec, ipsecTunnelNSPeer, "cat", "/proc/net/snmp"); out != "" {
+	if out, _ := v.containerText(container, "ip", ipNetns, fwWaitIPExec, ipsecTunnelNSPeer, catProgram, "/proc/net/snmp"); out != "" {
 		b.Str("== peer snmp Ip ==\n")
 		for line := range strings.SplitSeq(out, "\n") {
 			if strings.HasPrefix(line, "Ip:") {
@@ -763,7 +849,7 @@ func (v *VPP) ipsecTunnelTrafficDiagnostics(container string) string {
 			}
 		}
 	}
-	if out, _ := v.containerText(container, "ip", ipNetns, fwWaitIPExec, ipsecTunnelNSPeer, "cat", "/proc/net/xfrm_stat"); out != "" {
+	if out, _ := v.containerText(container, "ip", ipNetns, fwWaitIPExec, ipsecTunnelNSPeer, catProgram, "/proc/net/xfrm_stat"); out != "" {
 		b.Str("== peer xfrm_stat ==\n")
 		for line := range strings.SplitSeq(out, "\n") {
 			fields := strings.Fields(line)
@@ -1494,15 +1580,23 @@ func verifyPeerXFRMCounters(output string, gwOutboundSPI, gwInboundSPI uint32, m
 // parsePingReceivedCount extracts the received echo reply count from Linux ping
 // summary output and fails closed when missing or unparseable.
 func parsePingReceivedCount(output string) (int, error) {
+	_, received, err := parsePingCounts(output)
+	return received, err
+}
+
+// parsePingCounts extracts both counts of the summary line of Linux ping.
+func parsePingCounts(output string) (sent, received int, err error) {
 	match := ipsecTunnelPingRecvRe.FindStringSubmatch(output)
 	if match == nil {
-		return 0, errors.New("ping output missing packets transmitted/received summary line")
+		return 0, 0, errors.New("ping output missing packets transmitted/received summary line")
 	}
-	received, err := strconv.Atoi(match[2])
-	if err != nil {
-		return 0, fmt.Errorf("parse ping received count %q: %w", match[2], err)
+	if sent, err = strconv.Atoi(match[1]); err != nil {
+		return 0, 0, fmt.Errorf("parse ping transmitted count %q: %w", match[1], err)
 	}
-	return received, nil
+	if received, err = strconv.Atoi(match[2]); err != nil {
+		return 0, 0, fmt.Errorf("parse ping received count %q: %w", match[2], err)
+	}
+	return sent, received, nil
 }
 
 // vppIPsecCleanFault returns "" when `show ipsec sa` holds zero SAs and

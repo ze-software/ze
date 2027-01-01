@@ -10,6 +10,7 @@
 // Detail: vppevidencelimitrate.go -- the firewall-limit-rate producer
 // Detail: vppevidencetelemetry.go -- the telemetry-stat-groups producer
 // Detail: vppevidenceipsec_tunnel.go -- the opt-in ipsec-vpp-tunnel producer
+// Detail: vppevidencememory.go -- the two opt-in producers in which ze carries VPP
 // Detail: vppevidencereport.go -- the structured result of each scenario
 // Related: vppiface.go -- the shared VPP container and command machinery
 //
@@ -34,6 +35,7 @@ import (
 	"time"
 
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/programbundle"
 	"github.com/ze-software/ze/internal/core/textbuf"
 	gotoolchain "github.com/ze-software/ze/internal/le/go/toolchain"
 	"github.com/ze-software/ze/internal/le/interoplab"
@@ -83,11 +85,20 @@ type VPP struct {
 	*vppIface
 	Scenarios []string
 	iface     string
+	// carried is the manifest of the VPP inside ze, while a scenario runs in which
+	// VPP starts from memory. It is nil when ZE_FOLDER names the files of VPP.
+	carried *programbundle.Manifest
 }
 
 type vppEvidenceRunStep struct {
 	name string
 	run  func(string, string) (VPPScenarioReport, error)
+	// fromMemory says that ze carries VPP. The scenario then runs in a container of
+	// its own, which holds no file of VPP, and kernel is what it needs of the host.
+	fromMemory bool
+	kernel     interoplab.KernelCapabilities
+	// withoutReadlink builds that ze with a library that leaves readlink unanswered.
+	withoutReadlink bool
 }
 
 // newVPP answers the real VPP deployment run over tree.
@@ -114,11 +125,55 @@ func (v *VPP) Run(ctx context.Context) (report VPPReport, err error) {
 	if err := look("docker", "go"); err != nil {
 		return report, err
 	}
+	shared, fromMemory := splitMemoryRuns(steps)
+	if len(shared) > 0 {
+		report, err = v.runShared(report, shared)
+		if err != nil {
+			return report, err
+		}
+		if !vppRunGoesOn(&report) {
+			return report, nil
+		}
+	}
+	for i := range fromMemory {
+		report, err = v.runFromMemory(report, &fromMemory[i])
+		if err != nil {
+			return report, err
+		}
+		if !vppRunGoesOn(&report) {
+			return report, nil
+		}
+	}
+	return report, nil
+}
+
+// vppRunGoesOn reports whether the scenarios so far passed and left no container.
+func vppRunGoesOn(report *VPPReport) bool {
+	return report.Passed && report.ContainerRemoval == ""
+}
+
+// splitMemoryRuns parts the scenarios of the shared container from those in which
+// ze carries VPP. Both keep their order.
+func splitMemoryRuns(steps []vppEvidenceRunStep) (shared, fromMemory []vppEvidenceRunStep) {
+	for _, step := range steps {
+		if step.fromMemory {
+			fromMemory = append(fromMemory, step)
+			continue
+		}
+		shared = append(shared, step)
+	}
+	return shared, fromMemory
+}
+
+// runShared runs steps one after the other in one container, and adds what they
+// prove to started.
+func (v *VPP) runShared(started VPPReport, steps []vppEvidenceRunStep) (report VPPReport, err error) {
+	report = started
 	// Pure-VPP userspace scenarios require no special host kernel capabilities
 	// and skip the host kernel probe on stock Linux; opt-in scenarios that pair
 	// VPP with a kernel XFRM peer declare their required IPsec capabilities via
 	// evidenceKernelCapabilities (plan/records/ruling-interop-scoped-kernel-capabilities.md).
-	if err := buildCheckedDaemon(ctx, v.Tree, v.Goarch, evidenceKernelCapabilities(steps), func() error {
+	if err := buildCheckedDaemon(v.ctx, v.Tree, v.Goarch, evidenceKernelCapabilities(steps), func() error {
 		return v.buildBinaries(steps)
 	}); err != nil {
 		return report, err
@@ -233,6 +288,10 @@ func (v *VPP) scenarioRuns() []vppEvidenceRunStep {
 func (v *VPP) optInScenarioRuns() []vppEvidenceRunStep {
 	return []vppEvidenceRunStep{
 		{name: VPPScenarioIPsecVPPTunnel, run: v.runIPsecVPPTunnel},
+		{name: VPPScenarioMemoryTunnels, run: v.runMemoryTunnels, fromMemory: true,
+			kernel: interoplab.KernelCapabilitiesRequired("ipsec", "ipsec-esp-*", "ipsec-transform-*", "wireguard")},
+		{name: VPPScenarioMemoryNoReadlink, run: v.runMemoryWithoutReadlink, fromMemory: true,
+			kernel: interoplab.KernelCapabilitiesNone(), withoutReadlink: true},
 	}
 }
 
@@ -682,6 +741,9 @@ func (v *VPP) startEvidenceDaemonWithEnv(container, configFile string, port int,
 // daemonBinary answers the path of the cross-compiled ze binary inside the
 // container.
 func (v *VPP) daemonBinary() string {
+	if v.carried != nil {
+		return vppMemoryZe
+	}
 	var tb textbuf.Buffer
 	return tb.Str("/src/").Str(filepath.ToSlash(daemonRel(v.Goarch))).String()
 }
@@ -701,7 +763,10 @@ func (v *VPP) evidenceDaemonExec(container, configFile string, port int) interop
 		{Name: "ZE_LOG_BGP", Value: zeLogInfo},
 		{Name: zeConfigDirVariable, Value: filepath.Dir(config)},
 		{Name: "ZE_BACKUP_DIRECTORY", Value: vppManagedBackupDir},
-		{Name: "ZE_FOLDER", Value: vppManagedLocalFolder},
+	}
+	// With ZE_FOLDER ze takes VPP from those files, and never from memory.
+	if v.carried == nil {
+		environ = append(environ, interoplab.EnvironmentVariable{Name: zeFolderVariable, Value: vppManagedLocalFolder})
 	}
 	if port != 0 {
 		environ = append(environ, interoplab.EnvironmentVariable{Name: "ZE_TEST_BGP_PORT", Value: strconv.Itoa(port)})

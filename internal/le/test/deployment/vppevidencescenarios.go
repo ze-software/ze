@@ -27,6 +27,8 @@ const (
 	VPPScenarioFirewallLinksWaitPPPoE = "firewall-links-wait-pppoe"
 	VPPScenarioFirewallLimitRate      = "firewall-limit-rate"
 	VPPScenarioIPsecVPPTunnel         = "ipsec-vpp-tunnel"
+	VPPScenarioMemoryTunnels          = "ipsec-wireguard-vpp-memory"
+	VPPScenarioMemoryNoReadlink       = "vpp-memory-without-readlink"
 )
 
 // Values both the producer and the Go runner send to ze and VPP.

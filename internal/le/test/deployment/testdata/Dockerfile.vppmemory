@@ -1,0 +1,8 @@
+# The container in which ze starts VPP from its own memory. It holds tools alone
+# and no file of VPP. It is Debian and not Ubuntu, because the VPP bundle is made
+# from Ubuntu 24.04: the C library of an Ubuntu image would be a file of the bundle.
+FROM debian:13-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    iproute2 iputils-ping procps tcpdump wireguard-tools \
+    && rm -rf /var/lib/apt/lists/*
+ENTRYPOINT ["sleep", "infinity"]

@@ -115,9 +115,13 @@ const (
 	// zeRunDir is the container-private root under which each daemon's config
 	// directory is staged, so the root daemon owns every ancestor of its store.
 	zeRunDir = "/run/ze"
+	// zeFolderVariable names the folder whose vpp folder holds VPP as files.
+	zeFolderVariable = "ZE_FOLDER"
 	// sleepForever is the argument of sleep in a container that only waits for
 	// the commands of a proof.
 	sleepForever = "infinity"
+	sleepProgram = "sleep"
+	catProgram   = "cat"
 	// entrypointFlag and dockerPlatformFlag are the docker run flags shared by
 	// standalone and BGP lab containers.
 	entrypointFlag     = "--entrypoint"
@@ -188,6 +192,9 @@ type vppIface struct {
 	// cliSock overrides the default managed CLI socket while a legacy
 	// external-VPP helper (startVPP) is active.
 	cliSock string
+	// cliContainer runs vppctl when the container of VPP has none. It sees the
+	// run folder of that VPP. Empty means the container of VPP itself.
+	cliContainer string
 	// version records VPP's `show version` string captured from the first
 	// running managed VPP instance during a proof run.
 	version string
@@ -234,7 +241,7 @@ func (v *vppIface) containerSpec(name, work string) interoplab.DetachedContainer
 		WritableNetSysctl: true,
 		Mounts:            []interoplab.Mount{{Source: v.Tree, Target: srcMount}, {Source: work, Target: vppMount}},
 		WorkingDirectory:  srcMount,
-		Entrypoint:        "sleep",
+		Entrypoint:        sleepProgram,
 		Command:           []string{sleepForever},
 	}
 }
@@ -263,7 +270,7 @@ func (v *vppIface) daemonExec(name, binaryRel, configFile string) interoplab.Con
 			{Name: "ZE_LOG_BGP", Value: zeLogInfo},
 			{Name: zeConfigDirVariable, Value: filepath.Dir(config)},
 			{Name: "ZE_BACKUP_DIRECTORY", Value: vppManagedBackupDir},
-			{Name: "ZE_FOLDER", Value: vppManagedLocalFolder},
+			{Name: zeFolderVariable, Value: vppManagedLocalFolder},
 		},
 		Interactive: true,
 	}
@@ -333,14 +340,7 @@ func (v *vppIface) prepareManagedVPPBundle(work string) (*programbundle.Manifest
 	if err := os.MkdirAll(work, 0o750); err != nil {
 		return nil, err
 	}
-	entry, err := appliance.CachedVPPBundle(v.Tree, v.Goarch, appliance.VPPBundlePlatformDefault)
-	if err != nil {
-		return nil, opererr.Wrap(err,
-			"cached VPP bundle for "+v.Goarch+" is absent",
-			"Build and cache the self-contained VPP bundle before running managed VPP deployment proofs.",
-			appliance.VPPBundleBuildCommand(v.Goarch, appliance.VPPBundlePlatformDefault))
-	}
-	manifest, err := programbundle.ValidateArchive(entry.ArchivePath)
+	entry, manifest, err := v.cachedVPPBundle()
 	if err != nil {
 		return nil, err
 	}
@@ -348,6 +348,23 @@ func (v *vppIface) prepareManagedVPPBundle(work string) (*programbundle.Manifest
 		return nil, err
 	}
 	return manifest, nil
+}
+
+// cachedVPPBundle answers the cached VPP bundle of this checkout for v.Goarch. A
+// cold cache is refused with the command that fills it.
+func (v *vppIface) cachedVPPBundle() (appliance.VPPBundleEntry, *programbundle.Manifest, error) {
+	entry, err := appliance.CachedVPPBundle(v.Tree, v.Goarch, appliance.VPPBundlePlatformDefault)
+	if err != nil {
+		return appliance.VPPBundleEntry{}, nil, opererr.Wrap(err,
+			"cached VPP bundle for "+v.Goarch+" is absent",
+			"Build and cache the self-contained VPP bundle before running managed VPP deployment proofs.",
+			appliance.VPPBundleBuildCommand(v.Goarch, appliance.VPPBundlePlatformDefault))
+	}
+	manifest, err := programbundle.ValidateArchive(entry.ArchivePath)
+	if err != nil {
+		return appliance.VPPBundleEntry{}, nil, err
+	}
+	return entry, manifest, nil
 }
 
 // bundleHasPlugin reports whether plugin is listed in the unpacked VPP bundle
@@ -678,6 +695,9 @@ func (v *vppIface) awaitFeature(container string, one *vppScenario) (string, boo
 // vppctl puts one query to VPP's own command line and answers its output and
 // whether it succeeded.
 func (v *vppIface) vppctl(container, query string) (string, bool) {
+	if v.cliContainer != "" {
+		container = v.cliContainer
+	}
 	return v.containerText(container, vppctlArgsForSocket(v.effectiveCLISock(), query)...)
 }
 

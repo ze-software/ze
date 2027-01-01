@@ -39,11 +39,17 @@ const daemonKernelTimeout = 3 * time.Minute
 // interop suites do (interoplab.ReadEnvironment). A reuse with no daemon there
 // is refused by name: probing with nothing would read as a broken kernel.
 func buildCheckedDaemon(ctx context.Context, tree, goarch string, required interoplab.KernelCapabilities, build func() error) error {
-	daemon := filepath.Join(tree, daemonRel(goarch))
+	return buildCheckedDaemonAt(ctx, tree, daemonRel(goarch), required, build)
+}
+
+// buildCheckedDaemonAt is buildCheckedDaemon for a daemon that build writes to rel,
+// a path below tree.
+func buildCheckedDaemonAt(ctx context.Context, tree, rel string, required interoplab.KernelCapabilities, build func() error) error {
+	daemon := filepath.Join(tree, rel)
 	if interoplab.ReadEnvironment(interoplab.EnvironmentOptions{}).NoBuild {
 		if _, err := os.Stat(daemon); err != nil {
 			var tb textbuf.Buffer
-			return errors.New(tb.Str("NO_BUILD=1 reuses the daemon at ").Str(daemonRel(goarch)).
+			return errors.New(tb.Str("NO_BUILD=1 reuses the daemon at ").Str(rel).
 				Str(", and there is none: ").Err(err).String())
 		}
 	} else if err := build(); err != nil {

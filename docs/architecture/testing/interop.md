@@ -1328,7 +1328,7 @@ zero IPv4 UDP checksum).
 `runIPsecVPPTunnel` (`internal/le/test/deployment/vppevidenceipsec_tunnel.go`,
 `VPPScenarioIPsecVPPTunnel = "ipsec-vpp-tunnel"`) is an opt-in scenario in
 `VPP.optInScenarioRuns()`. Select it with `./le test deployment vpp scenario
-ipsec-vpp-tunnel`. Keeping it opt-in leaves the 16 default `VPP.scenarioRuns()`
+ipsec-vpp-tunnel`. Keeping it opt-in leaves the 17 default `VPP.scenarioRuns()`
 pure-VPP on `KernelCapabilitiesNone()`, so stock Linux runs them with no host
 kernel probe. When `ipsec-vpp-tunnel` is selected,
 `evidenceKernelCapabilities(steps)` checks
@@ -1362,6 +1362,57 @@ The scenario runs two unmodified `ze` daemons in that one container with zero
 <!-- source: internal/le/test/deployment/vppevidence.go -- optInScenarioRuns, needsNetns, evidenceKernelCapabilities -->
 <!-- source: internal/le/test/deployment/vppevidencescenarios.go -- VPPScenarioIPsecVPPTunnel -->
 <!-- source: internal/le/test/deployment/vppevidencecleartext.go -- findVPPSAIndexBySPI, parseVPPSACounters, parseVPPOutboundSACounters -->
+
+### Tunnels through a VPP that ze starts from memory (`ipsec-wireguard-vpp-memory`)
+
+**Status, 2027-01-01:** written, and not run yet against real VPP. The check
+`crypto-handler` fails on every CPU with AES, because the answer of VPP v26.06 to
+`show crypto handlers` is not recorded yet and the scenario has no parser for it. The
+report holds the whole answer.
+
+`./le test deployment vpp scenario ipsec-wireguard-vpp-memory` builds a `ze` that
+carries the cached VPP bundle and runs it without `ZE_FOLDER`, so VPP starts from
+memory ([vpp-direct-start.md](../vpp-direct-start.md)). It is opt-in, because it needs
+IPsec, WireGuard and Ze's `XFRMA_ZE_CAPS` in the host's kernel. Two images must be there:
+`ze-vpp-deployment` in the image cache, and `ze-vpp-memory`, which the run builds.
+
+| Container | What it gets |
+|-----------|--------------|
+| `ze`, VPP and the Linux peer | `NET_ADMIN`, `NET_RAW` and `SYS_ADMIN` (for `ip netns`), `/dev/net/tun`, `/dev/vhost-net`, writable network sysctls. No `--privileged`, no other device, and not the checkout, where earlier runs left files of VPP |
+| `vppctl` | The run folder of VPP, and no capability. The first container has no `vppctl`, because that is a file of VPP |
+
+The DPDK plugin is off, because it probes the network cards of the host. VPP uses
+`hugepage-size default`, so the host reserves no huge pages.
+
+A bridge in the namespace `ipsec-wire` joins VPP and the peer, and `tcpdump` listens
+there. On the peer's own device Linux shows each packet again after it is decrypted,
+and that would look like cleartext.
+
+| Check | What it proves |
+|-------|----------------|
+| `vpp-from-memory` | `/proc/<pid>/exe` of VPP is `/memfd:vpp (deleted)`. It maps no file of a drive except `libgcc_s.so.1`. `start-check` is about that process and says `usable` |
+| `no-vpp-file-on-disk` | No file of the container has the SHA-256 of a program or library of the bundle |
+| `crypto-engines` | VPP lists each engine of the bundle. The report holds the whole answers to `show crypto engines` and `show crypto handlers` |
+| the first four checks of `ipsec-vpp-tunnel` | The AES-GCM tunnel, by the same producer |
+| `both-tunnels-both-ways` | Pings from each side cross each tunnel. The XFRM and `wg show` counters of the peer advance in each direction, and so do those of VPP |
+| `no-cleartext` | The cable carried ESP and WireGuard both ways, and no packet with an address of a protected network |
+| `capture-shows-cleartext` | The control: a ping outside both tunnels shows in the same capture, both ways |
+| `vpp-forwards-without-ze` | `ze` gets `SIGKILL` while a ping runs through each tunnel. No ping is lost, VPP is the same process, and new packets cross both ways |
+| `crypto-handler` | VPP does not use OpenSSL where the CPU has AES instructions. It is the last check, so its failure hides no other |
+
+What a `ze` that comes back does with that VPP is not judged. `zeComesBack` is the place
+for it.
+
+`./le test deployment vpp scenario vpp-memory-without-readlink` is the run that shows
+what an unanswered `readlink` does. Its `ze` embeds a copy of the library in which one
+letter of the exported name `readlink` is changed, so the call goes to the C library.
+VPP then finds no crypto engine and says nothing. The check `no-engine-without-readlink`
+passes when `ze` refuses that VPP under `doctor-vpp-module-missing`, names every engine,
+and runs on.
+
+<!-- source: internal/le/test/deployment/vppevidencememory.go -- runMemoryTunnels, prove, forwardsWithoutZe, zeComesBack, runMemoryWithoutReadlink -->
+<!-- source: internal/le/test/deployment/vppevidencememorybuild.go -- runFromMemory, memoryContainerSpec, hideReadlink -->
+<!-- source: internal/le/test/deployment/vppevidencememoryjudge.go -- memoryStartFault, vppFilesOnDisk, cryptoHandlerFault, wireEncryptedFault -->
 
 ## Real VPP failure lifecycle and FRR interop proofs (`vpp-lifecycle`)
 

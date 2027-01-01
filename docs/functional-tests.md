@@ -229,6 +229,13 @@ firewall link-hold (`firewall-links-wait`), `limit-rate`
   state, 5/5 encrypted ICMP echoes across VPP and Linux XFRM, live `show vpn
   ipsec` and `show vpn ipsec dataplane sa/policy/drift` readback, and clean
   teardown on stop.
+- `ipsec-wireguard-vpp-memory` (opt-in) runs a `ze` that carries VPP and starts it
+  from memory, in a container without a file of VPP. It sends packets both ways
+  through an IPsec and a WireGuard tunnel, then kills `ze` under traffic. It needs
+  IPsec, WireGuard and `XFRMA_ZE_CAPS` in the host's kernel.
+- `vpp-memory-without-readlink` (opt-in) starts VPP from memory with a library that
+  leaves `readlink` unanswered. VPP then has no crypto engine, and `ze` must refuse it.
+  Both are described in [interop.md](architecture/testing/interop.md).
 - `firewall-limit-rate` verifies real-VPP `limit-rate` packet traces (ACL
   before policer, NAT after ACL, and records the observed NAT vs policer order
   and `ip4-unicast` feature arc), proves denied floods consume no permitted
