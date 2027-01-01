@@ -10,7 +10,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-07 |
+| Updated | 2027-01-01 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -27,6 +27,13 @@ Parent umbrella: `plan/release/fixes/spec-single-owner-reload-reconcile.md` (Fam
 
 1. Order carrier resync snapshots against link-worker transitions: capture a monotonic carrier sequence before the rate tracker's `ListInterfaces()` dump and attach it to `linkEventResync`; in `linkEventQueue`, record each interface's last applied carrier sequence and skip any interface in `resyncCarrierState` whose carrier was updated at or after the snapshot sequence (or still has a pending carrier event in the queue).
 2. Surface Linux `IFLA_CARRIER_CHANGES` (`unix.IFLA_CARRIER_CHANGES`) from `counterSource.consume` onto `iface.InterfaceInfo` and `iface.AddressState`, and have `v6Worker` record `CarrierChanges` at address install and compare it on DAD reads (`goneDuplicates` / `goneWhileUp`). Any change in `CarrierChanges` proves an undelivered link flap occurred, routing to `noteMove()` instead of Declining.
+
+**Added on 2027-01-01, not designed yet** (handed over by `spec-dataplane-drift-coverage-and-monitoring`, found by reading, not reproduced). A third path judges live state against a config that a commit is replacing:
+
+3. `checkIfaceDrift` (`internal/component/iface/drift.go`) compares the live interfaces with `activeCfg`. A commit runs as separate operations, and the plugin is free between them. Operations such as `remove-address` and `remove-interface` run before `configure-interfaces`, which stores the new config (`internal/component/iface/register.go`). A check that lands between them finds an address or an interface gone that the old config still wants, and reports `missing`. The operator sees `drifted` in `show system drift`. The background check, every 300 seconds by default, raises the warning `doctor-dataplane-drift`, which stays until the next clean check. How often this happens is not measured; it needs a check inside the time of one commit that removes something.
+   - Model: the `ipsec` check answers `unavailable` while a Child SA is being installed or removed (`driftReadFailure`, `internal/component/ike/engine/drift_check.go`).
+   - Open for the design: which state says that a commit is in progress. It must cover a commit that is rolled back. The plugin already tracks open reloads for its own workers (`members.reloads`, `register.go`).
+   - The firewall half is item 10 of `plan/post-release/features/spec-network-services-2-firewall-policyroute-defects.md`, because its window is another one.
 
 **Historical scope split (2026-12-07; superseded on 2026-12-30 by `3c5ba4d6da`):** Under the earlier post-release deferral in effect on 2026-12-07, AC-1 (the owed-apply guard on `reconcileOnRegistryChange`) and AC-2 (unit coverage of VPP-shaped zero-lifetime registered leases) act only on the VPP backend: `owedApply` is set only when a step answers `ErrBackendNotReady` (`applyConfig`, `internal/component/iface/config_apply.go`), which only the VPP backend returns (`internal/plugins/iface/vpp/ifacevpp.go`, `lcp_query.go`), and kept only when `applyOwedConfig` fails after VPP connected. Both, with their tests and the journal row `reconciler-repairs-against-a-stale-snapshot` 2026-10-17, moved to AC-2 and AC-3 of `spec-dhcpv6-dad-on-vpp` (landed `b4da1cec22`, `93dc1db48f`), which already owns VPP address reconciliation. Owner ruling `3c5ba4d6da` (2026-12-30) superseded the post-release VPP deferral so VPP is now supported in the first release alongside the Linux kernel dataplane (`spec-dhcpv6-dad-on-vpp` already landed the VPP half). The ids AC-1 and AC-2 are not renumbered here.
 
@@ -143,6 +150,7 @@ No network protocol wire format, RPC message, EventBus payload, YANG leaf, or pe
 | AC-3 | A carrier event is queued or applied by `linkEventQueue` after the rate tracker began its `ListInterfaces()` snapshot | `resyncCarrierState` skips that interface, keeps the worker-applied route metric and `ze_iface_carrier_resyncs_total` unchanged, and repairs and increments `ze_iface_carrier_resyncs_total` once for any genuine missed carrier transition predating the snapshot | Genuine carrier contradictions whose last worker-applied carrier sequence predates the snapshot sequence (with no newer pending carrier event) remain permitted for resync repair so missed netlink events and failed `AddRoute` calls self-heal |
 | AC-4 | On Linux, an interface goes down and back up between `v6Worker` address installation (or first `ReadAddressState`) and the second `ReadAddressState` with netlink monitor events undelivered | `InterfaceInfo.CarrierChanges` and `AddressState.CarrierChanges` increase across the reads with `HasCarrierChanges == true`, and `v6Worker` calls `noteMove()` to treat the missing address as a link move rather than sending a DHCPv6 Decline (RFC 9915) | Backends that do not report `IFLA_CARRIER_CHANGES` (`HasCarrierChanges == false`) remain permitted to use the existing two-read `goneWhileUp` fallback because they expose no carrier-change counter |
 | AC-5 | On a genuine duplicate address where `IFLA_CARRIER_CHANGES` is unchanged and the link stays up | `v6Worker` sends the RFC 9915 DHCPv6 Decline for the duplicate address | None for genuine DAD failures on a stable link; every confirmed duplicate address must be Declined under RFC 9915 |
+| AC-6 | A drift check of `interface` runs between two operations of a commit that removes an address or an interface (root cause 3; its test is owed at design) | The check answers `unavailable` and says that a commit is in progress. It reports no `missing` for what the commit removed, and the background check raises no `doctor-dataplane-drift`. The next check after the commit, or after its rollback, compares again | A difference that is still there when no commit is in progress is reported as today |
 
 ## 🧪 TDD Test Plan
 
@@ -189,6 +197,7 @@ No network protocol wire format, RPC message, EventBus payload, YANG leaf, or pe
 |------------|------|-----------------|
 | reconciler-repairs-against-a-stale-snapshot | 2026-08-23 | `resyncCarrierState` judges carrier from a 1 Hz sample |
 | reconciler-repairs-against-a-stale-snapshot | 2026-10-19 | `goneWhileUp` misses an undelivered down and up |
+| reconciler-repairs-against-a-stale-snapshot | 2027-01-01 | `checkIfaceDrift` compares with the config that a commit is replacing (AC-6) |
 
 ## Work Not Done
 

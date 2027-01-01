@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | verify |
-| Updated | 2026-11-26 |
+| Updated | 2027-01-01 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -19,7 +19,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 Split out of `plan/release/fixes/spec-network-services-one-off-defects.md` on 2026-11-26 so the firewall, VPP firewall backend, policy-route, and `test/firewall/*.ci` defects live in one focused release-fix spec with zero duplicate AC or journal ownership.
 
-This spec owns seven open defects. The one in item 1, VPP-only, is post-release, and item 8 was fixed outside this spec:
+This spec owns nine open defects. The one in item 1, VPP-only, is post-release, and item 8 was fixed outside this spec:
 1. Moved 2026-11-28 (VPP is post-release, `ai/META-DECISIONS.md` Goal and scope): VPP firewall `bindAllACLs` 255-count wrap, now AC-1 of `spec-firewall-vpp-apply-before-connect`.
 2. Policy-route `from/protocol` YANG leaf (`internal/plugins/policyroute/yang/ze-policyroute-conf.yang`) is not gated by `TestParsedNamesMatchTheModel` (`internal/component/firewall/protocol_test.go`), unlike the firewall `protocol` leaf that shares `firewall.ianaProtocolNumbers`.
 3. Policy-route bare `interface "*"` (`internal/plugins/policyroute/config.go` `parseIfaceSpec`) strips `*` to leave an empty `Name`, passing config verify and then failing `firewall.ApplyAll` (`lowerIfaceMatch` returns `errInterfaceNameMustNotBeEmpty`) for every firewall table owner (`copp`, `ddos-local`, `flowspec-firewall`, operator `firewall {}`).
@@ -32,6 +32,14 @@ Items 6 to 9 were recorded on 2026-12-22 from code reading. Items 6, 7 and 9 are
 7. A policy `ip rule` that another program deletes is not reported, and a later commit does not put it back (`internal/plugins/policyroute/rules_diff.go` `policiesUnchanged`, `replaceRules`). Proof: a kernel integration test deletes the rule, applies again, and reads it back.
 8. Moved: the `snat to` and `dnat to` target with port 0 or an empty port was fixed outside this spec on 2026-12-22 by commit `51920b66a7`. Nothing of it remains here; the number is kept.
 9. Policy routing writes the whole packet mark, so a mark an earlier firewall rule set is lost (`internal/plugins/policyroute/translate.go` `buildActions`). Proof: a kernel integration test marks a packet in both, and the bits policy routing does not own survive.
+
+Items 10 and 11 were recorded on 2027-01-01 from code reading, handed over by `spec-dataplane-drift-coverage-and-monitoring`. Both are open, not reproduced and not designed. AC-10 and AC-11 state the results; their tests are owed at design.
+
+10. The firewall drift check can report a fault while another owner applies its tables. `checkFirewallDrift` (`internal/component/firewall/drift.go`) reads `LastApplied`, then the kernel. A reconcile changes the kernel first and calls `StoreLastApplied` after (`internal/component/firewall/registry.go`). The check runs on the callback loop of the firewall plugin, so the firewall's own commit cannot overlap it, but owners such as `ddos-local` and `flowspec-firewall` apply outside that loop. In that window a table can read as `missing` or `extra`. The operator sees `drifted`, and the background check (every 300 seconds by default) raises the warning `doctor-dataplane-drift` until the next clean check. `AuditTables` (`audit.go`), behind `show health`, reads in the same order and has the same window. How often it happens is not measured; the window is the time of one reconcile. Model: `ObserveDataplane` of `ipsec` detects a write that overlaps its read, and the check then answers `unavailable`. The interface half is item 3 of `plan/release/fixes/spec-single-owner-reload-reconcile-2-iface-reconcile.md`.
+11. On VPP, the `firewall` row of `show health` reads `healthy` without a measurement. `AuditTables` compares `LastApplied` with `ListTables`, and the VPP backend answers `ListTables` from its own record (`internal/plugins/firewall/vpp/backend_linux.go`). If VPP loses an ACL or a NAT rule, the row stays `healthy`. `show system drift` has answered `unavailable` with the reason since f146ae807e, because the backend declares `RecordOnlyBackend`; the audit does not read that declaration. Two steps, and the first does not need the second:
+    - The health row says that the firewall on VPP is not measured. `internal/core/health` has only `healthy`, `degraded` and `down`, so the design chooses how to say it without a permanent alarm on a sound router.
+    - Ze reads the ACLs and the NAT rules back from VPP and compares them, for the health row and for the drift check. Nothing does this today.
+    - `plan/post-release/features/spec-doctor-coverage-10-forwarding.md` (AC-59, AC-60) plans a `show doctor` check on `AuditTables`. Without this item, that check finds nothing on VPP.
 
 Note on "Ze always starts" (`docs/architecture/core-design.md`, 2026-11-26): the new verify-time refusals in AC-3 (`policyroute` `interface "*"`) and AC-4 (`firewall` invalid `Jump`/`Goto` targets) MUST refuse in `ze config validate` and config reload (`OnConfigVerify`), while at `ze start` (`LoadConfigForStart`) `policy/route[*]` and `firewall` register with `config.RegisterServiceBlock` so a bad policy route or firewall table is excluded with an ERROR log and `ze doctor` finding under its doctor code rather than preventing `ze start` from bringing up networking.
 
@@ -129,6 +137,8 @@ All producers read at HEAD on 2026-11-26:
 | AC-3 | policy-route `interface "*"` (old AC-14): a `policy route` configures bare `interface "*"` or an empty interface name, tested via `ze config validate`, reload, and `ze start` | `parseIfaceSpec` returns an error naming the policy route, offending value, why it matches no kernel interface, and the fix; `ze config validate` and reload return that refusal, while `ze start` isolates only the offending `policy/route[*]` entry via `config.RegisterServiceBlock`, brings up all other policy routes and firewall owners, logs an ERROR under `doctor-policyroute-invalid-interface`, and reports the same code in `ze doctor` | Prefix wildcards with a non-empty prefix up to 15 bytes (such as `eth*`) and rules omitting `interface` to match all interfaces remain permitted |
 | AC-4 | firewall `validateAction` jumps (journal 2026-10-27): a firewall table configures a self-jump, a multi-chain `Jump`/`Goto` cycle, or a `Jump`/`Goto` targeting a base chain, tested via `ze config validate`, reload, and `ze start` | `validateAction` / `validateTableJumps` refuses each invalid target with an error naming the table, chain or cycle path (`a -> b -> a`), why the kernel rejects it, and the fix; `ze config validate` and reload return that refusal, while `ze start` isolates the invalid `firewall` block via `config.RegisterServiceBlock`, logs an ERROR under `doctor-firewall-invalid-jump`, and reports the same code in `ze doctor` | Acyclic `Jump` and `Goto` edges targeting non-base regular chains in the same table remain accepted |
 | AC-5 | 12 `test/firewall/firewall-*.ci` expectations (journal 2026-10-27): each of the 12 `.ci` files listed in `plan/journal/test-against-broken-path.md` (2026-10-27) runs in QEMU | All 12 `.ci` files assert `expect=stderr:contains=firewall config applied` under the `ze` daemon `cmd=` block, pass in QEMU when the firewall applies, and fail when the daemon's firewall apply log is absent | Fixture `cmd=` blocks retain their own fixture-specific expectations unrelated to the `ze` daemon's `firewall config applied` log line |
+| AC-10 | Item 10: another owner applies its tables while the firewall drift check, or the audit behind `show health`, reads | The check answers `unavailable` and says why, or reads again. Neither reports a table as `missing` or `extra` because of that apply | A difference that is there when no reconcile overlaps the read is reported as today |
+| AC-11 | Item 11: the firewall runs on VPP with tables applied, and VPP loses a rule outside Ze | `show health` never reads as a measured `healthy` while Ze does not read VPP. Once Ze reads the ACLs and the NAT rules back, `show health` and `show system drift` name the table that lost the rule | ACLs that Ze did not create are not a finding |
 
 ## 🧪 TDD Test Plan
 
@@ -252,6 +262,8 @@ none
 | `memo-suppresses-a-change-it-cannot-see` | 2026-12-22 | item 6: policy-route next-hop table not refilled after a link down and up |
 | `memo-suppresses-a-change-it-cannot-see` | 2026-12-22 | item 7: policy `ip rule` another program deleted |
 | `option-set-for-one-caller-changes-another` | 2026-12-22 | item 9: policy routing writes the whole packet mark |
+| `reconciler-repairs-against-a-stale-snapshot` | 2027-01-01 | item 10: firewall drift check and audit beside a reconcile |
+| `check-cannot-see-the-change-it-looks-for` | 2027-01-01 | item 11: `firewall` row of `show health` on VPP |
 
 ## Checklist
 

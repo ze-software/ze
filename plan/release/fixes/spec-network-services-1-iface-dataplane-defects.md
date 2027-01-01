@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | verify |
-| Updated | 2026-12-07 |
+| Updated | 2027-01-01 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -19,7 +19,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 Split out of `plan/release/fixes/spec-network-services-one-off-defects.md` on 2026-11-26 so every forwarding-door (`ai/doors/forwarding.md`) interface, netlink monitor, DHCP client, VPP tunnel, traffic control, and kernel MPLS egress defect lives in one focused release-fix spec with zero duplicate AC or journal ownership.
 
-This spec owns 19 open defects across the `forwarding.md` door. Item 18 was fixed outside this spec. Items 7 and 13 were VPP-only and moved on 2026-11-28 under the earlier VPP deferral (`ai/META-DECISIONS.md`, Goal and scope, superseded on 2026-12-30 by `3c5ba4d6da` which makes VPP first-release); their numbers and AC ids are kept so the cross-references hold:
+This spec owns 20 open defects across the `forwarding.md` door. Item 18 was fixed outside this spec. Items 7 and 13 were VPP-only and moved on 2026-11-28 under the earlier VPP deferral (`ai/META-DECISIONS.md`, Goal and scope, superseded on 2026-12-30 by `3c5ba4d6da` which makes VPP first-release); their numbers and AC ids are kept so the cross-references hold:
 1. Interface route add ownership check (`internal/plugins/iface/netlink/manage_linux.go` `AddRoute`).
 2. Resolver link-event fan-out loss under burst (`internal/component/iface/resolve.go` `onLinkEvent`).
 3. Four remaining identity-default logical-name mapping sites (`internal/component/iface/address_owner.go`, `device_owner.go`, `internal/plugins/traffic/netlink/backend_linux.go`, `internal/plugins/iface/ra/doctor.go`).
@@ -49,6 +49,14 @@ Items 16 to 22 were recorded on 2026-12-22 from code reading. Items 16, 17 and 1
 Item 23 was recorded on 2026-12-23 from code reading and fixed the same day outside this spec's phases, in commit `8df0197d54`. It owes this spec no design and no code. When NTP subscribes, it asks the DHCP clients for the leases they hold, and each client repeats them. `TestNTPAsksForWhatItMissed` and `TestDHCPv4RepeatsTheLeaseItHolds` cover the two halves. The lab scenario `dhcpv4-ntp-servers-late-dnsmasq`, which is not part of that commit, covers a reload that adds the `ntp` block after the lease.
 
 23. (Fixed.) NTP misses a DHCP lease announced before it subscribes. The interface plugin starts the DHCP clients in its configure, in boot stage 1 (`internal/component/iface/register.go` `reconcileDHCP`), and NTP subscribes to the lease events in its own configure, in stage 3 (`internal/plugins/ntp/register.go` `startWorker`). `DHCPClient.installV4Lease` announces a lease once and nothing replays it, so a router that takes its NTP servers only from DHCP option 42 has none until a later lease event. The same happens when a commit adds the first `ntp` block after the lease. Precedent for a fix: `ifaceevents.AddressReplayRequest`, which makes the interface monitor announce the addresses it holds. Proof: a lease that arrives before NTP starts still gives NTP its servers.
+
+Item 24 was recorded on 2027-01-01 from code reading, handed over by `spec-dataplane-drift-coverage-and-monitoring`. It is open, not measured and not designed. AC-24 states the result; its test is owed at design.
+
+24. Every listing of interfaces reads all addresses of the router once for each link. `ListInterfaces` calls `addrList` for each link (`internal/plugins/iface/netlink/show_linux.go`), and the `AddrList` of the netlink library asks the kernel for every address and drops those of other links in Go. With N links that hold one address each, one listing parses N squared addresses.
+   - Who meets it: an operator with many PPP subscribers. The rate tracker lists every second (`collect`, `internal/component/iface/rate.go`), and the verify and the apply of a commit, and the drift check, list too. The drift check runs every 300 seconds by default, on the callback loop of the plugin, so a commit waits for it. A commit whose verify passes its budget is refused. The budget is 12 seconds in a build that carries VPP (`commitBudgets`, `internal/component/iface/commit_step.go`).
+   - Estimate, not a measurement: at 1 to 2 microseconds for each address, one listing of 2,450 links with one address each takes 6 to 12 seconds. The first report gave a range of 1,200 to 2,450 links. At 1,200 links one listing is 1.4 to 2.9 seconds, so the low end needs several addresses on each link, or several listings in one verify.
+   - What settles it: the time of one listing at 500, 1,000 and 2,000 links. A kernel integration test can create dummy links with one address each. On a router with real sessions, time `ze show system drift | limit subsystem interface`. `L2TP_SCALE_SCENARIO=2k-sessions ./le test deployment l2tp-scale` is not enough as it is: it keeps its 2,000 sessions for 1 second, and its configuration has no `interface` block, without which the check lists nothing. Start Ze with such a block, and run `le test scale l2tp` with a longer `--dwell`.
+   - Likely fix: one address dump for each listing, grouped by link index. Item 6 removes the address dump only for callers that need no address, so it does not fix this.
 
 ## Work Not Done
 
@@ -225,6 +233,7 @@ All producers read at HEAD on 2026-11-26:
 | AC-13 | Moved on 2026-11-28 (under the earlier VPP deferral, superseded on 2026-12-30 by `3c5ba4d6da`) | Fixed outside this spec by commits `37cdf1b538` and `19bc553e75`, with its journal row; the id is not renumbered | Nothing here: the kernel criteria stand without it |
 | AC-14 | netlink monitor late event (old AC-30): after `RTM_DELLINK` and a new link reusing the same kernel index, a late route or address event for the old link arrives in `monitor system netlink` | `monitor system netlink` resolves names solely from its per-stream link-event index table with a `RTM_DELLINK` tombstone, preserving `interface-index` and omitting `interface` for tombstoned or unknown indices instead of calling `netlink.LinkByIndex` | Events for live links present in the per-stream link table continue to emit both `interface` and `interface-index` |
 | AC-15 | DHCPv4 client option overload (old AC-31; `RFC2131-4.1-7`, `RFC2131-4.1-15`): a `DHCPOFFER` or `DHCPACK` carries option 52 with value 1, 2, or 3 and places lease time, router, or server identifier only in overloaded `file`/`sname` fields | `decodeV4ReplyWithOverload` parses options in strict RFC 2131 §4.1 order (options field -> `file` -> `sname`), honors option 52 only from the options field, merges overloaded options into `DHCPv4.Options`, and delivers them to lease installation; proven by RFC-tagged positive/negative units with `./le rfc record` discrimination records, QEMU integration test, and `test/interop/scenarios/dhcpv4-client-option-overload-dnsmasq/` against a third-party DHCP server whose source is read and quoted | Replies without option 52 continue to treat `file` and `sname` as ordinary boot filename and server host name fields per RFC 2131 §4.1 |
+| AC-24 | Item 24: a router on the kernel backend with 2,000 links that each hold an address lists its interfaces | The time of one listing is measured and written in this spec before the fix. After the fix, one listing asks the kernel for the addresses once, whatever the number of links, and each link still gets its own addresses with the flags `AddressesRead` and `DADReported` | `GetInterface`, which reads one link, can keep its own dump. A dump that the kernel interrupts is repeated, as today |
 
 ## 🧪 TDD Test Plan
 
@@ -450,6 +459,7 @@ none
 | `rfc-extension-not-implemented` | 2026-12-22 | item 19: DHCPv4 client does not verify its lease when the link returns |
 | `identity-default-hides-a-mapping` | 2026-12-22 | item 21: DHCPv4 default-route failover |
 | `identity-default-hides-a-mapping` | 2026-12-22 | item 22: IPv6 `route-priority` |
+| `membership-answered-by-a-scan-per-item` | 2027-01-01 | item 24: `addrList` dumps every address once for each link |
 
 ## Disposition
 

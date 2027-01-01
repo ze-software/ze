@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | strongest tier |
 | Implementation tier | development tier |
-| Updated | 2026-12-04 |
+| Updated | 2027-01-01 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -44,6 +44,8 @@ The goal of this spec is to settle the design choices with Thomas and deliver re
   → Constraint: public claims must match proven data-plane behavior immediately (`ai/rules/rfc-compliance.md`).
 - [ ] `ai/digests/fib-programming.md` - sysrib -> FIB writer flow for kernel and VPP
   → Constraint: preserve `BestChangeEntry` JSON compatibility (`omitempty`) and `rtprotZE` route ownership.
+- [ ] `docs/architecture/core-design.md` - `## Design decisions`; code of this spec names this page in its `// Design:` header (listed on 2027-01-01, its verdicts are owed at design)
+- [ ] `docs/architecture/ospf/ospf-8-spf-rib.md` - the OSPF route computation and its install into the Loc-RIB (listed on 2027-01-01, its verdicts are owed at design)
 
 ### RFC Summaries (Scope: protocol)
 - [ ] `standards/rfc/short/rfc5286.md` - Basic Specification for IP Fast Reroute: Loop-Free Alternates
@@ -168,6 +170,7 @@ Skeleton: complete full search evidence at design time. Preliminary read shows `
 | R-1 | Userspace takeover races with OSPF SPF reconvergence, overwriting the newly converged route with a stale backup or leaving a backup active indefinitely (violating RFC 5286 Section 4.1) | Route stays on backup after primary link recovers or after SPF installs a new primary | Enforce generation/sequence ordering with `BestChangeEntry` updates and a bounded RFC 5286 Section 4.1 hold-down/termination timer |
 | R-2 | Backup path becomes a live ECMP load-sharing member in steady state on Linux or VPP | Packets traverse backup link while primary is up | Assert steady-state single-primary forwarding on real kernel and real VPP before link down |
 | R-3 | External (forked) `fib-kernel` cannot reach in-process BFD registry (`internal/component/bfd/api/registry.go`) | BFD takeover works in-process but never fires when `fib-kernel` runs forked | Route failure signals over process-safe EventBus events or explicitly scope BFD integration across the plugin boundary |
+| R-4 | The `fib-kernel` drift check reads a healthy takeover as a fault. It compares the kernel with the primary path recorded in `f.forwarding` and never expects `Backup` (`wantedForwarding`, `internal/plugins/fib/kernel/routepaths.go`). Read on 2027-01-01; no takeover code exists yet, so nothing is wrong today | `show system drift` lists a `mismatch` for each prefix on its backup, and the background check raises `doctor-dataplane-drift` | Update `f.forwarding` and its epoch in the same step that moves a route to its backup, and again when it returns. Prove it with a check that is clean during and after the takeover |
 
 ## Blast Radius
 

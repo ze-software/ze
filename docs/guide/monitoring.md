@@ -464,8 +464,9 @@ Alert on drift, and on a dataplane that nobody could read:
   for: 15m
 ```
 
-The second alert fires 15 minutes after a plugin failed for good, and stays until the
-plugin runs again or is removed. A plugin that only restarts does not fire it. For a check
+The second alert fires 15 minutes after a plugin failed for good, or up to one check
+interval later if it failed while it started, and stays until the plugin runs again or is
+removed. A plugin that only restarts does not fire it. For a check
 that fails, 15 minutes are three checks at the default interval of 300 seconds. With
 `firewall backend vpp`, add `dataplane!="firewall"` to the second alert, because that
 state does not end.
