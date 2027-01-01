@@ -12,7 +12,7 @@
 | Components | internal/component/sysrib, internal/plugins/fib/kernel, internal/plugins/fib/vpp |
 | Real-path tests | test/plugin/fib-sysrib.ci, test/plugin/fib-recursive.ci, test/plugin/fib-ecmp.ci, test/plugin/fib-ecmp-realtime.ci, test/plugin/fib-metric.ci, test/plugin/fib-blackhole.ci, test/plugin/fib-table.ci, test/plugin/fib-rib-event.ci, test/plugin/fib-mpls-kernel.ci, test/plugin/fib-srv6-kernel.ci, test/plugin/fib-vpp-plugin-load.ci, test/plugin/fib-vpp-coexist-with-fib-kernel.ci, test/plugin/fib-kernel-vpp-parity.ci, test/vpp/vpp-srv6-service-policy.ci, test/vpp/vpp-fib-lfa-backup.ci |
 | Docs | docs/guide/configuration.md |
-| Doc review | 2026-12-31: `maxRecursionDepth` is 8, `MaxECMPPaths` is 128, `startupSweep` still marks and sweeps stale routes, and the FIB Programming section of the guide agrees on `fib-withhold`. |
+| Doc review | 2027-01-01: the new section Background Drift Checks of the guide agrees with `extractDriftInterval` (0 to 86400 seconds, default 300) and changes nothing that this feature states. Earlier, 2026-12-31: `maxRecursionDepth` is 8, `MaxECMPPaths` is 128, `startupSweep` still marks and sweeps stale routes, and the FIB Programming section of the guide agrees on `fib-withhold`. |
 | Defect review | 2026-12-28: `spec-fib-nexthop-objects-vpp-metric` closed (`rtprotZE` Linux nexthop objects/groups, VPP `FibPath.Preference` backup paths, kernel/VPP parity proof). Earlier, 2026-11-25: `spec-fib-depth` closed (`plan/release/fixes/spec-fib-lfa-backup-takeover.md` owns LFA backup takeover) |
 
 ## Description

@@ -19,7 +19,6 @@ import (
 const (
 	runtimeLogRingMaxEntries = 200
 	runtimeReportMaxEntries  = 64
-	runtimeDriftTimeout      = 10 * time.Second
 	runtimeGoroutineStackMax = 64 * 1024
 
 	keyTruncated  = "truncated"
@@ -153,13 +152,10 @@ func collectBadPackets(_ *collectOptions) (any, error) {
 	}, nil
 }
 
-// collectDrift runs all registered dataplane drift checkers under a 10-second
-// overall timeout cap.
+// collectDrift runs all registered dataplane drift checkers. CheckAll bounds the
+// whole run by drift.SweepTimeout.
 func collectDrift(_ *collectOptions) (any, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), runtimeDriftTimeout)
-	defer cancel()
-
-	reports := drift.CheckAll(ctx)
+	reports := drift.CheckAll(context.Background())
 	return map[string]any{
 		"subsystems": reports,
 		keyCount:     len(reports),

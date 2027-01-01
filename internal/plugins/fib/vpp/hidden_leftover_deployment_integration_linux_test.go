@@ -55,7 +55,7 @@ func vppExactRoute(t *testing.T, ch api.Channel, prefix string) (ip.IPRouteV2, b
 // again is the control: VPP forwards by it once its network goes, which is what a
 // leftover would do.
 func TestVPPHiddenLeftoverDeployment(t *testing.T) {
-	conn, vppctl := startVPPDriftContainer(t)
+	conn, vppctl := startVPPDriftContainer(t, "256M", "64M")
 	ch, err := conn.NewChannel()
 	require.NoError(t, err)
 	t.Cleanup(ch.Close)

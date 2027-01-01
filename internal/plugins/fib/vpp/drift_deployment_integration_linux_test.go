@@ -10,6 +10,7 @@ package fibvpp
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"maps"
 	"net/netip"
@@ -234,7 +235,6 @@ type vppDriftAnswer struct {
 // reads and for the changes Ze does not know of.
 type vppDriftLab struct {
 	f    *fibVPP
-	gate driftGate
 	ch   api.Channel
 	sent *vppDriftRecorder
 	want map[driftPosition]vppDriftWant
@@ -256,7 +256,7 @@ type vppDriftLab struct {
 // keeps for a gateway as one that hides it; dumpSourceRoutes or dumpLabelTable
 // loses a route.
 func TestVPPDriftDeployment(t *testing.T) {
-	conn, vppctl := startVPPDriftContainer(t)
+	conn, vppctl := startVPPDriftContainer(t, "256M", "64M")
 	lab := openVPPDriftLab(t, conn, vppctl)
 
 	lab.install(t)
@@ -295,6 +295,65 @@ func TestVPPDriftDeployment(t *testing.T) {
 			lab.requireFindings(t)
 		}
 	})
+}
+
+const (
+	vppDriftFullTable  = 1_000_000
+	vppDriftFullPrefix = 24
+	// vppDriftFullFirst is 11.0.0.0. The /24 prefixes from there end at 26.66.63.0,
+	// so none of them holds an address of an interface.
+	vppDriftFullFirst = 11 << 24
+	vppDriftFullBatch = 10_000
+)
+
+// TestVPPDriftFullTableDeployment checks a full IPv4 table on live VPP v26.06 in
+// ze-vpp-deployment:latest. It installs 1,000,000 routes through the writer fib-vpp
+// opens, then runs one check and logs its time. The time counts only without the
+// race detector, which slows the work that Ze does for each route.
+//
+// VALIDATES: a check of a full table completes inside drift.CheckTimeout, counts
+// every route and finds nothing.
+// PREVENTS: a check that stops forwarding and then answers nothing, because its
+// caller stopped waiting.
+// Red when: the check of 1,000,000 routes takes longer than drift.CheckTimeout,
+// GoVPP drops a listed route because Ze reads too slowly, or a dump waits longer
+// than the reply timeout.
+func TestVPPDriftFullTableDeployment(t *testing.T) {
+	conn, vppctl := startVPPDriftContainer(t, "3G", "512M")
+	lab := openVPPDriftLab(t, conn, vppctl)
+	lab.f.routes.ch = lab.sent.Channel // the recorder would keep every request
+
+	loading := time.Now()
+	changes := make([]incomingChange, 0, vppDriftFullBatch)
+	for i := range uint32(vppDriftFullTable) {
+		var octets [4]byte
+		binary.BigEndian.PutUint32(octets[:], vppDriftFullFirst+i<<(32-vppDriftFullPrefix))
+		changes = append(changes, incomingChange{
+			TableID: testMainTable, Action: routeaction.Add, Interface: vppDriftCorePG,
+			Prefix:  netip.PrefixFrom(netip.AddrFrom4(octets), vppDriftFullPrefix),
+			NextHop: netip.MustParseAddr(vppDriftPeer),
+		})
+		if len(changes) < vppDriftFullBatch {
+			continue
+		}
+		lab.f.processEvent(makeBatch(changes...))
+		require.Empty(t, lab.f.routeFailures, "VPP did not take a route")
+		changes = changes[:0]
+	}
+	require.Empty(t, changes, "the last batch was not sent")
+	t.Logf("installed %d routes in %s", vppDriftFullTable, time.Since(loading))
+
+	began := time.Now()
+	out := answerDriftCheck(lab.f, nil)
+	took := time.Since(began)
+	t.Logf("checked %d routes in %s, and the limit is %s", out.Checked, took, drift.CheckTimeout)
+
+	require.Empty(t, out.Error)
+	assert.Equal(t, string(drift.StatusClean), out.Status)
+	assert.Equal(t, vppDriftFullTable, out.Checked)
+	assert.Zero(t, out.Drifted)
+	assert.Empty(t, out.Findings)
+	assert.Less(t, took, drift.CheckTimeout)
 }
 
 // vppDriftBucket finds each bucket of the load balance in `show ip fib`. What a
@@ -455,7 +514,7 @@ func (l *vppDriftLab) install(t *testing.T) {
 // position counted. It logs the fields of each finding that is there.
 func (l *vppDriftLab) requireFindings(t *testing.T, want ...rpc.DriftFinding) {
 	t.Helper()
-	out := l.gate.check(l.f, nil)
+	out := answerDriftCheck(l.f, nil)
 	require.Empty(t, out.Error)
 	status := drift.StatusClean
 	if len(want) > 0 {
@@ -690,8 +749,10 @@ func openVPPDriftLab(t *testing.T, conn *vppcomp.Connector, vppctl func(...strin
 }
 
 // startVPPDriftContainer runs VPP in a container of its own, and answers a
-// connection to it and its command line.
-func startVPPDriftContainer(t *testing.T) (*vppcomp.Connector, func(...string) string) {
+// connection to it and its command line. mainHeap and statsSegment are the sizes of
+// VPP's main heap and of its statistics segment, which holds two counters for each
+// route.
+func startVPPDriftContainer(t *testing.T, mainHeap, statsSegment string) (*vppcomp.Connector, func(...string) string) {
 	t.Helper()
 	docker := interoplab.NewDocker()
 	if err := docker.Probe(t.Context()); err != nil {
@@ -701,8 +762,8 @@ func startVPPDriftContainer(t *testing.T) (*vppcomp.Connector, func(...string) s
 	settings := &vppcomp.VPPSettings{
 		Enabled:   true,
 		APISocket: vppcomp.DefaultAPISocket,
-		Memory:    vppcomp.MemorySettings{MainHeap: "256M", HugepageSize: "default", Buffers: 16384},
-		Stats:     vppcomp.StatsSettings{SegmentSize: "64M", SocketPath: vppcomp.DefaultStatsSocket, PollInterval: 30},
+		Memory:    vppcomp.MemorySettings{MainHeap: mainHeap, HugepageSize: "default", Buffers: 16384},
+		Stats:     vppcomp.StatsSettings{SegmentSize: statsSegment, SocketPath: vppcomp.DefaultStatsSocket, PollInterval: 30},
 		LCP:       vppcomp.LCPSettings{Enabled: false},
 		Plugins:   vppcomp.PluginSettings{DPDK: new(false)},
 	}

@@ -263,8 +263,8 @@ disconnected transport, or non-Go binary), `Server.InspectPlugin` never sends
 
 `internal/core/drift` provides a core leaf registry (`drift.Register`,
 `drift.RegisterRemoteCollector`, `drift.RegisterRemoteLister`) for read-only
-intent-vs-actual dataplane drift checks bounded to `5s` per subsystem and `64`
-findings per subsystem (`MaxFindingsPerSubsystem`). On `Server.StartWithContext`,
+intent-vs-actual dataplane drift checks bounded in time ("The limits of a check")
+and to `64` findings per subsystem (`MaxFindingsPerSubsystem`). On `Server.StartWithContext`,
 `plugin/server` wires `collectPluginDrift` and `listPluginDriftSubsystems` into
 `internal/core/drift` and fans out `ze-plugin-callback:drift-check` (`sdk.OnDriftCheck`)
 across both internal (`DirectBridge`) and forked (`MuxConn`) plugins declaring
@@ -279,10 +279,37 @@ filter. `internal/core/drift/register.go` also registers the `dataplane-drift`
 `ze show system drift`). A drift checker only reads: it changes neither the
 dataplane nor the report bus. The background monitor below raises the warnings.
 
+#### The limits of a check
+
+`internal/core/drift` declares both limits, and every other limit is longer than what
+it waits for:
+
+| Limit | Value | Why |
+|-------|-------|-----|
+| One check (`drift.CheckTimeout`) | 15 s | VPP takes 4.5 s to list 1,000,000 IPv4 routes, so about 6 s for a full table of both families. The rest is for a slower router |
+| All the checks of one run (`drift.SweepTimeout`), which `CheckAll` applies for each caller | 30 s | The checks run one after another. A plugin that hangs uses up one limit, and a full table still has the other |
+| `show system drift`, `show doctor` and `show system diagnostics` in the daemon (`dispatch.DefaultHandlerTimeout`) | 60 s | `show doctor` waits up to 10 s for the checks of the plugins, then for the sweep |
+| `ze doctor` asking the daemon (`daemonDoctorTimeout`) | 52 s | The sweep, and 22 s for the connection and the checks of the plugins |
+
+The support archive and the background monitor have no limit of their own. A plugin
+that lets one check run out of time is not asked again in the same run: it answers one
+request at a time, so its other subsystems would each take a limit too.
+
+A check that is queued in a plugin inside the daemon does not run when its caller
+stopped waiting, so a caller that tries again does not add one more stop of
+forwarding ([process-protocol.md](../api/process-protocol.md), "A late callback").
+<!-- source: internal/core/drift/drift.go -- CheckTimeout, SweepTimeout, CheckAll -->
+<!-- source: internal/component/plugin/server/drift.go -- collectPluginDriftWithin, queryPluginDrift -->
+<!-- source: internal/component/doctor/local_route.go -- daemonDoctorTimeout -->
+<!-- source: internal/component/support/runtime_collectors.go -- collectDrift -->
+<!-- test: internal/core/drift/limits_test.go TestDriftLimitsFitAFullTable, TestDriftCheckAllBoundsItself -->
+<!-- test: internal/component/doctor/cmd/drift_limit_test.go TestDoctorHasTimeForTheDriftSweep -->
+<!-- test: internal/plugins/fib/vpp/drift_deployment_integration_linux_test.go TestVPPDriftFullTableDeployment -->
+
 #### Background drift monitor
 
 `internal/core/drift/monitor.go` runs the same checks on an interval. One worker
-goroutine makes one sweep at a time, and each sweep has 30 seconds. The package
+goroutine makes one sweep at a time. The package
 reads no configuration: its owner gives the interval to `drift.SetInterval`, and
 `drift.Start` and `drift.Stop` bound its life. `Stop` cancels a sweep in flight,
 which then publishes nothing.

@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -109,6 +110,17 @@ func startMonitor(t *testing.T) (*monitorState, *manualClock, *manualTimer, *met
 	m.start()
 	t.Cleanup(m.stop)
 	timer := clk.await(t, startInterval)
+	// setInterval left a wake-up. The worker can arm its first timer before it takes
+	// that one, so a test that counts wake-ups waits until it is gone.
+	deadline := time.After(awaitLimit)
+	for len(m.wake) != 0 {
+		select {
+		case <-deadline:
+			t.Fatal("the worker did not take the wake-up of its first interval")
+		default:
+			runtime.Gosched()
+		}
+	}
 	return m, clk, timer, reg
 }
 
@@ -389,7 +401,8 @@ func TestDriftMonitorStopCancelsSweep(t *testing.T) {
 	}
 	began := time.Now()
 	m.stop()
-	if took := time.Since(began); took >= defaultCheckTimeout {
+	// Well below CheckTimeout, which ends the check of a sweep that stop did not cancel.
+	if took := time.Since(began); took >= 5*time.Second {
 		t.Fatalf("stop took %v, so it waited for the check timeout and did not cancel", took)
 	}
 	requireWarningCount(t, 0, "stopped sweep")

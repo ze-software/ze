@@ -41,6 +41,10 @@ type BridgeCallback struct {
 	Method string                      // Callback method name (e.g., "ze-plugin-callback:execute-command")
 	Params json.RawMessage             // Callback params (JSON -- reuses existing handler signatures)
 	Result chan<- BridgeCallbackResult // Engine blocks on this until plugin responds
+	// CallerGone is closed when the caller stopped waiting: its context ended.
+	// Nil means the caller never stops. The plugin decides for each method
+	// whether a callback nobody waits for still runs.
+	CallerGone <-chan struct{}
 }
 
 // BridgeCallbackResult is the plugin's response to a bridge callback.
@@ -143,6 +147,8 @@ func (b *DirectBridge) CallbackCh() <-chan BridgeCallback {
 
 // SendCallback sends an engine->plugin callback through the bridge channel.
 // Blocks until the plugin returns a result, callbacks stop, or ctx expires.
+// A callback that is queued when ctx expires stays in the queue. It carries the
+// end of ctx as CallerGone, so the plugin can leave out one that only reads.
 // Used by PluginConn methods that do not have a typed bridge callback.
 // Returns ErrBridgeClosed if the callback channel was closed during shutdown.
 func (b *DirectBridge) SendCallback(ctx context.Context, method string, params json.RawMessage) (result json.RawMessage, err error) {
@@ -164,9 +170,10 @@ func (b *DirectBridge) SendCallback(ctx context.Context, method string, params j
 	resultCh := make(chan BridgeCallbackResult, 1)
 	select {
 	case b.callbackCh <- BridgeCallback{
-		Method: method,
-		Params: params,
-		Result: resultCh,
+		Method:     method,
+		Params:     params,
+		Result:     resultCh,
+		CallerGone: ctx.Done(),
 	}:
 		b.endSend()
 	case <-ctx.Done():

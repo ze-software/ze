@@ -55,6 +55,10 @@ const (
 	callbackPostStartup = "ze-plugin-callback:post-startup"
 )
 
+// errCallerGone answers a callback that did not run, because its caller stopped
+// waiting before its turn came.
+var errCallerGone = errors.New("the caller stopped waiting before this callback started")
+
 // serveOne reads one request from the MuxConn, dispatches it, and sends the response.
 func (p *Plugin) serveOne(ctx context.Context, expectedMethod string, handler func(json.RawMessage) error) error {
 	req, err := p.readCallback(ctx)
@@ -209,6 +213,15 @@ func (p *Plugin) handleBridgeCallback(cb rpc.BridgeCallback) (stop bool, err err
 		}
 	}()
 
+	if p.onlyForCaller[cb.Method] {
+		select {
+		case <-cb.CallerGone:
+			cb.Result <- rpc.BridgeCallbackResult{Err: errCallerGone}
+			return false, nil
+		default: // The caller still waits.
+		}
+	}
+
 	handler := p.getCallback(cb.Method)
 	if handler == nil {
 		cb.Result <- rpc.BridgeCallbackResult{Err: rpc.NewCodedError(rpc.CodeNoHandler, unknownMethodText(cb.Method))}
@@ -239,7 +252,8 @@ func (p *Plugin) handleBridgeExecuteCommand(req rpc.ExecuteCommandRequest) (err 
 // bridgeEventLoop handles runtime callbacks for internal plugins after pipe shutdown.
 // Reads from bridge callback channels instead of engineMux.Requests().
 // Ordinary callbacks are serial, as on the pipe loop; registered independent
-// workers can wait while those callbacks continue.
+// workers can wait while those callbacks continue. A queued callback runs even
+// when its caller stopped waiting, unless onlyForCaller holds its method.
 func (p *Plugin) bridgeEventLoop(ctx context.Context) error {
 	workers := p.startAsyncCallbacks(ctx, func(err error) {
 		p.failBridgeCallbacks(fmt.Errorf("%w: %w", rpc.ErrBridgeFailed, err))

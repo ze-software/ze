@@ -454,12 +454,11 @@ func runFibVPPWithOpeners(conn net.Conn, openWriter writerOpener, openAdopted ad
 		return answerDoctorCheck(name, f, cause)
 	})
 
-	var drifts driftGate
 	p.OnDriftCheck(func(_ string) (rpc.DriftCheckOutput, error) {
 		fibMu.Lock()
 		f, cause := fib, unreachable
 		fibMu.Unlock()
-		return drifts.check(f, cause), nil
+		return answerDriftCheck(f, cause), nil
 	})
 
 	ctx, cancel := sdk.SignalContext()

@@ -202,6 +202,7 @@ func (p *Plugin) initCallbackDefaults() {
 			return nil, p.handleParticipantFilter(params)
 		},
 	}
+	p.onlyForCaller = map[string]bool{callbackDriftCheck: true}
 }
 
 // marshalStatusOK returns a JSON status OK response. Shared default for config callbacks.
@@ -1103,7 +1104,9 @@ func defaultDriftCheck(params json.RawMessage) (json.RawMessage, error) {
 // OnDriftCheck sets the handler for read-only dataplane drift check requests.
 // The handler receives the declared subsystem name and returns a bounded drift
 // output. If no handler is registered (or fn is nil), drift-check returns
-// status "unavailable" with empty findings. Safe for concurrent use.
+// status "unavailable" with empty findings. The handler runs for one request at a
+// time. In a plugin that runs inside the daemon, it does not run for a request
+// whose caller stopped waiting before its turn came. Safe for concurrent use.
 func (p *Plugin) OnDriftCheck(fn func(subsystem string) (rpc.DriftCheckOutput, error)) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

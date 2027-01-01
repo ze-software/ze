@@ -12,10 +12,9 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/drift"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
-
-const driftCheckTimeout = 5 * time.Second
 
 // registerPluginDriftSubsystems atomically claims the Stage 1 validated
 // drift-subsystems for proc, pruning retired or stopped processes first and
@@ -113,6 +112,16 @@ func (s *Server) listPluginDriftSubsystems() []string {
 // Registered with drift.RegisterRemoteCollector on Server.StartWithContext.
 // Safe for concurrent use.
 func (s *Server) collectPluginDrift(ctx context.Context, subsystem string) []drift.Report {
+	return s.collectPluginDriftWithin(ctx, subsystem, drift.CheckTimeout)
+}
+
+// collectPluginDriftWithin is collectPluginDrift with the limit of one check given,
+// so that a test does not wait for the real one.
+//
+// A plugin that let one check run out of time is not asked again in this call. It
+// answers one request at a time, so each further one would wait for the same
+// handler and take the time of the other plugins.
+func (s *Server) collectPluginDriftWithin(ctx context.Context, subsystem string, limit time.Duration) []drift.Report {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -121,30 +130,54 @@ func (s *Server) collectPluginDrift(ctx context.Context, subsystem string) []dri
 		return nil
 	}
 	reports := make([]drift.Report, 0, len(targets))
+	silent := make(map[*process.Process]struct{})
 	for _, target := range targets {
-		reports = append(reports, queryPluginDrift(ctx, target))
+		if _, found := silent[target.proc]; found {
+			reports = append(reports, driftErrorReport(target.subsystem,
+				"not checked, because the plugin did not answer an earlier check in time"))
+			continue
+		}
+		report, inTime := queryPluginDrift(ctx, target, limit)
+		if !inTime {
+			silent[target.proc] = struct{}{}
+		}
+		reports = append(reports, report)
 	}
 	return reports
 }
 
-func queryPluginDrift(ctx context.Context, target driftTarget) drift.Report {
+// queryPluginDrift asks one plugin for one check, for limit or what is left of ctx.
+// inTime is false when that time ran out before the plugin answered.
+func queryPluginDrift(ctx context.Context, target driftTarget, limit time.Duration) (report drift.Report, inTime bool) {
+	// A plugin in a process of its own runs each request it is sent, so one that
+	// nobody will wait for is not sent.
+	if ctx.Err() != nil {
+		return driftErrorReport(target.subsystem, "not checked, because the time for all the checks ran out"), false
+	}
 	conn := target.proc.Conn()
 	if conn == nil {
-		return driftErrorReport(target.subsystem, dispatch.ErrPluginConnectionClosed.Error())
+		return driftErrorReport(target.subsystem, dispatch.ErrPluginConnectionClosed.Error()), true
 	}
-	// context.WithTimeout respects any earlier deadline already on ctx,
-	// bounding the call to min(caller deadline, driftCheckTimeout).
-	subCtx, cancel := context.WithTimeout(ctx, driftCheckTimeout)
+	subCtx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 
 	out, err := conn.SendDriftCheck(subCtx, target.subsystem)
 	if err != nil {
-		return driftErrorReport(target.subsystem, err.Error())
+		if subCtx.Err() == nil {
+			return driftErrorReport(target.subsystem, err.Error()), true
+		}
+		var tb textbuf.Buffer
+		if ctx.Err() != nil {
+			tb.Str("the time for all the checks ran out before the plugin answered")
+		} else {
+			tb.Str("the plugin did not answer within ").Str(limit.String())
+		}
+		return driftErrorReport(target.subsystem, tb.String()), false
 	}
 	if out == nil {
-		return driftErrorReport(target.subsystem, "drift-check returned no output")
+		return driftErrorReport(target.subsystem, "drift-check returned no output"), true
 	}
-	return driftReportFromRPC(target.subsystem, out)
+	return driftReportFromRPC(target.subsystem, out), true
 }
 
 func driftErrorReport(subsystem, errMsg string) drift.Report {

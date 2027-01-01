@@ -1386,14 +1386,16 @@ show system drift | limit subsystem interface
 show system drift | limit subsystem ipsec
 ```
 
-Each subsystem check runs with a 5-second timeout and returns up to 64 findings (`missing`, `extra`, or `mismatch`). Divergences and read errors also surface as `doctor-dataplane-drift` warnings in `show doctor`.
+Each subsystem check has 15 seconds, which is enough for a full table on VPP, and returns up to 64 findings (`missing`, `extra`, or `mismatch`). All the checks of one run have 30 seconds together. A plugin that does not answer in time gives `error` for its own subsystems, and the others are still checked. When you interrupt a check, one that waits for its turn is not run, and one that already reads goes on to its end. Divergences and read errors also surface as `doctor-dataplane-drift` warnings in `show doctor`.
 
 The `fib-kernel` check compares every route table. For a route, it compares the metric and, for each path, the next hop and the MPLS labels pushed on it. A route with labels is shown as `192.0.2.1 push 16001/24001`, and one with several paths as `192.0.2.1; 192.0.2.2`. A finding names a route of the main table by its prefix alone, and any other route by its prefix and table, such as `10.0.0.0/8 table 1001`. It names a label as `mpls label 1001`. `checked` counts routes and labels together, and the 64 findings cover both, routes first.
 <!-- source: internal/plugins/fib/kernel/drift.go -- checkDrift -->
 <!-- source: internal/plugins/fib/kernel/mplsdrift.go -- checkLabelDrift -->
 <!-- source: internal/plugins/fib/kernel/routepaths.go -- wantedForwarding, pathForwarding -->
 <!-- source: internal/plugins/fib/kernel/routekey.go -- routeKey.String -->
-<!-- source: internal/core/drift/drift.go -- CheckAll, Check, MaxFindingsPerSubsystem, defaultCheckTimeout -->
+<!-- source: internal/core/drift/drift.go -- CheckAll, Check, MaxFindingsPerSubsystem, CheckTimeout, SweepTimeout -->
+<!-- source: internal/component/plugin/server/drift.go -- collectPluginDriftWithin, queryPluginDrift -->
+<!-- source: pkg/plugin/sdk/sdk_dispatch.go -- handleBridgeCallback -->
 <!-- source: internal/core/drift/register.go -- CodeDoctorDataplaneDrift, checkDataplaneDrift -->
 <!-- source: internal/component/cmd/show/drift.go -- handleShowSystemDrift -->
 
@@ -1415,12 +1417,24 @@ Ze starts or after the interval changes, so a router that is still installing it
 routes is not reported.
 
 **On a router that forwards with VPP, each check stops the traffic while VPP lists its
-routes:** about 4.5 seconds for 1,000,000 routes, and less for a smaller table. This
-includes the background checks, `show system drift` and `show doctor`. Set the interval
-to 0 if the table is large, and check by hand when a stop is acceptable. To check
-another subsystem without that stop, name it, as in
-`show system drift | limit subsystem ipsec`.
+routes:** about 4.5 seconds for 1,000,000 routes, and less for a smaller table. A protocol that
+detects a failure in less time than the stop, such as BFD, can take it for a failure of
+the router. Set the interval to 0 if the table is large, and check by hand when a stop
+is acceptable.
+
+The background checks are not the only ones, and an interval of 0 does not turn these
+off:
+
+| Started by | What to do |
+|------------|------------|
+| `show system drift` | To check another subsystem without the stop, name it, as in `show system drift \| limit subsystem ipsec` |
+| `show doctor`, and `show system diagnostics`, which includes it | Do not run them from a script that repeats |
+| The MCP resource `ze://diagnostics`, which is the answer of `show system diagnostics` | Do not let a client poll it |
+| `request support archive`, in its `drift` module | Run it when a stop is acceptable, or name the other modules |
 <!-- source: internal/plugins/fib/vpp/drift.go -- checkDrift, compareWithVPP -->
+<!-- source: internal/component/cmd/show/diagnostics.go -- diagnosticsDoctor -->
+<!-- source: internal/component/mcp/resources.go -- readDiagnosticsResource -->
+<!-- source: internal/component/support/runtime_collectors.go -- collectDrift -->
 
 | The check finds | The warning |
 |-----------------|-------------|

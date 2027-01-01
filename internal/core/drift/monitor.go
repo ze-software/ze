@@ -19,10 +19,6 @@ import (
 )
 
 const (
-	// sweepTimeout bounds one background sweep over every subsystem. A
-	// subsystem the sweep did not reach in time answers StatusError.
-	sweepTimeout = 30 * time.Second
-
 	// absenceGrace is how long a warned subsystem must stay undeclared before
 	// its warning is cleared. A plugin that restarts is undeclared too, and the
 	// plugin manager gives up on a failing plugin after 20 respawns, at most 5
@@ -215,9 +211,7 @@ func (m *monitorState) sweep(ctx context.Context) {
 	// both without a limit.
 	declared := Subsystems()
 
-	sweepCtx, cancel := context.WithTimeout(ctx, sweepTimeout)
-	defer cancel()
-	reports := CheckAll(sweepCtx)
+	reports := CheckAll(ctx)
 	if ctx.Err() != nil {
 		return
 	}

@@ -1531,6 +1531,7 @@ without knowing which callbacks exist.
 | No transport-specific handler method | One handler per callback, used by the pipe and the bridge |
 | Bye is the only special case | It ends the loop, checked by method name rather than by handler signature |
 | A new callback is one `On*` method | `sdk_dispatch.go` and the event-loop code do not change |
+| A callback that only reads can say so | Its method goes into `onlyForCaller` beside the defaults. The bridge loop looks the method up there and does not run it for a caller that stopped waiting ([process-protocol.md](../api/process-protocol.md), "A late callback") |
 
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- On* registration -->
 

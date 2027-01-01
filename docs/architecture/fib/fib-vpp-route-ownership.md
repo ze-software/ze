@@ -394,7 +394,9 @@ worker barrier for its whole run. A measured 1,000,000 IPv4 routes and 600 table
 "Facts"). Everything that runs the check has this cost: the command, `show doctor`,
 and the background sweep of `system diagnostics drift-interval`. The declared long
 read keeps the alive test from taking the silence for a loss. It does not shorten it.
-The plugin answers one callback at a time, so a commit also waits for the check.
+The plugin answers one callback at a time, so a commit also waits for the check, and two
+checks never run together. A check has 15 seconds. One that still waits for its turn when
+its caller stops waiting does not run, so a caller that tries again adds no further stop.
 
 **What is compared.** `sendRoute` and `sendLabelRoute` record the paths of every add
 VPP acknowledged, as they were sent, and drop the record when VPP acknowledges the
@@ -441,7 +443,7 @@ and never lists it as extra.
 
 **When Ze cannot tell, the answer is `unavailable` and never `clean`**: no writer, no
 connection or another one, a system RIB that did not answer the first replay, routes that
-wait in the batcher, no MPLS table 0, or a check that still runs. A connection lost or a
+wait in the batcher, or no MPLS table 0. A connection lost or a
 writer replaced during the check gives the same answer. Any other failed dump is an
 `error` with its cause.
 
@@ -454,11 +456,14 @@ judged. More than 65,536 of them, or a table that leaves VPP, make the answer
 
 Findings are in order of table and prefix, then of label. 64 are listed, and
 `drifted-count` counts all.
-<!-- source: internal/plugins/fib/vpp/drift.go -- driftGate, checkDrift, beginDriftCheck, compareWithVPP, judgeUnlisted, hiddenRoute, driftFindings -->
+<!-- source: pkg/plugin/sdk/sdk_dispatch.go -- handleBridgeCallback -->
+<!-- test: pkg/plugin/sdk/abandoned_callback_test.go TestBridgeDropsAbandonedDriftCheck, TestDriftChecksRunOneAtATime -->
+<!-- test: internal/plugins/fib/vpp/drift_deployment_integration_linux_test.go TestVPPDriftFullTableDeployment -->
+<!-- source: internal/plugins/fib/vpp/drift.go -- answerDriftCheck, checkDrift, beginDriftCheck, compareWithVPP, judgeUnlisted, hiddenRoute, driftFindings -->
 <!-- source: internal/plugins/fib/vpp/drift_record.go -- sentRecord, routeForm, appendPath, describeForm -->
 <!-- source: internal/plugins/fib/vpp/routesource.go -- sendRoute, dumpSourceRoutes, leftover -->
 <!-- source: internal/plugins/fib/vpp/register.go -- runFibVPPWithOpeners, engineRegistration, checkChannelOpener -->
-<!-- test: internal/plugins/fib/vpp/drift_test.go TestFibVPPIPAndMPLSDrift, TestFibVPPDriftUnlistedRoute, TestFibVPPDriftLookupBound, TestFibVPPDriftFollowsTheWriter, TestFibVPPDriftLeavesOutWhatIsReportedElsewhere, TestFibVPPDriftUnavailable, TestFibVPPDriftDumpFailure, TestFibVPPDriftChangeDuringTheDump, TestFibVPPDriftSingleFlight, TestFibVPPDriftCap, TestFibVPPDriftCheckWiring -->
+<!-- test: internal/plugins/fib/vpp/drift_test.go TestFibVPPIPAndMPLSDrift, TestFibVPPDriftUnlistedRoute, TestFibVPPDriftLookupBound, TestFibVPPDriftFollowsTheWriter, TestFibVPPDriftLeavesOutWhatIsReportedElsewhere, TestFibVPPDriftUnavailable, TestFibVPPDriftDumpFailure, TestFibVPPDriftChangeDuringTheDump, TestFibVPPDriftLongRead, TestFibVPPDriftCap, TestFibVPPDriftCheckWiring -->
 <!-- test: internal/plugins/fib/vpp/drift_deployment_integration_linux_test.go TestVPPDriftDeployment -->
 
 ## A route VPP did not take

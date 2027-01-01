@@ -227,7 +227,7 @@ func TestDriftCheckOverMuxConn(t *testing.T) {
 	assert.Empty(t, errRep.Findings)
 	assert.Contains(t, errRep.Error, "backend unavailable")
 
-	// Caller deadline shorter than 5s bounds the RPC and returns drift.StatusError.
+	// Caller deadline shorter than drift.CheckTimeout bounds the RPC and returns drift.StatusError.
 	shortCtx, cancelShort := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancelShort()
 	slowReports := s.collectPluginDrift(shortCtx, "test-slow")
@@ -297,6 +297,70 @@ func TestDriftCheckOverDirectBridgeAndClosedConn(t *testing.T) {
 	assert.NotNil(t, reports[1].Findings)
 	assert.Empty(t, reports[1].Findings)
 	assert.Contains(t, reports[1].Error, dispatch.ErrPluginConnectionClosed.Error())
+}
+
+// TestDriftHungPluginLeavesTheOthersTheirTime sweeps three plugins while the one
+// that declares three subsystems never answers.
+//
+// VALIDATES: the plugin that hangs takes the limit of one check, its other
+// subsystems say why they were not checked, and the plugins after it are checked.
+// PREVENTS: one plugin that hangs taking the time of every other one.
+// Red when: collectPluginDriftWithin asks a plugin again after it ran out of time:
+// the hung one then takes three limits, and the sweep is over before "z-last".
+func TestDriftHungPluginLeavesTheOthersTheirTime(t *testing.T) {
+	s, _ := newLifecycleStartupServer(t)
+	pm := process.NewProcessManager(nil)
+	s.procManager.Store(pm)
+	addPlugin := func(name string, answers bool, subsystems ...string) *rpc.DirectBridge {
+		engineSide, pluginSide := net.Pipe()
+		t.Cleanup(func() {
+			_ = engineSide.Close()
+			_ = pluginSide.Close()
+		})
+		conn := ipc.NewPluginConn(engineSide, engineSide)
+		bridge := rpc.NewDirectBridge()
+		t.Cleanup(bridge.CloseCallbacks)
+		if answers {
+			go serveBridgeDriftCallbacks(bridge)
+		}
+		bridge.SetReady()
+		conn.SetBridge(bridge)
+		proc := process.NewProcess(plugin.PluginConfig{Name: name, Internal: true})
+		markProcessRunning(t, proc)
+		proc.SetStage(plugin.StageRunning)
+		proc.SetConn(conn)
+		require.NoError(t, pm.Add(name, proc))
+		require.NoError(t, s.registerPluginDriftSubsystems(proc, subsystems))
+		return bridge
+	}
+	addPlugin("first", true, "a-first")
+	hung := addPlugin("hung", false, "h-1", "h-2", "h-3")
+	addPlugin("last", true, "z-last")
+
+	// The sweep has time for two limits, as drift.SweepTimeout has.
+	const limit = time.Second
+	ctx, cancel := context.WithTimeout(t.Context(), 2*limit)
+	defer cancel()
+	reports := s.collectPluginDriftWithin(ctx, "", limit)
+
+	require.Len(t, reports, 5)
+	assert.Equal(t, drift.StatusClean, reports[0].Status, reports[0].Error)
+	for _, report := range reports[1:4] {
+		assert.Equal(t, drift.StatusError, report.Status, report.Subsystem)
+	}
+	assert.Contains(t, reports[1].Error, "did not answer within 1s")
+	assert.Contains(t, reports[2].Error, "did not answer an earlier check")
+	assert.Contains(t, reports[3].Error, "did not answer an earlier check")
+	assert.Equal(t, "z-last", reports[4].Subsystem)
+	assert.Equal(t, drift.StatusClean, reports[4].Status, reports[4].Error)
+	assert.Len(t, hung.CallbackCh(), 1, "the plugin that hangs was asked again")
+
+	// A sweep that is over asks nobody.
+	cancel()
+	for _, report := range s.collectPluginDriftWithin(ctx, "", limit) {
+		assert.Equal(t, drift.StatusError, report.Status, report.Subsystem)
+	}
+	assert.Len(t, hung.CallbackCh(), 1, "a check was sent after the sweep was over")
 }
 
 func TestDriftSubsystemsCrossPluginConflictAndRestart(t *testing.T) {

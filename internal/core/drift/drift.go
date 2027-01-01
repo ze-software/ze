@@ -46,7 +46,16 @@ const (
 	// MaxFindingsPerSubsystem bounds how many findings a single subsystem report carries.
 	MaxFindingsPerSubsystem = 64
 
-	defaultCheckTimeout = 5 * time.Second
+	// CheckTimeout bounds the check of one subsystem. VPP takes 4.5 s to list
+	// 1,000,000 IPv4 routes, so a full table of both families takes about 6 s.
+	// The rest is for a slower router and for the work that is queued ahead of
+	// the check in its plugin.
+	CheckTimeout = 15 * time.Second
+
+	// SweepTimeout bounds CheckAll over every subsystem, one after another. It is
+	// two CheckTimeouts, so a plugin that hangs leaves the others the time of a
+	// full table. A caller that bounds its own wait for CheckAll MUST wait longer.
+	SweepTimeout = 2 * CheckTimeout
 )
 
 // Finding describes one intent-vs-actual divergence for a single dataplane object.
@@ -75,6 +84,8 @@ type CheckFunc func(ctx context.Context) Report
 
 // RemoteCollectorFunc queries remote (plugin) drift checkers across the plugin
 // RPC boundary. An empty subsystem requests all declared remote subsystems.
+// Implementations MUST bound each check by CheckTimeout, and MUST NOT let one
+// plugin take it more than once in a call.
 type RemoteCollectorFunc func(ctx context.Context, subsystem string) []Report
 
 type localEntry struct {
@@ -191,12 +202,14 @@ func RegisterRemoteLister(fn func() []string) func() {
 
 // CheckAll runs every registered local and remote drift checker and returns
 // reports sorted by subsystem name. Remote answers override local entries on
-// name collision. Each local check runs with a bounded timeout outside the
-// registry lock. Safe for concurrent use.
+// name collision. Each check has CheckTimeout and all of them have SweepTimeout,
+// outside the registry lock. Safe for concurrent use.
 func CheckAll(ctx context.Context) []Report {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	ctx, cancel := context.WithTimeout(ctx, SweepTimeout)
+	defer cancel()
 
 	locals, remote := snapshotAll()
 	byName := make(map[string]Report, len(locals))
@@ -297,7 +310,7 @@ func snapshotAll() ([]localEntry, RemoteCollectorFunc) {
 }
 
 func runLocalCheck(ctx context.Context, subsystem string, fn CheckFunc) Report {
-	subCtx, cancel := context.WithTimeout(ctx, defaultCheckTimeout)
+	subCtx, cancel := context.WithTimeout(ctx, CheckTimeout)
 	defer cancel()
 	return normalizeReport(subsystem, fn(subCtx))
 }

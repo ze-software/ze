@@ -80,6 +80,12 @@ type Plugin struct {
 	// through this map -- no switch statements, no transport-specific handlers.
 	// Adding a new callback = adding one On* method. Zero dispatch changes.
 	callbacks map[string]callbackHandler
+	// onlyForCaller names the callbacks that only read. The bridge loop does not
+	// run one whose caller stopped waiting: its answer is lost, and the read can
+	// have a cost for the router. Every other callback runs late, because a change
+	// that is dropped without a word is worse than a late one. Set by
+	// initCallbackDefaults, and only read after that.
+	onlyForCaller map[string]bool
 	// asyncCallbacks register connection-owned workers for callbacks that must
 	// wait while ordinary events continue. Registration finishes before Run.
 	asyncCallbacks map[string]asyncCallbackFactory

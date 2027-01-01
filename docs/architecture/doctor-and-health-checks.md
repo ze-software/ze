@@ -634,7 +634,9 @@ phase is the only place that says when a check runs.
 `doctor-dataplane-drift`. It calls `drift.CheckAll`, which runs local drift
 checkers and fans out over `ze-plugin-callback:drift-check` to every live
 internal or forked plugin that declared Stage 1 `drift-subsystems` (`firewall`,
-`fib-kernel`, `fib-vpp`, `interface`, `ipsec`), each bounded to 5 seconds. Every
+`fib-kernel`, `fib-vpp`, `interface`, `ipsec`). Each check has 15 seconds and all of
+them have 30 (`docs/architecture/diagnostics/production-diagnostics.md`, "The limits
+of a check"). Every
 subsystem reporting `drifted` or `error` emits a warning `Diagnostic` with fix
 `ze show system drift`; clean and `unavailable` subsystems emit nothing.
 `CodeDoctorDataplaneDrift` is also a report-bus event code, because the
@@ -721,9 +723,10 @@ steps are one function, `sshclient.ReachDaemon`, which answers the step it
 stopped at; `ze config validate` takes the same walk before it sends a config
 to the daemon, and each command words its own fix per step.
 
-`askDaemonOverSSH` bounds the SSH ask to 22 s (`daemonDoctorTimeout`) through
-`sshclient.ExecCommandRawContext`. That 22 s budget covers `dialTimeout` (10 s),
-`doctorQueueWait` (5 s), `perCheckTimeout` (5 s), and a 2 s margin.
+`askDaemonOverSSH` bounds the SSH ask to 52 s (`daemonDoctorTimeout`) through
+`sshclient.ExecCommandRawContext`. That budget covers `dialTimeout` (10 s),
+`doctorQueueWait` (5 s), `perCheckTimeout` (5 s), the drift sweep
+(`drift.SweepTimeout`, 30 s), and a 2 s margin.
 `dialDaemonContext` sets a raw connection deadline of `min(ctx deadline,
 dialTimeout)` across TCP dial, SSH key exchange, and password auth. It checks
 context expiry and timeouts before `*LoginRefused`, so an auth timeout never

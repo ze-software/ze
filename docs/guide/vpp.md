@@ -1713,7 +1713,9 @@ Three places expose VPP state through ze:
    VPP stops forwarding while it lists its routes: about 4.5 seconds for 1,000,000
    routes, and less for a smaller table. Ze also runs this check in the background,
    every `system diagnostics drift-interval` seconds. On a router with a large table,
-   `set system diagnostics drift-interval 0` stops the background runs.
+   `set system diagnostics drift-interval 0` stops the background runs. Other commands
+   run the check too: see
+   [Background checks](production-diagnostics.md#background-checks).
 <!-- source: internal/plugins/fib/vpp/drift.go -- checkDrift, compareWithVPP, hiddenRoute -->
 <!-- source: internal/plugins/fib/vpp/drift_record.go -- routeForm, appendPath -->
 4. **The `show vpp` commands.** `show vpp` reports structured VPP lifecycle

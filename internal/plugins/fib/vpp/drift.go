@@ -19,7 +19,6 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
-	"sync/atomic"
 
 	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/binapi/ip"
@@ -42,20 +41,11 @@ const (
 	hiddenLookupsMax = 1024
 )
 
-// driftGate runs one drift check at a time. It MUST outlive every writer: a
-// check whose caller stopped waiting still reads VPP, and a second one would add
-// its dump to the first. Safe for concurrent use.
-type driftGate struct {
-	running atomic.Bool
-}
-
-// check answers the drift check of f, the current writer, or says why there is
-// nothing to compare. unreachable is why there is no writer.
-func (g *driftGate) check(f *fibVPP, unreachable error) rpc.DriftCheckOutput {
-	if !g.running.CompareAndSwap(false, true) {
-		return driftUnavailable("an earlier check still reads VPP")
-	}
-	defer g.running.Store(false)
+// answerDriftCheck answers the drift check of f, the current writer, or says why
+// there is nothing to compare. unreachable is why there is no writer. The caller
+// MUST run one check at a time, whatever the writer: two would each stop VPP. The
+// SDK does, because it calls the OnDriftCheck handler for one request after another.
+func answerDriftCheck(f *fibVPP, unreachable error) rpc.DriftCheckOutput {
 	if f == nil {
 		if unreachable != nil {
 			return driftUnavailable(unreachable.Error())
@@ -78,7 +68,7 @@ func driftUnavailable(why string) rpc.DriftCheckOutput {
 // checkDrift compares the routes and labels VPP holds with what it acknowledged.
 // It reads VPP through a channel of its own, so route programming goes on
 // meanwhile: the writer's channel carries one request at a time. The caller MUST
-// run one check at a time (driftGate).
+// run one check at a time (answerDriftCheck).
 func (f *fibVPP) checkDrift() rpc.DriftCheckOutput {
 	// A writer over a mock backend holds no VPP to read.
 	if f.openCheckChannel == nil {

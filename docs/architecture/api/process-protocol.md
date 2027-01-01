@@ -1627,8 +1627,23 @@ subsystems per plugin, each 1..64 ASCII `[a-z0-9-]+` characters, with no
 duplicates within a plugin or across running plugins. On `show system drift` and
 the runtime `dataplane-drift` doctor check, `Server.collectPluginDrift` queries
 live plugins via `ze-plugin-callback:drift-check` (`DriftCheckInput` ->
-`DriftCheckOutput`, bounded to `5s` per plugin, answered via `sdk.OnDriftCheck`
-identically over `DirectBridge` and TLS `MuxConn`).
+`DriftCheckOutput`, answered via `sdk.OnDriftCheck` over `DirectBridge` and TLS
+`MuxConn`). One check has 15 seconds (`drift.CheckTimeout`), and all the checks of
+one run have 30 (`drift.SweepTimeout`). A plugin that lets one check run out of time
+is not asked again in that run, so the others keep their time.
+
+The handler runs for one check at a time on both transports, because ordinary
+callbacks are serial. What happens to a check that waits in the plugin's queue when
+its caller stops waiting depends on the transport:
+
+| Transport | A queued check whose caller stopped waiting |
+|-----------|---------------------------------------------|
+| `DirectBridge` | Does not run ("A late callback", under [Direct bridge calls and shutdown](#direct-bridge-calls-and-shutdown)) |
+| `MuxConn` | Runs, and its answer is discarded. The request is already in the other process, and nothing on the wire takes it back |
+<!-- source: internal/core/drift/drift.go -- CheckTimeout, SweepTimeout, CheckAll -->
+<!-- source: pkg/plugin/rpc/mux.go -- CallRPC, discardOrphanResponse -->
+<!-- test: pkg/plugin/sdk/abandoned_callback_test.go TestDriftChecksRunOneAtATime -->
+<!-- test: internal/component/plugin/server/drift_test.go TestDriftHungPluginLeavesTheOthersTheirTime -->
 <!-- source: pkg/plugin/rpc/types.go -- DeclareRegistrationInput, DriftCheckInput, DriftCheckOutput, DriftFinding -->
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnDriftCheck -->
 <!-- source: pkg/plugin/sdk/sdk_dispatch.go -- callbackDriftCheck -->
@@ -6791,6 +6806,18 @@ dispatch. Admission through that blocked ordinary loop would deadlock.
 <!-- source: pkg/plugin/sdk/sdk_origin_admission_lookup.go -- startOriginAdmissionLookupWorker -->
 <!-- source: pkg/plugin/sdk/sdk_dispatch.go -- eventLoop, bridgeEventLoop, getCallback -->
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- initCallbackDefaults, On* methods -->
+
+**A late callback:** `SendCallback` stops waiting when the context of its caller
+ends, and a callback that is still queued stays in the queue. It runs when its turn
+comes and its result is discarded, because a change that is dropped without a word is
+worse than a late one. A callback that only reads can be the exception: its method is
+in `Plugin.onlyForCaller`, and the loop leaves it out when `BridgeCallback.CallerGone`
+is closed. Today that is `drift-check` alone. A callback that already runs is never
+stopped.
+<!-- source: pkg/plugin/rpc/bridge.go -- SendCallback, BridgeCallback -->
+<!-- source: pkg/plugin/sdk/sdk_dispatch.go -- handleBridgeCallback -->
+<!-- source: pkg/plugin/sdk/sdk_callbacks.go -- initCallbackDefaults -->
+<!-- test: pkg/plugin/sdk/abandoned_callback_test.go TestBridgeDropsAbandonedDriftCheck -->
 
 **Shutdown and callback failure:** `DirectBridge.CloseCallbacks` fences event
 delivery and plugin-to-engine dispatch. It closes `callbacksStopped` before

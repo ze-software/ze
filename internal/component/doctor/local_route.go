@@ -24,6 +24,7 @@ import (
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/drift"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -31,8 +32,9 @@ import (
 const showDoctorCommand = "show doctor"
 
 // daemonDoctorTimeout bounds the local route's SSH ask to the running daemon:
-// dialTimeout (10 s) + doctorQueueWait (5 s) + perCheckTimeout (5 s) + 2 s margin.
-const daemonDoctorTimeout = 22 * time.Second
+// dialTimeout (10 s) + doctorQueueWait (5 s) + perCheckTimeout (5 s) + 2 s margin,
+// and the drift sweep, which the daemon runs after the checks of the plugins.
+const daemonDoctorTimeout = 22*time.Second + drift.SweepTimeout
 
 // The fix line of the doctor-runtime-not-checked row, one per reason no
 // daemon answered.

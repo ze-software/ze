@@ -138,13 +138,12 @@ func (d *nameDump) ReceiveReply(reply api.Message) (bool, error) {
 	return false, nil
 }
 
-// driftWriter is a settled writer, the VPP it programs and the gate that asks it.
+// driftWriter is a settled writer and the VPP it programs.
 type driftWriter struct {
 	t    *testing.T
 	f    *fibVPP
 	vpp  *testChannel // what the writer sends to, and what a dump lists
 	ch   *driftChannel
-	gate *driftGate
 	lost bool
 	// reading counts the declared long reads that have not ended, and reads all.
 	reading, reads int
@@ -158,7 +157,7 @@ func newDriftWriter(t *testing.T) *driftWriter {
 	require.NoError(t, iface.LoadBackend("vpp"))
 	t.Cleanup(func() { require.NoError(t, iface.CloseBackend()) })
 
-	w := &driftWriter{t: t, gate: &driftGate{}, vpp: &testChannel{
+	w := &driftWriter{t: t, vpp: &testChannel{
 		ipTables: append(bothFamilies(), ip.IPTable{TableID: testInstanceOne}),
 		fibSources: []fib.FibSource{
 			{ID: driftSourceAhead, Priority: 3, Name: "interface"},
@@ -324,7 +323,7 @@ func (w *driftWriter) listForeign() {
 	w.vpp.ipDump = append(w.vpp.ipDump, route)
 }
 
-func (w *driftWriter) check() rpc.DriftCheckOutput { return w.gate.check(w.f, nil) }
+func (w *driftWriter) check() rpc.DriftCheckOutput { return answerDriftCheck(w.f, nil) }
 
 func (w *driftWriter) requireClean() {
 	w.t.Helper()
@@ -753,9 +752,8 @@ func TestFibVPPDriftUnavailable(t *testing.T) {
 		})
 	}
 
-	var gate driftGate
 	for _, cause := range []error{nil, errFibVPPNoConnector} {
-		out := gate.check(nil, cause)
+		out := answerDriftCheck(nil, cause)
 		assert.Equal(t, string(drift.StatusUnavailable), out.Status)
 		if cause != nil {
 			assert.Equal(t, cause.Error(), out.Error)
@@ -825,28 +823,23 @@ func TestFibVPPDriftChangeDuringTheDump(t *testing.T) {
 	assert.Equal(t, 1, w.check().Drifted)
 }
 
-// TestFibVPPDriftSingleFlight asks again while a check reads VPP.
+// TestFibVPPDriftLongRead counts the long reads that a check declares. That one
+// check runs at a time is the work of the SDK (TestDriftChecksRunOneAtATime).
 //
-// VALIDATES: the second check answers unavailable and sends VPP nothing, and the
-// next one after the first runs. The first declares one long read that covers its
-// dumps and ends.
-// Red when: driftGate lets a second check in or is not released, or checkDrift
-// stops declaring the read.
-func TestFibVPPDriftSingleFlight(t *testing.T) {
+// VALIDATES: a check declares one long read, which covers its dumps and ends.
+// PREVENTS: VPP taken for lost while it lists a full table.
+// Red when: checkDrift stops declaring the read, or dumps outside it.
+func TestFibVPPDriftLongRead(t *testing.T) {
 	w := newDriftWriter(t)
 	w.program()
 	before := w.reads
-	asked := 0
+	dumps := 0
 	w.ch.onDump = func(api.Message) {
+		dumps++
 		assert.Equal(t, 1, w.reading, "a dump outside the declared long read")
-		if asked > 0 {
-			return
-		}
-		asked++
-		w.requireUnavailable("earlier check")
 	}
 	w.requireClean()
-	assert.Equal(t, 1, asked)
+	assert.Positive(t, dumps)
 	assert.Equal(t, before+1, w.reads)
 	assert.Zero(t, w.reading)
 	w.requireClean()
