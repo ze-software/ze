@@ -8,7 +8,7 @@
 // Related: drift_record.go -- what sendRoute records of each route
 // Related: drift.go -- compares the routes of this source with that record
 //
-// VPP keeps its FIB when Ze stops, so the IP routes and labeled pushes a
+// A VPP that outlives Ze keeps its FIB, so the IP routes and labeled pushes a
 // previous fib-vpp writer installed keep forwarding after a Ze restart. A
 // kernel route carries rtm_protocol, which is how fib-kernel's startupSweep
 // tells its own routes apart; a VPP route carries the FIB source that added
