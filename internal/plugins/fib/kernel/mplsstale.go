@@ -2,6 +2,7 @@
 // Related: mplsowner.go -- bucketed in-label -> source persistent state store
 // Related: mplsentry.go -- handleMPLSEntry reclaim, refusal, and removal
 // Related: mplsentry_linux.go -- netlinkBackend.listZeMPLSSwaps
+// Related: mplsdrift.go -- the drift check, which leaves staleMPLS out
 // Related: fibkernel.go -- startupSweep, sweepShared, waitAndSweepStale, flushRoutes
 //
 // Linux keeps protocol-250 AF_MPLS routes when fib-kernel stops with
@@ -50,11 +51,18 @@ const (
 	keyMPLSFirstLabel   = "mpls-first-label"
 )
 
-// mplsListBackend lists protocol-250 (rtproto.FIBKernel) AF_MPLS incoming
-// labels currently present in the kernel. Kept beside mplsBackend so existing
-// swap/pop test doubles need no third method.
+// mplsListBackend reads the kernel's label state and changes nothing there. Kept
+// beside mplsBackend so existing swap/pop test doubles need no third method.
 type mplsListBackend interface {
-	listZeMPLSSwaps() ([]uint32, error)
+	// listZeMPLSSwaps lists the protocol-250 (rtproto.FIBKernel) AF_MPLS routes,
+	// one for each incoming label, in label order. It answers errMPLSNotSupported
+	// when the kernel holds no AF_MPLS table.
+	listZeMPLSSwaps() ([]installedMPLSSwap, error)
+	// listMPLSDevices names every kernel device by its index, with the route
+	// table a label popped out of that device is looked up in.
+	listMPLSDevices() (map[int]mplsDevice, error)
+	// mplsZoneIndex answers the kernel index of the link a next-hop zone names.
+	mplsZoneIndex(zone string) (int, error)
 }
 
 // staleMPLSLabel records one protocol-250 AF_MPLS in-label startup listed.
@@ -128,6 +136,11 @@ func (f *fibKernel) startupMPLSSweep() {
 		return
 	}
 	listed, listErr := lb.listZeMPLSSwaps()
+	if errors.Is(listErr, errMPLSNotSupported) {
+		// A kernel with no AF_MPLS table holds no leftover, so the saved owners
+		// are dropped as they are for an empty table.
+		listErr = nil
+	}
 	if listErr != nil {
 		logger().Warn("fib-kernel: list ze AF_MPLS labels failed; skipping AF_MPLS reconcile and sweep",
 			"error", listErr, "fix", mplsSweepFix, "code", reportCodeFIBSweepIncomplete)
@@ -140,8 +153,8 @@ func (f *fibKernel) startupMPLSSweep() {
 	}
 
 	listedSet := make(map[uint32]struct{}, len(listed))
-	for _, label := range listed {
-		listedSet[label] = struct{}{}
+	for i := range listed {
+		listedSet[listed[i].inLabel] = struct{}{}
 	}
 
 	f.mu.Lock()
@@ -150,7 +163,8 @@ func (f *fibKernel) startupMPLSSweep() {
 	saved, reconcileBuckets := f.loadLabelOwnerStoreLocked(listedSet)
 
 	var unattributed []uint32
-	for _, label := range listed {
+	for i := range listed {
+		label := listed[i].inLabel
 		if source, ok := saved[label]; ok {
 			f.staleMPLS[label] = staleMPLSLabel{source: source, attributed: true}
 			continue

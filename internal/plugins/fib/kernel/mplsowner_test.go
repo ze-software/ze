@@ -171,13 +171,25 @@ func newFakeMPLSListBackend() *fakeMPLSListBackend {
 	}
 }
 
-func (b *fakeMPLSListBackend) listZeMPLSSwaps() ([]uint32, error) {
+func (b *fakeMPLSListBackend) listZeMPLSSwaps() ([]installedMPLSSwap, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.listErr != nil {
 		return nil, b.listErr
 	}
-	return slices.Clone(b.listed), nil
+	swaps := make([]installedMPLSSwap, 0, len(b.listed))
+	for _, inLabel := range b.listed {
+		swaps = append(swaps, installedMPLSSwap{inLabel: inLabel, nextHops: 1})
+	}
+	return swaps, nil
+}
+
+func (b *fakeMPLSListBackend) listMPLSDevices() (map[int]mplsDevice, error) {
+	return map[int]mplsDevice{}, nil
+}
+
+func (b *fakeMPLSListBackend) mplsZoneIndex(string) (int, error) {
+	return 0, errors.New("this fake knows no link")
 }
 
 func (b *fakeMPLSListBackend) addMPLSSwap(inLabel uint32, _ []uint32, _ netip.Addr, _, _ uint32, replace bool) error {

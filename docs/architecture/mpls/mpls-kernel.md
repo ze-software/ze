@@ -581,6 +581,30 @@ not reach because the connection to VPP was gone, and a table 0 that could not b
 read are reported by the runtime doctor check below, which a successful re-claim of
 the in-label clears.
 
+### The drift check of label entries on VPP
+
+`show system drift` lists the label routes of VPP under the subsystem `fib-vpp`, with the
+IP routes and the pushes. The check reads MPLS table 0 and compares it with what
+`sendLabelRoute` recorded when VPP acknowledged each route. Each stack position is judged
+alone, so a label that lost only one of its two routes is reported, as
+`label <n> eos <0 or 1>`. An unreserved unicast label route that Ze did not send is
+`extra`, because `fib-vpp` is the only writer of table 0.
+
+| Entry | Compared |
+|-------|----------|
+| Swap or penultimate pop through a resolved interface, both positions | gateway, interface, labels |
+| Egress pop into the table of a network instance, S=1 | the table |
+| Any other, such as a recursive next hop, an egress pop into VPP table 0, and every egress pop at S=0 | only that the route is there |
+
+The reserved labels 0 to 15 are VPP's own. A leftover of a previous run, and one VPP would
+not remove, are left out: the doctor check below reports them. The rest of the check,
+its cost for forwarding included, is in
+[fib-vpp-route-ownership.md](../fib/fib-vpp-route-ownership.md#the-drift-check).
+<!-- source: internal/plugins/fib/vpp/mpls.go -- sendLabelRoute, dumpLabelTable -->
+<!-- source: internal/plugins/fib/vpp/drift.go -- compareWithVPP -->
+<!-- source: internal/plugins/fib/vpp/drift_record.go -- routeForm, appendPath -->
+<!-- test: internal/plugins/fib/vpp/drift_test.go TestFibVPPIPAndMPLSDrift, TestFibVPPDriftLeavesOutWhatIsReportedElsewhere -->
+
 ### Label routes a previous run left in the kernel
 
 Linux keeps protocol-250 `AF_MPLS` entries when `fib-kernel` stops with
@@ -607,7 +631,8 @@ stale-mark-then-sweep lifecycle on `AF_MPLS`:
    `mplsBackend`), loads the saved buckets via SDK `StateKeys` (called from
    `OnStarted` onward), attaches each saved source to matching listed in-labels
    in `f.staleMPLS`, and drops unlisted saved entries from the store (writing
-   each changed bucket once, with zero kernel writes). If the kernel listing
+   each changed bucket once, with zero kernel writes). A kernel with no
+   `AF_MPLS` table counts as an empty one here. If the kernel listing
    itself fails, reconcile is skipped so saved owners are kept intact. Any
    failed listing, unreadable/corrupt bucket, or unattributed leftover in-label
    is reported under `doctor-fib-sweep-incomplete` with the exact
@@ -645,6 +670,57 @@ stale-mark-then-sweep lifecycle on `AF_MPLS`:
 <!-- source: internal/plugins/fib/kernel/mplsstale.go -- mplsListBackend, startupMPLSSweep, sweepStaleMPLSLocked, emitPostSweepLabelReplay, flushMPLSLocked -->
 <!-- source: internal/plugins/fib/kernel/mplsentry_linux.go -- listZeMPLSSwaps -->
 <!-- source: internal/plugins/fib/kernel/register.go -- labelOwnerStateKey -->
+
+### The drift check of the kernel's label entries
+
+The `fib-kernel` drift check (`show system drift`) compares the swap and pop
+entries Ze installed with the protocol-250 `AF_MPLS` routes the kernel lists,
+after the IP routes of the same check. `f.mplsSwaps` keeps, for each in-label, the
+source that owns it and what the kernel was last asked to do. A write the kernel
+refused changes neither. A finding names `mpls label <in-label>` and is `missing`,
+`extra` or `mismatch`. A mismatch lists the fields that differ in `detail`:
+
+| Field | What Ze asked for | What the kernel lists |
+|-------|-------------------|-----------------------|
+| `out-labels` | the outgoing stack, empty for a pop | `RTA_NEWDST`, absent for a pop |
+| `next-hop` | the next hop without its zone | `RTA_VIA` |
+| `interface` | the zone of the next hop, when it has one | `RTA_OIF` |
+| `pop-table` | the table of a pop with no next hop | the table of the device in `RTA_OIF`: the main table for `lo`, its own for a VRF device |
+| `next-hop-count` | one next hop | `RTA_MULTIPATH`, which Ze never writes |
+
+These are not compared, because a difference there is not drift:
+
+- the device of a next hop with no zone, which the kernel chose
+- the path MTU, which a stock kernel refuses and Ze then leaves out
+- whether the kernel marks the next hop down
+- a device that is no longer listed, and a zone that names no link any more
+
+Three rules keep the check from reporting a healthy router:
+
+- **Leftovers of a previous run are not `extra`.** An in-label in `f.staleMPLS` has
+  its own report, `doctor-fib-sweep-incomplete`, or goes with the sweep. The same
+  holds for an IP route in `f.staleRoutes` until a protocol announces it again or the
+  sweep removes it. A route the kernel refused to remove stays there.
+- **A change during the read is left to the next check.** The kernel is read without
+  `f.mu`. An entry written or withdrawn since the check started is dropped. When
+  anything was written in that time, the kernel is asked once more before an entry
+  nobody wants is reported. The IP routes follow the same rule.
+- **No MPLS in the kernel is not an empty table.** The listing answers
+  `errMPLSNotSupported` when the kernel refuses the family, or lists nothing while
+  `net.mpls.platform_labels` is absent. With no label entry wanted, the result of
+  the IP routes stands. With one wanted, the status is `unavailable`. A listing
+  that failed for another reason is `error` with its cause. In both cases the
+  report still carries the findings of the IP routes.
+
+The 64 findings of a report cover routes and labels together, routes first, and
+`checked` and `drifted` count both. A push entry is an IP route, and the check
+compares its next hop and metric, not its label stack.
+
+<!-- source: internal/plugins/fib/kernel/drift.go -- checkDrift, checkRouteDrift, unmovedRoutes, compareRoute -->
+<!-- source: internal/plugins/fib/kernel/mplsdrift.go -- checkLabelDrift, mplsDifferences, unmovedLabels, recordMPLSSwapLocked, errMPLSNotSupported -->
+<!-- source: internal/plugins/fib/kernel/mplsentry_linux.go -- listZeMPLSSwaps, installedSwapOf, listMPLSDevices, mplsZoneIndex -->
+<!-- test: internal/plugins/fib/kernel/mplsdrift_test.go TestFIBKernelDriftMPLS, TestFIBKernelDriftMPLSUnread, TestFIBKernelDriftIgnoresChangesDuringTheRead, TestFIBKernelDriftMPLSAndIPWiring -->
+<!-- test: internal/plugins/fib/kernel/mplsdrift_integration_linux_test.go TestMPLSIntegration_DriftCheck -->
 
 ### Doctor checks
 

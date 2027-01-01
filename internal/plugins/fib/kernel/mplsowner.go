@@ -178,8 +178,8 @@ func (f *fibKernel) collectLabelBucketsLocked(
 		entries[inLabel] = source
 	}
 
-	for inLabel, source := range f.mplsSwaps {
-		addEntry(inLabel, source)
+	for inLabel := range f.mplsSwaps {
+		addEntry(inLabel, f.mplsSwaps[inLabel].source)
 	}
 	for inLabel, st := range f.staleMPLS {
 		if st.attributed {

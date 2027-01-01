@@ -137,6 +137,32 @@ table 0 and VPP's labeled IP routes under `vpp`.
 <!-- source: internal/core/mplsfib/forwarding.go -- RegisterForwardingReader, ForwardingReaderFor -->
 <!-- source: internal/plugins/fib/vpp/mplsforwarding.go -- readMPLSForwarding -->
 
+## Checking the kernel against Ze
+
+Another program can change or remove a label entry in the kernel. To compare the
+entries Ze installed with the ones the kernel holds:
+
+```
+ze show system drift | limit subsystem fib-kernel
+```
+
+The answer covers the IP routes and the swap and pop entries. A label finding has a
+subject such as `mpls label 1001` and one of three kinds:
+
+- `missing`: the kernel lost an entry that Ze installed
+- `extra`: the kernel has an entry of Ze that Ze does not want
+- `mismatch`: the outgoing labels, the next hop, the interface or the route table of
+  a pop differ. `detail` says which.
+
+For a push, the check compares the route and its next hop, not the labels. Entries
+that an earlier run of Ze left are not in this answer: `ze show errors` lists the
+ones that Ze cannot remove, under `doctor-fib-sweep-incomplete`.
+
+On a kernel without MPLS, the check covers the IP routes. If Ze has label entries
+there, the status is `unavailable` and `error` gives the reason.
+<!-- source: internal/plugins/fib/kernel/drift.go -- checkDrift -->
+<!-- source: internal/plugins/fib/kernel/mplsdrift.go -- checkLabelDrift, mplsDifferences -->
+
 ## Metrics
 
 - `ze_fibkernel_mpls_routes_installed` -- current MPLS labeled-route count.

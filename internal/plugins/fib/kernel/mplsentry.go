@@ -252,17 +252,17 @@ func (f *fibKernel) addMPLSEntryLocked(
 func (f *fibKernel) addMPLSSwapOrPopLocked(
 	e *mplsfibevents.Entry, mb mplsBackend, plannedAdds map[uint32]uint16, pass3Buckets map[uint32]struct{},
 ) error {
-	if owner, installed := f.mplsSwaps[e.InLabel]; installed {
-		if owner != e.Source {
+	if swap, installed := f.mplsSwaps[e.InLabel]; installed {
+		if swap.source != e.Source {
 			return fmt.Errorf("mpls-fib: in-label %d belongs to source %d, not %d: %w",
-				e.InLabel, owner, e.Source, syscall.EEXIST)
+				e.InLabel, swap.source, e.Source, syscall.EEXIST)
 		}
 		if err := mb.addMPLSSwap(e.InLabel, e.OutLabels, e.NextHop, e.TableID, e.PathMTU, true); err != nil {
 			logger().Error("fib-kernel: mpls swap/pop install failed", "in-label", e.InLabel, "error", err, "code", mplsfibevents.CodeDoctorNoWriter)
 			f.recordMPLSAddErrorLocked()
 			return err
 		}
-		f.mplsSwaps[e.InLabel] = e.Source
+		f.recordMPLSSwapLocked(e)
 		return nil
 	}
 
@@ -282,7 +282,7 @@ func (f *fibKernel) addMPLSSwapOrPopLocked(
 			return err
 		}
 		delete(f.staleMPLS, e.InLabel)
-		f.mplsSwaps[e.InLabel] = e.Source
+		f.recordMPLSSwapLocked(e)
 		return nil
 	}
 
@@ -294,7 +294,7 @@ func (f *fibKernel) addMPLSSwapOrPopLocked(
 		f.recordMPLSAddErrorLocked()
 		return err
 	}
-	f.mplsSwaps[e.InLabel] = e.Source
+	f.recordMPLSSwapLocked(e)
 	if e.Source != 0 {
 		plannedSource, planned := plannedAdds[e.InLabel]
 		if !planned || plannedSource != e.Source {
@@ -323,10 +323,10 @@ func (f *fibKernel) delMPLSEntryLocked(e *mplsfibevents.Entry, mb mplsBackend) (
 		}
 		removed = true
 	case mplsfibevents.OpSwap, mplsfibevents.OpPop:
-		if owner, installed := f.mplsSwaps[e.InLabel]; installed {
-			if owner != e.Source {
+		if swap, installed := f.mplsSwaps[e.InLabel]; installed {
+			if swap.source != e.Source {
 				return false, fmt.Errorf("mpls-fib: in-label %d belongs to source %d, not %d: %w",
-					e.InLabel, owner, e.Source, syscall.EEXIST)
+					e.InLabel, swap.source, e.Source, syscall.EEXIST)
 			}
 			if mb == nil {
 				return false, errors.New("mpls-fib: cannot remove label without AF_MPLS backend")
@@ -378,8 +378,8 @@ func (f *fibKernel) delMPLSEntryLocked(e *mplsfibevents.Entry, mb mplsBackend) (
 // failed one remains for retry.
 func (f *fibKernel) delMPLSSourceLocked(source uint16, mb mplsBackend, changedBuckets map[uint32]struct{}) error {
 	var labels []uint32
-	for label, owner := range f.mplsSwaps {
-		if owner == source {
+	for label := range f.mplsSwaps {
+		if f.mplsSwaps[label].source == source {
 			labels = append(labels, label)
 		}
 	}

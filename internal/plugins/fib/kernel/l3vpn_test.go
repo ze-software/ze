@@ -49,7 +49,7 @@ func TestKernelL3VPNPop(t *testing.T) {
 			assert.Equal(t, tc.tableID, mb.swapsAdded[i].popTableID)
 			assert.Empty(t, mb.swapsAdded[i].out)
 			assert.False(t, mb.swapsAdded[i].nh.IsValid())
-			assert.Equal(t, uint16(3), f.mplsSwaps[tc.inLabel])
+			assert.Equal(t, uint16(3), f.mplsSwaps[tc.inLabel].source)
 		}
 
 		// Removing a VRF OpPop clears it through delMPLSSwap.

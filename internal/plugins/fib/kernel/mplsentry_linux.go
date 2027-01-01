@@ -11,6 +11,7 @@
 package fibkernel
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -24,6 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/component/kernelcap"
 	mplsfibevents "github.com/ze-software/ze/internal/core/mplsfib"
 	"github.com/ze-software/ze/internal/core/networkinstance"
+	"github.com/ze-software/ze/internal/core/nldump"
 )
 
 func (n *netlinkBackend) addMPLSSwap(inLabel uint32, outLabels []uint32, nextHop netip.Addr, popTableID, pathMTU uint32, replace bool) error {
@@ -198,26 +200,44 @@ func (n *netlinkBackend) mplsSwapOwned(inLabel uint32) (bool, error) {
 	return owned, nil
 }
 
-// listZeMPLSSwaps lists every protocol-250 (rtproto.FIBKernel) AF_MPLS
-// incoming label currently present in the Linux kernel, sorted ascending.
-func (n *netlinkBackend) listZeMPLSSwaps() ([]uint32, error) {
+// probeMPLSTable asks whether the kernel holds an AF_MPLS table, a var so a unit
+// test answers for the host it runs on.
+var probeMPLSTable = kernelcap.MPLS
+
+// listZeMPLSSwaps lists every protocol-250 (rtproto.FIBKernel) AF_MPLS route
+// currently present in the Linux kernel, in label order, and answers
+// errMPLSNotSupported when the kernel holds no AF_MPLS table.
+//
+// A kernel without AF_MPLS can also answer the dump with no error and no MPLS
+// route, which looks like an empty table, so an empty answer asks the probe. Only
+// "absent" counts as no support: a probe that could not look leaves the kernel's
+// own answer, no route, in place.
+//
+// The kernel is asked again when the table changed while it was read, as in
+// listZeRoutes: an entry the dump lost would read as a label that is gone.
+func (n *netlinkBackend) listZeMPLSSwaps() ([]installedMPLSSwap, error) {
 	n.contexts.mu.Lock()
 	defer n.contexts.mu.Unlock()
 	if n.contexts.closed {
 		return nil, errors.New("mpls label: backend closed")
 	}
-	routes, err := n.handle.RouteList(nil, unix.AF_MPLS)
+	routes, err := nldump.Complete(func() ([]netlink.Route, error) {
+		return n.handle.RouteList(nil, unix.AF_MPLS)
+	})
 	if err != nil {
 		if errors.Is(err, unix.EAFNOSUPPORT) {
-			return nil, nil
+			return nil, errMPLSNotSupported
 		}
 		if errors.Is(err, unix.EOPNOTSUPP) {
-			return nil, nil
+			return nil, errMPLSNotSupported
 		}
 		return nil, fmt.Errorf("mpls label list: %w", err)
 	}
+	if len(routes) == 0 && probeMPLSTable().State == kernelcap.StateAbsent {
+		return nil, errMPLSNotSupported
+	}
 	seen := make(map[uint32]struct{})
-	var labels []uint32
+	var swaps []installedMPLSSwap
 	for i := range routes {
 		if routes[i].Protocol != rtprotZE {
 			continue
@@ -237,10 +257,59 @@ func (n *netlinkBackend) listZeMPLSSwaps() ([]uint32, error) {
 			continue
 		}
 		seen[label] = struct{}{}
-		labels = append(labels, label)
+		swaps = append(swaps, installedSwapOf(label, &routes[i]))
 	}
-	slices.Sort(labels)
-	return labels, nil
+	slices.SortFunc(swaps, func(a, b installedMPLSSwap) int { return cmp.Compare(a.inLabel, b.inLabel) })
+	return swaps, nil
+}
+
+// installedSwapOf reads back what addMPLSSwap wrote: the outgoing stack from
+// RTA_NEWDST, which the kernel leaves out for a pop, the next hop from RTA_VIA and
+// the output device from RTA_OIF.
+func installedSwapOf(label uint32, route *netlink.Route) installedMPLSSwap {
+	swap := installedMPLSSwap{inLabel: label, device: route.LinkIndex, nextHops: 1}
+	if len(route.MultiPath) > 0 {
+		swap.nextHops = len(route.MultiPath)
+	}
+	if stack, ok := route.NewDst.(*netlink.MPLSDestination); ok && stack != nil {
+		swap.outLabels = make([]uint32, len(stack.Labels))
+		for i, out := range stack.Labels {
+			swap.outLabels[i] = uint32(out) //nolint:gosec // netlink decodes each label from a 20-bit field.
+		}
+	}
+	if via, ok := route.Via.(*netlink.Via); ok && via != nil {
+		// netlink refuses an RTA_VIA that is not IPv4 or IPv6 before it gets here.
+		if nextHop, valid := netip.AddrFromSlice(via.Addr); valid {
+			swap.nextHop = nextHop
+		}
+	}
+	return swap
+}
+
+// listMPLSDevices names every kernel device. A label popped out of lo is looked up
+// in the main table, one popped out of a VRF device in the table of that VRF
+// (resolvePopDevice), and any other device starts no lookup.
+func (n *netlinkBackend) listMPLSDevices() (map[int]mplsDevice, error) {
+	n.contexts.mu.Lock()
+	defer n.contexts.mu.Unlock()
+	if n.contexts.closed {
+		return nil, errors.New("mpls label: backend closed")
+	}
+	links, err := nldump.Complete(n.handle.LinkList)
+	if err != nil {
+		return nil, fmt.Errorf("mpls label device list: %w", err)
+	}
+	devices := make(map[int]mplsDevice, len(links))
+	for _, link := range links {
+		device := mplsDevice{name: link.Attrs().Name}
+		if vrf, ok := link.(*netlink.Vrf); ok {
+			device.table = vrf.Table
+		} else if device.name == "lo" {
+			device.table = networkinstance.DefaultTableID
+		}
+		devices[link.Attrs().Index] = device
+	}
+	return devices, nil
 }
 
 // mplsZoneIndex returns the kernel ifindex of the link a next hop's zone names.

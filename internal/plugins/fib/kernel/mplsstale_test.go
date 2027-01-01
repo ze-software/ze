@@ -84,7 +84,7 @@ func TestFIBKernelReclaimsAndSweepsLeftoverLabels(t *testing.T) {
 		require.NoError(t, ackErr)
 		require.Len(t, backend.addCalls, 1)
 		assert.Equal(t, fakeMPLSAddCall{inLabel: 100, replace: true}, backend.addCalls[0])
-		assert.Equal(t, uint16(2), fib.mplsSwaps[100])
+		assert.Equal(t, uint16(2), fib.mplsSwaps[100].source)
 		assert.NotContains(t, fib.staleMPLS, uint32(100))
 
 		// Order B (label 101): saved source (2) arrives FIRST -> replace=true reclaim succeeds;
@@ -197,7 +197,7 @@ func TestFIBKernelReclaimsAndSweepsLeftoverLabels(t *testing.T) {
 		assert.Equal(t, int32(1), replayCount.Load(), "post-sweep label replay must emit exactly once")
 		require.NoError(t, replayAck, "source 1's replayed add must succeed after sweep deleted leftover 102")
 		assert.Equal(t, []uint32{102}, backend.delCalls)
-		assert.Equal(t, uint16(1), fib.mplsSwaps[102])
+		assert.Equal(t, uint16(1), fib.mplsSwaps[102].source)
 		assert.Equal(t, map[uint32]uint16{102: 1}, store.bucketMap(t, 0))
 	})
 

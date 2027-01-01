@@ -237,8 +237,9 @@ type fibKernel struct {
 	installed map[routeKey]string // route -> next-hop
 	// forwarding owns the complete last successful FIB description for reassertion.
 	forwarding map[routeKey]incomingChange
-	// routeEpoch advances on each forwarding mutation or monitor reassertion so
-	// recoverMissingRoutes skips entries written after its kernel dump began.
+	// routeEpoch advances on each route or label write and on each monitor
+	// reassertion, so recoverMissingRoutes and checkDrift skip entries written
+	// after their kernel dump began.
 	routeEpoch      uint64
 	forwardingEpoch map[routeKey]uint64
 	// retained records startup ownership without marking a stale route refreshed.
@@ -258,8 +259,9 @@ type fibKernel struct {
 	supersededRoutes map[routeKey]int
 	// mplsInstalled tracks which installed routes carry MPLS labels (push).
 	mplsInstalled map[routeKey]bool
-	// mplsSwaps records the source that owns each AF_MPLS incoming label.
-	mplsSwaps map[uint32]uint16
+	// mplsSwaps records, for each AF_MPLS incoming label, the source that owns it
+	// and what the kernel was last asked to do with it (recordMPLSSwapLocked).
+	mplsSwaps map[uint32]mplsSwap
 	// staleMPLS records protocol-250 AF_MPLS incoming labels startup listed,
 	// with their saved source when the persistent store attributed them.
 	staleMPLS map[uint32]staleMPLSLabel
@@ -343,7 +345,7 @@ func newFIBKernel(backend routeBackend) *fibKernel {
 		staleRoutes:      make(map[routeKey]int),
 		supersededRoutes: make(map[routeKey]int),
 		mplsInstalled:    make(map[routeKey]bool),
-		mplsSwaps:        make(map[uint32]uint16),
+		mplsSwaps:        make(map[uint32]mplsSwap),
 		staleMPLS:        make(map[uint32]staleMPLSLabel),
 		labelOwnerDirty:  make(map[uint32]struct{}),
 		backups:          make(map[routeKey]struct{}),
