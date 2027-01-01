@@ -292,6 +292,10 @@ func (m *VPPManager) prepareSystemdUnitForConnect(ctx context.Context, isRestart
 			}
 			return false, nil
 		case unitActionStart:
+			// Only a start asks the host: a VPP that runs is adopted without it.
+			if err := m.checkStartFromMemory(); err != nil {
+				return false, err
+			}
 			if isRestart {
 				recordVPPRestartMetric(string(StartMethodSystemd), vppStarterZe)
 			}
@@ -304,6 +308,9 @@ func (m *VPPManager) prepareSystemdUnitForConnect(ctx context.Context, isRestart
 			}
 			return true, nil
 		case unitActionResetAndStart:
+			if err := m.checkStartFromMemory(); err != nil {
+				return false, err
+			}
 			if isRestart {
 				recordVPPRestartMetric(string(StartMethodSystemd), vppStarterZe)
 			}

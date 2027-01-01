@@ -158,17 +158,23 @@ func openTestFile(t *testing.T, name string) *memoryFile {
 }
 
 // VALIDATES: the table holds the format, the count, the program's own path and
-// one line for each memory file, and the loader's line is its number alone.
+// one line for each memory file, a line names what its file needs by number, and
+// the loader's line is its number alone.
 // PREVENTS: a table that the interception library refuses, which ends the process.
 func TestTableNamesEachFile(t *testing.T) {
 	entry, library, loader := openTestFile(t, testEntry), openTestFile(t, "lib/libze-memory.so"), openTestFile(t, "")
-	table, err := memoryTable(testEntry, []*memoryFile{entry, library, loader})
+	inner, outer, module := openTestFile(t, "lib/inner.so"), openTestFile(t, "lib/outer.so"), openTestFile(t, testModule)
+	module.needs = []*memoryFile{inner, outer}
+	table, err := memoryTable(testEntry, []*memoryFile{entry, library, module, inner, outer, loader})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "ze-memory-table 1 3\n/ze-memory/bin/example-daemon\n" +
+	want := "ze-memory-table 2 6\n/ze-memory/bin/example-daemon\n" +
 		strconv.Itoa(entry.number()) + " /ze-memory/bin/example-daemon\n" +
 		strconv.Itoa(library.number()) + " /ze-memory/lib/libze-memory.so\n" +
+		strconv.Itoa(module.number()) + " " + strconv.Itoa(inner.number()) + " " + strconv.Itoa(outer.number()) + " /ze-memory/lib/plugins/one.so\n" +
+		strconv.Itoa(inner.number()) + " /ze-memory/lib/inner.so\n" +
+		strconv.Itoa(outer.number()) + " /ze-memory/lib/outer.so\n" +
 		strconv.Itoa(loader.number()) + "\n"
 	if string(table) != want {
 		t.Errorf("table:\n%s\nwant:\n%s", table, want)
@@ -177,6 +183,107 @@ func TestTableNamesEachFile(t *testing.T) {
 	long := openTestFile(t, strings.Repeat("x", 1<<10))
 	if _, err := memoryTable(testEntry, slices.Repeat([]*memoryFile{long}, 256)); err == nil {
 		t.Error("a table of more than 256 KB was accepted, and the library refuses it")
+	}
+}
+
+// chooseFrom runs the choice of libraries over entries, which lie in ordinary
+// files, for the program, the module one.so and the module two.so.
+func chooseFrom(t *testing.T, entries []tarTestEntry) (libraryChoice, error) {
+	t.Helper()
+	bundle := newTestBundle(t, entries)
+	request := bundle.request(t)
+	request.Modules = []string{testModule, "lib/plugins/two.so"}
+	plan, err := newMemoryPlan(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	load := &memoryLoad{plan: plan, files: map[string]*memoryFile{}}
+	contents := map[string][]byte{plan.libraryPath: request.Library}
+	for _, entry := range bundle.entries {
+		contents[entry.name] = entry.body
+	}
+	for name, body := range contents {
+		file := openTestFile(t, name)
+		if _, err := file.file.Write(body); err != nil {
+			t.Fatal(err)
+		}
+		load.files[name] = file
+	}
+	return load.chooseLibraries()
+}
+
+// VALIDATES: only what the program and the interception library need is preloaded.
+// What a module needs besides is named for that module, each library after those
+// it needs itself, and a library has its own list, because the program can open
+// it by its path.
+// PREVENTS: a library of a module whose constructor runs before the program's
+// own, which ended a real program at its start.
+func TestModuleLibrariesAreNotPreloaded(t *testing.T) {
+	file := func(name string, body []byte) tarTestEntry {
+		return tarTestEntry{name: name, typeflag: tar.TypeReg, mode: 0o755, body: body}
+	}
+	entries := func(innerNeeds ...string) []tarTestEntry {
+		return []tarTestEntry{
+			file(testEntry, testObject(t, "", testSoname, "libc.so.6")),
+			file(testLoader, testObject(t, "ld-example.so.1")),
+			file("lib/libc.so.6", testObject(t, "libc.so.6", "ld-example.so.1")),
+			file("lib/libone.so.1.0", testObject(t, testSoname, "libtwo.so.1", "libc.so.6")),
+			file("lib/libtwo.so.1", testObject(t, "libtwo.so.1")),
+			file("lib/libouter.so", testObject(t, "libouter.so", "libc.so.6", "libinner.so")),
+			file("lib/libinner.so", testObject(t, "libinner.so", innerNeeds...)),
+			file(testTakeover, testObject(t, "libtakeover.so", "libc.so.6")),
+			file(testModule, testObject(t, "", "libouter.so", "libtwo.so.1", "libinner.so", "libc.so.6")),
+			file("lib/plugins/two.so", []byte("a file that the program reads")),
+		}
+	}
+	choice, err := chooseFrom(t, entries("libtwo.so.1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"lib/libone.so.1.0", "lib/libc.so.6", "lib/libtwo.so.1"}; !slices.Equal(choice.preload, want) {
+		t.Errorf("preload is %q, want %q", choice.preload, want)
+	}
+	if want := []string{"lib/libinner.so", "lib/libouter.so"}; !slices.Equal(choice.onDemand, want) {
+		t.Errorf("loaded on demand is %q, want %q", choice.onDemand, want)
+	}
+	for name, want := range map[string][]string{
+		testModule:           {"lib/libinner.so", "lib/libouter.so"},
+		"lib/libouter.so":    {"lib/libinner.so"},
+		"lib/libinner.so":    nil,
+		"lib/plugins/two.so": nil,
+	} {
+		if got := choice.needs[name]; !slices.Equal(got, want) {
+			t.Errorf("%s needs %q first, want %q", name, got, want)
+		}
+	}
+
+	if _, err := chooseFrom(t, entries("libouter.so")); err == nil || !strings.Contains(err.Error(), "need each other") {
+		t.Errorf("two libraries that need each other answer %v", err)
+	}
+}
+
+// VALIDATES: a module can need 64 libraries, which is what a line of the table
+// holds, and one more is refused.
+func TestModuleNeedsAreLimited(t *testing.T) {
+	for count, right := range map[int]bool{memoryNeedsMax: true, memoryNeedsMax + 1: false} {
+		bundle := exampleBundle(t)
+		needed := make([]string, 0, count)
+		for i := range count {
+			soname := "libmany" + strconv.Itoa(i) + ".so"
+			needed = append(needed, soname)
+			bundle.entries = append(bundle.entries, tarTestEntry{name: "lib/" + soname, typeflag: tar.TypeReg, mode: 0o755, body: testObject(t, soname)})
+		}
+		for i := range bundle.entries {
+			switch bundle.entries[i].name {
+			case testModule:
+				bundle.entries[i].body = testObject(t, "", needed...)
+			case "lib/plugins/two.so":
+				bundle.entries[i].body = testObject(t, "")
+			}
+		}
+		if _, err := chooseFrom(t, bundle.entries); (err == nil) != right {
+			t.Errorf("a module that needs %d libraries answers %v", count, err)
+		}
 	}
 }
 

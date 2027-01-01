@@ -278,18 +278,32 @@ func TestMemoryLoadRefusesFileChangedBeforeItsSeals(t *testing.T) {
 }
 
 // VALIDATES: the interception library comes first, then only the libraries that
-// the program and its modules need, found by DT_SONAME and in the order in which
-// the loader meets them. The memory of every other library is given back.
-// PREVENTS: a preloaded library that takes over the calls of the program.
+// the program needs, found by DT_SONAME and in the order in which the loader meets
+// them. A library that only a module needs is in memory and in the table, and is
+// not preloaded. The memory of every other library is given back.
+// PREVENTS: a preloaded library that takes over the calls of the program, and one
+// whose constructor runs before the program's own.
 func TestMemoryLoadKeepsOnlyNeededLibraries(t *testing.T) {
 	program := loadExample(t, exampleBundle(t).request(t))
 	preload := make([]string, 0, len(program.preload))
 	for _, file := range program.preload {
 		preload = append(preload, file.name)
 	}
-	want := []string{"lib/libze-memory.so", "lib/libone.so.1.0", "lib/libc.so.6", "lib/libtwo.so.1", "lib/libthree.so.1"}
+	want := []string{"lib/libze-memory.so", "lib/libone.so.1.0", "lib/libc.so.6", "lib/libtwo.so.1"}
 	if !slices.Equal(preload, want) {
 		t.Errorf("preload is %q, want %q", preload, want)
+	}
+	needs := map[string][]string{}
+	for _, file := range program.files {
+		for _, needed := range file.needs {
+			needs[file.name] = append(needs[file.name], needed.name)
+			if !slices.Contains(program.files, needed) {
+				t.Errorf("%s needs %s, which the program does not get", file.name, needed.name)
+			}
+		}
+	}
+	if len(needs) != 1 || !slices.Equal(needs[testModule], []string{"lib/libthree.so.1"}) {
+		t.Errorf("the files need %q, want libthree.so.1 for %s alone", needs, testModule)
 	}
 	if open := openMemoryFiles(t); slices.Contains(open, testTakeover) {
 		t.Errorf("%s is still in memory: %q", testTakeover, open)
@@ -506,6 +520,51 @@ func TestCheckMemoryStartFollowsTheSetting(t *testing.T) {
 	}
 	if want := "0 true false\n1 true false\n2 false true\n"; string(output) != want {
 		t.Errorf("value, allowed, forbidden:\n%swant:\n%s", output, want)
+	}
+}
+
+// VALIDATES: a process that holds more than 1000 open files can still ask whether the
+// host starts a program from memory, as a router with many sessions does before it
+// starts one. The load, whose files go into the table, refuses such a number by name
+// and leaves nothing open.
+// PREVENTS: a router that can never start its program again, and whose commits are refused.
+func TestManyOpenFilesStopOnlyTheLoad(t *testing.T) {
+	held, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	numbers := []int{int(held.Fd())}
+	t.Cleanup(func() {
+		for _, number := range numbers[1:] {
+			if err := unix.Close(number); err != nil {
+				t.Error(err)
+			}
+		}
+		if err := held.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	// Bounded: each round takes the lowest free number.
+	for numbers[len(numbers)-1] <= memoryTableNumber {
+		number, err := unix.FcntlInt(held.Fd(), unix.F_DUPFD_CLOEXEC, 0)
+		if err != nil {
+			t.Fatalf("test setup: open more than %d files: %v", memoryTableNumber, err)
+		}
+		numbers = append(numbers, number)
+	}
+
+	if err := CheckMemoryStart(); err != nil {
+		t.Errorf("the check refuses a process with %d open files: %v", len(numbers), err)
+	}
+	program, err := LoadMemory(exampleBundle(t).request(t))
+	if err == nil {
+		t.Fatalf("the load took a number above %d: %v", memoryNumberMax, program.Close())
+	}
+	if !strings.Contains(err.Error(), "too many open files") || !strings.Contains(err.Error(), "into memory") {
+		t.Errorf("the load answers %q, want the file and the reason", err)
+	}
+	if left := openMemoryFiles(t); len(left) > 0 {
+		t.Errorf("the refused load left %q open", left)
 	}
 }
 

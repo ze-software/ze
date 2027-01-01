@@ -21,8 +21,6 @@ import (
 )
 
 const (
-	envVPPEmbedDir          = "ze.test.vpp.embed-dir"
-	envVPPRunDir            = "ze.test.vpp.run-dir"
 	systemVPPBinaryPath     = "/usr/bin/vpp"
 	bundleArchiveFileName   = "vpp-bundle.tar.zst"
 	bundleDoctorFixCommand  = "ze show diagnostic " + doctorVPPBundleDamagedCode
@@ -40,22 +38,15 @@ const (
 	vppDriverSuffix       = "_driver.so"
 )
 
-var _ = env.MustRegister(env.EnvEntry{
-	Key:         envVPPEmbedDir,
-	Type:        envTypeString,
-	Description: "Override embedded VPP manifest/archive directory for tests",
-	Private:     true,
-})
-
-var _ = env.MustRegister(env.EnvEntry{
-	Key:         envVPPRunDir,
-	Type:        envTypeString,
-	Description: "Override VPP runtime config/start-record directory for tests",
-	Private:     true,
-})
+// Only a test build answers a folder here, so nobody can give a shipped ze another
+// VPP or another run folder through its environment.
+var (
+	forcedVPPEmbedDirFn = forcedVPPEmbedDir
+	forcedVPPRunDirFn   = forcedVPPRunDir
+)
 
 func vppRunDir() string {
-	if dir := strings.TrimSpace(env.Get(envVPPRunDir)); dir != "" {
+	if dir := forcedVPPRunDirFn(); dir != "" {
 		return filepath.Clean(dir)
 	}
 	return DefaultRunDir
@@ -63,8 +54,8 @@ func vppRunDir() string {
 
 // EmbeddedBundleManifest returns the manifest JSON bytes of the embedded VPP bundle.
 func EmbeddedBundleManifest() ([]byte, bool) {
-	if dir := strings.TrimSpace(env.Get(envVPPEmbedDir)); dir != "" {
-		data, err := os.ReadFile(filepath.Join(dir, programbundle.ManifestFileName)) //nolint:gosec // G304: test-only fixture override behind Private env key.
+	if dir := forcedVPPEmbedDirFn(); dir != "" {
+		data, err := os.ReadFile(filepath.Join(dir, programbundle.ManifestFileName)) //nolint:gosec // G304: a folder that only a test build takes.
 		if err != nil {
 			return nil, false
 		}
@@ -75,8 +66,8 @@ func EmbeddedBundleManifest() ([]byte, bool) {
 
 // EmbeddedBundleArchive returns the tar.zst archive bytes of the embedded VPP bundle.
 func EmbeddedBundleArchive() ([]byte, bool) {
-	if dir := strings.TrimSpace(env.Get(envVPPEmbedDir)); dir != "" {
-		data, err := os.ReadFile(filepath.Join(dir, bundleArchiveFileName)) //nolint:gosec // G304: test-only fixture override behind Private env key.
+	if dir := forcedVPPEmbedDirFn(); dir != "" {
+		data, err := os.ReadFile(filepath.Join(dir, bundleArchiveFileName)) //nolint:gosec // G304: a folder that only a test build takes.
 		if err != nil {
 			return nil, false
 		}
@@ -481,7 +472,7 @@ func checkVPPBundle(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 // nextStartRefusal answers what would refuse a start now, as far as a process
 // that starts nothing can tell.
 func nextStartRefusal(settings *VPPSettings) *bundleRefusalError {
-	bundle, err := resolveVPPBundle()
+	bundle, err := nextVPPBundle()
 	if err == nil {
 		err = checkMemoryStart(bundle, settings)
 	}
@@ -499,38 +490,84 @@ func nextStartRefusal(settings *VPPSettings) *bundleRefusalError {
 	}
 }
 
-// storedStartFindings reads the refusal of the last start, and the check of the
-// VPP that the start record names.
-func storedStartFindings(files vppStartFiles) []diagnostic.Diagnostic {
-	var findings []diagnostic.Diagnostic
-	refusal, err := files.readRefusal()
-	switch {
-	case err == nil:
-		findings = append(findings, refusalDiagnostic(refusal.asError()))
-	case !errors.Is(err, os.ErrNotExist):
-		findings = append(findings, unreadableStartFinding(files, err))
+// nextVPPBundle answers the VPP that the next start runs, checked as far as a process
+// that starts nothing can. ze doctor in a process of its own has not the environment
+// of ze.service, so it can miss a ZE_FOLDER that the daemon has. Without one it
+// follows the path line that the daemon wrote, as the start command does.
+func nextVPPBundle() (vppBundle, error) {
+	if strings.TrimSpace(env.Get(programbundle.EnvFolder)) != "" {
+		return resolveVPPBundle()
 	}
-
-	record, err := readStartRecord(files.path(vppStartRecordFile))
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return findings // No VPP was started, so none runs unchecked.
-		}
-		return append(findings, unreadableStartFinding(files, err))
-	}
-	check, err := files.readCheck(record.PidfdInode)
+	confPath := filepath.Join(vppRunDir(), vppStartupConfFile)
+	text, err := os.ReadFile(confPath) //nolint:gosec // G304: the file that Ze writes in its run folder
 	if errors.Is(err, os.ErrNotExist) {
-		return findings // The daemon has not reached its check, or a new process waits for it.
+		return resolveVPPBundle() // No daemon chose yet.
 	}
 	if err != nil {
-		return append(findings, unreadableStartFinding(files, err))
+		return vppBundle{}, err
 	}
-	if check.Verdict == startVerdictNotChecked {
+	choice, err := parseStartupChoice(string(text))
+	if err != nil {
+		return vppBundle{}, fmt.Errorf("read %s: %w", confPath, err)
+	}
+	if choice.pluginDir == "" {
+		return resolveVPPBundle()
+	}
+	bundle, err := startCommandBundle("", confPath, choice)
+	if err != nil {
+		return vppBundle{}, err
+	}
+	if err := checkVPPFiles(bundle); err != nil {
+		return vppBundle{}, err
+	}
+	return bundle, nil
+}
+
+var pidfdInodeFn = pidfdInode
+
+// storedStartFindings reads the refusal of the last start, and the check of the
+// VPP that the start record names. Files that cannot be read give one finding
+// together, because a user who may not enter the run folder can read none of them.
+func storedStartFindings(files vppStartFiles) []diagnostic.Diagnostic {
+	refusal, refusalErr := files.readRefusal()
+	record, checkErr := readStartRecord(files.path(vppStartRecordFile))
+	var check startCheck
+	if checkErr == nil {
+		// Absent: the daemon has not reached its check, or a new process waits for it.
+		check, checkErr = files.readCheck(record.PidfdInode)
+	}
+	inUse := checkErr == nil && acceptedVPPRuns(record, check)
+
+	var findings []diagnostic.Diagnostic
+	if refusalErr == nil && !inUse {
+		findings = append(findings, refusalDiagnostic(refusal.asError()))
+	}
+	for _, err := range []error{refusalErr, checkErr} {
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			findings = append(findings, unreadableStartFinding(files, err))
+			break
+		}
+	}
+	if checkErr == nil && check.Verdict == startVerdictNotChecked {
 		finding := refusalDiagnostic(notCheckedNotice("", nil))
 		finding.Severity = diagnostic.SeverityWarning
 		findings = append(findings, finding)
 	}
 	return findings
+}
+
+// acceptedVPPRuns says that the VPP of record is in use. A refusal beside it is of a
+// start that somebody tried by hand, and says nothing about that VPP.
+func acceptedVPPRuns(record StartRecord, check startCheck) bool {
+	if check.Verdict == startVerdictRefused {
+		return false
+	}
+	inode, err := pidfdInodeFn(record.PID)
+	// refuse-by-default: guards storedStartFindings -- a process that cannot be found keeps the refusal in the report
+	if err != nil {
+		return false
+	}
+	return inode == record.PidfdInode
 }
 
 func unreadableStartFinding(files vppStartFiles, cause error) diagnostic.Diagnostic {

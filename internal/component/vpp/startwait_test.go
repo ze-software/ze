@@ -1,0 +1,219 @@
+// Design: docs/architecture/vpp-direct-start.md -- how Ze waits for a VPP it started, and what it does with one it finds.
+package vpp
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"go.fd.io/govpp/api"
+	"go.fd.io/govpp/binapi/memclnt"
+
+	"github.com/ze-software/ze/internal/core/systemdunit"
+	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
+)
+
+// VALIDATES: without systemd, a VPP that the start record proves to be Ze's and that
+// runs before Ze started one is ended through its pidfd, and VPP is started after that.
+// PREVENTS: a second VPP that fails on the sockets of the first, and a plugin that
+// stays down for good after ze died once.
+func TestOwnerlessVPPIsEndedBeforeTheStart(t *testing.T) {
+	events := captureVPPEvents(t)
+	m := newLifecycleTestManager(t, testRecoverySettings())
+	m.manifestSHA256 = strings.Repeat("a", 64)
+	m.startRecordPath = filepath.Join(m.confDir, vppStartRecordFile)
+	if err := writeStartRecordAtomic(m.startRecordPath, StartRecord{PID: 42, PidfdInode: checkTestInode, ManifestSHA256: m.manifestSHA256}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(m.settings.APISocket, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	left := &signalTestDescriptor{identity: processIdentity{device: 1, inode: checkTestInode}}
+	peer, err := newProcessWitness(left)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connect := connectVPPOnceFn
+	t.Cleanup(func() {
+		connectVPPOnceFn = connect
+		_ = peer.release()
+	})
+	connectVPPOnceFn = func(context.Context, string) (connectorConnection, error) {
+		if left.isDead() {
+			return nil, errors.New("nobody listens")
+		}
+		return &identityWitnessedConnection{connectorConnection: &recordingConnection{}, peer: peer}, nil
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ops := m.defaultLifecycleOps()
+	endedFirst := false
+	ops.startVPP = func(_ context.Context, _, readyEvent string) (*activeVPPInstance, error) {
+		endedFirst = left.isDead()
+		m.emitEvent(readyEvent)
+		lease, _ := newSignalTestLease(t, checkTestInode+1)
+		return &activeVPPInstance{lease: lease, lossCh: make(chan error, 1)}, nil
+	}
+	ops.checkRecoveryEnd = func(context.Context, *activeVPPInstance) (bool, string) { return false, "" }
+	ops.checkPresence = nil
+	ended := make(chan error, 1)
+	go func() { ended <- m.runLifecycleWithOps(ctx, "", ops) }()
+	waitUntilCondition(t, func() bool { return slices.Contains(eventNames(events()), vppevents.EventConnected) })
+	cancel()
+	if err := <-ended; err != nil {
+		t.Fatal(err)
+	}
+	if !endedFirst {
+		t.Error("Ze started VPP while the one of an earlier ze still ran")
+	}
+}
+
+// VALIDATES: a VPP that cannot be ended is a failed start that Ze reports and tries
+// again, and no second VPP is started beside it.
+// PREVENTS: a start error that ends the VPP plugin.
+func TestOwnerlessVPPThatStaysStopsTheStart(t *testing.T) {
+	m := newLifecycleTestManager(t, testRecoverySettings())
+	lease, left := newSignalTestLease(t, checkTestInode)
+	left.killErr = errors.New("operation not permitted")
+	probe := &socketPeerProbe{classification: peerIdentityClassification{verdict: peerIdentityInUnit}, lease: lease}
+	err := m.settleOwnVPPProbe(t.Context(), m.defaultLifecycleOps(), probe, time.Millisecond)
+	if refusal, ok := errors.AsType[*bundleRefusalError](err); !ok || refusal.Code != codeDoctorVPPProcess {
+		t.Fatalf("got %v, want a refusal with %s", err, codeDoctorVPPProcess)
+	}
+}
+
+// VALIDATES: the host is asked for a start from memory only where a unit is started:
+// one that runs is adopted although the host would refuse a start now, and one that
+// does not run is refused before systemd is asked.
+// PREVENTS: a VPP that forwards and that Ze does not use.
+func TestOnlyAStartAsksTheHostForMemory(t *testing.T) {
+	show, start := showVPPUnitPropsFn, startVPPUnitFn
+	t.Cleanup(func() { showVPPUnitPropsFn, startVPPUnitFn = show, start })
+	started := false
+	startVPPUnitFn = func(context.Context, string) error { started = true; return nil }
+	refused := &bundleRefusalError{Code: doctorVPPMemoryRefusedCode, Message: "no"}
+	m := newLifecycleTestManager(t, testRecoverySettings())
+	m.unitName = "ze-vpp@26.53.41.service"
+	m.startsFromMemory = func() error { return refused }
+	for state, want := range map[string]error{
+		"ActiveState=active\nSubState=running\n":                        nil,
+		"ActiveState=inactive\nSubState=dead\n":                         refused,
+		"ActiveState=failed\nSubState=failed\nResult=start-limit-hit\n": refused,
+	} {
+		showVPPUnitPropsFn = func(context.Context, string, ...string) (systemdunit.Properties, error) {
+			return systemdunit.ParseProperties([]byte(state)), nil
+		}
+		if _, err := m.prepareSystemdUnitForConnect(t.Context(), false, ""); !errors.Is(err, want) {
+			t.Errorf("%q answers %v, want %v", state, err, want)
+		}
+	}
+	if started {
+		t.Error("a unit was started on a host that refuses it")
+	}
+}
+
+// VALIDATES: a connection that is lost during the check is a failed start under
+// doctor-vpp-process. Ze stops that VPP, and stores neither a result nor a refusal. A
+// VPP that answers and refuses the command is still one that cannot be checked.
+// PREVENTS: a report that a file of VPP is missing when VPP crashed.
+func TestLostConnectionIsNoMissingModule(t *testing.T) {
+	for name, tc := range map[string]struct {
+		receive func(api.Message) (api.Message, error)
+		code    string
+		stored  bool
+	}{
+		"lost": {
+			receive: func(api.Message) (api.Message, error) { return nil, io.EOF },
+			code:    codeDoctorVPPProcess,
+		},
+		"command refused": {
+			receive: func(request api.Message) (api.Message, error) {
+				if _, ping := request.(*memclnt.ControlPing); ping {
+					return &memclnt.ControlPingReply{}, nil
+				}
+				return &startupCLIReply{Retval: -1, Reply: "unknown command"}, nil
+			},
+			code:   doctorVPPModuleMissingCode,
+			stored: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newCheckRig(t, nil)
+			rig.giveModules(t, checkTestInode, realModules())
+			rig.manager.connector.conn = &recordingConnection{open: func(ctx context.Context) (api.Stream, error) {
+				stream := &startupCLITestStream{ctx: ctx}
+				stream.receive = func() (api.Message, error) { return tc.receive(stream.request) }
+				return stream, nil
+			}}
+			stopped, events, err := startUnitVPP(t, rig)
+			refusal, ok := errors.AsType[*bundleRefusalError](err)
+			if !ok || refusal.Code != tc.code {
+				t.Fatalf("the start answers %v, want %s", err, tc.code)
+			}
+			if !stopped {
+				t.Error("that VPP was not stopped")
+			}
+			if len(events) != 0 {
+				t.Errorf("the start made the events %q", events)
+			}
+			_, checkErr := rig.files.readCheck(checkTestInode)
+			_, refusalErr := rig.files.readRefusal()
+			for file, readErr := range map[string]error{vppStartCheckFile: checkErr, vppStartRefusalFile: refusalErr} {
+				if tc.stored && readErr != nil {
+					t.Errorf("%s is not there: %v", file, readErr)
+				}
+				if !tc.stored && !errors.Is(readErr, os.ErrNotExist) {
+					t.Errorf("%s was written: %v", file, readErr)
+				}
+			}
+		})
+	}
+}
+
+// VALIDATES: Ze goes on waiting for a VPP whose files take long to load, as long as
+// its process runs, and stops waiting at once when that process ended. A canceled
+// start answers exactly the error of its context.
+// PREVENTS: a slow host that starts VPP again and again and never uses one.
+func TestStartWaitsForASlowLoad(t *testing.T) {
+	connect, interval := connectVPPOnceFn, vppStartPollInterval
+	t.Cleanup(func() { connectVPPOnceFn, vppStartPollInterval = connect, interval })
+	vppStartPollInterval = time.Millisecond
+	tries, answersAt := 0, 25 // Of the 30 tries that fit in vppStartTimeout.
+	connectVPPOnceFn = func(context.Context, string) (connectorConnection, error) {
+		tries++
+		if tries < answersAt {
+			return nil, os.ErrNotExist
+		}
+		return &recordingConnection{}, nil
+	}
+	runs := func(context.Context) bool { return false }
+	m := newLifecycleTestManager(t, testRecoverySettings())
+	if err := m.connectStartedVPP(t.Context(), runs); err != nil {
+		t.Fatalf("after %d tries: %v", tries, err)
+	}
+	m.connector.Close()
+
+	tries = 0
+	if err := m.connectStartedVPP(t.Context(), func(context.Context) bool { return true }); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a VPP whose process ended gives %v", err)
+	}
+	if tries != 1 {
+		t.Errorf("Ze tried %d times to reach a process that ended, want once", tries)
+	}
+
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := m.connectStartedVPP(ended, runs); err != ended.Err() { //nolint:errorlint // The caller tells a clean stop by this exact error.
+		t.Errorf("a canceled start answers %v", err)
+	}
+	if vppStartTimeout >= startupReadyTimeout {
+		t.Errorf("the wait of %s does not end before the one of %s around it", vppStartTimeout, startupReadyTimeout)
+	}
+}

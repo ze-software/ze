@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -49,10 +50,12 @@ var commonOptions = []string{"-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror",
 // -fno-stack-protector from calling __stack_chk_fail: neither is on the list of
 // what the library may import. The C library declares that a path is never NULL,
 // and -fno-delete-null-pointer-checks keeps the checks for it all the same.
+// -ftls-model=initial-exec puts the message of dlerror into memory that each
+// thread has from its start, so the library imports no function that allocates it.
 // -fno-ident and the linker script leave out the name of the compiler.
 var libraryOptions = slices.Concat(commonOptions, []string{
 	"-fPIC", "-fvisibility=hidden", "-fno-builtin", "-fno-stack-protector",
-	"-fno-delete-null-pointer-checks", "-fno-ident", "-shared", "-s",
+	"-fno-delete-null-pointer-checks", "-ftls-model=initial-exec", "-fno-ident", "-shared", "-s",
 	"-Wl,--build-id=none", "-Wl,-soname,libze-memory.so", "-Wl,-z,relro", "-Wl,-z,now",
 	"-Wl,-T," + scriptName,
 })
@@ -98,22 +101,54 @@ func (c compiler) library(ctx context.Context, t target) ([]byte, error) {
 	return built, nil
 }
 
-// checkPrograms is the compiled test program of the library, and the plugin that
-// it loads.
-type checkPrograms struct{ program, plugin string }
+// checkPrograms is the compiled test program of the library, and the folder of the
+// shared libraries that it loads.
+type checkPrograms struct{ program, parts string }
+
+// checkPart is one shared library of the C tests. check.c numbers them by their
+// place in checkParts, from 1.
+type checkPart struct {
+	name  string
+	needs string // another part, or empty
+}
+
+// partInner is the library that two other parts need.
+const partInner = "inner"
+
+// checkParts stand after what they need.
+var checkParts = []checkPart{
+	{name: "plugin"},
+	{name: partInner},
+	{name: "outer", needs: partInner},
+	{name: "module", needs: "outer"},
+	{name: "broken", needs: partInner},
+	{name: "unlucky", needs: "broken"},
+}
 
 func (c compiler) checkPrograms(ctx context.Context, t target) (checkPrograms, error) {
 	built := checkPrograms{
 		program: filepath.Join(c.work, "check-"+t.arch),
-		plugin:  filepath.Join(c.work, "plugin-"+t.arch+".so"),
+		parts:   filepath.Join(c.work, "parts-"+t.arch),
+	}
+	if err := os.Mkdir(built.parts, 0o750); err != nil {
+		return checkPrograms{}, fmt.Errorf("create the folder of the test libraries: %w", err)
 	}
 	args := slices.Concat(commonOptions, []string{"-fno-builtin", "-pthread", "-o", built.program, checkName})
 	if err := c.run(ctx, t.checkTriple, args...); err != nil {
 		return checkPrograms{}, err
 	}
-	args = slices.Concat(commonOptions, []string{"-fPIC", "-shared", "-DPLUGIN", "-o", built.plugin, checkName})
-	if err := c.run(ctx, t.checkTriple, args...); err != nil {
-		return checkPrograms{}, err
+	for i, part := range checkParts {
+		// One of them uses a function that exists nowhere, so the linker lets it.
+		args := slices.Concat(commonOptions, []string{
+			"-fPIC", "-shared", "-DPART=" + strconv.Itoa(i+1), "-Wl,-soname,libcheck-" + part.name + ".so",
+			"-Wl,-z,undefs", "-o", filepath.Join(built.parts, part.name+".so"), checkName,
+		})
+		if part.needs != "" {
+			args = append(args, filepath.Join(built.parts, part.needs+".so"))
+		}
+		if err := c.run(ctx, t.checkTriple, args...); err != nil {
+			return checkPrograms{}, err
+		}
 	}
 	return built, nil
 }

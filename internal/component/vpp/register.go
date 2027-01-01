@@ -174,10 +174,14 @@ func runVPPEngineWithOptions(conn net.Conn, runner vppRun, checkLiveStartMethod 
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
-	if runner == nil {
+	ownRunner := runner == nil
+	if ownRunner {
 		runner = runConfiguredVPP
 	}
 	runtime := newVPPLifecycle(ctx, runner)
+	if ownRunner {
+		runtime.prepareStop = prepareVPPStopForCommit
+	}
 	cfgTx := newVPPConfigTx(runtime)
 	cfgTx.Register(p)
 	registerVPPVerifyWarnings(p, cfgTx)
@@ -191,9 +195,10 @@ func runVPPEngineWithOptions(conn net.Conn, runner vppRun, checkLiveStartMethod 
 		WantsConfig:      startupConfigRoots(),
 		ConfigOperations: vppOperationDecls(),
 		Sends:            vppSends(),
-		// Candidate startup and restoration each have a 45-second bound.
-		// The remaining allowance covers their cancellation and joined stops.
-		ApplyBudget: 120,
+		// Candidate startup and restoration each have a 45-second bound, and so has
+		// the stop of a VPP in its systemd unit before each of them. The remaining
+		// allowance covers their cancellation and joined stops.
+		ApplyBudget: 210,
 	}); err != nil {
 		lg.Error("vpp plugin failed", "code", diagnostic.CodeDoctorPluginStopped, "error", err)
 		rc = 1

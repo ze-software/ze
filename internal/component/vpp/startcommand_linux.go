@@ -9,8 +9,12 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func currentPidfdInode() (uint64, error) {
-	fd, err := unix.PidfdOpen(os.Getpid(), 0)
+func currentPidfdInode() (uint64, error) { return pidfdInode(os.Getpid()) }
+
+// pidfdInode answers the identity that the kernel gives the process of pid. Another
+// process that gets the number later has another identity.
+func pidfdInode(pid int) (uint64, error) {
+	fd, err := unix.PidfdOpen(pid, 0)
 	if err != nil {
 		return 0, err
 	}

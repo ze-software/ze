@@ -1,9 +1,9 @@
 /*
  * The tests of memlib.c. `./le build memory-library check` compiles this file
- * twice with zig cc, as a program and with -DPLUGIN as a shared library, and on
- * Linux runs:
+ * with zig cc as a program and, once for each -DPART=<n>, as a shared library
+ * (compile.go, checkParts). On Linux it runs:
  *
- *     check <memlib.so> <plugin.so> <empty work folder>
+ *     check <memlib.so> <folder of the shared libraries> <empty work folder>
  *
  * Each test starts this same program again, the way Ze starts a program from
  * memory: the program, the library and a few files go into sealed memory files,
@@ -11,10 +11,68 @@
  * with --preload. The first argument of that second start names what it does.
  */
 
-#ifdef PLUGIN
+#ifdef PART
 
+/*
+ * The shared libraries:
+ *
+ *     plugin.so                  needs nothing
+ *     module.so    -> outer.so -> inner.so
+ *     broken.so    -> inner.so, and uses a function that exists nowhere
+ *     unlucky.so   -> broken.so
+ *
+ * A constructor and a destructor add a line to the variable ZE_CHECK_ORDER of the
+ * environment, so a test reads when and in which order they ran.
+ */
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+
+#define PLUGIN 1
+#define INNER 2
+#define OUTER 3
+#define MODULE 4
+#define BROKEN 5
+#define UNLUCKY 6
+
+int ze_check_inner (void);
+int ze_check_outer (void);
+int ze_check_broken (void);
+int ze_check_absent (void);
 int ze_memory_plugin (void);
+
+__attribute__ ((used)) static void note (const char *what)
+{
+  char order[4096];
+  const char *before = getenv ("ZE_CHECK_ORDER");
+  if (!before)
+    return; /* a test that does not ask */
+  snprintf (order, sizeof order, "%s %s", before, what);
+  setenv ("ZE_CHECK_ORDER", order, 1);
+}
+
+#define NOTED(NAME)                                                                                \
+  __attribute__ ((constructor)) static void begin (void) { note ("+" NAME); }                      \
+  __attribute__ ((destructor)) static void end (void) { note ("-" NAME); }
+
+#if PART == PLUGIN
 int ze_memory_plugin (void) { return 42; }
+#elif PART == INNER
+NOTED ("inner")
+int ze_check_inner (void) { return 1; }
+#elif PART == OUTER
+NOTED ("outer")
+int ze_check_outer (void) { return 10 + ze_check_inner (); }
+#elif PART == MODULE
+NOTED ("module")
+int ze_memory_plugin (void) { return 100 + ze_check_outer (); }
+#elif PART == BROKEN
+NOTED ("broken")
+int ze_check_broken (void) { return ze_check_inner () + ze_check_absent (); }
+#elif PART == UNLUCKY
+NOTED ("unlucky")
+int ze_memory_plugin (void) { return ze_check_broken (); }
+#endif
 
 #else
 
@@ -50,12 +108,17 @@ int ze_memory_plugin (void) { return 42; }
 #define SELF "/ze-memory/bin/check"
 #define PLUGINS "/ze-memory/lib/plugins"
 #define WRAPPER "/ze-memory/lib/wrapper.so"
+#define PARTS "/ze-memory/parts"
 
 /* Names of 249 bytes, which is all Linux takes for a memory file, and of 250. */
 #define X10 "xxxxxxxxxx"
 #define X60 X10 X10 X10 X10 X10 X10
 #define LONGEST "long/" X60 X60 X60 X60 "last"
 #define TOO_LONG LONGEST "x"
+
+/* A line of the table with one need more than a file may have. */
+#define N8 " 9 9 9 9 9 9 9 9"
+#define N65 N8 N8 N8 N8 N8 N8 N8 N8 " 9"
 
 extern char *__realpath_chk (const char *, char *, size_t);
 
@@ -330,7 +393,7 @@ static void check_children (void)
       if (!(flags & FD_CLOEXEC))
         fault (__LINE__, "a child program would get memory file %d", number);
     }
-  CHECK (count >= 9);
+  CHECK (count >= 14);
 }
 
 /* --- Inside the started program: TestLibraryNamesItsFrames ------------------ */
@@ -487,6 +550,126 @@ static void check_frames (void)
   waitpid (child, &status, 0);
   if (status)
     fault (__LINE__, "a crash handler got no names (status %d)", status);
+}
+
+/* --- Inside the started program: TestLibraryOpensNeedsWithTheFile ---------- */
+
+static int order_is (const char *want)
+{
+  const char *order = getenv ("ZE_CHECK_ORDER");
+  if (order && !strcmp (order, want))
+    return 1;
+  printf ("  order is \"%s\", want \"%s\"\n", order ? order : "(none)", want);
+  return 0;
+}
+
+static void new_order (void) { setenv ("ZE_CHECK_ORDER", "", 1); }
+
+/* What the function called name in an opened file answers, or -1. */
+static int answer_of (void *opened, const char *name)
+{
+  int (*answer) (void);
+  void *found = opened ? dlsym (opened, name) : NULL;
+  if (!found)
+    return -1;
+  memcpy (&answer, &found, sizeof found);
+  return answer ();
+}
+
+static int is_loaded (const char *path)
+{
+  void *opened = dlopen (path, RTLD_LAZY | RTLD_NOLOAD);
+  if (opened)
+    dlclose (opened);
+  return opened != NULL;
+}
+
+static void *open_often (void *path)
+{
+  long bad = 0;
+  for (int round = 0; round < 500; round++)
+    {
+      void *opened = dlopen (path, round & 1 ? RTLD_NOW : RTLD_LAZY);
+      if (!opened)
+        {
+          bad++;
+          continue;
+        }
+      if (answer_of (opened, "ze_check_outer") != 11)
+        bad++;
+      if (dlclose (opened))
+        bad++;
+    }
+  return (void *) bad;
+}
+
+static void check_needs (void)
+{
+  /* The starter set the variable, so a constructor before main is seen. */
+  CHECK (order_is (""));
+  CHECK (!is_loaded (PARTS "/module.so") && !is_loaded (PARTS "/inner.so"));
+  CHECK (order_is (""));
+
+  void *first = dlopen (PARTS "/module.so", RTLD_LAZY);
+  CHECK (first != NULL);
+  CHECK (order_is (" +inner +outer +module"));
+  CHECK (answer_of (first, "ze_memory_plugin") == 111);
+  CHECK (dlsym (RTLD_DEFAULT, "ze_check_inner") == NULL);
+
+  /* A second open loads nothing, and the last close lets all of it go. */
+  void *second = dlopen (PARTS "/module.so", RTLD_NOW);
+  CHECK (second == first && order_is (" +inner +outer +module"));
+  CHECK (dlclose (second) == 0 && order_is (" +inner +outer +module"));
+  CHECK (answer_of (first, "ze_memory_plugin") == 111);
+  CHECK (dlclose (first) == 0);
+  CHECK (order_is (" +inner +outer +module -module -outer -inner"));
+  CHECK (!is_loaded (PARTS "/outer.so") && !is_loaded (PARTS "/inner.so"));
+
+  /* A library that the program opens by its path, beside a file that needs it. */
+  new_order ();
+  void *outer = dlopen (PARTS "/outer.so", RTLD_NOW);
+  CHECK (answer_of (outer, "ze_check_outer") == 11 && order_is (" +inner +outer"));
+  first = dlopen (PARTS "/module.so", RTLD_NOW);
+  CHECK (first && order_is (" +inner +outer +module"));
+  CHECK (dlclose (first) == 0 && answer_of (outer, "ze_check_outer") == 11);
+  CHECK (dlclose (outer) == 0 && !is_loaded (PARTS "/inner.so"));
+
+  /* A library that cannot be loaded: the message names it, and nothing stays. */
+  new_order ();
+  CHECK (dlopen (PARTS "/unlucky.so", RTLD_NOW) == NULL);
+  const char *why = dlerror ();
+  CHECK (why && strstr (why, PARTS "/broken.so") && strstr (why, "ze_check_absent")
+         && !strstr (why, "/proc/self/fd/"));
+  CHECK (dlerror () == NULL);
+  CHECK (order_is (" +inner -inner") && !is_loaded (PARTS "/inner.so"));
+  /* As in the C library, a call that went well takes the message away. */
+  CHECK (dlopen (PARTS "/unlucky.so", RTLD_NOW) == NULL);
+  CHECK (dlsym (RTLD_DEFAULT, "getpid") != NULL && dlerror () == NULL);
+  /* The file itself cannot be loaded, and its library can. */
+  CHECK (dlopen (PARTS "/broken.so", RTLD_NOW) == NULL);
+  why = dlerror ();
+  CHECK (why && strstr (why, PARTS "/broken.so") && !is_loaded (PARTS "/inner.so"));
+  CHECK (dlopen (PARTS "/module.so", 0) == NULL && dlerror () != NULL);
+
+  unsetenv ("ZE_CHECK_ORDER"); /* setenv is not safe with threads */
+  pthread_t threads[8];
+  for (int i = 0; i < 8; i++)
+    CHECK (pthread_create (&threads[i], NULL, open_often,
+                           (void *) (i & 1 ? PARTS "/module.so" : PARTS "/outer.so")) == 0);
+  for (int i = 0; i < 8; i++)
+    {
+      void *bad = NULL;
+      CHECK (pthread_join (threads[i], &bad) == 0);
+      if (bad)
+        fault (__LINE__, "thread %d met %ld files that did not open", i, (long) bad);
+    }
+  CHECK (!is_loaded (PARTS "/module.so") && !is_loaded (PARTS "/inner.so"));
+
+  /* RTLD_GLOBAL reaches the libraries of the file. This is the last test, because
+     the loader never unloads a library after the program found a symbol in it. */
+  CHECK (dlsym (RTLD_DEFAULT, "ze_check_inner") == NULL);
+  CHECK (dlopen (PARTS "/module.so", RTLD_NOW | RTLD_GLOBAL) != NULL);
+  CHECK (dlsym (RTLD_DEFAULT, "ze_check_inner") != NULL);
 }
 
 /* --- Inside the started program: TestLibraryPassesOnUnchanged --------------- */
@@ -696,6 +879,17 @@ static int memory_file (const char *name, const void *bytes, size_t size, int se
   return number;
 }
 
+static const char *self, *library, *parts;
+
+static int copy_of (const char *name, const char *path);
+
+static int part (const char *name, const char *file)
+{
+  char path[PATH_MAX];
+  snprintf (path, sizeof path, "%s/%s", parts, file);
+  return copy_of (name, path);
+}
+
 static int copy_of (const char *name, const char *path)
 {
   struct stat facts;
@@ -710,8 +904,6 @@ static int copy_of (const char *name, const char *path)
   close (from);
   return number;
 }
-
-static const char *self, *library, *plugin;
 
 /* What stands at number 1000 in one start. */
 struct table
@@ -742,15 +934,22 @@ static _Noreturn void become (const char *mode, const struct table *with)
   int top = memory_file ("lib/top.so", "top", 3, SEALS);
   int longest = memory_file (LONGEST, "long", 4, SEALS);
   int unnamed = memory_file ("unnamed", "unnamed", 7, SEALS);
-  int loadable = copy_of ("lib/plugins/loadable.so", plugin);
+  int loadable = part ("lib/plugins/loadable.so", "plugin.so");
+  int inner = part ("parts/inner.so", "inner.so"), outer = part ("parts/outer.so", "outer.so");
+  int module = part ("parts/module.so", "module.so");
+  int broken = part ("parts/broken.so", "broken.so");
+  int unlucky = part ("parts/unlucky.so", "unlucky.so");
   if (with->text)
     snprintf (text, sizeof text, with->text, program, one, two);
   else
     snprintf (text, sizeof text,
-              "ze-memory-table 1 8\n" SELF "\n%d " SELF "\n%d " PLUGINS "/one.so\n%d " PLUGINS
+              "ze-memory-table 2 13\n" SELF "\n%d " SELF "\n%d " PLUGINS "/one.so\n%d " PLUGINS
               "/two.so\n%d /ze-memory/lib/top.so\n%d " PLUGINS "/loadable.so\n%d " WRAPPER
-              "\n%d /ze-memory/" LONGEST "\n%d\n",
-              program, one, two, top, loadable, wrapper, longest, unnamed);
+              "\n%d /ze-memory/" LONGEST "\n%d\n"
+              "%d %d %d " PARTS "/module.so\n%d %d " PARTS "/outer.so\n%d " PARTS "/inner.so\n"
+              "%d %d " PARTS "/broken.so\n%d %d %d " PARTS "/unlucky.so\n",
+              program, one, two, top, loadable, wrapper, longest, unnamed, module, inner, outer,
+              outer, inner, inner, broken, inner, unlucky, inner, broken);
   int table = memory_file ("table", text, strlen (text) - (size_t) with->cut, with->seals);
   if (!with->absent && dup2 (table, TABLE_FD) != TABLE_FD)
     give_up ("put the table at its number");
@@ -825,7 +1024,7 @@ static int run_unchanged (void)
   return report ("TestLibraryPassesOnUnchanged", failed, detail);
 }
 
-#define HEAD "ze-memory-table 1 1\n" SELF "\n"
+#define HEAD "ze-memory-table 2 1\n" SELF "\n"
 
 static int run_refusals (void)
 {
@@ -841,15 +1040,15 @@ static int run_refusals (void)
     { "an empty table", "is cut",
       "", SEALS, 0, 0 },
     { "a table cut at the end of a line", "is cut",
-      "ze-memory-table 1 2\n" SELF "\n%1$d " SELF "\n", SEALS, 0, 0 },
-    { "a foreign version", "another format",
-      "ze-memory-table 2 1\n" SELF "\n%1$d " SELF "\n", SEALS, 0, 0 },
+      "ze-memory-table 2 2\n" SELF "\n%1$d " SELF "\n", SEALS, 0, 0 },
+    { "an older version", "another format",
+      "ze-memory-table 1 1\n" SELF "\n%1$d " SELF "\n", SEALS, 0, 0 },
     { "a foreign format", "another format",
-      "another-table 1 1\n" SELF "\n%1$d " SELF "\n", SEALS, 0, 0 },
+      "another-table 2 1\n" SELF "\n%1$d " SELF "\n", SEALS, 0, 0 },
     { "more files than promised", "more memory files than its first line says",
       HEAD "%1$d " SELF "\n%2$d\n", SEALS, 0, 0 },
     { "too many files", "too many memory files",
-      "ze-memory-table 1 1001\n" SELF "\n%1$d " SELF "\n", SEALS, 0, 0 },
+      "ze-memory-table 2 1001\n" SELF "\n%1$d " SELF "\n", SEALS, 0, 0 },
     { "a program that has no file", "lacks the program itself",
       HEAD "%1$d /ze-memory/bin/other\n", SEALS, 0, 0 },
     { "a name outside", "outside /ze-memory",
@@ -862,14 +1061,23 @@ static int run_refusals (void)
       HEAD "%1$d /ze-memory/bin/\n", SEALS, 0, 0 },
     { "a name that no memory file can have", "longer than Linux lets",
       HEAD "%1$d /ze-memory/" TOO_LONG "\n", SEALS, 0, 0 },
+    { "a need that is not in the list", "one that is not in the list",
+      "ze-memory-table 2 1\n" SELF "\n%1$d 900 " SELF "\n", SEALS, 0, 0 },
+    { "a need of itself", "needs itself",
+      "ze-memory-table 2 1\n" SELF "\n%1$d %1$d " SELF "\n", SEALS, 0, 0 },
+    { "needs without a name", "has no name",
+      "ze-memory-table 2 2\n" SELF "\n%1$d " SELF "\n%2$d %1$d\n", SEALS, 0, 0 },
+    { "a need that is no number", "has no number", HEAD "%1$d x " SELF "\n", SEALS, 0, 0 },
+    { "too many needs", "needs too many libraries",
+      "ze-memory-table 2 2\n" SELF "\n%1$d" N65 " " SELF "\n%2$d\n", SEALS, 0, 0 },
     { "a name twice", "a name twice",
-      "ze-memory-table 1 2\n" SELF "\n%1$d " SELF "\n%2$d " SELF "\n", SEALS, 0, 0 },
+      "ze-memory-table 2 2\n" SELF "\n%1$d " SELF "\n%2$d " SELF "\n", SEALS, 0, 0 },
     { "a number twice", "a number twice",
-      "ze-memory-table 1 2\n" SELF "\n%1$d " SELF "\n%1$d\n", SEALS, 0, 0 },
+      "ze-memory-table 2 2\n" SELF "\n%1$d " SELF "\n%1$d\n", SEALS, 0, 0 },
     { "a number that is not open", "is not open",
-      "ze-memory-table 1 2\n" SELF "\n%1$d " SELF "\n900\n", SEALS, 0, 0 },
+      "ze-memory-table 2 2\n" SELF "\n%1$d " SELF "\n900\n", SEALS, 0, 0 },
     { "standard output as a memory file", "no memory file can have",
-      "ze-memory-table 1 2\n" SELF "\n%1$d " SELF "\n1\n", SEALS, 0, 0 },
+      "ze-memory-table 2 2\n" SELF "\n%1$d " SELF "\n1\n", SEALS, 0, 0 },
     { "a line without a number", "has no number",
       HEAD SELF "\n", SEALS, 0, 0 },
     { "a number with a letter", "is malformed",
@@ -928,6 +1136,8 @@ int main (int argc, char **argv)
           check_links ();
           check_dlopen ();
         }
+      if (!strcmp (argv[1], "needs"))
+        check_needs ();
       if (!strcmp (argv[1], "frames"))
         check_frames ();
       if (!strcmp (argv[1], "threads"))
@@ -936,13 +1146,13 @@ int main (int argc, char **argv)
     }
   if (argc != 4)
     {
-      printf ("usage: check <memlib.so> <plugin.so> <empty work folder>\n");
+      printf ("usage: check <memlib.so> <folder of the shared libraries> <empty work folder>\n");
       return 2;
     }
   self = realpath (argv[0], NULL);
   library = realpath (argv[1], NULL);
-  plugin = realpath (argv[2], NULL);
-  if (!self || !library || !plugin)
+  parts = realpath (argv[2], NULL);
+  if (!self || !library || !parts)
     give_up ("find the program and the libraries");
   prepare (argv[3]);
 
@@ -951,6 +1161,9 @@ int main (int argc, char **argv)
   failed += run_unchanged ();
   failed += run_inside ("TestLibraryFoldersInThreads", "threads");
   failed += run_inside ("TestLibraryNamesItsFrames", "frames");
+  setenv ("ZE_CHECK_ORDER", "", 1);
+  failed += run_inside ("TestLibraryOpensNeedsWithTheFile", "needs");
+  unsetenv ("ZE_CHECK_ORDER");
   failed += run_refusals ();
   return failed ? 1 : 0;
 }

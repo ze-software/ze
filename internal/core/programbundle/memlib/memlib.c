@@ -15,11 +15,12 @@
  * The table. Before Ze becomes the program, it puts one more sealed memory file
  * at number 1000, with its file offset at 0:
  *
- *     ze-memory-table 1 4
+ *     ze-memory-table 2 5
  *     /ze-memory/bin/example
  *     27 /ze-memory/bin/example
- *     30 /ze-memory/lib/plugins/one.so
- *     31 /ze-memory/lib/example.so
+ *     30 32 31 /ze-memory/lib/plugins/one.so
+ *     31 32 /ze-memory/lib/example.so
+ *     32 /ze-memory/lib/inner.so
  *     28
  *
  * Line 1 is the name of the format, its version and the number of memory files.
@@ -27,6 +28,13 @@
  * line is the number of a memory file and its name, or the number alone for a
  * file that needs none, such as the loader. The count is what shows a table that
  * was cut at the end of a line.
+ *
+ * Between the two stand the numbers of the libraries that the file needs and that
+ * are not loaded with the program, each one after those it needs itself. Above,
+ * the plugin needs example.so, which needs inner.so. The loader cannot find them,
+ * because they have no name in a folder, so dlopen opens them before the plugin.
+ * They must not be loaded with the program: their constructors would then run
+ * before the program's own.
  *
  * Ze creates each named memory file under the part of its name below /ze-memory,
  * so the kernel shows the third file above as /memfd:lib/example.so (deleted).
@@ -72,7 +80,7 @@
 #define ROOT_SIZE (sizeof ROOT - 1)
 #define OWN_LINK "/proc/self/exe"
 #define TABLE_FD 1000
-#define FORMAT "ze-memory-table 1 "
+#define FORMAT "ze-memory-table 2 "
 #define SEALS (F_SEAL_SEAL | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE)
 
 #define FILES_MAX 1000
@@ -81,12 +89,16 @@
 #define MEMFD_NAME_MAX 249 /* what memfd_create accepts, without the final zero */
 #define LINK_SIZE_MAX 24
 #define FOLDERS_MAX 16
+#define NEEDS_MAX 64 /* libraries that one file needs */
+#define ALL_NEEDS_MAX (16 * 1024)
+#define MESSAGE_SIZE 1024
 
 /* One memory file. A file without a name is one that nothing asks for. */
 struct file
 {
   const char *name;
   int number;
+  int needs_first, needs_count; /* its part of needs */
   char link[LINK_SIZE_MAX]; /* /proc/self/fd/<number> */
 };
 
@@ -101,6 +113,8 @@ struct folder
 
 static struct file files[FILES_MAX];
 static int file_count;
+static int needs[ALL_NEEDS_MAX]; /* numbers of memory files */
+static int needs_count;
 static const struct file *own;
 static struct folder folders[FOLDERS_MAX];
 static char table[TABLE_SIZE_MAX + 1];
@@ -131,6 +145,8 @@ static struct
   char *(*realpath) (const char *, char *);
   char *(*realpath_chk) (const char *, char *, size_t);
   void *(*dlopen) (const char *, int);
+  int (*dlclose) (void *);
+  char *(*dlerror) (void);
   int (*dladdr) (const void *, Dl_info *);
   pid_t (*getpid) (void);
   void *(*malloc) (size_t);
@@ -273,15 +289,54 @@ static char *end_line (char *line, const char *end)
   return line + 1;
 }
 
+static const struct file *file_numbered (int number)
+{
+  for (int i = 0; i < file_count; i++)
+    if (files[i].number == number)
+      return &files[i];
+  return NULL;
+}
+
+/* Reads the numbers between a file's own number and its name. */
+static const char *read_needs (const char *at, struct file *file)
+{
+  file->needs_first = needs_count;
+  while (*at == ' ' && at[1] != '/')
+    {
+      if (file->needs_count == NEEDS_MAX || needs_count == ALL_NEEDS_MAX)
+        refuse ("a memory file of the list needs too many libraries");
+      at = read_number (at + 1, 0, ' ', &needs[needs_count]);
+      needs_count++;
+      file->needs_count++;
+    }
+  if (file->needs_count > 0 && !*at)
+    refuse ("a memory file of the list needs libraries and has no name");
+  return at;
+}
+
+/* A library may stand below the file that needs it, so this runs at the end. */
+static void check_needs (void)
+{
+  for (int i = 0; i < file_count; i++)
+    for (int j = 0; j < files[i].needs_count; j++)
+      {
+        int number = needs[files[i].needs_first + j];
+        if (number == files[i].number)
+          refuse ("a memory file of the list needs itself");
+        if (!file_numbered (number))
+          refuse ("a memory file of the list needs one that is not in the list");
+      }
+}
+
 static void add_file (const char *line)
 {
   struct file *file = &files[file_count];
   const char *after = read_number (line, 0, ' ', &file->number);
   if (file->number <= 2 || file->number >= TABLE_FD)
     refuse ("the list of memory files holds a number that no memory file can have");
-  for (int i = 0; i < file_count; i++)
-    if (files[i].number == file->number)
-      refuse ("the list of memory files holds a number twice");
+  if (file_numbered (file->number))
+    refuse ("the list of memory files holds a number twice");
+  after = read_needs (after, file);
   if (*after)
     {
       check_name (after + 1);
@@ -321,6 +376,7 @@ static void load (void)
     }
   if (file_count < promised)
     refuse ("the list of its memory files is cut");
+  check_needs ();
   own = file_named (own_name);
   if (!own)
     refuse ("the list of its memory files lacks the program itself");
@@ -350,6 +406,8 @@ static void load (void)
   find (&next.realpath, "realpath");
   find (&next.realpath_chk, "__realpath_chk");
   find (&next.dlopen, "dlopen");
+  find (&next.dlclose, "dlclose");
+  find (&next.dlerror, "dlerror");
   find (&next.dladdr, "dladdr");
   find (&next.getpid, "getpid");
   /* The caller of realpath frees the answer, so it has to come from the malloc
@@ -897,19 +955,122 @@ ANSWERS char *__realpath_chk (const char *path, char *to, size_t to_size)
 
 /* --- Loading ------------------------------------------------------------------ */
 
+/* The message of the last failed dlopen of this thread, for dlerror. It lies in
+   the memory that each thread gets at its start, so nothing is allocated. */
+static __thread char message[MESSAGE_SIZE];
+
+/* No file has this name, so a message of the loader about it is ours. */
+#define KEPT "/proc/self/fd/kept"
+
+/*
+ * Copies a message of the loader to message. The loader knows a file of the table
+ * by its link, which tells a reader nothing, so each link becomes the name.
+ */
+static void keep_message (const char *text)
+{
+  static const char link[] = "/proc/self/fd/";
+  size_t size = 0;
+  while (*text && size < MESSAGE_SIZE - 1)
+    {
+      const char *digits = after (text, link), *end = digits;
+      int number = 0;
+      while (end && *end >= '0' && *end <= '9' && number < TABLE_FD)
+        number = number * 10 + (*end++ - '0');
+      const struct file *file = end > digits ? file_numbered (number) : NULL;
+      if (!file || !file->name)
+        {
+          message[size++] = *text++;
+          continue;
+        }
+      for (const char *name = file->name; *name && size < MESSAGE_SIZE - 1;)
+        message[size++] = *name++;
+      text = end;
+    }
+  message[size] = 0;
+}
+
+ANSWERS char *dlerror (void)
+{
+  ready ();
+  const char *text = next.dlerror ();
+  if (!text)
+    return NULL;
+  if (strncmp (text, KEPT, sizeof KEPT - 1))
+    keep_message (text);
+  return message;
+}
+
+/*
+ * Opens a file of the table after the libraries it needs. The loader then finds
+ * each of them, because it compares a needed name with the DT_SONAME of all that
+ * is loaded before it searches a folder.
+ *
+ * The libraries are opened as the loader would have opened them for this file:
+ *
+ * - with its choice of RTLD_LAZY or RTLD_NOW, and of RTLD_DEEPBIND;
+ * - without RTLD_GLOBAL. When the file itself asks for that, the loader gives it
+ *   to the libraries of the file too;
+ * - for as long as the file needs them. Each is closed again at the end, and from
+ *   then on the file alone holds it.
+ *
+ * Nothing is remembered between two calls. The loader counts who holds a library
+ * and runs its constructor once, whatever thread comes first, so two threads and
+ * a file that is opened twice need nothing here.
+ *
+ * One difference stays. A library is bound before the file that needs it is
+ * there, so it cannot use a symbol that only this file has. That is an error of
+ * dlopen under RTLD_NOW, and never another symbol.
+ */
+static void *open_with_needs (const struct file *file, int flags)
+{
+  void *held[NEEDS_MAX], *opened = NULL;
+  int count = 0;
+  int library_flags = flags & (RTLD_LAZY | RTLD_NOW | RTLD_DEEPBIND);
+  while (count < file->needs_count)
+    {
+      const struct file *library = file_numbered (needs[file->needs_first + count]);
+      held[count] = next.dlopen (library->link, library_flags);
+      if (!held[count])
+        break;
+      count++;
+    }
+  if (count == file->needs_count)
+    opened = next.dlopen (file->link, flags);
+  if (!opened)
+    {
+      const char *text = next.dlerror ();
+      keep_message (text ? text : "the loader gave no reason");
+    }
+  while (count > 0)
+    next.dlclose (held[--count]);
+  /* Closing took the message of the loader away. This failure puts one in its
+     place, so that dlerror answers as the C library does: once, and not after
+     another call of this thread that went well. */
+  if (!opened)
+    next.dlopen (KEPT, RTLD_LAZY);
+  return opened;
+}
+
 /*
  * The loader reads the address its caller returns to, and searches for a name
- * without a slash in the folders of that caller. Both calls below are therefore
- * jumps, so the loader sees the program's address and not one of this library.
+ * without a slash in the folders of that caller. The call below is therefore a
+ * jump, so the loader sees the program's address and not one of this library. A
+ * file with needs is opened by its link, which has a slash, so the loader does not
+ * ask who called.
  *
  * A name that is missing goes on as it is, because only the loader can write the
- * message that dlerror answers.
+ * message that dlerror answers. RTLD_NOLOAD asks whether a file is loaded, and
+ * loads nothing. Flags that say neither RTLD_LAZY nor RTLD_NOW are the loader's
+ * to refuse.
  */
 ANSWERS void *dlopen (const char *path, int flags)
 {
   char name[NAME_SIZE_MAX];
   struct place place = look_up (path, name);
   const char *found = place.kind == FILE_OF_TABLE ? place.file->link : path;
+  int loads = (flags & (RTLD_LAZY | RTLD_NOW)) && !(flags & RTLD_NOLOAD);
+  if (place.kind == FILE_OF_TABLE && place.file->needs_count > 0 && loads)
+    return open_with_needs (place.file, flags);
   __attribute__ ((musttail)) return next.dlopen (found, flags);
 }
 

@@ -1,6 +1,7 @@
 // Design: docs/research/vpp-deployment-reference.md -- startup configuration transactions
 // Related: register.go -- SDK lifecycle and configuration transaction wiring
 // Related: startup_requirements.go -- settings the running VPP already satisfies
+// Related: stopforcommit.go -- stops the VPP in its systemd unit for a commit
 
 package vpp
 
@@ -26,6 +27,13 @@ type vppLifecycle struct {
 	run      vppRun
 	settings *VPPSettings
 	active   *vppLifetime
+	// prepareStop answers how to stop the VPP that runs now, which a manager on a
+	// host with systemd leaves running. It is nil where no VPP outlives its manager.
+	prepareStop func() vppStop
+	// startedFor holds the settings that the running VPP can have read at its start.
+	// It is nil before the first start, where a VPP that an earlier daemon left is
+	// adopted and never stopped.
+	startedFor *VPPSettings
 	// started guards the SDK phase boundary: Configure records settings, but
 	// only OnStarted may create the manager and make runtime engine calls.
 	started   bool
@@ -120,7 +128,8 @@ func (r *vppLifecycle) Start() error {
 //
 // Settings that start the VPP that already runs keep that process: only its
 // messages are checked for them and telemetry settings hot-reload in place. A
-// refusal leaves the process and the previous settings in force.
+// refusal leaves the process and the previous settings in force. Any other settings
+// stop that process, in its systemd unit too, before the next one starts.
 func (r *vppLifecycle) Install(settings *VPPSettings) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -147,6 +156,9 @@ func (r *vppLifecycle) Install(settings *VPPSettings) error {
 		// A replacement answers when it becomes ready.
 	}
 	previous := r.settings
+	// A start that was refused at boot is tried again by its manager. A commit that
+	// is refused too MUST NOT end that.
+	retryPrevious := r.active != nil && r.active.refused
 	if err := r.replace(settings, false); err != nil {
 		if refusal, ok := errors.AsType[*bundleRefusalError](err); ok {
 			raiseBundleRefusalReport(refusal)
@@ -155,7 +167,13 @@ func (r *vppLifecycle) Install(settings *VPPSettings) error {
 			return sdk.RunningConfigLost(err,
 				"VPP could not restore its original native resources", "ze doctor")
 		}
-		if restoreErr := r.replace(previous, false); restoreErr != nil {
+		restoreErr := r.replace(previous, retryPrevious)
+		if refusal, still := errors.AsType[*bundleRefusalError](restoreErr); still && r.active != nil && r.active.refused {
+			// As before the commit: refused, with a manager that tries again.
+			raiseBundleRefusalReport(refusal)
+			restoreErr = nil
+		}
+		if restoreErr != nil {
 			return sdk.RunningConfigLost(errors.Join(err, restoreErr),
 				"VPP could not apply the candidate configuration or restore its running configuration", "ze doctor")
 		}
@@ -190,9 +208,20 @@ func (r *vppLifecycle) runs(settings *VPPSettings) bool {
 // to go back to, so the manager goes on trying, as after any later failed start. A
 // commit goes back to the settings before it instead.
 func (r *vppLifecycle) replace(settings *VPPSettings, retryRefusal bool) error {
+	stopVPP := r.vppStopFor(settings)
 	if err := r.stop(); err != nil {
 		return err
 	}
+	if stopVPP != nil {
+		// A daemon that ends leaves VPP running, also in the middle of a commit.
+		if err := r.ctx.Err(); err != nil {
+			return err
+		}
+		if err := stopVPP(r.ctx); err != nil {
+			return err
+		}
+	}
+	r.startedFor = settings
 	if !settings.Enabled {
 		r.setDesiredHold(false)
 		return nil
@@ -237,6 +266,24 @@ func (r *vppLifecycle) replace(settings *VPPSettings, retryRefusal bool) error {
 		failure = errors.New("VPP did not publish readiness within 45 seconds")
 	}
 	return errors.Join(failure, r.stop())
+}
+
+// vppStopFor answers how to stop the running VPP when settings need another one, and
+// nil when it can stay. VPP reads startup.conf only while it starts.
+func (r *vppLifecycle) vppStopFor(settings *VPPSettings) vppStop {
+	if r.prepareStop == nil {
+		return nil
+	}
+	if r.startedFor == nil {
+		return nil
+	}
+	if !r.startedFor.Enabled && !settings.Enabled {
+		return nil
+	}
+	if startsSameVPP(r.startedFor, settings) {
+		return nil
+	}
+	return r.prepareStop()
 }
 
 type lifecycleHistoryContextKey struct{}

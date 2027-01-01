@@ -10,7 +10,7 @@ import (
 )
 
 // errNotLinux is what each function below answers. LoadMemory meets it at the
-// first file, so nothing past createMemoryFile runs on this platform.
+// first file, so nothing past createListedFile runs on this platform.
 var errNotLinux = fmt.Errorf("%w: only Linux starts a program from memory files", ErrMemoryUnsupported)
 
 // CheckMemoryStart says whether this host starts programs from memory. Only
@@ -21,6 +21,8 @@ func CheckMemoryStart() error { return errNotLinux }
 func (p *MemoryProgram) Become(_ []string, _ ...string) error { return errNotLinux }
 
 func createMemoryFile(string) (*os.File, error) { return nil, errNotLinux }
+
+func createListedFile(string) (*os.File, error) { return nil, errNotLinux }
 
 func sealMemoryFile(*os.File) error { return errNotLinux }
 

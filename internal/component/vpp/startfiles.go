@@ -17,6 +17,7 @@ const (
 	vppStartModulesFile = "start-modules"
 	vppStartCheckFile   = "start-check"
 	vppStartRefusalFile = "start-refusal"
+	vppStartupConfFile  = "startup.conf"
 
 	// startFileBytesMax bounds what a reader takes from one of the files.
 	startFileBytesMax = 1 << 20
@@ -205,9 +206,18 @@ func readStartFile(path string, content any) error {
 	return nil
 }
 
-// writeStartFile puts content at path by an atomic rename, so a reader never sees
-// a part of it.
+// writeStartFile puts content at path, as publishRunFile does.
 func writeStartFile(path string, content any) error {
+	payload, err := json.Marshal(content)
+	if err != nil {
+		return err
+	}
+	return publishRunFile(path, append(payload, '\n'))
+}
+
+// publishRunFile puts payload at path by an atomic rename, so a reader never sees a
+// part of it.
+func publishRunFile(path string, payload []byte) error {
 	clean := filepath.Clean(strings.TrimSpace(path))
 	if clean == "." {
 		return errors.New("the path of the file is empty")
@@ -216,12 +226,6 @@ func writeStartFile(path string, content any) error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
-	payload, err := json.Marshal(content)
-	if err != nil {
-		return err
-	}
-	payload = append(payload, '\n')
-
 	staged, err := os.CreateTemp(dir, "."+filepath.Base(clean)+"-*")
 	if err != nil {
 		return err

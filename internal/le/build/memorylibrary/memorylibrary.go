@@ -244,6 +244,7 @@ var checkTests = []string{
 	"TestLibraryPassesOnUnchanged",
 	"TestLibraryFoldersInThreads",
 	"TestLibraryNamesItsFrames",
+	"TestLibraryOpensNeedsWithTheFile",
 	"TestLibraryRefusesMissingTable",
 }
 
@@ -253,7 +254,7 @@ func (c compiler) runCheck(ctx context.Context, t target, programs checkPrograms
 	if err := os.Mkdir(folder, 0o750); err != nil {
 		return fmt.Errorf("create the folder of the C tests: %w", err)
 	}
-	command := exec.CommandContext(ctx, programs.program, filepath.Join(c.work, t.library()), programs.plugin, folder) //nolint:gosec // G204: compiled by this run
+	command := exec.CommandContext(ctx, programs.program, filepath.Join(c.work, t.library()), programs.parts, folder) //nolint:gosec // G204: compiled by this run
 	output, err := command.CombinedOutput()
 	lines := strings.Split(strings.TrimRight(string(output), "\n"), "\n")
 	report.Tests = append(report.Tests, lines...)

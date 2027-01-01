@@ -78,6 +78,9 @@ func checkMemoryStart(bundle vppBundle, settings *VPPSettings) error {
 	return memoryStartRefusal(err, bundle, choice)
 }
 
+// archAMD64 is the GOARCH of a PC or server processor.
+const archAMD64 = "amd64"
+
 // checkVPPMemoryStartForCommit refuses a commit that enables VPP on a host that
 // does not let VPP start from memory. Where VPP comes from is no question of the
 // commit check: a ze without VPP is refused when the commit is applied.
@@ -225,6 +228,6 @@ func reinstallZeCommand() string {
 	if _, err := os.Stat(dpkgListPath); err == nil {
 		return "sudo apt install --reinstall ./ze_" + release + "_" + runtime.GOARCH + ".deb"
 	}
-	arch := map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[runtime.GOARCH]
+	arch := map[string]string{archAMD64: "x86_64", "arm64": "aarch64"}[runtime.GOARCH]
 	return "sudo dnf reinstall ./ze-" + release + "-1." + arch + ".rpm"
 }

@@ -23,10 +23,12 @@ const MemoryRoot = "/ze-memory"
 // The contract with the interception library (memlib/memlib.c, "The table").
 // The library ends the process when one of these is broken.
 const (
-	memoryTableFormat   = "ze-memory-table 1 "
+	memoryTableFormat   = "ze-memory-table 2 "
 	memoryTableBytesMax = 256 << 10
 	// memoryNameBytesMax is what memfd_create accepts, without the final zero.
 	memoryNameBytesMax = 249
+	// memoryNeedsMax is how many libraries one line of the table can name.
+	memoryNeedsMax = 64
 )
 
 const (
@@ -244,6 +246,9 @@ type memoryFile struct {
 	name  string
 	file  *os.File
 	bytes int64
+	// needs are the libraries that the interception library opens before this file,
+	// each one after those it needs itself. Empty for what is loaded at the start.
+	needs []*memoryFile
 }
 
 func (f *memoryFile) number() int { return int(f.file.Fd()) }
@@ -261,7 +266,8 @@ type MemoryProgram struct {
 	entry       *memoryFile
 	// loader is nil for a program that is one file.
 	loader *memoryFile
-	// preload starts with the interception library.
+	// preload starts with the interception library. The libraries of the program
+	// follow, and those that only a module needs are not among them.
 	preload []*memoryFile
 	// files holds each memory file that the program gets, once.
 	files []*memoryFile
@@ -319,13 +325,17 @@ func (p *MemoryProgram) open() []*os.File {
 }
 
 // memoryTable writes the list that the interception library reads: one line for
-// each file, and before them the format, the count and the program's own path.
+// each file, and before them the format, the count and the program's own path. The
+// line of a file holds its number, the numbers of what it needs, and its name.
 func memoryTable(own string, files []*memoryFile) ([]byte, error) {
 	var text textbuf.Buffer
 	text.Str(memoryTableFormat).Int(int64(len(files))).Byte('\n')
 	text.Str(MemoryRoot).Byte('/').Str(own).Byte('\n')
 	for _, file := range files {
 		text.Int(int64(file.number()))
+		for _, needed := range file.needs {
+			text.Byte(' ').Int(int64(needed.number()))
+		}
 		if file.name != "" {
 			text.Byte(' ').Str(MemoryRoot).Byte('/').Str(file.name)
 		}

@@ -7,6 +7,7 @@
 package vpp
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -33,6 +34,9 @@ const (
 	vppRuntimeInfoSub  = "info"
 	vppRuntimeExecPath = "vpp bundle exec"
 	vppRuntimeInfoPath = "vpp bundle info"
+
+	// zeRestartFix makes the daemon write startup.conf and start VPP again.
+	zeRestartFix = "ze request restart"
 )
 
 // StartRecord records the identity of the VPP process started through
@@ -112,7 +116,7 @@ func runVPPRuntimeExec(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	fs.Usage = func() { writeVPPRuntimeExecUsage(stderr) }
 	runDir := vppRunDir()
-	defaultConf := filepath.Join(runDir, "startup.conf")
+	defaultConf := filepath.Join(runDir, vppStartupConfFile)
 	defaultRecord := filepath.Join(runDir, "start-record")
 	confPath := fs.String("config", defaultConf, "path to VPP startup configuration file")
 	startRecordPath := fs.String("start-record", defaultRecord, "path to atomic VPP start-record metadata file")
@@ -150,11 +154,15 @@ type startVPPCommand struct {
 // a *bundleRefusalError. Every refusal except one of the start itself comes before the start record is written,
 // so no record names a VPP that never ran.
 func (c startVPPCommand) run() error {
-	choice, err := c.readChoice()
+	conf, choice, err := c.readChoice()
 	if err != nil {
 		return err
 	}
-	bundle, err := startCommandBundle(strings.TrimSpace(c.bundleDir), c.confPath, choice)
+	typedDir := strings.TrimSpace(c.bundleDir)
+	if typedDir == "" && choice.pluginDir == "" && c.readsZeConf() {
+		return c.confWithoutPath()
+	}
+	bundle, err := startCommandBundle(typedDir, c.confPath, choice)
 	if err != nil {
 		return err
 	}
@@ -166,7 +174,7 @@ func (c startVPPCommand) run() error {
 		return memoryStartRefusal(err, bundle, choice)
 	}
 	if !bundle.fromMemory() {
-		if err := c.writeRecords(bundle, asked); err != nil {
+		if err := c.writeRecords(bundle, asked, conf); err != nil {
 			return err
 		}
 		return c.becomeVPPFromFiles(bundle)
@@ -176,16 +184,17 @@ func (c startVPPCommand) run() error {
 	if err != nil {
 		return memoryStartRefusal(err, bundle, choice)
 	}
-	if err := c.writeRecords(bundle, asked); err != nil {
+	if err := c.writeRecords(bundle, asked, conf); err != nil {
 		return errors.Join(err, program.Close())
 	}
 	err = program.Become(os.Environ(), "-c", c.confPath)
 	return errors.Join(memoryStartRefusal(err, bundle, choice), program.Close())
 }
 
-func (c startVPPCommand) readChoice() (startupChoice, error) {
+// readChoice answers the text of startup.conf and what it says.
+func (c startVPPCommand) readChoice() ([]byte, startupChoice, error) {
 	if strings.TrimSpace(c.confPath) == "" {
-		return startupChoice{}, &bundleRefusalError{
+		return nil, startupChoice{}, &bundleRefusalError{
 			Code:    codeDoctorVPPProcess,
 			Message: "VPP cannot start: the path of its startup configuration is empty",
 			Why:     "VPP reads its plugins and its sockets from that file.",
@@ -194,13 +203,48 @@ func (c startVPPCommand) readChoice() (startupChoice, error) {
 	}
 	text, err := os.ReadFile(c.confPath)
 	if err != nil {
-		return startupChoice{}, c.unreadableConf(err)
+		return nil, startupChoice{}, c.unreadableConf(err)
 	}
 	choice, err := parseStartupChoice(string(text))
 	if err != nil {
-		return startupChoice{}, c.unreadableConf(err)
+		return nil, startupChoice{}, c.unreadableConf(err)
 	}
-	return choice, nil
+	return text, choice, nil
+}
+
+// readsZeConf says that the startup configuration is the file that the daemon
+// writes, and not one that a person wrote and named with --config. The place tells
+// them apart: the daemon writes one file, always there, and always whole.
+func (c startVPPCommand) readsZeConf() bool {
+	return filepath.Clean(c.confPath) == filepath.Join(vppRunDir(), vppStartupConfFile)
+}
+
+func (c startVPPCommand) confWithoutPath() *bundleRefusalError {
+	return &bundleRefusalError{
+		Code:    codeDoctorVPPProcess,
+		Message: "VPP cannot start: " + c.confPath + " does not say where VPP comes from",
+		Why:     "Ze writes this file with a path line in its plugins section, and the line is not there, so the file was changed or is not from this Ze.",
+		Fix:     zeRestartFix,
+	}
+}
+
+// checkConfUnchanged reads startup.conf again. VPP reads the file by itself after
+// this process became VPP, so a file that the daemon replaced during the load would
+// give VPP other plugins and sockets than Ze loaded and recorded.
+func (c startVPPCommand) checkConfUnchanged(loaded []byte) error {
+	now, err := os.ReadFile(c.confPath)
+	if err != nil {
+		return c.unreadableConf(err)
+	}
+	if bytes.Equal(loaded, now) {
+		return nil
+	}
+	return &bundleRefusalError{
+		Code:    codeDoctorVPPProcess,
+		Message: "VPP cannot start: " + c.confPath + " changed while Ze loaded VPP",
+		Why:     "VPP would read other settings than the ones Ze loaded its files for. Ze starts VPP again by itself with the new file.",
+		Fix:     zeRestartFix,
+	}
 }
 
 func (c startVPPCommand) unreadableConf(cause error) *bundleRefusalError {
@@ -249,8 +293,12 @@ func withoutHiddenModule(files []string) []string {
 }
 
 // writeRecords stores what this process is about to give VPP, and then who it is.
-// The start record comes last: a daemon that finds it finds the list too.
-func (c startVPPCommand) writeRecords(bundle vppBundle, asked vppModules) error {
+// The start record comes last: a daemon that finds it finds the list too. conf is
+// startup.conf as it was read for the load.
+func (c startVPPCommand) writeRecords(bundle vppBundle, asked vppModules, conf []byte) error {
+	if err := c.checkConfUnchanged(conf); err != nil {
+		return err
+	}
 	files := c.startFiles()
 	digest, err := bundle.manifestDigest()
 	if err != nil {

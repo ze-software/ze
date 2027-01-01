@@ -46,10 +46,19 @@ VPP stops or crashes, the kernel frees them, and there is nothing to clean up.
 
 ### The libraries
 
-Preload only the libraries that the program and the chosen plugins need, found by
-following the `DT_NEEDED` entries of each file. Never preload every library of the
-bundle: `libvcl_ldpreload.so` exists to take over the socket calls of a program,
-and preloading it would do that to VPP.
+Preload only the libraries that the program itself needs, found by following the
+`DT_NEEDED` entries of each file. A library that only a plugin, an engine or a
+driver needs goes into memory too, and is loaded when that file is opened ("The
+library", below). Files behave the same way: the loader maps such a library when the
+plugin that needs it is opened.
+
+**Preloading a plugin's library ends VPP at its start.** A preloaded library runs its
+constructors before the program's own, and `liblcp.so` registers init functions in
+its constructor. VPP then ran them before its own were in place, and died with
+SIGSEGV in `lcp_interface_init` (2027-01-01, with the Linux control plane on).
+
+Never load a library that nothing needs: `libvcl_ldpreload.so` exists to take over
+the socket calls of a program, and would do that to VPP. Ze frees its memory.
 
 The bundle's own `libc.so.6` is one of the preloaded libraries, so VPP links to no
 library of the host. One can still enter later: glibc loads `libgcc_s.so.1` by itself
@@ -112,11 +121,12 @@ Ze tells the library what is in memory through one more sealed memory file, at
 number 1000:
 
 ```text
-ze-memory-table 1 4
+ze-memory-table 2 5
 /ze-memory/bin/example
 27 /ze-memory/bin/example
-30 /ze-memory/lib/plugins/one.so
-31 /ze-memory/lib/example.so
+30 32 31 /ze-memory/lib/plugins/one.so
+31 32 /ze-memory/lib/example.so
+32 /ze-memory/lib/inner.so
 28
 ```
 
@@ -133,12 +143,28 @@ ze-memory-table 1 4
   library refuses a table with a longer name.
 - The libraries that only the loader needs get names too. A crash report can then
   name their frames.
+- Between the number and the name of a file stand the numbers of the libraries it
+  needs that are not preloaded, each one after those it needs itself, 64 at most.
+  Above, the plugin needs `example.so`, which needs `inner.so`.
 - With no table, or with one that breaks a rule, the library says why and ends the
   process.
 - A folder of the table can be listed, and `stat` and `access` answer for it. It
   cannot be opened by number: `open` and `dirfd` answer `ENOTSUP`.
 - `dlopen` of a name that is not in the table goes on to the loader unchanged,
   because only the loader can write the message that `dlerror` answers.
+
+**What `dlopen` does with a file that needs libraries.** It opens them in the order of
+the line, then the file, and then closes its own hold on them. The loader finds each
+one by its `DT_SONAME`, runs its constructor once, and unloads it with the last file
+that needs it. They are opened with the file's own choice of `RTLD_LAZY` or
+`RTLD_NOW`, and never as `RTLD_GLOBAL`: when the file asks for that, the loader gives
+it to them too. `dlerror` names the file that failed under `/ze-memory` and not by its
+link. Two limits:
+
+- A library is bound before the file that needs it is there, so it cannot use a
+  symbol that only that file has.
+- A program that opens a library by a bare name, without a folder, finds it only once
+  it is loaded. Otherwise the loader searches the host.
 
 **What a crash report finds.** A program's crash handler asks which file each frame
 lies in, and which function. Without help it gets `/proc/self/fd/31`, which nobody
@@ -160,7 +186,7 @@ official one give files that differ in that text alone.
 `internal/le/build/memorylibrary/imports.go` lists each call that a bundled
 program makes with a path, and `./le build vpp bundle` refuses a new bundle that
 makes one which is not on the list.
-<!-- source: internal/core/programbundle/memlib/memlib.c -- load, look_up, mapped_file, dlopen, dladdr -->
+<!-- source: internal/core/programbundle/memlib/memlib.c -- load, look_up, mapped_file, open_with_needs, dlopen, dlerror, dladdr -->
 <!-- source: internal/le/build/memorylibrary/imports.go -- CheckBundleImports, answered, passedOn -->
 
 ### The code that prepares the start
@@ -252,6 +278,16 @@ A folder typed as `--bundle-dir` wins over the line.
 
 A refusal before the start record is written leaves none, so no record names a VPP that
 was never tried.
+
+- **`startup.conf` appears whole.** The daemon publishes it by an atomic rename. VPP reads
+  the file again by itself after the start command became VPP. So the start command
+  compares the bytes once more just before it writes its records, and refuses when they
+  changed.
+- **The file that Ze writes needs its `path` line.** Ze writes one file, at
+  `/run/ze-vpp/startup.conf`, and the start command refuses it without the line. A file in
+  another place, named with `--config`, is a person's, and may leave the line out.
+- **The wait for the API socket ends after 30 seconds**, the load into memory included. It
+  ends at once when the process of VPP is gone.
 <!-- source: internal/component/vpp/lifecycle.go -- startVPPInstance, checkStartFromMemory -->
 <!-- source: internal/component/vpp/memorystart.go -- checkMemoryStart, checkVPPMemoryStartForCommit -->
 <!-- source: internal/component/vpp/startcommand.go -- startVPPCommand.run, loadVPP, writeRecords -->
@@ -283,6 +319,7 @@ compares the names with `start-modules`. It does so for a VPP from files too.
 | An engine is missing, and `show logging` says that its init failed | The engine refused this CPU. Ze logs the reason as a warning and uses VPP |
 | Anything else is missing, or an answer cannot be read | It stops this VPP, reports `doctor-vpp-module-missing`, and tries again |
 | The result cannot be stored | It stops this VPP, reports `doctor-vpp-process`, and tries again |
+| The connection is lost during the check | The same, and no result is stored: it says nothing about what VPP loaded |
 
 VPP loads these files only while it starts, so one check holds for the life of the
 process. A daemon that restarts and finds VPP running in its unit reads the stored result
@@ -291,6 +328,34 @@ programmed this VPP yet, and the check runs now. When nobody can say what VPP wa
 Ze keeps it, because it may be forwarding, and reports `doctor-vpp-not-checked`.
 <!-- source: internal/component/vpp/modulecheck.go -- settleModuleCheck, checkVPPModules, settleWithoutRecord -->
 <!-- source: internal/component/vpp/startup_cli.go -- runManagedStartupSteps -->
+
+### When Ze stops a VPP that runs
+
+VPP reads its settings only while it starts. Under systemd it also outlives the manager
+that started it. So the commit path, and nothing else, stops it for another
+configuration:
+
+| Event | The VPP that runs |
+|-------|-------------------|
+| The daemon stops or restarts, with systemd | Runs on, and the next daemon adopts it. Ze compares no settings then |
+| A commit disables VPP, or changes a setting that VPP reads at its start | Ze stops its unit, waits until systemd reports it as ended, and only then starts the next VPP or drops the files of the last start. When the unit cannot be stopped, the commit is refused and that VPP stays in use |
+| The VPP of a commit is refused | Ze stops that one too, and starts VPP with the settings of before. When the start at boot was refused as well, the manager of before goes on trying |
+| `ze` died without systemd, and its VPP runs on | Nobody owns that VPP any more. When the start record proves that it is Ze's, the next `ze` ends it through its pidfd and then starts its own. Any other VPP on the socket is left alone and reported as `doctor-vpp-not-ours` |
+
+After an upgrade that kept VPP, that VPP is in the unit of the release before. The commit
+stops it there.
+<!-- source: internal/component/vpp/startup_lifecycle.go -- vppLifecycle.Install, vppLifecycle.replace, vppStopFor -->
+<!-- source: internal/component/vpp/stopforcommit.go -- prepareVPPStopForCommit, stopVPPUnitForCommit -->
+<!-- source: internal/component/vpp/lifecycle.go -- settleOwnVPPProbe, endOwnerlessVPP, connectStartedVPP -->
+
+### What `ze doctor` judges in its own process
+
+`ze doctor` has not the environment of `ze.service`, so it can miss a `ZE_FOLDER` that the
+daemon has. Without one it follows the `path` line of `startup.conf`, as the start command
+does. A refusal beside a VPP that was accepted and still runs is of a start that somebody
+tried by hand, and is not reported. A user who may not enter `/run/ze-vpp` gets one
+warning.
+<!-- source: internal/component/vpp/bundle.go -- nextVPPBundle, storedStartFindings, acceptedVPPRuns -->
 
 ### From an error to a doctor code
 

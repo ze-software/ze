@@ -43,6 +43,10 @@ type unusableVPPError struct{ refusal *bundleRefusalError }
 func (e *unusableVPPError) Error() string { return e.refusal.Error() }
 func (e *unusableVPPError) Unwrap() error { return e.refusal }
 
+// errVPPConnectionLost says that a command got no answer because the connection to VPP
+// is gone. That says nothing about what VPP loaded.
+var errVPPConnectionLost = errors.New("the connection to VPP was lost")
+
 // askVPP sends one command to VPP's command line and answers its text.
 type askVPP func(ctx context.Context, command string) (string, error)
 
@@ -73,6 +77,15 @@ func (m *VPPManager) settleModuleCheck(ctx context.Context, owned managedConnect
 	}
 
 	check, err := checkVPPModules(ctx, asked, m.askConnectedVPP(owned))
+	if errors.Is(err, errVPPConnectionLost) {
+		// Nothing is stored: this VPP was not refused, and its start failed.
+		return &unusableVPPError{refusal: &bundleRefusalError{
+			Code:    codeDoctorVPPProcess,
+			Message: "VPP is not used: Ze lost its connection while it asked what VPP loaded",
+			Fix:     processReportFix,
+			Cause:   err,
+		}}
+	}
 	if err != nil {
 		return err
 	}
@@ -205,9 +218,18 @@ func (m *VPPManager) askConnectedVPP(owned managedConnection) askVPP {
 	return func(ctx context.Context, command string) (string, error) {
 		// The limit is for one answer. A VPP that hangs is then refused as one that
 		// cannot answer, and not taken for a daemon that ends.
-		ctx, cancel := context.WithTimeout(ctx, moduleAnswerTimeout)
+		bounded, cancel := context.WithTimeout(ctx, moduleAnswerTimeout)
 		defer cancel()
-		return queryCLI(ctx, m.connector, owned.generation, command)
+		text, err := queryCLI(bounded, m.connector, owned.generation, command)
+		if err == nil {
+			return text, nil
+		}
+		// A VPP that refuses the command answers a ping, and one that hangs lets it
+		// time out. Any other failure of the ping is the connection itself.
+		if pingErr := m.connector.Ping(ctx); pingErr != nil && !isProbeTimeoutError(pingErr) {
+			return "", fmt.Errorf("%w: %w", errVPPConnectionLost, err)
+		}
+		return "", err
 	}
 }
 
@@ -229,8 +251,9 @@ var moduleKinds = []moduleKind{
 }
 
 // checkVPPModules asks VPP what it loaded and compares it with asked. An answer
-// that it cannot read is a refusal. The error is for a check that could not run
-// to its end because ctx ended: it says nothing about VPP.
+// that it cannot read is a refusal. The error is for a check that could not run to
+// its end, because ctx ended or with errVPPConnectionLost: it says nothing about what
+// VPP loaded.
 func checkVPPModules(ctx context.Context, asked vppModules, ask askVPP) (startCheck, error) {
 	check := startCheck{Verdict: startVerdictUsable, Asked: asked, Warnings: []refusedEngine{},
 		Missing: vppModules{Plugins: []string{}, CryptoEngines: []string{}, Drivers: []string{}}}
@@ -243,6 +266,9 @@ func checkVPPModules(ctx context.Context, asked vppModules, ask askVPP) (startCh
 		text, err := ask(ctx, kind.command)
 		if ctx.Err() != nil {
 			return startCheck{}, ctx.Err()
+		}
+		if errors.Is(err, errVPPConnectionLost) {
+			return startCheck{}, err
 		}
 		var listed []string
 		if err == nil {
@@ -261,9 +287,12 @@ func checkVPPModules(ctx context.Context, asked vppModules, ask askVPP) (startCh
 			}
 		}
 		if len(missing) != 0 && kind.command == vppShowCryptoEngines {
-			missing, check.Warnings = refusedEngines(ctx, missing, ask)
+			missing, check.Warnings, err = refusedEngines(ctx, missing, ask)
 			if ctx.Err() != nil {
 				return startCheck{}, ctx.Err()
+			}
+			if err != nil {
+				return startCheck{}, err
 			}
 		}
 		if len(missing) == 0 {
@@ -288,12 +317,17 @@ func checkVPPModules(ctx context.Context, asked vppModules, ask askVPP) (startCh
 
 // refusedEngines takes out of missing each engine whose own start failed, which
 // VPP logs with the reason. An older CPU cannot run every engine. When the log
-// cannot be read, every engine stays missing.
-func refusedEngines(ctx context.Context, missing []string, ask askVPP) ([]string, []refusedEngine) {
+// cannot be read, every engine stays missing. The only error is
+// errVPPConnectionLost.
+func refusedEngines(ctx context.Context, missing []string, ask askVPP) ([]string, []refusedEngine, error) {
 	refused := []refusedEngine{}
 	log, err := ask(ctx, vppShowLogging)
+	if errors.Is(err, errVPPConnectionLost) {
+		return missing, refused, err
+	}
+	// refuse-by-default: guards checkVPPModules -- without the log no engine is excused, so VPP is refused
 	if err != nil {
-		return missing, refused
+		return missing, refused, nil //nolint:nilerr // the comment above says what a missing log means
 	}
 	lines := strings.Split(plainText(log), "\n")
 	var unexplained []string
@@ -305,7 +339,7 @@ func refusedEngines(ctx context.Context, missing []string, ask askVPP) ([]string
 		}
 		refused = append(refused, refusedEngine{Engine: engine, Reason: reason})
 	}
-	return unexplained, refused
+	return unexplained, refused, nil
 }
 
 func engineRefusal(lines []string, engine string) (string, bool) {

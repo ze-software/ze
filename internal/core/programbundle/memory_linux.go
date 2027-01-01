@@ -97,12 +97,25 @@ func setDescriptorFlags(files []*os.File, flags int) error {
 	return nil
 }
 
+// createMemoryFile answers a memory file under any number. A router that has many
+// files open gets a high one, and CheckMemoryStart MUST NOT refuse it for that: the
+// start command is another process, which has few files open.
 func createMemoryFile(name string) (*os.File, error) {
 	number, err := unix.MemfdCreate(name, unix.MFD_CLOEXEC|unix.MFD_ALLOW_SEALING|unix.MFD_EXEC)
 	if err != nil {
 		return nil, memoryRefusal(err, os.ReadFile)
 	}
-	file := os.NewFile(uintptr(number), name)
+	return os.NewFile(uintptr(number), name), nil
+}
+
+// createListedFile is createMemoryFile for a file that goes into the table, where
+// the interception library accepts only the numbers below that of the table.
+func createListedFile(name string) (*os.File, error) {
+	file, err := createMemoryFile(name)
+	if err != nil {
+		return nil, err
+	}
+	number := int(file.Fd())
 	if number < memoryNumberMin {
 		return nil, errors.Join(errors.New("standard input, output or error of this process is closed"), file.Close())
 	}

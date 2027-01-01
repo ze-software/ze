@@ -7,6 +7,7 @@
 package vpp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -282,7 +283,7 @@ func (m *VPPManager) runWithOps(ctx context.Context, ops managerRunOps) (failure
 		return fmt.Errorf("vpp: config validation: %w", err)
 	}
 
-	confPath := filepath.Join(m.confDir, "startup.conf")
+	confPath := filepath.Join(m.confDir, vppStartupConfFile)
 	if err := checkManagedStartupCLI(m.settings, openStartupCLIFile); err != nil {
 		return err
 	}
@@ -585,22 +586,19 @@ func waitVPPConnectionWithStop(ctx context.Context, cmd *exec.Cmd, loss <-chan e
 // writeStartupConf generates and writes the VPP startup.conf file. The host CPU
 // inventory is read here, so the worker core list names the CPUs this machine
 // isolated rather than the ones a config author guessed at. Over-maximum DPDK
-// queue directives are skipped on a copy with a warning before BindAll runs.
+// queue directives are skipped on a copy with a warning before BindAll runs. The
+// file appears whole, because a start command can read it at the same time.
 func (m *VPPManager) writeStartupConf(path string) error {
 	inv, err := hostCPUInventory()
 	if err != nil {
 		return fmt.Errorf("read host CPU inventory: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-		return err
-	}
-	f, err := os.Create(path) //nolint:gosec // path is confDir + "startup.conf", not user input
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
 	effective := clampDPDKQueuesForStartup(m.settings, logger())
-	return GenerateStartupConf(f, effective, inv)
+	var text bytes.Buffer
+	if err := GenerateStartupConf(&text, effective, inv); err != nil {
+		return err
+	}
+	return publishRunFile(path, text.Bytes())
 }
 
 // clampDPDKQueuesForStartup returns a shallow copy of settings whose

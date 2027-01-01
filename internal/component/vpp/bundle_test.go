@@ -10,13 +10,16 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/klauspost/compress/zstd"
 
 	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/programbundle"
+	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
 func buildTestVPPBundlePayload(t *testing.T, pin BundlePin, withLoader bool, extraBytes int) ([]byte, []byte, map[string][]byte) {
@@ -152,9 +155,16 @@ func setupTestZeFolder(t *testing.T, folder string) {
 
 func setupTestEmbedDir(t *testing.T, dir string) {
 	t.Helper()
-	t.Setenv("ZE_TEST_VPP_EMBED_DIR", dir)
-	env.ResetCache()
-	t.Cleanup(env.ResetCache)
+	previous := forcedVPPEmbedDirFn
+	forcedVPPEmbedDirFn = func() string { return dir }
+	t.Cleanup(func() { forcedVPPEmbedDirFn = previous })
+}
+
+func setupTestRunDir(t *testing.T, dir string) {
+	t.Helper()
+	previous := forcedVPPRunDirFn
+	forcedVPPRunDirFn = func() string { return dir }
+	t.Cleanup(func() { forcedVPPRunDirFn = previous })
 }
 
 func TestManagedStartRunsFoundBundle(t *testing.T) {
@@ -207,9 +217,7 @@ func TestManagedStartRefusesOtherIdentity(t *testing.T) {
 // PREVENTS: a later VPP that is judged by the files of an earlier one.
 func TestLeavingVPPForgetsItsStart(t *testing.T) {
 	runDir := t.TempDir()
-	t.Setenv("ZE_TEST_VPP_RUN_DIR", runDir)
-	env.ResetCache()
-	t.Cleanup(env.ResetCache)
+	setupTestRunDir(t, runDir)
 	stored := []string{vppStartModulesFile, vppStartCheckFile, vppStartRefusalFile}
 
 	lc := newVPPLifecycle(t.Context(), func(ctx context.Context, _ *VPPSettings, _ *startupRequirements, _ bool, ready chan<- error) error {
@@ -272,6 +280,67 @@ func TestRefusedStartAtBootIsTriedAgain(t *testing.T) {
 	}
 	if err := lc.Install(&VPPSettings{Enabled: true, APISocket: "/corrected"}); err != nil {
 		t.Fatalf("the correction was refused: %v", err)
+	}
+}
+
+// refusingLifecycle is a lifecycle whose manager is refused for every settings, and
+// goes on trying until it is stopped. It answers the settings of each manager.
+func refusingLifecycle(t *testing.T) (*vppLifecycle, func() []string) {
+	t.Helper()
+	t.Cleanup(clearStartRefusalReports)
+	var mu sync.Mutex
+	var started []string
+	lc := newVPPLifecycle(t.Context(), func(ctx context.Context, settings *VPPSettings, _ *startupRequirements, _ bool, ready chan<- error) error {
+		mu.Lock()
+		started = append(started, settings.APISocket)
+		mu.Unlock()
+		refusal := &bundleRefusalError{Code: doctorVPPMemoryShortCode, Message: "no memory for " + settings.APISocket, Fix: "free -m"}
+		ready <- refusal
+		<-ctx.Done()
+		return refusal
+	})
+	t.Cleanup(func() { _ = lc.Stop() })
+	return lc, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(started)
+	}
+}
+
+// VALIDATES: a commit that is refused while the start at boot was refused too leaves
+// the manager of the configuration before it, which goes on trying. The commit says
+// that the configuration before it is in force, and not that Ze lost it.
+// PREVENTS: a VPP that nobody starts any more, after a commit that changed nothing.
+func TestRefusedCommitKeepsTheManagerThatTriesAgain(t *testing.T) {
+	lc, started := refusingLifecycle(t)
+	if err := lc.Install(&VPPSettings{Enabled: true, APISocket: "/boot"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := lc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // The manager that was put back counts as refused at boot too.
+		err := lc.Install(&VPPSettings{Enabled: true, APISocket: "/candidate"})
+		if err == nil {
+			t.Fatal("a commit whose VPP was refused succeeded")
+		}
+		if errors.Is(err, sdk.ErrRunningConfigLost) {
+			t.Fatalf("the commit says that the running configuration is lost: %v", err)
+		}
+		if lc.active == nil {
+			t.Fatal("no manager is left to try again")
+		}
+		select {
+		case <-lc.active.done:
+			t.Fatal("the manager that tries again has ended")
+		default:
+		}
+	}
+	if want := []string{"/boot", "/candidate", "/boot", "/candidate", "/boot"}; !slices.Equal(started(), want) {
+		t.Errorf("managers ran for %q, want %q", started(), want)
+	}
+	if !hasWarningWithCode(doctorVPPMemoryShortCode) {
+		t.Error("the refusal is not on the report bus")
 	}
 }
 

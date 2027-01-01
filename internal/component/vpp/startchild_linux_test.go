@@ -10,8 +10,6 @@ import (
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/ze-software/ze/internal/core/env"
 )
 
 // childReportPath names the file in which a child of the test says how it was
@@ -57,9 +55,7 @@ func TestChildWithoutSystemdRunsBundleExec(t *testing.T) {
 	embedTestBundle(t, false)
 	stubMemoryCheck(t, nil)
 	runDir := t.TempDir()
-	t.Setenv("ZE_TEST_VPP_RUN_DIR", runDir)
-	env.ResetCache()
-	t.Cleanup(env.ResetCache)
+	setupTestRunDir(t, runDir)
 	reportPath := filepath.Join(t.TempDir(), "child")
 	t.Setenv(childReportPath, reportPath)
 
@@ -90,7 +86,9 @@ func TestChildWithoutSystemdRunsBundleExec(t *testing.T) {
 	}
 	// No VPP answers, so the manager would try again until it is stopped.
 	stop()
-	<-ended
+	if err := <-ended; err != nil {
+		t.Logf("the manager ended: %v", err)
+	}
 
 	own, err := os.Readlink(ownProgramPath)
 	if err != nil {

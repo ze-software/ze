@@ -1,8 +1,10 @@
 package vpp
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -37,7 +39,7 @@ func TestBundleDoctorCheck(t *testing.T) {
 	}
 
 	runDir := t.TempDir()
-	t.Setenv("ZE_TEST_VPP_RUN_DIR", runDir)
+	setupTestRunDir(t, runDir)
 	chk := vppBundleDoctorCheck()
 
 	t.Run("ignores absent or disabled vpp", func(t *testing.T) {
@@ -186,7 +188,7 @@ func TestBundleDoctorCheck(t *testing.T) {
 // PREVENTS: a refusal that only the journal of the unit holds.
 func TestBundleDoctorReportsMemoryRefusal(t *testing.T) {
 	files := vppStartFiles{dir: t.TempDir()}
-	t.Setenv("ZE_TEST_VPP_RUN_DIR", files.dir)
+	setupTestRunDir(t, files.dir)
 	setupTestZeFolder(t, "")
 	embedTestBundle(t, false)
 	stubMemoryCheck(t, nil)
@@ -231,5 +233,127 @@ func TestBundleDoctorReportsMemoryRefusal(t *testing.T) {
 	}
 	if got := check(); len(got) != 0 {
 		t.Fatalf("a VPP that started again is still reported: %+v", got)
+	}
+}
+
+// VALIDATES: ze doctor in a process that lacks the ZE_FOLDER of ze.service judges the
+// folder that the daemon wrote into startup.conf, and with ZE_FOLDER that folder. A
+// startup.conf without the line leaves the question to the process.
+// PREVENTS: a report about a start from memory on a host that starts VPP from files,
+// and a damaged folder that ze doctor never looks at.
+func TestDoctorFollowsTheChoiceOfTheDaemon(t *testing.T) {
+	setupTestZeFolder(t, "")
+	embedTestBundle(t, false)
+	stubMemoryCheck(t, programbundle.ErrMemoryForbidden)
+	runDir := t.TempDir()
+	setupTestRunDir(t, runDir)
+	installed := filepath.Join(t.TempDir(), componentVPP)
+	writeTestVPPBundleDir(t, installed, PinnedBundleIdentity(), false)
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(runDir, vppStartupConfFile), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	codes := func() []string {
+		t.Helper()
+		found := []string{}
+		for _, finding := range vppBundleDoctorCheck().Check(diagnostic.DoctorCheckContext{Tree: enabledManagedVPPTree()}) {
+			found = append(found, finding.Code)
+		}
+		return found
+	}
+	want := func(when string, code ...string) {
+		t.Helper()
+		if got := codes(); !slices.Equal(got, code) {
+			t.Errorf("%s: the doctor reports %q, want %q", when, got, code)
+		}
+	}
+
+	want("no startup.conf", doctorVPPMemoryRefusedCode)
+	write("plugins {\n  path " + installed + "/lib/vpp_plugins\n}\n")
+	want("VPP from files")
+	write("plugins {\n  path /ze-memory/lib/vpp_plugins\n}\n")
+	want("VPP from memory", doctorVPPMemoryRefusedCode)
+	write("plugins {\n}\n")
+	want("no path line", doctorVPPMemoryRefusedCode)
+
+	write("plugins {\n  path " + installed + "/lib/vpp_plugins\n}\n")
+	if err := os.WriteFile(filepath.Join(installed, vppPluginDir, "acl_plugin.so"), []byte("bad"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want("a damaged folder", doctorVPPBundleDamagedCode)
+	setupTestZeFolder(t, t.TempDir())
+	want("ZE_FOLDER of its own", doctorVPPBundleMissingCode)
+}
+
+// VALIDATES: a user who may not enter the run folder gets one warning, which says
+// that Ze cannot tell, and no claim about the next start.
+// PREVENTS: the same cause in two findings.
+func TestDoctorWarnsOnceAboutAClosedRunFolder(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root enters every folder")
+	}
+	runDir := filepath.Join(t.TempDir(), "run")
+	if err := os.Mkdir(runDir, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	setupTestRunDir(t, runDir)
+	setupTestZeFolder(t, "")
+	embedTestBundle(t, false)
+	stubMemoryCheck(t, nil)
+	got := vppBundleDoctorCheck().Check(diagnostic.DoctorCheckContext{Tree: enabledManagedVPPTree()})
+	if len(got) != 1 {
+		t.Fatalf("the doctor gives %d findings, want one: %+v", len(got), got)
+	}
+	if got[0].Code != codeDoctorVPPProcess || got[0].Severity != diagnostic.SeverityWarning {
+		t.Fatalf("the doctor reports %+v, want a warning with %s", got[0], codeDoctorVPPProcess)
+	}
+}
+
+// VALIDATES: a refusal beside a VPP that was accepted and runs is no finding, as
+// after a start that somebody tried by hand. It is one again when that process is
+// gone, when its number belongs to another process, and for a VPP that was refused.
+// PREVENTS: a doctor that reports a refused start while VPP is in use.
+func TestDoctorIgnoresTheRefusalBesideAVPPInUse(t *testing.T) {
+	files := vppStartFiles{dir: t.TempDir()}
+	setupTestRunDir(t, files.dir)
+	setupTestZeFolder(t, "")
+	embedTestBundle(t, false)
+	stubMemoryCheck(t, nil)
+	realInode := pidfdInodeFn
+	t.Cleanup(func() { pidfdInodeFn = realInode })
+	refusal := &bundleRefusalError{Code: doctorVPPMemoryShortCode, Message: "by hand", Why: "why", Fix: "fix"}
+	record := StartRecord{PID: 42, PidfdInode: checkTestInode}
+	if err := errors.Join(files.writeRefusal(refusal), writeStartRecordAtomic(files.path(vppStartRecordFile), record)); err != nil {
+		t.Fatal(err)
+	}
+	usable := startCheck{PidfdInode: checkTestInode, Verdict: startVerdictUsable}
+	refused := startCheck{PidfdInode: checkTestInode, Verdict: startVerdictRefused, Refusal: &startRefusal{Code: "c", Problem: "p", Fix: "f"}}
+	for name, tc := range map[string]struct {
+		check    startCheck
+		inode    uint64
+		err      error
+		findings int
+	}{
+		"in use":          {check: usable, inode: checkTestInode},
+		"ended":           {check: usable, err: os.ErrNotExist, findings: 1},
+		"another process": {check: usable, inode: checkTestInode + 1, findings: 1},
+		"refused":         {check: refused, inode: checkTestInode, findings: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := files.writeCheck(tc.check); err != nil {
+				t.Fatal(err)
+			}
+			pidfdInodeFn = func(pid int) (uint64, error) {
+				if pid != record.PID {
+					t.Errorf("the doctor looks for the process %d, want %d", pid, record.PID)
+				}
+				return tc.inode, tc.err
+			}
+			if got := storedStartFindings(files); len(got) != tc.findings {
+				t.Errorf("the doctor reports %+v, want %d findings", got, tc.findings)
+			}
+		})
 	}
 }

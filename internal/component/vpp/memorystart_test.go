@@ -491,7 +491,10 @@ func TestStartRefusalReachesReport(t *testing.T) {
 	}
 }
 
-const failedBecomeHelper = "ZE_TEST_VPP_FAILED_BECOME"
+const (
+	failedBecomeHelper = "ZE_TEST_VPP_FAILED_BECOME"
+	failedBecomeEmbed  = "ZE_TEST_VPP_FAILED_BECOME_EMBED"
+)
 
 // VALIDATES: after a start that Linux refused, the message reaches the real standard
 // error, which is the journal in the unit, although crashlog had put a pipe behind
@@ -500,6 +503,7 @@ const failedBecomeHelper = "ZE_TEST_VPP_FAILED_BECOME"
 func TestFailedBecomeReachesJournal(t *testing.T) {
 	if source := os.Getenv(failedBecomeHelper); source != "" {
 		crashlog.Init()
+		setupTestEmbedDir(t, os.Getenv(failedBecomeEmbed))
 		conf := writeTestStartupConf(t, source, "acl_plugin.so")
 		record := filepath.Join(t.TempDir(), vppStartRecordFile)
 		loadMemoryFn = func(programbundle.MemoryRequest) (memoryProgram, error) { return refusedExec{}, nil }
@@ -519,7 +523,7 @@ func TestFailedBecomeReachesJournal(t *testing.T) {
 		installed + "/lib/vpp_plugins": "VPP cannot start: Linux did not run",
 	} {
 		command := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestFailedBecomeReachesJournal$") //nolint:gosec // This test binary.
-		command.Env = append(os.Environ(), failedBecomeHelper+"="+source, "ZE_CRASH_DIR="+t.TempDir())
+		command.Env = append(os.Environ(), failedBecomeHelper+"="+source, failedBecomeEmbed+"="+forcedVPPEmbedDirFn(), "ZE_CRASH_DIR="+t.TempDir())
 		var journal bytes.Buffer
 		command.Stderr = &journal
 		if err := command.Run(); err != nil {
@@ -540,4 +544,133 @@ func (refusedExec) Close() error                   { return nil }
 func (refusedExec) Become([]string, ...string) error {
 	err := crashlog.Exec("/ze-no-such-program", []string{"vpp"}, nil)
 	return fmt.Errorf("start vpp from memory: %w: %w", programbundle.ErrMemoryPolicy, err)
+}
+
+// runStartCommand runs `ze vpp bundle exec` with conf on a host that refuses the start
+// itself, and answers the refusal that it stored for the daemon. during runs while VPP
+// is loaded.
+func runStartCommand(t *testing.T, conf, record string, during func()) startRefusal {
+	t.Helper()
+	load := loadMemoryFn
+	t.Cleanup(func() { loadMemoryFn = load })
+	loadMemoryFn = func(programbundle.MemoryRequest) (memoryProgram, error) {
+		if during != nil {
+			during()
+		}
+		return &startedFromMemory{refusal: programbundle.ErrMemoryPolicy}, nil
+	}
+	inode := currentPidfdInodeFn
+	t.Cleanup(func() { currentPidfdInodeFn = inode })
+	currentPidfdInodeFn = func() (uint64, error) { return checkTestInode, nil }
+	var output bytes.Buffer
+	if code := runVPPCommand([]string{"bundle", "exec", "--config", conf, "--start-record", record}, &output, &output); code != 1 {
+		t.Fatalf("the start command answers %d:\n%s", code, output.String())
+	}
+	refusal, err := vppStartFiles{dir: filepath.Dir(record)}.readRefusal()
+	if err != nil {
+		t.Fatalf("the start command stored no refusal: %v\n%s", err, output.String())
+	}
+	return refusal
+}
+
+// VALIDATES: a startup.conf that changes while VPP is loaded ends the start before a
+// record names it, and the same start with an unchanged file writes its records.
+// PREVENTS: a VPP that reads other plugins and sockets than Ze loaded and recorded.
+func TestChangedStartupConfEndsTheStart(t *testing.T) {
+	setupTestZeFolder(t, "")
+	embedTestBundle(t, true)
+	conf := writeTestStartupConf(t, "/ze-memory/lib/vpp_plugins", "acl_plugin.so")
+	record := filepath.Join(t.TempDir(), vppStartRecordFile)
+	other := writeTestStartupConf(t, "/ze-memory/lib/vpp_plugins")
+	refusal := runStartCommand(t, conf, record, func() {
+		if err := os.Rename(other, conf); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if refusal.Code != codeDoctorVPPProcess || !strings.Contains(refusal.Problem, conf+" changed") {
+		t.Errorf("the refusal is %+v, want the changed file by name", refusal)
+	}
+	for _, name := range []string{vppStartRecordFile, vppStartModulesFile} {
+		if _, err := os.Stat(filepath.Join(filepath.Dir(record), name)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the refused start left %s: %v", name, err)
+		}
+	}
+
+	runStartCommand(t, conf, record, nil)
+	if _, err := readStartRecord(record); err != nil {
+		t.Errorf("a start with an unchanged file left no record: %v", err)
+	}
+}
+
+// VALIDATES: without a path line, the startup.conf of the run folder is refused,
+// because Ze writes it with one. The same text in another place is a file of a
+// person, and is started.
+// PREVENTS: a unit of VPP that chooses VPP by itself when it finds a broken file.
+func TestOwnStartupConfNeedsItsPathLine(t *testing.T) {
+	setupTestZeFolder(t, "")
+	embedTestBundle(t, true)
+	conf := writeTestStartupConf(t, "", "acl_plugin.so")
+	record := filepath.Join(t.TempDir(), vppStartRecordFile)
+
+	setupTestRunDir(t, filepath.Dir(conf))
+	refusal := runStartCommand(t, conf, record, func() { t.Error("VPP was loaded") })
+	if refusal.Code != codeDoctorVPPProcess || !strings.Contains(refusal.Problem, conf) {
+		t.Errorf("the refusal is %+v, want the file by name", refusal)
+	}
+	if _, err := os.Stat(record); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the refused start left a record: %v", err)
+	}
+
+	setupTestRunDir(t, t.TempDir())
+	runStartCommand(t, conf, record, nil)
+	if _, err := readStartRecord(record); err != nil {
+		t.Errorf("the file of a person was not started: %v", err)
+	}
+}
+
+// VALIDATES: startup.conf is published by a rename: a reader that opened the file
+// before still reads the whole file of before.
+// PREVENTS: a start command that reads a part of the file.
+func TestStartupConfIsPublishedWhole(t *testing.T) {
+	cpuRoot := t.TempDir()
+	for name, content := range map[string]string{"online": "0-3\n", "isolated": ""} {
+		if err := os.WriteFile(filepath.Join(cpuRoot, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv(cpuRootEnv, cpuRoot)
+	env.ResetCache()
+	t.Cleanup(env.ResetCache)
+	path := filepath.Join(t.TempDir(), "run", vppStartupConfFile)
+	manager := &VPPManager{settings: managedStartupSettings(t, map[string]any{"enabled": "true"})}
+	if err := manager.writeStartupConf(path); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close() //nolint:errcheck // Read-only.
+	manager.settings = managedStartupSettings(t, map[string]any{"enabled": "true", "plugins": map[string]any{"dpdk": "false"}})
+	if err := manager.writeStartupConf(path); err != nil {
+		t.Fatal(err)
+	}
+	seen, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(seen, before) {
+		t.Errorf("a reader of the earlier file sees %d bytes of %d", len(seen), len(before))
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(after, before) {
+		t.Error("the second file is the first one")
+	}
 }

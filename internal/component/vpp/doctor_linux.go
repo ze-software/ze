@@ -206,7 +206,7 @@ func evaluateVPPHugepages(p hugepageParams) []diagnostic.Diagnostic {
 	}
 
 	// AC-12: 1G pages configured on an amd64 CPU without pdpe1gb.
-	if p.pageSize == "1G" && p.goarch == "amd64" {
+	if p.pageSize == "1G" && p.goarch == archAMD64 {
 		if hasFlag, err := cpuinfoHasFlag(p.roots.cpuinfo, "pdpe1gb"); err != nil || !hasFlag {
 			diags = append(diags, diagnostic.Diagnostic{
 				Code:     doctorVPPHugepagesCode,
@@ -358,7 +358,7 @@ func evaluateMultiNodeHugepages(p hugepageParams, nodes []nodeHugepages, sizeByt
 		})
 	}
 
-	if p.pageSize == "1G" && p.goarch == "amd64" {
+	if p.pageSize == "1G" && p.goarch == archAMD64 {
 		if hasFlag, err := cpuinfoHasFlag(p.roots.cpuinfo, "pdpe1gb"); err != nil || !hasFlag {
 			diags = append(diags, diagnostic.Diagnostic{
 				Code:     doctorVPPHugepagesCode,

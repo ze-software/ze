@@ -87,17 +87,22 @@ func (l *memoryLoad) run(archive io.Reader) (*MemoryProgram, error) {
 	if err := l.store(library, bytes.NewReader(l.plan.library)); err != nil {
 		return nil, err
 	}
-	needed, err := l.neededLibraries()
+	chosen, err := l.chooseLibraries()
 	if err != nil {
 		return nil, err
 	}
-	if err := l.closeUnneeded(needed); err != nil {
+	if err := l.closeUnneeded(chosen); err != nil {
 		return nil, err
+	}
+	for name, needs := range chosen.needs {
+		for _, needed := range needs {
+			l.files[name].needs = append(l.files[name].needs, l.files[needed])
+		}
 	}
 
 	program.loader = l.files[manifest.Loader]
 	program.preload = append(program.preload, l.files[l.plan.libraryPath])
-	for _, name := range needed {
+	for _, name := range chosen.preload {
 		program.preload = append(program.preload, l.files[name])
 	}
 	program.files = append(program.files, program.preload...)
@@ -105,12 +110,12 @@ func (l *memoryLoad) run(archive io.Reader) (*MemoryProgram, error) {
 	for _, file := range program.files {
 		listed[file.name] = struct{}{}
 	}
-	for _, module := range l.plan.modules {
-		if _, twice := listed[module]; twice {
+	for _, name := range slices.Concat(l.plan.modules, chosen.onDemand) {
+		if _, twice := listed[name]; twice {
 			continue
 		}
-		listed[module] = struct{}{}
-		program.files = append(program.files, l.files[module])
+		listed[name] = struct{}{}
+		program.files = append(program.files, l.files[name])
 	}
 	program.files = append(program.files, program.loader)
 
@@ -138,13 +143,10 @@ func (l *memoryLoad) close() error {
 
 // closeUnneeded frees each library that nothing asks for. A library of a bundle
 // can exist to take over the calls of a program, so one that nothing needs MUST
-// NOT be preloaded.
-func (l *memoryLoad) closeUnneeded(needed []string) error {
-	wanted := make(map[string]struct{}, len(needed)+len(l.plan.modules))
-	for _, name := range needed {
-		wanted[name] = struct{}{}
-	}
-	for _, name := range l.plan.modules {
+// NOT be loaded.
+func (l *memoryLoad) closeUnneeded(chosen libraryChoice) error {
+	wanted := make(map[string]struct{}, len(l.files))
+	for _, name := range slices.Concat(chosen.preload, chosen.onDemand, l.plan.modules) {
 		wanted[name] = struct{}{}
 	}
 	for _, name := range l.plan.libraries {
@@ -308,7 +310,7 @@ func (l *memoryLoad) store(want ManifestFile, body io.Reader) error {
 	if want.Path == l.plan.manifest.Loader {
 		name, kernelName = "", l.plan.loaderName
 	}
-	file, err := createMemoryFile(kernelName)
+	file, err := createListedFile(kernelName)
 	if err != nil {
 		return fmt.Errorf("put %q into memory: %w", want.Path, err)
 	}
@@ -375,49 +377,148 @@ func (w *memoryWriter) Write(data []byte) (int, error) {
 
 // --- The libraries ---
 
-// neededLibraries answers the libraries that the program, the modules and the
-// interception library need, in the order in which the loader would meet them.
+// libraryChoice says when each library is loaded.
+type libraryChoice struct {
+	// preload are the libraries that the program itself and the interception library
+	// need, in the order in which the loader would meet them.
+	preload []string
+	// onDemand are the libraries that only modules need. They are loaded when the
+	// first such module is opened, as the loader would do from a folder. Loaded with
+	// the program, their constructors would run before the program's own.
+	onDemand []string
+	// needs holds, for each module and each library of onDemand, the libraries of
+	// onDemand that have to be there first, each one after those it needs itself.
+	needs map[string][]string
+}
+
+func (l *memoryLoad) chooseLibraries() (libraryChoice, error) {
+	holders, err := l.librariesBySoname()
+	if err != nil {
+		return libraryChoice{}, err
+	}
+	walk := &libraryWalk{
+		load:    l,
+		holders: holders,
+		loaded:  map[string]struct{}{l.plan.manifest.Entry: {}, l.plan.libraryPath: {}},
+		open:    map[string]struct{}{},
+		choice:  libraryChoice{needs: map[string][]string{}},
+	}
+	if err := walk.preload(l.plan.manifest.Entry, l.plan.libraryPath); err != nil {
+		return libraryChoice{}, err
+	}
+	for _, module := range l.plan.modules {
+		if err := walk.demand(module); err != nil {
+			return libraryChoice{}, err
+		}
+	}
+	return walk.choice, nil
+}
+
+// libraryWalk follows the needed names from file to file. NOT safe for concurrent
+// use.
+type libraryWalk struct {
+	load *memoryLoad
+	// holders names the files of the library folder by their DT_SONAME.
+	holders map[string][]string
+	// loaded holds what is in the program from its start.
+	loaded map[string]struct{}
+	// open holds the files whose needs are being followed, to find a circle.
+	open   map[string]struct{}
+	choice libraryChoice
+}
+
+// preload adds what the roots need to the libraries that start with the program.
+func (w *libraryWalk) preload(roots ...string) error {
+	for _, root := range roots {
+		// Bounded: loaded lets each library into a queue once.
+		for queue := []string{root}; len(queue) > 0; queue = queue[1:] {
+			needed, err := w.neededBy(queue[0])
+			if err != nil {
+				return err
+			}
+			for _, library := range needed {
+				if _, known := w.loaded[library]; known {
+					continue
+				}
+				w.loaded[library] = struct{}{}
+				w.choice.preload = append(w.choice.preload, library)
+				queue = append(queue, library)
+			}
+		}
+	}
+	return nil
+}
+
+// demand finds what has to be loaded before name, which is not loaded with the
+// program. It calls itself for each library it meets. Bounded: a file is followed
+// once, and open refuses a circle.
+func (w *libraryWalk) demand(name string) error {
+	if _, known := w.loaded[name]; known {
+		return nil
+	}
+	if _, known := w.choice.needs[name]; known {
+		return nil
+	}
+	w.open[name] = struct{}{}
+	defer delete(w.open, name)
+
+	needed, err := w.neededBy(name)
+	if errors.Is(err, errNotELF) && slices.Contains(w.load.plan.modules, name) {
+		// A module can be a file that the program only reads.
+		needed, err = nil, nil
+	}
+	if err != nil {
+		return err
+	}
+	first := []string{}
+	for _, library := range needed {
+		if _, known := w.loaded[library]; known {
+			continue
+		}
+		if _, circle := w.open[library]; circle {
+			return fmt.Errorf("program bundle files %q and %q need each other, so neither can be loaded first", name, library)
+		}
+		if err := w.demand(library); err != nil {
+			return err
+		}
+		if !slices.Contains(w.choice.onDemand, library) {
+			w.choice.onDemand = append(w.choice.onDemand, library)
+		}
+		for _, before := range append(slices.Clone(w.choice.needs[library]), library) {
+			if !slices.Contains(first, before) {
+				first = append(first, before)
+			}
+		}
+	}
+	if len(first) > memoryNeedsMax {
+		return fmt.Errorf("program bundle file %q needs %d libraries, and the limit is %d", name, len(first), memoryNeedsMax)
+	}
+	w.choice.needs[name] = first
+	return nil
+}
+
+// neededBy answers the library files that name asks for, without the loader.
 //
 // The loader compares a needed name with the DT_SONAME of what it already holds,
 // and never with a file name. So does this function. A library whose DT_SONAME
 // differs from the needed name does not count, because the loader would then take
 // that name from the host and say nothing.
-func (l *memoryLoad) neededLibraries() ([]string, error) {
-	holders, err := l.librariesBySoname()
+func (w *libraryWalk) neededBy(name string) ([]string, error) {
+	object, err := w.load.readObject(name)
 	if err != nil {
 		return nil, err
 	}
-	manifest := l.plan.manifest
 	var needed []string
-	found := map[string]struct{}{manifest.Loader: {}}
-	roots := append([]string{manifest.Entry}, l.plan.modules...)
-	roots = append(roots, l.plan.libraryPath)
-	for _, root := range roots {
-		// Bounded: found lets each library into a queue once.
-		for queue := []string{root}; len(queue) > 0; queue = queue[1:] {
-			object, err := l.readObject(queue[0])
-			if errors.Is(err, errNotELF) && slices.Contains(l.plan.modules, queue[0]) {
-				// A module can be a file that the program only reads.
-				continue
-			}
-			if err != nil {
-				return nil, err
-			}
-			for _, soname := range object.needed {
-				holder := holders[soname]
-				if len(holder) == 0 {
-					return nil, fmt.Errorf("%w: %s needs the library %s", ErrBundleLacksFile, queue[0], soname)
-				}
-				if len(holder) > 1 {
-					return nil, fmt.Errorf("program bundle files %q and %q are both the library %s", holder[0], holder[1], soname)
-				}
-				if _, known := found[holder[0]]; known {
-					continue
-				}
-				found[holder[0]] = struct{}{}
-				needed = append(needed, holder[0])
-				queue = append(queue, holder[0])
-			}
+	for _, soname := range object.needed {
+		holder := w.holders[soname]
+		if len(holder) == 0 {
+			return nil, fmt.Errorf("%w: %s needs the library %s", ErrBundleLacksFile, name, soname)
+		}
+		if len(holder) > 1 {
+			return nil, fmt.Errorf("program bundle files %q and %q are both the library %s", holder[0], holder[1], soname)
+		}
+		if holder[0] != w.load.plan.manifest.Loader {
+			needed = append(needed, holder[0])
 		}
 	}
 	return needed, nil

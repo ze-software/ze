@@ -19,7 +19,7 @@ import (
 // answered is every call the library answers, which is every name it exports
 // (TestLibraryExportsWhatItAnswers).
 var answered = []string{
-	"__realpath_chk", "access", "closedir", "dirfd", "dladdr", "dlopen", "faccessat",
+	"__realpath_chk", "access", "closedir", "dirfd", "dladdr", "dlerror", "dlopen", "faccessat",
 	"fopen", "fopen64", "lstat", "lstat64", "open", "open64", "openat", "openat64",
 	"opendir", "readdir", "readdir64", "readlink", "readlinkat", "realpath",
 	"rewinddir", "stat", "stat64",

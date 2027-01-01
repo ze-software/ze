@@ -395,7 +395,8 @@ Then look at two settings:
 
 **After the upgrade,** VPP must start again once. It keeps the place of Ze's routes
 behind those of Linux until then, and the Linux devices stay where they are. Where Ze
-starts VPP as its own child process, VPP stops and starts with Ze. On a systemd host
+starts VPP as its own child process, VPP stops and starts with Ze. When `ze` died and left
+its VPP running there, the next `ze` ends that VPP before it starts its own. On a systemd host
 `ze-vpp@<release>.service` keeps VPP running while Ze restarts, and Ze replaces it only
 when the new release ships another VPP. If an earlier VPP process remained running,
 [restart it](#restarting-vpp-by-hand) so it forwards with Ze's route priority. While the restart is owed,
@@ -455,7 +456,7 @@ Ze does the following, in order, every time it starts or VPP crashes:
 | 4 | Loads `vfio`, `vfio_pci`, `vfio_iommu_type1` kernel modules | `dpdk.go: loadVFIOModules` |
 | 5 | For each configured PCI address: saves its original driver and driver override, selects vfio-pci for that device and binds that exact address. A device already using vfio-pci keeps its existing ownership. | `dpdk.go: bindPCI` |
 | 6 | Starts VPP with the generated `startup.conf`: through `ze-vpp@<release>.service` on a host with systemd, as its own child elsewhere. Both run `ze vpp bundle exec` ([How VPP runs from memory](#how-vpp-runs-from-memory)) | `lifecycle.go: startVPPInstance` |
-| 7 | Connects one non-reconnecting GoVPP transport to the configured API socket (10 attempts, 1 s apart), retaining its actual Unix peer. Managed mode matches that peer to the child's atomic process descriptor. Ze then checks that VPP loaded every plugin, crypto engine and driver it was given, and only after that waits for the configured original startup CLI file on the same generation. | `conn.go: Connect`, `process_exit.go: bindManagedProcess`, `startup_cli.go: activateManagedRuntime` |
+| 7 | Connects one non-reconnecting GoVPP transport to the configured API socket (one try each second, for 30 s at most, and none once the process of VPP ended), retaining its actual Unix peer. Managed mode matches that peer to the child's atomic process descriptor. Ze then checks that VPP loaded every plugin, crypto engine and driver it was given, and only after that waits for the configured original startup CLI file on the same generation. | `conn.go: Connect`, `process_exit.go: bindManagedProcess`, `startup_cli.go: activateManagedRuntime` |
 | 8 | Opens the configured statistics mapping and checks that its actual Unix peer is the same live physical API process before reading or publishing counters. Starts optional telemetry. | `runtime_stats.go`, `process_peer.go` |
 | 9 | Checks selected plugin APIs, then emits `("vpp", "connected")` and completes service readiness. | `runtime_stats.go: activateRuntimeStatsGeneration` |
 | 10 | Runs the D-4/D-5/D-6 failure lifecycle: waits on alive-test silence (`vpp.recovery.alive-time`, default 10 s), declared long reads (`long-read-time`, default 60 s), transport loss, or process exit. On loss: emits `("vpp", "lost")` then `("vpp", "disconnected")`; verifies for `verify-time` (default 20 s) to adopt the same pidfd-proven VPP (`("vpp", "adopted")`) without killing or dumping; otherwise kills via retained pidfd, awaits exit proof, restarts (sliding crash-loop window + capped 60 s backoff), emits `("vpp", "reconnected")`, and reconfigures ([After VPP restarts](#after-vpp-restarts)). Past `deadline` (120 s) or `crash-loop.count` (3 restarts in 600 s), emits `("vpp", "withdrawn")` and withdraws VPP interfaces until recovery (plus 60 s–600 s stability wait after crash loop) and `("vpp", "recovered")` | `lifecycle.go`, `conn_health.go`, `unit_restart.go`, `fibvpp.go`, `restored.go` |
@@ -579,7 +580,8 @@ fix to correct the configuration and commit before Ze restarts).
 <!-- source: internal/plugins/firewall/vpp/nat_doctor_linux.go -- firewallVPPOrphanNATDoctorCheck, checkFirewallVPPOrphanNAT -->
 <!-- source: internal/plugins/traffic/vpp/doctor_linux.go -- trafficVPPOrphanDoctorCheck, checkTrafficVPPOrphan -->
 
-If you turn `vpp` off (`delete vpp` or `vpp enabled false`) while links are still
+Turning `vpp` off (`delete vpp` or `vpp enabled false`) stops VPP, with systemd in its
+unit too. A restart of Ze does not. If you turn it off while links are still
 waiting for the firewall and a VPP process remains running (for example, one
 running outside `ze-vpp@<release>.service`), Ze disconnects without raising them
 and leaves them admin down. To bring a waiting link up by hand on that running
@@ -806,7 +808,8 @@ denied. Where no audit daemon runs, use `sudo journalctl -k`. The policy has to 
 
 When Ze itself is starting and the host refuses VPP, Ze tries again by itself, with at
 most 60 seconds between two tries, so VPP starts soon after the correction. A refused
-commit changes nothing: correct the host and commit again.
+commit changes nothing, and Ze goes on trying with the configuration before it: correct
+the host and commit again.
 <!-- source: internal/component/vpp/memorystart.go -- checkVPPMemoryStartForCommit, memoryStartRefusal -->
 <!-- source: internal/component/vpp/startup_lifecycle.go -- vppLifecycle.replace -->
 
@@ -1036,12 +1039,16 @@ require `firewall backend kernel` and `interface backend kernel` in one commit.
 
 VPP loads plugins only when it starts. A commit that uses one of these for the
 first time, or removes the last use, therefore restarts the VPP that Ze
-started, and **VPP forwards nothing until it is ready again**. If the new VPP
-is not ready within 45 seconds, Ze starts VPP with the previous settings and
+started, and **VPP forwards nothing until it is ready again**. A commit of any
+other setting that VPP reads only at its start does the same. With systemd, Ze first
+stops `ze-vpp@<release>.service` and waits up to 45 seconds for its end. If it cannot
+stop VPP, it refuses the commit, and VPP goes on with the previous settings. If the new
+VPP is not ready within 45 seconds, Ze starts VPP with the previous settings and
 refuses the commit. Later changes to the same feature restart nothing, and
 neither does a commit that needs a plugin another feature already loaded.
 <!-- source: internal/plugins/traffic/vpp/register_startup.go -- policerPluginRequired -->
 <!-- source: internal/component/vpp/startup_requirements.go -- startsSameVPP -->
+<!-- source: internal/component/vpp/stopforcommit.go -- prepareVPPStopForCommit, stopVPPUnitForCommit -->
 
 Ze programs the interfaces, the firewall and the traffic control again after such
 a restart ([After VPP restarts](#after-vpp-restarts)).
