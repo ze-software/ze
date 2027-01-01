@@ -39,6 +39,8 @@ are read in the code unless they say otherwise.
 | Ze is killed or crashes | Yes, by the entries that stay | Yes, by the entries that stay. Shown on a real VPP |
 | Ze restarts as planned (`ze request restart`) | No: `releaseSPD` takes the entries out, and the kernel forwards on | No, for the same reason, with systemd |
 | Ze stops | No, as above | VPP ends too. A short moment is left, because the entries go first |
+| `vpn ipsec` is deleted, and another plugin refuses the commit | Not checked | Only with a `bypass` in the way: the tunnels end at the apply, and a packet can meet it until they are back |
+| `vpn ipsec backend` changes | No: the rules of the old backend go at once | No, as on the kernel |
 | The machine starts, before the rules are in force | Not checked | No: the links of VPP are up before the rules are bound |
 <!-- source: internal/component/ike/engine/apply.go -- releaseSPD -->
 <!-- source: internal/component/ike/engine/unmatched.go -- installUnmatchedEntries -->
@@ -972,7 +974,9 @@ The timer serves each backend. On VPP a final entry replaces only an entry of it
 role (`vppSameSPDScope`), so a retry leaves the PROTECT entries of a tunnel that
 negotiated the wildcard alone. While the bind of the WAN interface is refused there, the
 pass tries that bind (`retryPolicyInterface`) and nothing else: the bind takes the final
-entries with it, and the operator entries follow.
+entries with it, and the operator entries follow. Three more things keep the timer
+armed on VPP: a takeover that waits, an old rule that VPP did not remove, and an interface
+that it did not release (below).
 
 | State | Event | Next state |
 |-------|-------|------------|
@@ -1040,3 +1044,60 @@ warns again. A backend switch clears every record with the SPD it releases.
 <!-- test: internal/component/ike/engine/final_entry_retry_node_test.go TestFinalEntryRefusalLoggedOncePerCause, TestFinalEntryRetryWaitsForTheApplyAndTheStop, TestVPPFinalEntryRetriedKeepsTheTunnelEntries, TestOperatorEntriesFollowTheNodeWideEntry, TestRetryHoldsTheDiscardWhileARunningEntryIsMissing, TestAddressEventsDoNotHoldTheRetryOff -->
 <!-- test: internal/component/ike/engine/final_entry_retry_interface_test.go TestInterfaceFinalEntryRetriedAfterStart, TestInterfaceRetriedWhateverTheNodeWideEntryMeets, TestUnreadInterfaceKeepsItsFinalEntryFinding -->
 <!-- test: internal/component/ike/engine/final_entry_retry_kernel_linux_test.go TestFinalEntryRetryInstallsAgainstTheKernel -->
+
+### The settlement between the first apply and the peers
+
+On VPP the IPsec rules of a ze that was killed are still in force when the next one starts.
+The engine takes them over with three calls of `dataplane.TunnelTakeover`
+([ipsec-8](ipsec-8-ikev2-child-xfrm.md), "The rules that outlive ze"). A dataplane without
+that contract, such as the Linux kernel, skips them.
+
+| When | Call | Why there |
+|------|------|-----------|
+| In each apply, after the bind and before any operator entry | `HoldTunnels` (`holdOldTunnels`) | A new `bypass` could rank before the old tunnel entry |
+| In each apply, after the last step that can refuse it | `SettleOldRules` (`settleOldRules`) | The old keys are gone before the first peer starts |
+| When every entry of a Child SA is in | `TunnelInForce` (`tunnelInForce`) | Half a tunnel ends no hold |
+
+**The peers start after both the settlement and `OnAllPluginsReady`.** Whichever comes last
+starts them (`startPeers`). While the takeover waits (`takeoverRefused`), no peer starts, also
+not by `clear vpn ipsec sa`, and the timer above goes on in the order of a start: the bind,
+the holds, the operator entries, the settlement, the peers. What VPP refuses to remove holds no
+peer back. The log and `ze show doctor` report both cases, and the doctor also names each peer
+whose traffic is dropped until its tunnel is back (the check `ipsec-takeover`,
+[doctor and health checks](../doctor-and-health-checks.md)).
+<!-- source: internal/component/ike/engine/doctor_takeover.go -- takeoverFindings -->
+
+### The release of the old interface
+
+VPP judges no packet on an interface without the SPD. So the interface that a commit leaves
+keeps its rules until nothing can refuse the commit any more. A commit that names another
+`vpn ipsec interface` binds that one beside it. A commit that deletes `vpn ipsec` ends the
+tunnels, and at first changes no binding, no final entry and no operator entry. The `discard`
+is still in force then, and a `bypass` that went before it could cut the operator off.
+
+| What happens | What the engine does |
+|--------------|----------------------|
+| Every plugin applied the commit (`OnConfigCommitted`), or the start ended | `endApply` releases the old interface. For a deleted `vpn ipsec` it unbinds the SPD, and then removes the operator entries and the final entries (`clearPolicyInterface`) |
+| The engine refuses the commit | `restorePolicyInterface` names the running interface to the dataplane again, `restoreHolds` makes its holds again, and the one of the commit is released |
+| Another plugin refuses the commit | The rollback applies the running configuration, and then the one of the commit is released |
+| That rollback is refused too | Nothing is released. After a deleted `vpn ipsec` every rule of before is still in force, and stays (`deletionOpen`). The timer stands still meanwhile. An accepted commit that changes `vpn ipsec` ends that, and so does `ze request plugin restart ike` |
+| VPP refuses the release | It is logged once for each cause and kept in `releaseRefused`, which the doctor reports. The timer tries it again. No commit is refused for it |
+| The bind is refused, or the takeover waits | Nothing is released until that has ended |
+
+The undo of a refused commit depends on what runs. Without `vpn ipsec`, the SPD leaves the
+interface again, or its `discard` would block a router that runs without IPsec. With the block
+and without an interface, as a file written by hand can have it at a start, nothing is unbound:
+rules of an earlier ze can be in force there. When there were none, the SPD of the refused
+commit stays on its interface, and a `discard` in it can block the router until a commit sets
+the interface or deletes `vpn ipsec`.
+
+One moment is left. A reload can be refused after every plugin has committed, when the daemon
+cannot publish the configuration. Ze then applies the earlier one again, and the interface of
+that one has no rules until its bind.
+<!-- source: internal/component/ike/engine/apply.go -- endTransaction, endApply, deletionOpen, clearPolicyInterface, releaseOldInterfaces, restorePolicyInterface -->
+<!-- source: internal/component/ike/engine/register.go -- runEngine -->
+<!-- test: internal/component/ike/engine/takeover_test.go TestInterfaceIsReleasedWithTheTransaction, TestRefusedMoveKeepsTheOldInterface, TestRefusedFirstInterfaceIsUndone, TestPluginEndsTheTransaction -->
+<!-- test: internal/component/ike/engine/backend_selector_test.go TestIKEEngineReloadDeleteIPsecKeepsActiveBackend -->
+<!-- source: internal/component/ike/engine/takeover.go -- holdOldTunnels, settleOldRules, restoreHolds, startPeers, publishReEstablish, tunnelInForce -->
+<!-- source: internal/component/ike/engine/apply.go -- applyConfigLocked, retryPolicyInterface -->
+<!-- test: internal/component/ike/engine/takeover_test.go TestOldRulesAreSettledBeforeThePeers, TestStartSettlesBeforeThePeers, TestHoldKnowsTheOperatorEntries -->

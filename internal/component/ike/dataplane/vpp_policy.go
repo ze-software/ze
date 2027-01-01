@@ -2,6 +2,8 @@
 // Overview: vpp.go -- the SA half of the same backend
 // Related: vpp_readback.go -- SAD and SPD readback (ListSAs, ListPolicies)
 // Related: vpp_numbers.go -- the number of Ze's SPD
+// Related: vpp_takeover.go -- the SPD that an earlier ze left, which the bind takes over
+// Related: vpp_binding.go -- the question whether VPP judges the packets of an interface
 
 //go:build ze_vpp
 
@@ -10,6 +12,7 @@ package dataplane
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net"
 	"net/netip"
@@ -23,6 +26,7 @@ import (
 	"go.fd.io/govpp/binapi/ipsec_types"
 
 	"github.com/ze-software/ze/internal/component/iface"
+	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
@@ -274,8 +278,8 @@ func vppSPDBindError(name string, swIfIndex, spdID uint32, retval int32, err err
 		return opererr.Wrap(
 			cause,
 			"vpp: cannot bind IPsec SPD to interface "+strconv.Quote(name)+": the interface already holds another VPP SPD",
-			"VPP allows at most one SPD per interface, so Ze cannot bind its SPD or enforce its Child SA and operator SPD entries on "+strconv.Quote(name)+"; unbind the existing SPD or pick another WAN interface with set vpn ipsec interface <name>",
-			"vppctl show ipsec spd",
+			"VPP allows at most one SPD per interface, so Ze cannot bind its SPD or enforce its Child SA and operator SPD entries on "+strconv.Quote(name)+". Find the number of the other SPD, and remove it with `vppctl ipsec spd del` and that number: Ze then goes on by itself within 10 seconds. Or pick another WAN interface with `set vpn ipsec interface`",
+			"vppctl show ipsec spd bindings",
 		)
 	}
 	if err == nil {
@@ -290,10 +294,11 @@ func vppSPDBindError(name string, swIfIndex, spdID uint32, retval int32, err err
 	)
 }
 
-// BindPolicyInterface resolves name to its VPP sw_if_index, creates Ze's SPD,
+// BindPolicyInterface resolves name to its VPP sw_if_index, creates Ze's SPD or takes
+// over the one that an earlier ze left,
 // installs WAN IKE UDP 500/4500 BYPASS entries, installs finals
-// (PolicyRoleCatchAll) BEFORE binding the SPD to the interface, and unbinds any
-// previously bound WAN interface.
+// (PolicyRoleCatchAll) BEFORE binding the SPD to the interface. An interface that
+// was bound before stays bound until ReleaseOldInterfaces.
 //
 // When bestEffort is false (reload), any final-entry refusal rolls back newly
 // added finals, bypasses, and SPD before IpsecInterfaceAddDelSpd is sent. When
@@ -311,8 +316,9 @@ func (b *vppBackend) BindPolicyInterface(name string, finals []SPParams, bestEff
 	return bindErr, finalsErr
 }
 
-// PolicyInterfaceBound says whether VPP holds Ze's SPD on the interface that name is now. An
-// interface that came back has another index, and counts as not bound.
+// PolicyInterfaceBound says whether VPP judges the packets of the interface that name is now
+// by Ze's SPD. An interface that came back counts as not bound, under another index and
+// under the same one, where VPP still lists the binding (bindingLocked).
 func (b *vppBackend) PolicyInterfaceBound(name string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -321,7 +327,15 @@ func (b *vppBackend) PolicyInterfaceBound(name string) bool {
 	if err != nil {
 		return false
 	}
-	return b.spdID != 0 && b.spdBound[swIfIndex]
+	if b.spdID == 0 {
+		return false
+	}
+	binding, err := b.bindingLocked(swIfIndex)
+	// refuse-by-default: guards PreBindPolicyInterfaceSetter -- without an answer the interface is not bound, so the caller takes the path that asks again and records the refusal
+	if err != nil {
+		return false
+	}
+	return binding == vppBindingJudging
 }
 
 // SetPolicyInterface resolves the logical WAN interface name from `vpn ipsec
@@ -336,23 +350,109 @@ func (b *vppBackend) PolicyInterfaceBound(name string) bool {
 // On rebind from <a> to <b>, <b> is bound BEFORE <a> is unbound (VPP allows one
 // SPD to bind multiple interfaces simultaneously), so a failure on <b> (such as
 // <b> already holding a foreign SPD) leaves <a> bound and untouched.
+//
+// A call that names the interface that is bound already only follows its addresses. It
+// releases no other one, because a commit that BindPolicyInterface served can still be
+// refused (ReleaseOldInterfaces).
 func (b *vppBackend) SetPolicyInterface(name string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
+	before := b.policySwIfIndex
 	bindErr, finalsErr := b.bindPolicyInterfaceLocked(name, nil, false)
 	if err := errors.Join(bindErr, finalsErr); err != nil {
 		return err
 	}
 	b.desiredPolicyIface = name
+	if b.policySwIfIndex == before {
+		return nil
+	}
+	return b.releaseOldInterfacesLocked()
+}
+
+// ReleaseOldInterfaces implements PreBindPolicyInterfaceSetter.
+func (b *vppBackend) ReleaseOldInterfaces() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.releaseOldInterfacesLocked()
+}
+
+func (b *vppBackend) releaseOldInterfacesLocked() error {
+	// 0 says that no bind named an interface, so nothing tells which one to keep.
+	if b.policySwIfIndex == 0 {
+		return nil
+	}
+	if err := b.releaseOtherBindingsLocked(b.policySwIfIndex); err != nil {
+		return vppReleaseError(err)
+	}
+	before := maps.Clone(b.wanIKEAddrs)
+	err := b.syncWANIKEBypass(b.policyAddrs)
+	if err == nil {
+		return nil
+	}
+	// An address whose entries VPP kept stays recorded, and the next call tries it again.
+	for local := range before {
+		if len(b.ikeBypass[local]) > 0 {
+			b.markWANIKEAddrsLocked([]netip.Addr{local})
+		}
+	}
+	return vppReleaseError(err)
+}
+
+// vppReleaseError says that VPP keeps the rules of Ze on an interface that Ze leaves.
+func vppReleaseError(err error) error {
+	return opererr.Wrap(err,
+		"vpp: VPP did not take the IPsec rules of Ze off an interface that the configuration does not name any more",
+		"packets on that interface still meet these rules, and `unmatched discard` drops most of them. Ze tries again every 10 seconds. Restart VPP only when this stays: it ends all traffic until VPP is back, and packets can pass in the clear for a moment before Ze has its rules in again",
+		vppcomp.RestartCommand())
+}
+
+// followWANAddrsLocked makes the IKE entries follow wantAddrs, the addresses of the interface
+// that is bound now. While another one is bound too, its entries stay for it until
+// ReleaseOldInterfaces. b.mu is held.
+func (b *vppBackend) followWANAddrsLocked(wantAddrs []netip.Addr) error {
+	b.policyAddrs = wantAddrs
+	alone := true
+	for swIfIndex := range b.spdBound {
+		if swIfIndex != b.policySwIfIndex {
+			alone = false
+		}
+	}
+	if alone {
+		return b.syncWANIKEBypass(wantAddrs)
+	}
+	if _, err := b.addWANIKEBypass(wantAddrs); err != nil {
+		return err
+	}
+	b.markWANIKEAddrsLocked(wantAddrs)
 	return nil
 }
 
+// markWANIKEAddrsLocked records addrs as those of a WAN interface. b.mu is held.
+func (b *vppBackend) markWANIKEAddrsLocked(addrs []netip.Addr) {
+	for _, local := range addrs {
+		if b.wanIKEAddrs == nil {
+			b.wanIKEAddrs = make(map[netip.Addr]bool)
+		}
+		b.wanIKEAddrs[local] = true
+	}
+}
+
+// bindPolicyInterfaceLocked binds as BindPolicyInterface says, and remembers whether it did
+// for a takeover that is not done yet (HoldTunnels). b.mu is held.
 func (b *vppBackend) bindPolicyInterfaceLocked(name string, finals []SPParams, bestEffort bool) (bindErr, finalsErr error) {
 	if name == "" {
 		b.desiredFinals = nil
 		return b.clearPolicyInterfaceLocked(), nil
 	}
+	bindErr, finalsErr = b.bindWANLocked(name, finals, bestEffort)
+	if b.old != nil {
+		b.old.bound = bindErr == nil && (bestEffort || finalsErr == nil)
+	}
+	return bindErr, finalsErr
+}
+
+func (b *vppBackend) bindWANLocked(name string, finals []SPParams, bestEffort bool) (bindErr, finalsErr error) {
 	if len(finals) > 0 {
 		b.desiredFinals = cloneSPParamsSlice(finals)
 	}
@@ -364,29 +464,52 @@ func (b *vppBackend) bindPolicyInterfaceLocked(name string, finals []SPParams, b
 		b.policyIface = name
 	}
 
-	swIfIndex, wantAddrs, err := b.resolveWANBind(name)
+	// Before the interface is looked for, so that the rules of an earlier ze are known, and
+	// go with this one, even when the interface never comes.
+	others, err := b.findOldRulesLocked()
 	if err != nil {
 		return err, nil
 	}
 
-	// Already bound to this exact VPP interface: refresh WAN IKE bypass entries
-	// for any address change without re-binding, and on best-effort retries ensure
-	// missing catch-all final entries go in cleanly.
-	if b.policySwIfIndex == swIfIndex {
-		if b.spdID != 0 {
-			if b.spdBound[swIfIndex] {
-				b.policyIface = name
-				syncErr := b.syncWANIKEBypass(wantAddrs)
-				if bestEffort && len(finals) > 0 {
-					_, fErr := b.installPreBindFinalsLocked(finals, true)
-					return syncErr, fErr
-				}
-				return syncErr, nil
-			}
+	swIfIndex, wantAddrs, err := b.resolveWANBind(name)
+	if err != nil {
+		return err, nil
+	}
+	if b.spdID == 0 && len(others) > 0 {
+		if err := b.refuseForeignSPDLocked(name, swIfIndex, others); err != nil {
+			return err, nil
 		}
 	}
 
-	oldSwIfIndex := b.policySwIfIndex
+	binding := vppBindingNone
+	if b.spdID != 0 {
+		binding, err = b.bindingLocked(swIfIndex)
+		if err != nil {
+			return vppBindingUnknownError(name, err), nil
+		}
+	}
+
+	// VPP judges the packets of this exact interface by Ze's SPD already: refresh the WAN
+	// IKE bypass entries for any address change without re-binding. On best-effort retries,
+	// and in a takeover, ensure that missing final entries go in cleanly.
+	if binding == vppBindingJudging {
+		b.policyIface = name
+		b.policySwIfIndex = swIfIndex
+		syncErr := b.followWANAddrsLocked(wantAddrs)
+		var fErr error
+		if len(finals) > 0 && (bestEffort || b.old != nil) {
+			var added []ipsec_types.IpsecSpdEntryV2
+			added, fErr = b.installPreBindFinalsLocked(finals, bestEffort)
+			if fErr != nil && !bestEffort {
+				fErr = errors.Join(fErr, b.rollbackPreBindFinalsLocked(added))
+			}
+		}
+		return syncErr, fErr
+	}
+	if binding == vppBindingNone {
+		delete(b.spdBound, swIfIndex)
+	}
+
 	madeSPD, err := b.ensureSPDCreated()
 	if err != nil {
 		return err, nil
@@ -437,41 +560,59 @@ func (b *vppBackend) bindPolicyInterfaceLocked(name string, finals []SPParams, b
 		}
 	}
 
-	if !b.spdBound[swIfIndex] {
-		if err := b.bindSPDToInterface(name, swIfIndex); err != nil {
-			rollbackErr := errors.Join(
-				b.rollbackPreBindFinalsLocked(addedFinals),
-				b.rollbackWANIKEBypass(addedBypass),
-			)
-			if madeSPD {
-				if len(b.spdBound) == 0 {
-					rollbackErr = errors.Join(rollbackErr, b.deleteSPD())
-				}
+	if err := b.attachSPDLocked(name, swIfIndex, binding); err != nil {
+		rollbackErr := errors.Join(
+			b.rollbackPreBindFinalsLocked(addedFinals),
+			b.rollbackWANIKEBypass(addedBypass),
+		)
+		if madeSPD {
+			if len(b.spdBound) == 0 {
+				rollbackErr = errors.Join(rollbackErr, b.deleteSPD())
 			}
-			if rollbackErr != nil {
-				return errors.Join(err, rollbackErr), nil
-			}
-			return err, nil
 		}
+		if rollbackErr != nil {
+			return errors.Join(err, rollbackErr), nil
+		}
+		return err, nil
 	}
 
 	b.policyIface = name
 	b.policySwIfIndex = swIfIndex
 
-	var postErr error
-	if oldSwIfIndex != 0 {
-		if oldSwIfIndex != swIfIndex {
-			if b.spdBound[oldSwIfIndex] {
-				if err := b.unbindSPD(oldSwIfIndex); err != nil {
-					postErr = errors.Join(postErr, err)
-				}
-			}
+	return b.followWANAddrsLocked(wantAddrs), fErr
+}
+
+// attachSPDLocked binds Ze's SPD to swIfIndex, where binding is what VPP answered last. A dead
+// binding is taken away first, because VPP refuses to bind over it. That opens nothing: VPP
+// judged no packet there. The SPD keeps all its entries. b.mu is held.
+func (b *vppBackend) attachSPDLocked(name string, swIfIndex uint32, binding vppBinding) error {
+	if binding == vppBindingDead {
+		if err := b.unbindSPD(swIfIndex); err != nil {
+			return err
 		}
 	}
-	if err := b.syncWANIKEBypass(wantAddrs); err != nil {
-		postErr = errors.Join(postErr, err)
+	if err := b.bindSPDToInterface(name, swIfIndex); err != nil {
+		return err
 	}
-	return postErr, fErr
+	if binding == vppBindingDead {
+		b.logger().Info("vpp: the IPsec WAN interface was made again with the same number, and the IPsec rules are in force on it again",
+			"interface", name, "sw-if-index", swIfIndex)
+	}
+	return nil
+}
+
+// refuseForeignSPDLocked refuses an interface that holds one of others, the SPDs that Ze did
+// not make, before anything is sent. Ze has no SPD then. b.mu is held.
+func (b *vppBackend) refuseForeignSPDLocked(name string, swIfIndex uint32, others []uint32) error {
+	bound, err := b.boundInterfacesLocked()
+	if err != nil {
+		return vppBindingUnknownError(name, err)
+	}
+	if !slices.Contains(bound, swIfIndex) {
+		return nil
+	}
+	b.oldErr = vppOtherSPDError(name, others)
+	return b.oldErr
 }
 
 func (b *vppBackend) resolveWANBind(name string) (uint32, []netip.Addr, error) {
@@ -524,12 +665,9 @@ func (b *vppBackend) rollbackPreBindFinalsLocked(entries []ipsec_types.IpsecSpdE
 
 func (b *vppBackend) clearPolicyInterfaceLocked() error {
 	b.policyIface = ""
-	if b.policySwIfIndex != 0 {
-		if b.spdBound[b.policySwIfIndex] {
-			if err := b.unbindSPD(b.policySwIfIndex); err != nil {
-				return err
-			}
-		}
+	// 0 is local0, which holds no SPD, so none is kept.
+	if err := b.releaseOtherBindingsLocked(0); err != nil {
+		return vppReleaseError(err)
 	}
 	b.policySwIfIndex = 0
 	return b.syncWANIKEBypass(nil)
@@ -715,6 +853,9 @@ func (b *vppBackend) installPolicyLocked(p *SPParams) (ipsec_types.IpsecSpdEntry
 	if err != nil {
 		return entry, false, err
 	}
+	if err := b.installWaitsLocked(p.Role); err != nil {
+		return entry, false, err
+	}
 	var local netip.Addr
 	var encapKey vppTunnelEncapKey
 	var hasEncap bool
@@ -769,6 +910,8 @@ func (b *vppBackend) sendAndRecordTemplateFreeLocked(entry ipsec_types.IpsecSpdE
 			return false, false, dumpErr
 		}
 		needAdd = !present
+	} else if b.keepOldEntryLocked(entry) {
+		needAdd = false
 	}
 	if needAdd {
 		if err := b.sendSPDEntry(true, entry); err != nil {
@@ -876,13 +1019,14 @@ func (b *vppBackend) installPolicyIntoUnboundSPDLocked(p *SPParams) (ipsec_types
 }
 
 // vppSPDEntryMetaFor captures Ze's installation metadata for one SPD entry
-// using the same ownedEntry ownership rule as XFRM's policyOwners ledger.
+// using the same ownedEntry ownership rule as XFRM's policyOwners ledger. A hold, which
+// only VPP has, waits for one peer and names it too.
 func vppSPDEntryMetaFor(p SPParams) vppSPDEntryMeta {
 	meta := vppSPDEntryMeta{
 		role:  p.Role,
 		reqID: p.ReqID,
 	}
-	if ownedEntry(p) {
+	if ownedEntry(p) || p.Role == PolicyRoleTunnelHold {
 		meta.owner = p.Owner
 		meta.ownerKnown = true
 	}
@@ -1095,14 +1239,22 @@ func vppSameSPDScope(held ipsec_types.IpsecSpdEntryV2, heldRole, targetRole Poli
 //     SA"). An entry in the same role scope whose SaID equals next.SaID (e.g.
 //     priority edit), whose SA is already gone (stranded orphan), or that is
 //     template-free is superseded.
+//   - A hold supersedes nothing and is superseded by nothing. The holds of two peers can have
+//     one selector and two ranks, and each waits for its own peer (removeUnwantedHoldsLocked).
 //
 // b.mu is held.
 func (b *vppBackend) supersededSPDEntries(next ipsec_types.IpsecSpdEntryV2, nextMeta vppSPDEntryMeta) []ipsec_types.IpsecSpdEntryV2 {
 	inboundProtect := !next.IsOutbound && next.Policy == ipsec_types.IPSEC_API_SPD_ACTION_PROTECT
 	nextCatchAll := nextMeta.role == PolicyRoleCatchAll || next.Priority == math.MinInt32
 	var superseded []ipsec_types.IpsecSpdEntryV2
+	if nextMeta.role == PolicyRoleTunnelHold {
+		return nil
+	}
 	for _, held := range b.spdEntries {
 		if held == next {
+			continue
+		}
+		if b.spdMeta[held].role == PolicyRoleTunnelHold {
 			continue
 		}
 		if !vppSameSPDSelector(held, next) {
@@ -1143,12 +1295,10 @@ func (b *vppBackend) commitBoundWANSPD(swIfIndex uint32, wantAddrs []netip.Addr)
 	if b.policyIface != "" {
 		b.desiredPolicyIface = b.policyIface
 	}
-	for _, local := range wantAddrs {
-		if b.wanIKEAddrs == nil {
-			b.wanIKEAddrs = make(map[netip.Addr]bool)
-		}
-		b.wanIKEAddrs[local] = true
+	if len(wantAddrs) > 0 {
+		b.policyAddrs = wantAddrs
 	}
+	b.markWANIKEAddrsLocked(wantAddrs)
 }
 
 // The UDP ports of the IKE exchange, the ports an IKE BYPASS entry names on its local
@@ -1290,14 +1440,20 @@ func (b *vppBackend) ensureIKEBypass(local netip.Addr) ([]ipsec_types.IpsecSpdEn
 		if slices.Contains(b.ikeBypass[local], entry) {
 			continue
 		}
-		if err := b.sendSPDEntry(true, entry); err != nil {
-			return added, fmt.Errorf("vpp: IKE bypass of %s, without which the protect policy is not installed: %w", local, err)
+		kept := b.keepOldEntryLocked(entry)
+		if !kept {
+			if err := b.sendSPDEntry(true, entry); err != nil {
+				return added, fmt.Errorf("vpp: IKE bypass of %s, without which the protect policy is not installed: %w", local, err)
+			}
 		}
 		if b.ikeBypass == nil {
 			b.ikeBypass = make(map[netip.Addr][]ipsec_types.IpsecSpdEntryV2)
 		}
 		b.ikeBypass[local] = append(b.ikeBypass[local], entry)
-		added = append(added, entry)
+		// An entry of an earlier ze is not this call's to take back.
+		if !kept {
+			added = append(added, entry)
+		}
 	}
 	return added, nil
 }
@@ -1424,14 +1580,17 @@ func (b *vppBackend) ensureTunnelEncapBypass(key vppTunnelEncapKey) (bool, error
 		return false, nil
 	}
 	entry := vppTunnelEncapBypassEntry(b.spdID, key)
-	if err := b.sendSPDEntry(true, entry); err != nil {
-		return false, fmt.Errorf("outbound tunnel encap bypass %s -> %s proto %d: %w", key.local, key.remote, key.proto, err)
+	kept := b.keepOldEntryLocked(entry)
+	if !kept {
+		if err := b.sendSPDEntry(true, entry); err != nil {
+			return false, fmt.Errorf("outbound tunnel encap bypass %s -> %s proto %d: %w", key.local, key.remote, key.proto, err)
+		}
 	}
 	if b.encapBypass == nil {
 		b.encapBypass = make(map[vppTunnelEncapKey]ipsec_types.IpsecSpdEntryV2)
 	}
 	b.encapBypass[key] = entry
-	return true, nil
+	return !kept, nil
 }
 
 // releaseTunnelEncapBypass deletes one outbound tunnel encap bypass entry from
@@ -1686,6 +1845,11 @@ func (b *vppBackend) unbindSPD(swIfIndex uint32) error {
 	}
 	reply := &ipsec.IpsecInterfaceAddDelSpdReply{}
 	err := b.ch.SendRequest(req).ReceiveReply(reply)
+	if vppAnswered(err, reply.Retval, api.INVALID_SW_IF_INDEX) {
+		// The interface is gone, so there is nothing to take the SPD off.
+		delete(b.spdBound, swIfIndex)
+		return nil
+	}
 	if err == nil && reply.Retval != 0 {
 		err = fmt.Errorf("retval %d", reply.Retval)
 	}
@@ -1711,7 +1875,7 @@ func (b *vppBackend) deleteSPD() error {
 	if err != nil {
 		return fmt.Errorf("vpp: ipsec spd del id=%d: %w", b.spdID, err)
 	}
-	b.spdID = 0
+	b.spdID, b.ownSPD = 0, false
 	return nil
 }
 
@@ -2028,8 +2192,8 @@ func (b *vppBackend) vppPolicyInterface(p SPParams) (uint32, []netip.Addr, error
 // confirms its presence in VPP via ipsec_spds_dump. VPP creates no SPD of its own.
 // Returns true when this call created the SPD. b.mu is held.
 //
-// VPP refuses a number in use, so an SPD that an earlier ze left is a conflict
-// (vppSPDHeldError), and Ze adds nothing to it.
+// An SPD that an earlier ze left is taken over before this runs (findOldRulesLocked). So a
+// number that VPP refuses as in use appeared since, and is a conflict (vppSPDHeldError).
 func (b *vppBackend) ensureSPDCreated() (bool, error) {
 	if b.spdID != 0 {
 		return false, nil
@@ -2048,7 +2212,7 @@ func (b *vppBackend) ensureSPDCreated() (bool, error) {
 	if reply.Retval != 0 {
 		return false, fmt.Errorf("vpp: ipsec spd add id=%d: retval %d", VPPSPDID, reply.Retval)
 	}
-	b.spdID = VPPSPDID
+	b.spdID, b.ownSPD = VPPSPDID, true
 	// VPP is asked whether the SPD exists rather than assumed to have made it.
 	// A retval of 0 says the request was accepted; the dump says the database is
 	// there to put a policy in.
@@ -2059,20 +2223,20 @@ func (b *vppBackend) ensureSPDCreated() (bool, error) {
 		return false, errors.Join(err, b.deleteSPD())
 	}
 	if !held[VPPSPDID] {
-		b.spdID = 0
+		b.spdID, b.ownSPD = 0, false
 		return false, fmt.Errorf("vpp: ipsec spd add id=%d reported success and VPP does not hold that SPD", VPPSPDID)
 	}
 	return true, nil
 }
 
-// vppSPDHeldError says that VPP holds an SPD with Ze's number that this ze did not make.
+// vppSPDHeldError says that an SPD with Ze's number appeared in VPP after Ze looked for one.
 func vppSPDHeldError(name string) error {
 	cause := fmt.Errorf("%w: vpp ipsec_spd_add_del spd=%d: retval %d (VNET_API_ERROR_ENTRY_ALREADY_EXISTS)",
 		ErrPolicyInterfaceSPDConflict, VPPSPDID, int32(api.ENTRY_ALREADY_EXISTS))
 	return opererr.Wrap(
 		cause,
-		"vpp: cannot put the IPsec rules of Ze in force on interface "+strconv.Quote(name)+": VPP still holds the rules of an earlier ze",
-		"that ze was killed or crashed while VPP ran on, and its rules stay in force until VPP restarts, so no tunnel comes up",
+		"vpp: cannot put the IPsec rules of Ze in force on interface "+strconv.Quote(name)+": another client of VPP just made an SPD with the number of Ze's",
+		"Ze takes an SPD with that number over at its next try, which comes within 10 seconds, and until then no tunnel comes up",
 		"vppctl show ipsec spd",
 	)
 }

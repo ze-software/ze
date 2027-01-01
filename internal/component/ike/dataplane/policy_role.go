@@ -66,6 +66,10 @@ const (
 	// RFC 4301 Section 4.4.1: "Every SPD SHOULD have a nominal, final entry that
 	// matches anything that is otherwise unmatched, and discards it."
 	PolicyRoleOSPFCatchAll
+	// PolicyRoleTunnelHold drops the traffic of one peer that an earlier ze had a tunnel
+	// for, until that tunnel is back. VPP alone has it, because its rules outlive ze
+	// (TunnelTakeover).
+	PolicyRoleTunnelHold
 )
 
 // unknownName is the word a renderer shows for a value Ze holds no name for: a
@@ -88,6 +92,7 @@ var policyRoleNames = [...]string{ //nolint:gosec // G101: enum role name table,
 	PolicyRoleSocketOverride:     "socket-override",
 	PolicyRoleTunnelEncapBypass:  "tunnel-encap-bypass",
 	PolicyRoleOSPFCatchAll:       "ospf-catch-all",
+	PolicyRoleTunnelHold:         "tunnel-hold",
 }
 
 // socketPolicyRole names a per-socket policy from its priority, the mark Ze writes

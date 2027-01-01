@@ -28,6 +28,8 @@ const (
 	codeDoctorIPsecSourceGuardMissing       = "doctor-ipsec-source-guard-missing"
 	codeDoctorIPsecSPDForwardBypass         = "doctor-ipsec-spd-forward-bypass" //nolint:gosec // G101: a doctor diagnostic code, not a credential
 	codeDoctorIPsecSPDUndoIncomplete        = "doctor-ipsec-spd-undo-incomplete"
+	codeDoctorIPsecTakeoverWaits            = "doctor-ipsec-takeover-waits"
+	codeDoctorIPsecTunnelHold               = "doctor-ipsec-tunnel-hold"
 	codeDoctorIPsecSPDWriter                = "doctor-ipsec-spd-writer"
 	codeDoctorIPsecSPDWriterUnknown         = "doctor-ipsec-spd-writer-unknown"
 	codeDoctorIPsecVirtualIPPool            = "doctor-ipsec-virtual-ip-pool"
@@ -222,7 +224,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"other entry, left this one out whole and logged the refusal at Error. The traffic the entry " +
 			"names meets the next entry of the SPD instead (RFC 4301 Section 4.4.1). On the Linux kernel " +
 			"(XFRM) backend Ze tries the entry again every 10 seconds while the SPD catch-all is installed, and " +
-			"the finding goes when the entry is in. On VPP no timer runs. On both, a commit that " +
+			"the finding goes when the entry is in. On VPP it does the same. On both, a commit that " +
 			"changes `vpn ipsec` installs the entry again, and so does a restart; a commit whose entry the " +
 			"dataplane refuses is refused itself and keeps the running entries. The doctor finding names " +
 			"the entry, the dataplane's answer and the command that retries.",
@@ -244,10 +246,13 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title: "IPsec WAN policy interface already holds another SPD",
 		Description: "The active IPsec dataplane refused to bind Ze's SPD to the interface named by " +
 			"`vpn ipsec interface` because that interface already carries another SPD (VPP allows at most " +
-			"one SPD per interface). Until the conflicting binding is removed or another WAN interface is " +
-			"configured, Ze cannot enforce its Child SA or operator SPD entries there. Inspect the existing " +
-			"SPD bindings with `vppctl show ipsec spd` or choose another WAN interface with " +
-			"`set vpn ipsec interface <name>`.",
+			"one SPD per interface), or because an SPD that Ze did not make stands beside the one that an " +
+			"earlier ze left. Rules of an earlier ze alone are no conflict: Ze takes them over by their " +
+			"number, 1000000000. Until the other SPD is gone or another WAN interface is configured, Ze puts " +
+			"no IPsec rule in force and no tunnel starts. Ze changes no SPD that it did not make. " +
+			"`vppctl show ipsec spd bindings` lists the interface of each SPD. Remove the other one with " +
+			"`vppctl ipsec spd del <number>`: Ze tries again every 10 seconds and then goes on by itself, " +
+			"without a restart of VPP. Or choose another WAN interface with `set vpn ipsec interface <name>`.",
 		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ipsec-spd-interface-conflict"},
 	},
 	{
@@ -264,7 +269,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"Its fix is that cause's, and ends in the restart for this process, a systemd command only when " +
 			"ze runs under ze.service, otherwise the steps for a ze started another way. On the Linux kernel " +
 			"(XFRM) backend Ze also tries the catch-all again every 10 seconds, and the finding goes when it is in. " +
-			"On VPP no timer runs, and an address change on an interface tries it again. On both, a commit that " +
+			"On VPP it does the same, and an address change on an interface tries it at once. On both, a commit that " +
 			"changes `vpn ipsec` installs the catch-all again too, and is refused if the dataplane still refuses " +
 			"it. Such a refused commit can leave a `vpn ipsec policy` entry of the running configuration out of the " +
 			"dataplane. On Linux XFRM Ze then holds the discard back, because it could cut the traffic that entry " +
@@ -339,8 +344,43 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"The doctor finding names the direction, the selector, the priority and the dataplane's " +
 			"answer. Restart the daemon so it installs the running configuration whole: the finding's fix " +
 			"gives the restart for this process, a systemd command only when ze runs under ze.service, " +
-			"otherwise the steps for a ze started another way.",
+			"otherwise the steps for a ze started another way. On VPP the code has three more causes. VPP did " +
+			"not remove an IPsec rule or an SA that an earlier ze left, or an entry that dropped the traffic " +
+			"of a tunnel that is back. VPP holds an entry that Ze cannot read, which Ze leaves alone (a " +
+			"warning). Or VPP did not take the rules of Ze off an interface that the configuration no longer " +
+			"names. The tunnels work beside each of them, and Ze tries again what VPP refused. The finding's " +
+			"fix is then the `vppctl` command that removes the entry, or the restart of VPP where no command " +
+			"can, which ends all traffic until VPP is back, and lets packets pass in the clear for a moment " +
+			"before Ze has its rules in again.",
 		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ipsec-spd-undo-incomplete"},
+	},
+	{
+		Code:  codeDoctorIPsecTakeoverWaits,
+		Title: "No IPsec tunnel starts, because Ze cannot put its rules beside those in VPP yet",
+		Description: "VPP runs on when ze is killed, and keeps the IPsec rules of that ze. The next ze puts an " +
+			"entry in for each tunnel that is away, which drops its traffic, and then removes the old rules. " +
+			"VPP gave no answer, or refused such an entry. The old rules then stay in force and no peer " +
+			"starts, because the traffic of a tunnel could leave in the clear otherwise. ze and its other " +
+			"services run. Ze tries again every 10 seconds, and the finding goes when VPP accepts. When it " +
+			"stays, restart VPP with the finding's fix: that removes the old rules, and ends all traffic " +
+			"until VPP is back. Packets can pass in the clear for a moment before Ze has its rules in again.",
+		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-ipsec-takeover-waits"},
+		RelatedCodes: []string{codeDoctorIPsecSPDInterfaceConflict, codeDoctorIPsecTunnelHold},
+	},
+	{
+		Code:  codeDoctorIPsecTunnelHold,
+		Title: "The traffic of a tunnel is dropped until the tunnel is back",
+		Description: "An earlier ze had a tunnel to this peer when it was killed, and VPP ran on. Ze drops the " +
+			"traffic of that tunnel until the peer has one again, so that nothing of it leaves in the clear. " +
+			"For the first 2 minutes after the start the finding is information and no problem: most tunnels " +
+			"are back within seconds. After that it is a warning, and the peer needs a look with " +
+			"`ze show vpn ipsec`. The finding names the peer and the networks. It ends when the tunnel of that " +
+			"peer is up, or when a commit deletes the peer: the traffic then follows `vpn ipsec policy` and " +
+			"`vpn ipsec unmatched`. Delete the peer on the console of the router when the finding covers the " +
+			"network that you reach the router from. `ze show vpn ipsec dataplane policy` lists the entries " +
+			"with the role tunnel-hold.",
+		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-ipsec-tunnel-hold"},
+		RelatedCodes: []string{codeDoctorIPsecTakeoverWaits},
 	},
 	{
 		Code:  codeDoctorIPsecSPDWriter,

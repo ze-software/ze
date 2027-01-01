@@ -1,5 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- Child SA creation and teardown
 // Detail: ts_narrow.go -- traffic-selector narrowing, policy, and port encoding
+// Related: takeover.go -- tunnelInForce, which ends the holds of the peer
 // Related: redistribute.go -- independent source instance retained across rekey
 // RFC: standards/rfc/short/rfc7296.md -- Child SA keying material (Section 2.17), Traffic Selectors (Section 2.9)
 
@@ -498,6 +499,7 @@ func installChildSA(child *ChildSA, prop ipsec.ESPProposal, dp dataplane.Datapla
 	left, err := installChildDataplane(child, previous, prop, dp, log)
 	if err == nil {
 		installed = true
+		tunnelInForce(child, dp, log)
 		return nil
 	}
 	if !isXFRMUnsupported(err) {

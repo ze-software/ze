@@ -7,6 +7,7 @@
 // Related: spd_forward_bypass.go -- the ipsec-spd-forward-bypass check
 // Related: doctor_ike_socket_bypass.go -- the ipsec-ike-socket-bypass check
 // Related: doctor_application_override.go -- the ipsec-application-override check
+// Related: doctor_takeover.go -- the ipsec-takeover check
 
 package engine
 
@@ -47,6 +48,9 @@ var engineDoctorChecks = []engineDoctorCheck{{
 }, {
 	decl:   spdInstallCheckDecl,
 	answer: answerSPDInstall,
+}, {
+	decl:   takeoverCheckDecl,
+	answer: answerTakeover,
 }, {
 	decl:   sourceGuardCheckDecl,
 	answer: answerSourceGuard,

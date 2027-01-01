@@ -1,6 +1,7 @@
 // Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- config reconciliation
 // RFC: standards/rfc/short/rfc7296.md -- COOKIE threshold (Section 2.6), NAT traversal (Section 2.23)
 // RFC: standards/rfc/short/rfc3948.md -- UDP encapsulation of ESP on port 4500 (Section 2.1)
+// Related: takeover.go -- the rules of an earlier ze, taken over between the bind and the peers
 // Related: register.go -- runEngine, which owns the one ikeEngineState and feeds it both deliveries
 // Related: reconcile.go -- reconcilePeers and stopPeerSession, the peer half of an apply
 // Related: final_entry_retry.go -- the timer that serves the refused final entries recorded here
@@ -15,6 +16,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/component/ike/ipsec"
@@ -173,6 +175,25 @@ type ikeEngineState struct {
 	// loaded dataplane needs no WAN interface. Read by ipsec-spd-install under applyMu.
 	policyInterfaceRefused     *opererr.Error
 	policyInterfaceRefusalCode string
+
+	// takeoverRefused is why the rules that an earlier ze left are not taken over yet, and
+	// nil when they are, or when there were none (holdOldTunnels). While it is set no
+	// operator entry goes in, no peer starts, and the timer goes on with the takeover.
+	// oldRules is the outcome of the last settlement, with what is left (settleOldRules).
+	// holdsSince is when this ze took them over, and its holds went in. The ipsec-takeover
+	// doctor check reads all three under applyMu (doctor_takeover.go).
+	takeoverRefused *opererr.Error
+	oldRules        dataplane.OldRules
+	holdsSince      time.Time
+
+	// txOpen says that a commit was applied here and that another plugin can still refuse it.
+	// The interface that it leaves keeps its rules until then (endApply). releaseRefused is
+	// why VPP did not release that interface, and the timer tries it again.
+	txOpen         bool
+	releaseRefused error
+
+	// pluginsReady says that OnAllPluginsReady ran, so that the peers may start (startPeers).
+	pluginsReady bool
 
 	// unmatchedRefused is why the catch-all is not in force: the start, or a retry since,
 	// could not install it whole (unmatchedStartRefusal), or the timed retry holds it back
@@ -391,10 +412,17 @@ type reEstablishCtx struct {
 //
 // The order of the steps below is load-bearing, and each one states why it sits where it
 // does.
+//
+// It is the apply that no transaction can take back, as at the start, so it ends with
+// endApply. A reload goes through applyReloadWithBackendSwitch.
 func (s *ikeEngineState) applyConfig(cfg *ipsec.IPsecConfig, phase applyPhase) error {
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
-	return s.applyConfigLocked(cfg, phase)
+	if err := s.applyConfigLocked(cfg, phase); err != nil {
+		return err
+	}
+	s.endApply()
+	return nil
 }
 
 // loadedBackendName returns the backend name currently owned by this engine
@@ -412,12 +440,20 @@ func (s *ikeEngineState) loadedBackendName() string {
 // wantName, resets SPD state, and applies cfg. If loading wantName or applying
 // cfg fails, it reloads the previous backend and re-applies the previous
 // configuration so live tunnels and SPD state are not left stranded.
+//
+// The transaction is open after it: the caller MUST call endTransaction once it is
+// committed, or rolled back by a second call of this function.
 func (s *ikeEngineState) applyReloadWithBackendSwitch(cfg *ipsec.IPsecConfig, wantName string) error {
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
 
 	if s.loadedBackend != "" && s.loadedBackend == wantName {
-		return s.applyConfigLocked(cfg, applyReload)
+		if err := s.applyConfigLocked(cfg, applyReload); err != nil {
+			return err
+		}
+		// refuse-by-default: guards releaseOldInterfaces -- the apply was accepted here, so the transaction is open until endTransaction
+		s.txOpen = true
+		return nil
 	}
 
 	prevBackend := s.loadedBackend
@@ -441,7 +477,11 @@ func (s *ikeEngineState) applyReloadWithBackendSwitch(cfg *ipsec.IPsecConfig, wa
 	}
 	s.loadedBackend = wantName
 
+	// The running configuration was never on this backend, so a refusal undoes nothing of it
+	// here.
+	s.applied = nil
 	if err := s.applyConfigLocked(cfg, applyReload); err != nil {
+		s.applied = prevCfg
 		s.teardownForBackendSwitchLocked()
 		if closeErr := dataplane.CloseBackend(); closeErr != nil {
 			s.log.Warn("ike: dataplane close error rolling back failed backend switch",
@@ -454,6 +494,8 @@ func (s *ikeEngineState) applyReloadWithBackendSwitch(cfg *ipsec.IPsecConfig, wa
 		return err
 	}
 
+	// refuse-by-default: guards releaseOldInterfaces -- the apply was accepted here, so the transaction is open until endTransaction
+	s.txOpen = true
 	s.log.Info("ike: switched dataplane backend", "from", prevBackend, "to", wantName)
 	return nil
 }
@@ -476,6 +518,9 @@ func (s *ikeEngineState) teardownForBackendSwitchLocked() {
 	s.spdDiverged = nil
 	s.policyInterfaceRefused = nil
 	s.policyInterfaceRefusalCode = ""
+	s.takeoverRefused = nil
+	s.oldRules = dataplane.OldRules{}
+	s.releaseRefused = nil
 	s.unmatchedRefused = nil
 	s.unmatchedAction = 0
 	s.interfaceCatchAllRefused = nil
@@ -513,9 +558,33 @@ func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPh
 	// A refused apply may have read an interface only cfg binds (planXFRMInterfaceEntries).
 	// Its failed read is forgotten with cfg, so the next commit that binds the interface
 	// warns again.
+	// Its holds are those of cfg, and go back to the running configuration. heldFor says that
+	// it came that far. A takeover that waited before this apply waits on, because the
+	// operator entries of the running configuration are not in yet.
+	// An SPD that it bound to another interface leaves that one again (movedOn). The one of the
+	// running configuration was bound all the time.
+	// A refused rollback of a commit that deleted `vpn ipsec` undoes none of it: the rules of
+	// before that commit are all still in force, and have to stay.
+	var movedOn, heldFor dataplane.Dataplane
+	waiting := s.takeoverRefused
 	defer func() {
 		if refusal != nil {
 			s.forgetUnboundReadFailures(s.applied)
+			deleting := s.deletionOpen()
+			if movedOn != nil && !deleting {
+				s.restorePolicyInterface(movedOn)
+			}
+			switch {
+			case heldFor == nil:
+			case waiting != nil:
+				s.takeoverRefused = waiting
+			case deleting:
+			default:
+				s.restoreHolds(heldFor)
+			}
+			if movedOn != nil {
+				s.releaseOldInterfaces(movedOn)
+			}
 		}
 	}()
 
@@ -573,9 +642,36 @@ func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPh
 	// running tunnels; at startup it logs at Error and records a doctor finding
 	// without blocking ze start (dynamic_wan.go retries when the interface appears).
 	dp, dpName := dataplane.GetNamed()
-	catchAllInForce, err := s.applyPolicyInterface(dp, dpName, cfg, phase)
-	if err != nil {
-		return err
+	// A configuration without `vpn ipsec` binds nothing. The interface that it leaves keeps its
+	// rules until nothing can refuse the commit any more (endApply).
+	emptyPolicyInterface := dp != nil && dp.RequiresPolicyInterface() && isEmptyIPsecConfig(cfg)
+	var catchAllInForce bool
+	var err error
+	if !emptyPolicyInterface {
+		if s.applied != nil && s.applied.Interface != cfg.Interface && dp != nil && dp.RequiresPolicyInterface() {
+			// Before the bind, which can be refused after VPP took the new interface.
+			movedOn = dp
+		}
+		catchAllInForce, err = s.applyPolicyInterface(dp, dpName, cfg, phase)
+		if err != nil {
+			return err
+		}
+	}
+
+	// The traffic of each tunnel that an earlier ze had is dropped from here on, until that
+	// tunnel is back. It comes before every operator entry, because a new bypass could rank
+	// before the old tunnel entry. Without it the takeover waits: the dataplane refuses the
+	// operator entries below, and the timer tries again (retryPolicyInterface).
+	if !emptyPolicyInterface {
+		if err := s.holdOldTunnels(dp, cfg); err != nil {
+			if phase == applyReload {
+				return err
+			}
+			s.recordTakeoverRefusal(cfg.Interface, err)
+		} else {
+			s.takeoverRefused = nil
+			heldFor = dp
+		}
 	}
 
 	// RFC 4301 Section 4.4.1 gives the SPD three dispositions, and the operator writes
@@ -653,11 +749,15 @@ func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPh
 	// running catch-all disposition and the running cookie threshold then stay as they
 	// were. Their place against the catch-all decides nothing a packet meets, since every
 	// operator entry outranks it. On the first apply they follow the catch-all, below.
+	//
+	// A deleted `vpn ipsec` leaves them in on a dataplane with a policy interface. The running
+	// DISCARD is in force there until the end of the commit, and one of them can be the one that
+	// lets the operator in (clearPolicyInterface).
 	interfaceEntries := s.planXFRMInterfaceEntries(cfg)
 	// One read of the fragment-gathering answer for this whole apply: the entries, the
 	// start log and the record all derive from it (spdForwardAnswer).
 	forward := readSPDForwardAnswer(dataplane.Get())
-	if s.spdApplied {
+	if s.spdApplied && !emptyPolicyInterface {
 		if err := applyApplicationOverride(dataplane.Get(), cfg.ApplicationOverride); err != nil {
 			return err
 		}
@@ -678,12 +778,11 @@ func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPh
 		s.installedSPD = cfg.Policies
 		s.spdRefused = nil
 	}
-	emptyPolicyInterface := dp != nil && dp.RequiresPolicyInterface() && isEmptyIPsecConfig(cfg)
 	firstApply := !s.spdApplied
 	var discardInForce bool
 	if emptyPolicyInterface {
 		// An empty `vpn ipsec {}` on a per-interface SPD backend (VPP) installs no
-		// catch-all and leaves no bound SPD or orphan entries behind.
+		// catch-all. The bound SPD and the running catch-all go at the end (endApply).
 		s.pruneXFRMInterfaceEntries(dp, interfaceEntries)
 		s.discardInForce.Store(false)
 	} else {
@@ -753,6 +852,12 @@ func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPh
 		}
 	}
 
+	// Nothing below refuses the apply. The rules of an earlier ze end here, before any peer
+	// starts, so that no old key meets a new session.
+	if !emptyPolicyInterface {
+		s.settleOldRules(dp)
+	}
+
 	// RFC 7296 Section 2.6. Published before any peer is reconciled, so an initiation
 	// that arrives during the reconcile is judged against the configuration being
 	// applied rather than the one being replaced. It follows the catch-all so that a
@@ -792,14 +897,13 @@ func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPh
 	// OnRoutingActivate (bgp/plugin/register.go).
 	//
 	// A reload has no such window, so it reconciles here as it always did.
-	s.reCtx.Store(&reEstablishCtx{cfg: plan.cfg, sockets: s.socketSnapshot(plan)})
+	s.publishReEstablish(plan)
 	if phase == applyStartup {
 		s.startupCfg = plan
 	} else {
+		// The peers of the start can still wait for a takeover, which this apply just did.
+		s.startupCfg = nil
 		s.reconcile(plan)
-	}
-	if emptyPolicyInterface {
-		s.teardownEmptyPolicyInterfaceCatchAll(dp)
 	}
 
 	// The `respond` peers named by DNS: a new or renamed one matches nothing until the
@@ -860,8 +964,8 @@ func bindPolicyInterface(dp dataplane.Dataplane, cfg *ipsec.IPsecConfig, action 
 }
 
 // applyPolicyInterface hands cfg.Interface to the active dataplane so a backend
-// with a per-interface SPD binds its SPD to the configured WAN interface (and
-// unbinds any previous interface on reload). A node-wide backend ignores the call.
+// with a per-interface SPD binds its SPD to the configured WAN interface. A previous
+// interface stays bound beside it (endApply). A node-wide backend ignores the call.
 //
 // inForce says that the final entries of cfg went in with the bind of the first apply, so
 // nothing else has to install them. When the SPD was bound already, the bind carries the running disposition,
@@ -918,6 +1022,147 @@ func (s *ikeEngineState) applyPolicyInterface(dp dataplane.Dataplane, dpName str
 	return true, nil
 }
 
+// restorePolicyInterface names the interface of the running configuration to dp again, after a
+// refused apply that bound another one. That interface is still bound, so this opens and
+// closes nothing, and releaseOldInterfaces then knows which one to keep. A refusal is
+// recorded, both interfaces stay bound, and the timer tries it again.
+//
+// A running configuration without `vpn ipsec` has no interface, so the SPD leaves the one of
+// the refused commit. One that has the block and no interface is a start that was refused: old
+// rules can be in force somewhere, so nothing is unbound, and the refusal is recorded again.
+// The caller holds applyMu.
+func (s *ikeEngineState) restorePolicyInterface(dp dataplane.Dataplane) {
+	if isEmptyIPsecConfig(s.applied) {
+		s.clearPolicyInterface(dp)
+		return
+	}
+	if s.applied.Interface == "" {
+		_, dpName := dataplane.GetNamed()
+		s.recordPolicyInterfaceRefusal("", verifyPolicyInterfaceNamed(dpName, s.applied))
+		return
+	}
+	action := s.applied.Unmatched
+	if s.unmatchedAction != 0 {
+		action = s.unmatchedAction
+	}
+	_, bindErr, finalsErr := bindPolicyInterface(dp, s.applied, action, true)
+	err := errors.Join(bindErr, finalsErr)
+	if err == nil {
+		return
+	}
+	s.discardInForce.Store(false)
+	s.recordPolicyInterfaceRefusal(s.applied.Interface, err)
+	s.kickAddressWorker()
+}
+
+// endTransaction ends a commit that no plugin can refuse any more, or its rollback.
+func (s *ikeEngineState) endTransaction() {
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+	// refuse-by-default: guards releaseOldInterfaces -- the two callers are the callbacks that say the transaction is over
+	s.txOpen = false
+	s.endApply()
+	s.kickAddressWorker() // The timer stood still while a deletion was open.
+}
+
+// deletionOpen reports whether a commit that deletes `vpn ipsec` was applied here and can still
+// be rolled back. A dataplane with a policy interface then has every rule of before, apart from
+// the tunnels. The caller holds applyMu.
+func (s *ikeEngineState) deletionOpen() bool {
+	if !s.txOpen {
+		return false
+	}
+	return isEmptyIPsecConfig(s.applied)
+}
+
+// endApply does what nobody can take back without a moment in the clear: the SPD leaves each
+// interface that the configuration in force does not name. It runs when nothing can refuse
+// that configuration any more. The caller holds applyMu.
+func (s *ikeEngineState) endApply() {
+	if s.applied == nil {
+		return
+	}
+	dp := dataplane.Get()
+	if dp == nil {
+		return
+	}
+	if !dp.RequiresPolicyInterface() {
+		return
+	}
+	if isEmptyIPsecConfig(s.applied) {
+		s.clearPolicyInterface(dp)
+		return
+	}
+	s.releaseOldInterfaces(dp)
+}
+
+// clearPolicyInterface takes the SPD off its interface, and then every rule out of it, for a
+// configuration without `vpn ipsec`. The operator entries go after the unbind too: one that went
+// before could leave the operator behind a DISCARD. The caller holds applyMu.
+func (s *ikeEngineState) clearPolicyInterface(dp dataplane.Dataplane) {
+	if err := dp.SetPolicyInterface(""); err != nil {
+		s.recordReleaseRefusal(err)
+		return
+	}
+	s.policyInterfaceRefused = nil
+	s.policyInterfaceRefusalCode = ""
+	if err := s.holdOldTunnels(dp, s.applied); err != nil {
+		s.recordReleaseRefusal(err)
+		return
+	}
+	s.takeoverRefused = nil
+	s.settleOldRules(dp)
+	// The entries leave under the answer they were installed with (spdForward).
+	outcome, err := reconcileSPDPolicies(s.spdForward.pin(dp), s.installedSPD, s.applied.Policies, s.log)
+	s.recordSPDReconcile(outcome)
+	if err != nil {
+		s.recordReleaseRefusal(err)
+		return
+	}
+	s.installedSPD = s.applied.Policies
+	s.spdRefused = nil
+	s.teardownEmptyPolicyInterfaceCatchAll(dp)
+	s.recordReleaseRefusal(nil)
+}
+
+// releaseOldInterfaces takes the SPD off each interface but the one in force, unless the
+// rules on that one are not complete yet or a commit can still be refused. Whoever ends that
+// state calls it again. The caller holds applyMu.
+func (s *ikeEngineState) releaseOldInterfaces(dp dataplane.Dataplane) {
+	if s.txOpen {
+		return
+	}
+	if s.policyInterfaceRefused != nil {
+		return
+	}
+	if s.takeoverRefused != nil {
+		return
+	}
+	binder, ok := preBindSetter(dp, s.applied)
+	if !ok {
+		return
+	}
+	s.recordReleaseRefusal(binder.ReleaseOldInterfaces())
+}
+
+// recordReleaseRefusal records why dp keeps the rules on an interface that the configuration
+// left, and nil when it does not. It logs a new cause once, and wakes the timer. The caller
+// holds applyMu.
+func (s *ikeEngineState) recordReleaseRefusal(err error) {
+	before := s.releaseRefused
+	s.releaseRefused = err
+	if err == nil {
+		return
+	}
+	s.kickAddressWorker()
+	if before != nil && before.Error() == err.Error() {
+		return
+	}
+	s.log.Warn("ike: VPP still drops or passes packets by the IPsec rules of Ze on an interface that the configuration does not name any more",
+		"error", err, "code", codeDoctorIPsecSPDUndoIncomplete,
+		"fix", "none if VPP accepts the next try, which Ze makes every 10 seconds; look at the interfaces with: vppctl show ipsec spd bindings")
+}
+
 // policyInterfaceBound reports whether the SPD of dp is bound to ifaceName. A backend that
 // cannot be asked is bound when no refusal of the bind is recorded. The caller holds applyMu.
 func (s *ikeEngineState) policyInterfaceBound(dp dataplane.Dataplane, ifaceName string) bool {
@@ -943,7 +1188,11 @@ func (s *ikeEngineState) recordPolicyInterfaceRefusal(ifaceName string, cause er
 // entries after an address change) from the dynamic WAN worker. Logs a refused bind or
 // catch-all only when the refusal changes, so unrelated interface events stay quiet.
 // It also finds a final entry that went missing since the last call, as after a restart of
-// VPP. The caller holds applyMu.
+// VPP, and a binding that VPP keeps for an interface that was made again.
+//
+// A takeover that waits goes on here in the order of the start: the bind, the holds, the
+// operator entries, the settlement, the release of other interfaces, and then the peers. The
+// caller holds applyMu.
 func (s *ikeEngineState) retryPolicyInterface(dp dataplane.Dataplane, ifaceName string) {
 	if dp == nil {
 		return
@@ -963,6 +1212,7 @@ func (s *ikeEngineState) retryPolicyInterface(dp dataplane.Dataplane, ifaceName 
 		}
 		s.policyInterfaceRefused = nil
 		s.policyInterfaceRefusalCode = ""
+		s.releaseOldInterfaces(dp)
 		return
 	}
 	_, bindErr, finalsErr := bindPolicyInterface(dp, s.applied, s.applied.Unmatched, true)
@@ -972,14 +1222,36 @@ func (s *ikeEngineState) retryPolicyInterface(dp dataplane.Dataplane, ifaceName 
 		s.recordPolicyInterfaceRefusal(ifaceName, bindErr)
 		return
 	}
-	if s.policyInterfaceRefused == nil && s.unmatchedRefused == nil && finalsErr == nil {
-		return
-	}
-	if s.policyInterfaceRefused != nil {
+	waited := s.takeoverRefused != nil
+	wasBound := s.policyInterfaceRefused == nil
+	if !wasBound {
 		s.log.Info("ike: IPsec WAN policy interface bound", "interface", ifaceName)
 	}
 	s.policyInterfaceRefused = nil
 	s.policyInterfaceRefusalCode = ""
+	if err := s.holdOldTunnels(dp, s.applied); err != nil {
+		if takeoverWaits(err) {
+			s.recordTakeoverRefusal(ifaceName, err)
+			return
+		}
+		s.log.Warn("ike: Ze could not renew the entries that drop the traffic of a tunnel that is away",
+			"error", err, "code", codeDoctorIPsecSPDInstallRefused, "fix", spdInstallFixRestart())
+	}
+	s.takeoverRefused = nil
+	if waited || !wasBound || s.unmatchedRefused != nil || finalsErr != nil {
+		s.installAfterBind(dp, ifaceName)
+	}
+	s.settleOldRules(dp)
+	s.releaseOldInterfaces(dp)
+	if waited {
+		s.publishReEstablish(s.plan)
+		s.startPeers()
+	}
+}
+
+// installAfterBind puts in what a refused bind kept out: the final entry, and then the
+// operator entries that were refused. The caller holds applyMu.
+func (s *ikeEngineState) installAfterBind(dp dataplane.Dataplane, ifaceName string) {
 	// RFC 4301 Section 4.4.1: re-assert the final catch-all BEFORE retrying
 	// deferred operator SPD entries so the final entry sits in force first. Each refusal is
 	// recorded by assertUnmatched, so one cause has one text whoever meets it.

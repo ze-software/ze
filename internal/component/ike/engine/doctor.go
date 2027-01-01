@@ -29,6 +29,7 @@ const ifNameSize = 16
 const (
 	severityError   = "error"
 	severityWarning = "warning"
+	severityInfo    = "info"
 )
 
 // Values a DoctorCheckDef declares for its dependency and platform lists.

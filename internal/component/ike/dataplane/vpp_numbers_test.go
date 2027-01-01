@@ -211,18 +211,28 @@ func isSPDBind(msg api.Message) bool {
 	return ok && m.IsAdd
 }
 
-// METHOD: VPP makes the SPD and then gives no list of them. Ze takes it back, because VPP
-// would refuse its number to every later try.
+// METHOD: VPP lists its SPDs before the add, makes the SPD, and then gives no list of them. Ze
+// takes it back, because VPP would refuse its number to every later try.
 func TestVPPUnconfirmedSPDIsTakenBack(t *testing.T) {
 	b, ch := newNumbersBackend(true)
-	ch.dumpErr = map[string]error{(&ipsec.IpsecSpdsDump{}).GetMessageName(): errors.New("no answer")}
+	made := 0
+	ch.retvalFor = func(msg api.Message) int32 {
+		if isSPDAdd(msg) {
+			made++
+			ch.dumpErr = map[string]error{(&ipsec.IpsecSpdsDump{}).GetMessageName(): errors.New("no answer")}
+		}
+		return 0
+	}
 	if err := b.SetPolicyInterface("wan0"); err == nil {
 		t.Fatal("the bind succeeded although VPP confirmed no SPD")
+	}
+	if made != 1 {
+		t.Fatalf("Ze sent %d adds of its SPD, want one that VPP does not confirm", made)
 	}
 	if len(ch.spds) != 0 || b.spdID != 0 {
 		t.Errorf("VPP keeps the SPDs %v and Ze holds %d, want none", ch.spds, b.spdID)
 	}
-	ch.dumpErr = nil
+	ch.retvalFor, ch.dumpErr = nil, nil
 	if err := b.SetPolicyInterface("wan0"); err != nil {
 		t.Errorf("the next try: %v", err)
 	}

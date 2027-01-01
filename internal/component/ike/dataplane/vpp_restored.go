@@ -1,6 +1,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- VPP dataplane recovery on vpp/reconnected and vpp/adopted
 // Overview: vpp.go -- VPP IPsec dataplane backend and SA installation
 // Related: vpp_policy.go -- VPP SPD installation and policy tracking
+// Related: vpp_takeover.go -- the rules that the replay finds in a VPP it lost
 
 //go:build ze_vpp
 
@@ -11,7 +12,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"net/netip"
 	"slices"
 
 	"go.fd.io/govpp/api"
@@ -176,6 +176,7 @@ func (b *vppBackend) resetVPPHandlesLocked() {
 	b.spdEntries = nil
 	b.policyIface = ""
 	b.policySwIfIndex = 0
+	b.policyAddrs = nil
 	b.wanIKEAddrs = nil
 	b.ikeBypass = nil
 	b.protectLocal = nil
@@ -183,6 +184,9 @@ func (b *vppBackend) resetVPPHandlesLocked() {
 	b.protectEncap = nil
 	b.spdOrigin = nil
 	b.spdMeta = nil
+	// The claims stay: a hold is replayed as every other entry of this ze. ownSPD stays too,
+	// because it says whose rules the next look at VPP finds.
+	b.old, b.oldErr = nil, nil
 	for i := range b.desiredPolicies {
 		b.desiredPolicies[i].hasEntry = false
 		b.desiredPolicies[i].entry = ipsec_types.IpsecSpdEntryV2{}
@@ -201,6 +205,16 @@ func (b *vppBackend) reconcileDesiredStateLocked(phase string) (bool, error) {
 		return false, nil
 	}
 
+	// Without a proof that this is the same process, its rules count as old ones until the
+	// state of this ze is back beside them. When this ze had not settled its takeover yet,
+	// they are still those of an earlier ze, and wait for the holds (HoldTunnels).
+	if _, err := b.findOldRulesLocked(); err != nil {
+		b.logger().Warn("vpp: cannot tell which IPsec rules VPP still holds",
+			"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix,
+			"phase", phase, "interface", b.desiredPolicyIface, "error", err)
+		return true, err
+	}
+
 	swIfIndex, wantAddrs, err := b.resolveWANBind(b.desiredPolicyIface)
 	if err != nil {
 		b.logger().Warn("vpp: failed to reapply IPsec WAN policy interface",
@@ -209,17 +223,31 @@ func (b *vppBackend) reconcileDesiredStateLocked(phase string) (bool, error) {
 		return true, err
 	}
 
-	// Same VPP process already bound to swIfIndex: keep the binding intact,
+	binding := vppBindingNone
+	if b.spdID != 0 {
+		binding, err = b.bindingLocked(swIfIndex)
+		if err != nil {
+			err = vppBindingUnknownError(b.desiredPolicyIface, err)
+			b.logger().Warn("vpp: failed to reapply IPsec WAN policy interface",
+				"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix,
+				"phase", phase, "interface", b.desiredPolicyIface, "error", err)
+			return true, err
+		}
+	}
+	if binding == vppBindingNone {
+		delete(b.spdBound, swIfIndex)
+	}
+
+	// Same VPP process that judges swIfIndex by Ze's SPD: keep the binding intact,
 	// refresh WAN IKE bypasses, and idempotently replay missing SAs/policies.
-	if b.policySwIfIndex == swIfIndex && b.spdID != 0 && b.spdBound[swIfIndex] {
+	if b.policySwIfIndex == swIfIndex && binding == vppBindingJudging {
 		b.policyIface = b.desiredPolicyIface
-		if err := b.syncWANIKEBypass(wantAddrs); err != nil {
+		if err := b.followWANAddrsLocked(wantAddrs); err != nil {
 			b.logger().Warn("vpp: failed to refresh IPsec WAN IKE bypass entries",
 				"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix,
 				"phase", phase, "interface", b.desiredPolicyIface, "error", err)
 		}
-		b.replayDesiredSAsLocked(phase)
-		catchAllErr := b.replayDesiredPoliciesLocked(phase, false)
+		catchAllErr, _ := b.replayStateLocked(phase, false)
 		return true, catchAllErr
 	}
 
@@ -239,11 +267,10 @@ func (b *vppBackend) reconcileDesiredStateLocked(phase string) (bool, error) {
 			"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix,
 			"phase", phase, "interface", b.desiredPolicyIface, "error", err)
 	}
-	b.replayDesiredSAsLocked(phase)
-	catchAllErr := b.replayDesiredPoliciesLocked(phase, true)
+	catchAllErr, complete := b.replayStateLocked(phase, true)
 
-	if !b.spdBound[swIfIndex] {
-		if err := b.bindSPDToInterface(b.desiredPolicyIface, swIfIndex); err != nil {
+	if binding != vppBindingJudging {
+		if err := b.attachSPDLocked(b.desiredPolicyIface, swIfIndex, binding); err != nil {
 			b.logger().Warn("vpp: failed to bind replayed IPsec SPD to WAN interface",
 				"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix,
 				"phase", phase, "interface", b.desiredPolicyIface, "error", err)
@@ -251,13 +278,44 @@ func (b *vppBackend) reconcileDesiredStateLocked(phase string) (bool, error) {
 		}
 	}
 	b.policySwIfIndex = swIfIndex
-	for _, local := range wantAddrs {
-		if b.wanIKEAddrs == nil {
-			b.wanIKEAddrs = make(map[netip.Addr]bool)
-		}
-		b.wanIKEAddrs[local] = true
-	}
+	b.policyAddrs = wantAddrs
+	b.markWANIKEAddrsLocked(wantAddrs)
+	b.settleAfterReplayLocked(phase, complete)
 	return true, catchAllErr
+}
+
+// settleAfterReplayLocked removes what the replay found in VPP and did not put back itself.
+// While a part of the state of this ze is missing, everything stays, because the old form of
+// that part is then the one in force. The next settlement of the engine tries it again. It
+// releases no interface, because a commit can be under way: the engine does, when it hears
+// that VPP is back. b.mu is held.
+func (b *vppBackend) settleAfterReplayLocked(phase string, complete bool) {
+	if b.old == nil {
+		return
+	}
+	b.old.bound = true
+	if !b.old.replay {
+		return
+	}
+	if !complete {
+		return
+	}
+	b.old.replay, b.old.settled = false, true
+	outcome := b.settleOldRulesLocked()
+	b.logger().Info("vpp: removed the IPsec rules from before VPP was lost",
+		"phase", phase, "entries", outcome.Entries, "sas", outcome.SAs)
+	if len(outcome.Refused) > 0 || len(outcome.Unread) > 0 {
+		b.logger().Warn("vpp: some IPsec rules from before VPP was lost are still in force",
+			"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix,
+			"phase", phase, "refused", outcome.Refused, "unread", outcome.Unread)
+	}
+}
+
+// replayStateLocked puts the SAs and the entries of this ze back in VPP. complete says that
+// every entry is in. b.mu is held.
+func (b *vppBackend) replayStateLocked(phase string, unbound bool) (catchAllErr error, complete bool) {
+	b.replayDesiredSAsLocked(phase)
+	return b.replayDesiredPoliciesLocked(phase, unbound)
 }
 
 func (b *vppBackend) replayDesiredSAsLocked(phase string) {
@@ -271,8 +329,9 @@ func (b *vppBackend) replayDesiredSAsLocked(phase string) {
 	}
 }
 
-func (b *vppBackend) replayDesiredPoliciesLocked(phase string, unbound bool) error {
+func (b *vppBackend) replayDesiredPoliciesLocked(phase string, unbound bool) (catchAllErr error, complete bool) {
 	var catchAllErrs []error
+	complete = true
 	hasCatchAllSlot := func(p SPParams) bool {
 		for i := range b.desiredPolicies {
 			dp := b.desiredPolicies[i].params
@@ -334,13 +393,17 @@ func (b *vppBackend) replayDesiredPoliciesLocked(phase string, unbound bool) err
 			b.desiredPolicies[i].entry = entry
 		}
 		if err != nil {
+			complete = false
 			b.logger().Warn("vpp: failed to reapply IPsec SPD policy",
 				"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix,
 				"phase", phase, "role", b.desiredPolicies[i].params.Role,
 				"owner", b.desiredPolicies[i].params.Owner, "error", err)
 		}
 	}
-	return errors.Join(catchAllErrs...)
+	if len(catchAllErrs) > 0 {
+		complete = false
+	}
+	return errors.Join(catchAllErrs...), complete
 }
 
 func sameSPDFamily(a, b *net.IPNet) bool {

@@ -35,9 +35,20 @@ import (
 type policyBindChannel struct {
 	capturingChannel
 	retvalFor func(api.Message) int32
+	bindings  bindingAnswers
+}
+
+func (c *policyBindChannel) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
+	if answer, asked := c.bindings.dump(msg); asked {
+		return answer
+	}
+	return c.capturingChannel.SendMultiRequest(msg)
 }
 
 func (c *policyBindChannel) SendRequest(msg api.Message) api.RequestCtx {
+	if answer, asked := c.bindings.feature(msg); asked {
+		return answer
+	}
 	c.sent = append(c.sent, msg)
 	retval := c.refuse[msg.GetMessageName()]
 	if c.retvalFor != nil {
@@ -47,6 +58,7 @@ func (c *policyBindChannel) SendRequest(msg api.Message) api.RequestCtx {
 	}
 	if retval == 0 {
 		c.applyRequest(msg)
+		c.bindings.apply(msg)
 	}
 	return capturedRequest{retval: retval}
 }

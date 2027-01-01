@@ -547,6 +547,10 @@ func endOwnVPP(ctx context.Context, why string) error {
 	return nil
 }
 
+// RestartCommand answers the command that restarts the VPP of this host, for a finding of a
+// component that programs VPP. It reads the host and changes nothing. Safe for concurrent use.
+func RestartCommand() string { return vppRestartCommand("") }
+
 // vppRestartCommand answers the command that restarts VPP. unit is empty without systemd,
 // and in ze doctor, whose own process has to ask the host.
 func vppRestartCommand(unit string) string {

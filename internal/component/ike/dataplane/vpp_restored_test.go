@@ -121,6 +121,7 @@ type restoredTestVPPState struct {
 	sads       []uint32
 	spdEntries []ipsec_types.IpsecSpdEntryV2
 	boundIfs   map[uint32]uint32 // swIfIndex -> spdID
+	bindings   bindingAnswers
 }
 
 func newRestoredTestVPPState() *restoredTestVPPState {
@@ -148,6 +149,12 @@ func (c *restoredTestChannel) SendRequest(msg api.Message) api.RequestCtx {
 	if c.closed.Load() {
 		return errRequestCtx{err: errors.New("channel closed")}
 	}
+	c.state.mu.Lock()
+	answer, asked := c.state.bindings.feature(msg)
+	c.state.mu.Unlock()
+	if asked {
+		return answer
+	}
 	c.mu.Lock()
 	c.sent = append(c.sent, msg)
 	c.mu.Unlock()
@@ -170,9 +177,11 @@ func (c *restoredTestChannel) SendRequest(msg api.Message) api.RequestCtx {
 				retval = int32(api.SYSCALL_ERROR_2)
 			} else {
 				c.state.boundIfs[idx] = m.SpdID
+				c.state.bindings.apply(msg)
 			}
 		} else if c.state.boundIfs[idx] == m.SpdID {
 			delete(c.state.boundIfs, idx)
+			c.state.bindings.apply(msg)
 		}
 	case *ipsec.IpsecSpdEntryAddDelV2:
 		if m.IsAdd {
@@ -211,6 +220,9 @@ func (c *restoredTestChannel) SendMultiRequest(msg api.Message) api.MultiRequest
 
 	var fills []func(api.Message)
 	switch m := msg.(type) {
+	case *ipsec.IpsecSpdInterfaceDump:
+		answer, _ := c.state.bindings.dump(msg)
+		return answer
 	case *ipsec.IpsecSpdsDump:
 		for _, id := range c.state.spds {
 			spdID := id

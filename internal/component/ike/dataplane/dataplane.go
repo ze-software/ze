@@ -1,4 +1,5 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- dataplane abstraction for SA/SP installation
+// Related: takeover.go -- TunnelTakeover, the contract of a backend whose rules outlive ze
 // RFC: standards/rfc/short/rfc7296.md -- Child SA keying material (Section 2.17)
 // RFC: standards/rfc/short/rfc4301.md -- SAD/SPD architecture
 
@@ -55,7 +56,7 @@ var (
 
 	// ErrPolicyInterfaceSPDConflict is SetPolicyInterface's sentinel when the
 	// forwarding plane refuses Ze's SPD: the named WAN interface already holds
-	// another SPD, or VPP still holds the one of an earlier ze.
+	// another SPD, or one that Ze did not make stands beside the one of an earlier ze.
 	ErrPolicyInterfaceSPDConflict = errors.New("dataplane: policy interface already holds another SPD")
 
 	// ErrVPPRead is the sentinel wrapped by VPP dataplane SAD/SPD readback failures
@@ -987,11 +988,20 @@ type Dataplane interface {
 // retry), accepted final entries stay installed, the interface still binds so
 // tunnels recover, and the joined final-entry refusal is returned in finalsErr
 // while bindErr stays nil.
+//
+// A bind of another interface leaves the one of before bound too, so that a commit that is
+// refused later finds its rules in force there. Once nothing can refuse the configuration any
+// more, the caller MUST call ReleaseOldInterfaces. SetPolicyInterface does both in one call.
 type PreBindPolicyInterfaceSetter interface {
 	BindPolicyInterface(name string, finals []SPParams, bestEffort bool) (bindErr error, finalsErr error)
-	// PolicyInterfaceBound says whether the SPD is bound to name now. It answers false for an
-	// interface that cannot be resolved, and after a restart of the dataplane until the
-	// next bind.
+	// ReleaseOldInterfaces takes the SPD off every interface but the one of the last bind
+	// that succeeded, and the IKE entries of their addresses with it. With nothing to
+	// release it changes nothing. After an error the caller tries again.
+	ReleaseOldInterfaces() error
+	// PolicyInterfaceBound says whether the SPD judges the packets of name now. It asks the
+	// dataplane, because a listed binding can be dead: an interface that was deleted and made
+	// again. It answers false for an interface that cannot be resolved, when the dataplane
+	// gives no answer, and after its restart until the next bind.
 	PolicyInterfaceBound(name string) bool
 }
 

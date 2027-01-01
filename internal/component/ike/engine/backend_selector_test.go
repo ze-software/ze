@@ -581,6 +581,20 @@ func (h *ikeEngineTestHarness) apply(t *testing.T) rpc.ConfigApplyOutput {
 	return out
 }
 
+// committed tells the engine that every plugin applied the transaction.
+func (h *ikeEngineTestHarness) committed(t *testing.T, txID string) {
+	t.Helper()
+	raw, err := json.Marshal(struct {
+		TransactionID string `json:"transaction-id"`
+	}{TransactionID: txID})
+	if err != nil {
+		t.Fatalf("marshal config-committed: %v", err)
+	}
+	if _, err := h.bridge.SendCallback(h.ctx, "ze-plugin-callback:config-committed", raw); err != nil {
+		t.Fatalf("config-committed error: %v", err)
+	}
+}
+
 func (h *ikeEngineTestHarness) rollback(t *testing.T, txID string) {
 	t.Helper()
 	raw, err := json.Marshal(struct {
@@ -1063,6 +1077,17 @@ func TestIKEEngineReloadDeleteIPsecKeepsActiveBackend(t *testing.T) {
 	if out := h.apply(t); out.Status != rpc.StatusOK {
 		t.Fatalf("config-apply deleting vpn ipsec failed: %+v", out)
 	}
+	// Another plugin can still refuse the commit, so the interface keeps its rules until then.
+	if got := dpVPP.boundInterface(); got != wanIface {
+		t.Errorf("bound policy interface before the commit is complete = %q, want %q", got, wanIface)
+	}
+	if got := dpVPP.removedCount(); got != 0 {
+		t.Errorf("%d policies removed before the commit is complete, want none", got)
+	}
+	if peers := ActivePeers(); len(peers) != 0 {
+		t.Errorf("ActivePeers() before the commit is complete = %v, want empty", peers)
+	}
+	h.committed(t, "tx-delete-ipsec")
 
 	if got := dpVPP.closeCount.Load(); got != 0 {
 		t.Errorf("active backend close count after deleting vpn ipsec = %d, want 0", got)

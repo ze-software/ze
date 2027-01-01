@@ -55,6 +55,9 @@ func (d *bindFinalsDP) BindPolicyInterface(name string, finals []dataplane.SPPar
 
 func (d *bindFinalsDP) PolicyInterfaceBound(name string) bool { return d.bound == name }
 
+// ReleaseOldInterfaces has nothing to do: this model knows one interface (takeoverDP knows more).
+func (d *bindFinalsDP) ReleaseOldInterfaces() error { return nil }
+
 func TestFinalEntriesGoInWithTheBind(t *testing.T) {
 	t.Run("start, then a commit that is refused", func(t *testing.T) {
 		dp := &bindFinalsDP{requireIface: true}

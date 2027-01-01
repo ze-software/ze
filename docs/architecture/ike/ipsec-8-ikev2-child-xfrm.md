@@ -1196,9 +1196,10 @@ be another release beside the same VPP.
 
 The first SA takes the number above the highest one of the range that VPP holds
 (`firstFreeSadID`, through `IpsecSaV3Dump`), or the first of the range, and Ze counts up
-from there. After the last one Ze refuses the SA. When VPP holds an SPD with Ze's number
-that this ze did not make, it refuses the add. Ze then adds nothing to that SPD and
-reports `doctor-ipsec-spd-interface-conflict` (`vppSPDHeldError`).
+from there. After the last one Ze refuses the SA. An SPD with Ze's number that VPP holds
+already is one that Ze takes over ("The rules that outlive ze" below). One that appears
+after Ze looked makes VPP refuse the add. Ze then adds nothing to it, reports
+`doctor-ipsec-spd-interface-conflict` (`vppSPDHeldError`), and takes it over at its next try.
 <!-- source: internal/component/ike/dataplane/vpp_numbers.go -- VPPSPDID, VPPSADIDFirst, VPPSADIDLast -->
 <!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppBackend.ensureSPDCreated, vppSPDHeldError, vppAnswered -->
 <!-- test: internal/component/ike/dataplane/vpp_numbers_test.go TestZesNumbersInVPP, TestVPPHeldSPDIsAConflict, TestVPPUnconfirmedSPDIsTakenBack -->
@@ -1698,7 +1699,7 @@ by selector (`vppSameSPDSelector`) in `recordedEntry` so changing or tearing
 down a `PolicyRoleCatchAll` entry succeeds cleanly even if the removal probe
 carries a different disposition. On an empty `vpn ipsec {}` block under
 `RequiresPolicyInterface()`, `applyConfigLocked` skips catch-all installation
-and calls `teardownEmptyPolicyInterfaceCatchAll`; when a deferred WAN interface
+and `clearPolicyInterface` removes the running one, after the operator entries, at the end of the commit; when a deferred WAN interface
 binds at runtime, `retryPolicyInterface` re-runs `assertUnmatched` before
 `retryRefusedSPDPolicies` so the final entry sits in force ahead of deferred
 operator rules. No refusal of an operator entry is dropped, on VPP or on XFRM:
@@ -1747,10 +1748,15 @@ When `runEngine` loads or switches the dataplane at runtime (never during Stage
   `onDataplaneRestored` closes the old channel, opens a fresh channel, clears all
   VPP-side handle maps (`sadIDs`, `nextSadID`, `spdID`, `spdBound`,
   `spdEntries`, `policySwIfIndex`, `wanIKEAddrs`, `ikeBypass`, `protectLocal`,
-  `encapBypass`, `protectEncap`, `spdOrigin`, `spdMeta`), and replays into a new SPD:
-  the IKE bypasses, `desiredSAs` in installation order, the final entries, the other
-  `desiredPolicies` in installation order, and the bind of `desiredPolicyIface` last
-  (`reconcileDesiredStateLocked`). When VPP refuses a final entry, the bind still
+  `encapBypass`, `protectEncap`, `spdOrigin`, `spdMeta`), and looks for Ze's SPD in VPP
+  (`findOldRulesLocked`). A new VPP has none, and the replay makes a new one. A VPP that was
+  only out of reach still has it, and the replay goes into that SPD, which stays bound. In
+  both cases it puts in the IKE bypasses, `desiredSAs` in installation order, the final entries, the other
+  `desiredPolicies` in installation order, and the bind of `desiredPolicyIface` last, where
+  VPP does not judge that interface yet (`reconcileDesiredStateLocked`). What the SPD held
+  before goes once all of it is in (`settleAfterReplayLocked`). When Ze lost VPP before its own
+  takeover was settled (`ownSPD`), the replay removes nothing: the SPD still holds the tunnels
+  of an earlier ze, and the takeover starts again with the holds. When VPP refuses a final entry, the bind still
   follows. The engine learns it after `b.mu` is released
   (`RegisterVPPRecoveryCatchAllSink`), reports `doctor-ipsec-spd-catch-all-missing`, and
   its timer tries again.
@@ -2034,6 +2040,92 @@ so it judges the XFRM set on Ze's kernel, a port-scoped bypass's forward entries
 included (`spdJudgedPolicies`): on VPP, or for such a bypass on a kernel without
 capability bit 3, a pair that meets only in FWD is refused although neither
 forward entry would be installed.
+
+### The rules that outlive ze
+
+VPP runs on when ze is killed, and keeps the SPD, its binding and the SAs. VPP takes one SPD
+for each interface, so the next ze cannot put its own beside that one. It takes the old one
+over, found by Ze's numbers, and never unbinds it from an interface that VPP judges and that
+the configuration still names. Without an SPD, VPP judges no packet, and protected traffic
+would leave in the clear.
+
+| Step | Who | What |
+|------|-----|------|
+| 1 | `findOldRulesLocked` | Reads the SPDs, the entries, the bindings and the SAs, and changes nothing |
+| 2 | `bindPolicyInterfaceLocked` | Adds the IKE entries and the final entries. Binds where VPP does not judge yet. Another interface stays bound beside it |
+| 3 | `HoldTunnels` | Puts a hold in for each tunnel that is away |
+| 4 | The engine | Installs the operator entries |
+| 5 | `SettleOldRules` | Removes each old entry that nobody asked for: what lets packets pass first, then the tunnel entries, then what drops. The SAs go last, and VPP is asked whether all of it is gone |
+| 6 | `ReleaseOldInterfaces` | Takes the SPD off an interface that the configuration does not name, and then the IKE entries of its address |
+
+An old entry with the same content as a new one is kept, and nothing is sent for it.
+
+**Until step 3 is done the takeover waits** (`ErrTakeoverWaits`). Each old rule stays in
+force, no operator entry goes in, and no peer starts. An operator `bypass` that went in
+earlier could rank before the old tunnel entry. The engine tries again every 10 seconds.
+
+| What stands in the way | What Ze does |
+|------------------------|--------------|
+| VPP gives no answer, or refuses a hold | The takeover waits |
+| A second SPD beside Ze's | The takeover waits, and the message names the other SPD. VPP does not say which SPD an interface has (`## Facts`) |
+| VPP refuses a final entry | The old one of that direction and family stays until the new one is in |
+| VPP refuses to remove an entry or an SA | The peers start, and the next settlement tries it again |
+| An entry that Ze cannot read | It stays, with the SA that it names, and is reported |
+| The connection to VPP is lost before step 5 | The takeover starts again at step 1. `ownSPD` is set only by step 5, or when Ze made the SPD itself |
+| A commit is refused after step 3 | The old rules decide again, with the running configuration. When VPP then refuses a hold, the takeover waits as before |
+
+**A move to another interface has two steps.** `BindPolicyInterface` binds the new one and
+leaves the old one bound. `ReleaseOldInterfaces` releases the old one, and the engine calls
+it when nothing can refuse the commit any more
+([ipsec-7](ipsec-7-ikev2-engine.md), "The release of the old interface"). In between the same
+SPD judges both, so nothing leaves in the clear on either. A ze that is killed there leaves two
+bound interfaces. The next one reads both, and releases the one that its configuration does not
+name after the holds are in. A replay after a lost connection releases none.
+
+An answer can be lost while VPP does what it was asked. So Ze does not trust its own record
+for a hold: `HoldTunnels` lists the SPD once and sends what is missing. It also records a hold
+before VPP answers, so that an undo takes out one that went in unseen. An old SA whose delete
+nobody confirmed leaves the list of old SAs when a new SA gets its number (`allocSadID`).
+<!-- source: internal/component/ike/dataplane/takeover.go -- TunnelTakeover, ErrTakeoverWaits, OldRules -->
+<!-- source: internal/component/ike/dataplane/vpp_takeover.go -- vppOldRules, findOldRulesLocked, adoptOldSPDLocked, installWaitsLocked, SettleOldRules, removeOldEntriesLocked, removeOldSAsLocked -->
+<!-- source: internal/component/ike/dataplane/vpp_binding.go -- bindingLocked, releaseOtherBindingsLocked -->
+<!-- source: internal/component/ike/dataplane/vpp_policy.go -- BindPolicyInterface, ReleaseOldInterfaces, followWANAddrsLocked -->
+<!-- source: internal/component/ike/dataplane/vpp.go -- vppBackend.ownSPD, vppBackend.allocSadID -->
+<!-- test: internal/component/ike/dataplane/vpp_takeover_test.go TestRefusedMoveKeepsTheOldInterfaceJudged, TestAcceptedMoveReleasesTheOldInterface, TestReplayReleasesNoInterface, TestKilledMoveLeavesTwoInterfaces -->
+<!-- test: internal/component/ike/dataplane/vpp_takeover_test.go TestTakeoverUsesZesOwnSPD, TestTakeoverRefusesBesideAnotherSPD, TestKilledTakeoverIsRepeated, TestLostConnectionStartsTheTakeoverAgain, TestRefusedHoldAfterARefusedCommitWaits, TestLiveSAIsNotDeletedAsAnOldOne -->
+
+### The hold of a tunnel that is away
+
+A hold is an entry that drops, with the role `tunnel-hold`. It stands for one configured peer
+in one direction, from the takeover until the tunnel of that peer is back. It has the
+`policy-priority` of its peer, and covers what an old entry and a configured selector of the
+peer have in common. So the traffic meets the same operator entries before and after the
+tunnel is back.
+
+VPP keeps no name of a peer. An old entry gives a hold to each peer that it can belong to:
+
+| Old entry | Whose hold |
+|-----------|------------|
+| A tunnel entry whose SA runs to the address of a configured peer | The peers with that address, and those whose address Ze does not know, when a selector overlaps |
+| Any other tunnel entry | Every peer whose selectors overlap |
+| One that drops, and that `vpn ipsec policy` still has | Nobody's. It is the operator's entry and stays one. A hold made from it could rank before the entry that lets a person in |
+| Another one that drops | Every peer whose selectors overlap. It can be the hold of an earlier takeover |
+| One that lets packets pass, and a final entry | Nobody's |
+
+**A hold ends when the tunnel of its own peer is in force**, with every entry of the Child SA
+in, or when a commit leaves that peer nothing of what the old entry covered. When an old entry
+can belong to several peers, the tunnel of another one ends a hold too, if it replaces the hold
+(`vppTunnelReplaces`): it covers the whole hold, and it ranks at the hold or before it. A tunnel
+that ranks behind does not count. Example: the hold has rank 1000, the other tunnel 2000, and
+an operator `bypass` for ICMP 1500. Without the hold a ping would meet the `bypass` and leave
+in the clear.
+
+A commit makes the holds again from its configuration before its operator entries go in. The
+earlier holds stay until the commit is accepted.
+<!-- source: internal/component/ike/dataplane/vpp_holds.go -- HoldTunnels, vppPossibleOwners, vppHoldsOf, vppTunnelReplaces, originsBesideLocked, installHoldLocked, TunnelInForce -->
+<!-- source: internal/component/ike/engine/takeover.go -- heldPeersOf, operatorPoliciesOf, tunnelInForce -->
+<!-- test: internal/component/ike/dataplane/vpp_takeover_test.go TestHoldFindsItsPeer, TestHoldCoversWhatTunnelAndPeerShare, TestOverlappingPeersEachKeepTheirHold, TestHoldFollowsTheCommit, TestHoldIsDecidedByWhatVPPLists, TestConfiguredDropIsNoHold -->
+<!-- test: internal/component/ike/engine/takeover_test.go TestHoldEndsWithItsTunnelOrPeer, TestCommitCheckCoversEveryHold -->
 
 ### Transit traffic
 

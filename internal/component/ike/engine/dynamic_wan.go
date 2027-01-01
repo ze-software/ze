@@ -445,13 +445,13 @@ func (s *ikeEngineState) literalPairIncomplete() bool {
 
 // adoptPlan moves the sockets to plan and starts or stops the sessions it changes. It is
 // the half of applyConfig after the SPD, and the address worker's whole action. Peer
-// starts stay deferred to OnAllPluginsReady while the startup configuration is pending.
+// starts stay deferred to startPeers while the startup configuration is pending.
 // The caller holds applyMu.
 func (s *ikeEngineState) adoptPlan(plan *peerPlan) {
 	s.rebindListeners(plan)
 	s.plan = plan
 	publishWaiting(s.applied, plan)
-	s.reCtx.Store(&reEstablishCtx{cfg: plan.cfg, sockets: s.socketSnapshot(plan)})
+	s.publishReEstablish(plan)
 	if s.startupCfg != nil {
 		s.startupCfg = plan
 		return

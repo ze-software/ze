@@ -812,7 +812,18 @@ func runEngine(conn net.Conn) int {
 	})
 
 	p.OnConfigRollback(func(_ string) error {
-		return staging.rollback()
+		if err := staging.rollback(); err != nil {
+			return err
+		}
+		state.endTransaction()
+		return nil
+	})
+
+	// Every plugin has applied the commit. Before that, another one could refuse it, and the
+	// interface that the commit leaves would be without rules until the rollback.
+	p.OnConfigCommitted(func(_ string) error {
+		state.endTransaction()
+		return nil
 	})
 
 	// The startup half of the reconcile, held back until every plugin in every
@@ -826,16 +837,11 @@ func runEngine(conn net.Conn) int {
 	// sendPostStartupToAll cannot be asked to do (plugin/server/poststartup.go).
 	p.OnAllPluginsReady(func() error {
 		// applyMu: the address worker may be re-planning the startup configuration
-		// onto an address that just appeared (adoptPlan).
+		// onto an address that just appeared (adoptPlan), or taking the rules of an
+		// earlier ze over (retryPolicyInterface).
 		state.applyMu.Lock()
 		defer state.applyMu.Unlock()
-		if state.startupCfg == nil {
-			return nil
-		}
-		plan := state.startupCfg
-		state.startupCfg = nil
-		state.reconcile(plan)
-		log.Info("ike peers started", "peers", len(plan.cfg.Peers), "waiting", len(plan.waiting))
+		state.allPluginsReady()
 		return nil
 	})
 

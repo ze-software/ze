@@ -82,6 +82,7 @@ func finalsAtEachBind(sent []api.Message) (atBind []int, least int) {
 
 func twoWANBackend() (*vppBackend, *capturingChannel) {
 	b, ch := newCapturingBackend()
+	b.ch = &bindingChannel{capturingChannel: ch}
 	b.resolveVPPIndex = func(name string) (uint32, error) {
 		switch name {
 		case "wan0":
@@ -97,8 +98,8 @@ func twoWANBackend() (*vppBackend, *capturingChannel) {
 	return b, ch
 }
 
-// METHOD: bind, move to another interface, and install a first policy with no explicit
-// bind. At each bind, and while bound, the SPD holds the four final entries.
+// METHOD: bind, move to another interface, release the first, and install a first policy with
+// no explicit bind. At each bind, and while bound, the SPD holds the four final entries.
 func TestVPPFinalEntryPrecedesTheBind(t *testing.T) {
 	t.Run("bind and move", func(t *testing.T) {
 		b, ch := twoWANBackend()
@@ -106,6 +107,17 @@ func TestVPPFinalEntryPrecedesTheBind(t *testing.T) {
 			if bindErr, finalsErr := b.BindPolicyInterface(name, testFinals(t, SPActionDiscard), false); bindErr != nil || finalsErr != nil {
 				t.Fatalf("bind %s: %v, %v", name, bindErr, finalsErr)
 			}
+		}
+		if !b.spdBound[3] || !b.spdBound[4] {
+			t.Errorf("bound interfaces %v, want both until the release", b.spdBound)
+		}
+		for _, msg := range ch.sent {
+			if bind, ok := msg.(*ipsec.IpsecInterfaceAddDelSpd); ok && !bind.IsAdd {
+				t.Errorf("an unbind of interface %d before the release", bind.SwIfIndex)
+			}
+		}
+		if err := b.ReleaseOldInterfaces(); err != nil {
+			t.Fatal(err)
 		}
 		atBind, least := finalsAtEachBind(ch.sent)
 		if len(atBind) != 2 || atBind[0] != 4 || atBind[1] != 4 || least != 4 {

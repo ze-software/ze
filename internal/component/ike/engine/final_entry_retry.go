@@ -4,6 +4,7 @@
 // Related: spd_policy.go -- installEachSPDPolicy, the install pass of the refused operator entries
 // Related: unmatched.go -- unmatchedStartRefusal, which tells the operator of this retry
 // Related: unmatched_xfrm_interface.go -- the final entries of the bound XFRM interfaces, and their record rules
+// Related: takeover.go -- the rules of an earlier ze, which the same timer goes on with
 // RFC: standards/rfc/short/rfc4301.md -- Section 5, the disposition of an unmatched packet
 
 package engine
@@ -84,16 +85,30 @@ func (s *ikeEngineState) wantsFinalEntryRetry() bool {
 // in force can be the one that lets the operator in.
 //
 // VPP binds its SPD to one interface and is served too: a final entry there replaces no
-// entry of another role (vppSameSPDScope). The caller holds applyMu.
+// entry of another role (vppSameSPDScope). Three more things are due there: a takeover that
+// waits, an old rule that VPP did not remove, and an interface that it did not release. The
+// caller holds applyMu.
 func (s *ikeEngineState) finalEntryRetryDue() bool {
 	if s.applied == nil {
 		return false
+	}
+	if s.deletionOpen() {
+		return false // The records are those of the rules that a rollback would keep.
 	}
 	dp := dataplane.Get()
 	if dp == nil {
 		return false
 	}
 	if len(s.spdRefused) > 0 {
+		return true
+	}
+	if s.takeoverRefused != nil {
+		return true
+	}
+	if s.oldRules.TryAgain() {
+		return true
+	}
+	if s.releaseRefused != nil && !s.txOpen {
 		return true
 	}
 	if s.policyInterfaceRefused != nil && s.applied.Interface != "" {
@@ -122,9 +137,13 @@ func (s *ikeEngineState) retryRefusedFinalEntries() {
 		return
 	}
 	dp := dataplane.Get()
-	if s.policyInterfaceRefused != nil {
-		// VPP has no interface to judge yet. The bind brings the final entry, and after it
-		// the operator entries.
+	if s.releaseRefused != nil && !s.txOpen {
+		s.endApply()
+	}
+	rebind := s.policyInterfaceRefused != nil || s.takeoverRefused != nil
+	if rebind {
+		// VPP has no interface to judge yet, or still the rules of an earlier ze. The bind
+		// brings the final entry, and after it the operator entries.
 		s.retryPolicyInterface(dp, s.applied.Interface)
 		return
 	}
@@ -138,6 +157,11 @@ func (s *ikeEngineState) retryRefusedFinalEntries() {
 		warnImplicitDiscardAtStart(s.applied, s.log)
 	}
 	s.retryInterfaceFinalEntries(dp)
+	// After the final and the operator entries, because an old final entry stays until its
+	// successor is in.
+	if s.oldRules.TryAgain() {
+		s.settleOldRules(dp)
+	}
 }
 
 // retryNodeWideFinalEntry is the node-wide step of retryRefusedFinalEntries, and does

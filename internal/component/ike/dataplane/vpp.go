@@ -3,6 +3,7 @@
 // Related: vpp_policy.go -- the security POLICY half: the SPD, its interface binding, and its entries
 // Related: vpp_readback.go -- SAD and SPD readback (ListSAs, ListPolicies)
 // Related: vpp_numbers.go -- the numbers of Ze's SPD and SAs
+// Related: vpp_takeover.go -- what an earlier ze left in VPP
 
 //go:build ze_vpp
 
@@ -66,8 +67,8 @@ type vppBackend struct {
 	sadIDs    map[saIdentity]uint32
 	nextSadID uint32
 
-	// spdID is VPPSPDID once this backend created it, 0 until it has, and spdBound holds the
-	// interfaces it is bound to. VPP has NO default SPD and no node-wide one: a
+	// spdID is VPPSPDID once this backend created it or took it over, 0 until it has, and
+	// spdBound holds the interfaces it is bound to. VPP has NO default SPD and no node-wide one: a
 	// policy lives in an SPD, and an SPD applies to the interfaces it is bound to.
 	// See ensureSPD.
 	spdID    uint32
@@ -101,10 +102,14 @@ type vppBackend struct {
 
 	// policyIface is the logical WAN interface name configured via SetPolicyInterface,
 	// and policySwIfIndex is the VPP sw_if_index Ze's SPD is currently bound to for
-	// that leaf (0 when unbound). Tracked separately from spdBound so a leaf change
-	// from <a> to <b> binds <b> and unbinds <a> in the same apply.
+	// that leaf (0 when unbound). Tracked separately from spdBound, which names <a> too
+	// after a leaf change from <a> to <b>, until ReleaseOldInterfaces.
 	policyIface     string
 	policySwIfIndex uint32
+
+	// policyAddrs are the addresses that the last bind found on that interface. They say
+	// which IKE entries stay when the interfaces of before are released.
+	policyAddrs []netip.Addr
 
 	// wanIKEAddrs are the WAN interface local IKE endpoints whose UDP 500/4500
 	// BYPASS entries were installed at WAN SPD bind, independent of any PROTECT
@@ -167,6 +172,24 @@ type vppBackend struct {
 
 	// sameProcess optionally overrides incarnation checks in unit tests.
 	sameProcess func() bool
+
+	// old is what an earlier ze left in VPP and this one did not remove yet, and nil when
+	// there is nothing. oldErr is why Ze cannot tell, or cannot take it over, and is nil
+	// once it can (findOldRulesLocked).
+	old    *vppOldRules
+	oldErr error
+
+	// ownSPD says that Ze's SPD in VPP is this ze's own: this ze made it, or has settled its
+	// takeover. It outlives the loss of VPP (resetVPPHandlesLocked keeps it), and says then
+	// whether the rules that are found again are this ze's (vppOldRules.replay).
+	ownSPD bool
+
+	// claims are the holds in force, by the peer that each one waits for. claimsNext are
+	// those of an apply that is not settled yet, and claimsMoved says that there are such,
+	// because an empty set is an answer too (HoldTunnels, SettleOldRules).
+	claims      []vppHoldClaim
+	claimsNext  []vppHoldClaim
+	claimsMoved bool
 
 	process          incarnation.Tracker
 	recordedGen      uint64
@@ -262,6 +285,11 @@ func (b *vppBackend) allocSadID(id saIdentity) (sadID uint32, fresh bool, err er
 	}
 	allocated := b.nextSadID
 	b.nextSadID++
+	if b.old != nil {
+		// VPP listed no SA with this number, so the old one is gone although its delete was
+		// never confirmed. The number is not an old one any more, and is not deleted again.
+		delete(b.old.sas, allocated)
+	}
 	if b.sadIDs == nil {
 		b.sadIDs = make(map[saIdentity]uint32)
 	}
@@ -700,13 +728,12 @@ func (b *vppBackend) deleteSADAndVerify(sadID uint32) error {
 // releases the VPP process lease, and closes the channel.
 //
 // Nothing in VPP expires an SA or an SPD. Both live until an API client deletes them,
-// so a ze that exited without deleting left the SAs of a dead IKE session installed
-// and its SPD still BOUND to the interface, enforcing PROTECT entries naming those
-// SAs. VPP then refuses the SPD of the next run (ensureSPDCreated).
+// so a ze that is KILLED rather than closed leaves the SAs of a dead IKE session installed
+// and its SPD still BOUND to the interface. An ipsec_sad_entry_v3 and an ipsec_spd carry no
+// name and no owner, and their numbers (VPPSPDID, VPPSADIDFirst) say that they are Ze's. The
+// next ze takes them over (vpp_takeover.go).
 //
-// A ze that is KILLED rather than closed still leaves the state behind. Its numbers
-// (VPPSPDID, VPPSADIDFirst) say that it is Ze's: an ipsec_sad_entry_v3 and an ipsec_spd
-// carry no name and no owner. No ze takes that state over yet.
+// A Close before that takeover is settled removes what the earlier ze left too.
 //
 // Workers are stopped and awaited outside b.mu so an in-flight recovery callback
 // acquiring b.mu cannot deadlock with Close. Every removal is attempted even after
@@ -731,6 +758,9 @@ func (b *vppBackend) Close() error {
 	defer b.mu.Unlock()
 	var errs []error
 	if b.ch != nil {
+		if err := b.findOldAtCloseLocked(); err != nil {
+			errs = append(errs, fmt.Errorf("close: what an earlier ze left: %w", err))
+		}
 		if err := b.removeInstalled(); err != nil {
 			errs = append(errs, err)
 		}
@@ -744,7 +774,7 @@ func (b *vppBackend) Close() error {
 	return errors.Join(errs...)
 }
 
-// removeInstalled deletes everything this backend put in VPP, POLICY FIRST.
+// removeInstalled deletes everything this backend put in VPP or took over, POLICY FIRST.
 //
 // The order is the reverse of the order it was created in: unbind every interface,
 // send back every SPD entry, then the IKE BYPASS entries those policies needed
@@ -821,6 +851,9 @@ func (b *vppBackend) removeInstalled() error {
 	if len(b.wanIKEAddrs) == 0 {
 		b.wanIKEAddrs = nil
 	}
+	if err := b.removeOldAtCloseLocked(); err != nil {
+		errs = append(errs, err)
+	}
 	if b.spdID != 0 {
 		if err := b.deleteSPD(); err != nil {
 			errs = append(errs, err)
@@ -833,7 +866,38 @@ func (b *vppBackend) removeInstalled() error {
 		}
 		delete(b.sadIDs, identity)
 	}
+	if b.old != nil {
+		for sadID := range b.old.sas {
+			if err := b.deleteSADAndVerify(sadID); err != nil {
+				errs = append(errs, fmt.Errorf("vpp: close: an ipsec sa of an earlier ze: %w", err))
+			}
+		}
+	}
+	b.old, b.oldErr = nil, nil
+	b.claims, b.claimsNext, b.claimsMoved = nil, nil, false
 	return errors.Join(errs...)
+}
+
+// sadIDsInVPPLocked lists the numbers of the SAs that VPP holds. b.mu is held.
+func (b *vppBackend) sadIDsInVPPLocked() (map[uint32]bool, error) {
+	if b.ch == nil {
+		return nil, fmt.Errorf("vpp: ipsec sa dump: %w: %s", ErrVPPRead, vppChannelClosedMsg)
+	}
+	held := make(map[uint32]bool)
+	req := b.ch.SendMultiRequest(&ipsec.IpsecSaV3Dump{})
+	for {
+		details := &ipsec.IpsecSaV3Details{}
+		stop, err := req.ReceiveReply(details)
+		clear(details.Entry.CryptoKey.Data)
+		clear(details.Entry.IntegrityKey.Data)
+		if err != nil {
+			return nil, fmt.Errorf("vpp: ipsec sa dump: %w", err)
+		}
+		if stop {
+			return held, nil
+		}
+		held[details.Entry.SadID] = true
+	}
 }
 
 // deleteSAD sends the SAD delete for one id. VPP deletes an SA by the id alone, so the
