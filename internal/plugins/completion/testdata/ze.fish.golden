@@ -297,7 +297,7 @@ complete -c ze -n __ze_needs_command -a status -d 'Check if daemon is running'
 complete -c ze -n __ze_needs_command -a sysctl -d 'Kernel sysctl helpers'
 complete -c ze -n __ze_needs_command -a tacacs -d 'TACACS+ client helpers'
 complete -c ze -n __ze_needs_command -a thanks -d 'List the third-party works Ze is built on, with their licences'
-complete -c ze -n __ze_needs_command -a vpp -d 'Verify and run or unpack the bundled VPP runtime'
+complete -c ze -n __ze_needs_command -a vpp -d 'Check and run the VPP that ze carries'
 
 # --- bgp (depth 1 only) ---
 complete -c ze -n 'test (__ze_depth bgp) = 0' -a decode -d 'Decode BGP message from hex to JSON'
