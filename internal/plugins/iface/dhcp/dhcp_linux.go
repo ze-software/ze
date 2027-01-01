@@ -59,6 +59,7 @@ type DHCPClient struct {
 	v6         bool
 	started    atomic.Bool
 	stopOnce   sync.Once
+	endOnce    sync.Once // endFamilies, once both workers ended
 
 	// clock is the only time source of the DHCP workers: every wait and every
 	// lease deadline reads it, so a test drives lease timing with a fake
@@ -88,6 +89,10 @@ type DHCPClient struct {
 	// v4Address is the CIDR the v4 worker installed and registered as leased,
 	// empty when it holds none. Read and written by the v4 worker only.
 	v4Address string
+
+	// v4State and v6State watch for a family without a lease (dhcp_address_fault_linux.go).
+	v4State familyState
+	v6State familyState
 }
 
 // newDHCPClient creates a DHCP client for the named interface.
@@ -177,6 +182,7 @@ func (c *DHCPClient) Stop() {
 	})
 	if c.started.Load() {
 		<-c.done
+		c.endOnce.Do(c.endFamilies)
 	}
 }
 
@@ -194,22 +200,26 @@ func (c *DHCPClient) safeRunV4() {
 	// the address before it returns; after a panic the address stays without
 	// an owner, and the next reconcile treats it as any unnamed address.
 	defer iface.UnregisterLeasedAddresses(c.v4Owner)
+	defer c.endFamily(familyV4)
 	defer func() {
 		if r := recover(); r != nil {
 			loggerPtr.Load().Error("iface dhcp: panic in v4 worker",
 				"iface", c.ifaceName, "panic", r, "stack", string(debug.Stack()))
 		}
 	}()
+	c.startFamily(familyV4)
 	c.runV4()
 }
 
 func (c *DHCPClient) safeRunV6() {
+	defer c.endFamily(familyV6)
 	defer func() {
 		if r := recover(); r != nil {
 			loggerPtr.Load().Error("iface dhcp: panic in v6 worker",
 				"iface", c.ifaceName, "panic", r, "stack", string(debug.Stack()))
 		}
 	}()
+	c.startFamily(familyV6)
 	c.runV6()
 }
 

@@ -347,6 +347,7 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_iface_ra_sent_total` | CounterVec | interface | iface-ra |
 | `ze_iface_ra_solicited_total` | CounterVec | interface | iface-ra |
 | `ze_iface_delegated_prefixes_held` | GaugeVec | name | iface (delegated-prefix table) |
+| `ze_iface_dhcp_address_held` | GaugeVec | interface, unit, family | iface-dhcp |
 | `ze_interface_bond_members_active` | GaugeVec | name, mode | iface (rate tracker): active members in a bond interface <!-- source: internal/component/iface/rate.go -- bindMetricsRegistry, updateBondMetrics --> |
 | `ze_interface_bond_members_configured` | GaugeVec | name, mode | iface (rate tracker): configured members in a bond interface <!-- source: internal/component/iface/rate.go -- bindMetricsRegistry, updateBondMetrics --> |
 | `ze_network_instance_interfaces` | GaugeVec | instance | iface (rate tracker): interfaces the kernel has in the VRF device of a named network instance; 0 while Ze's device is gone, no series on a router with no named instance <!-- source: internal/component/iface/instance_metric.go -- instanceInterfaceCounts, updateInstanceMetrics --> <!-- test: internal/component/iface/instance_metric_test.go TestInstanceMetricFollowsTheKernel --> |

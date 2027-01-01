@@ -106,7 +106,7 @@ func (b *loopBackend) LinuxControlDevice(index int) (iface.LinuxControlDevice, e
 
 func (b *loopBackend) GetInterface(name string) (*iface.InterfaceInfo, error) {
 	if name != b.logical {
-		return nil, fmt.Errorf("loop backend: no interface %q", name)
+		return b.otherLink(name)
 	}
 	b.mu.Lock()
 	addrsAt := b.addrsAt

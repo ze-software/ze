@@ -218,6 +218,7 @@ when any component is `down`.
 | Component | What it monitors |
 |-----------|-----------------|
 | `bgp` | Session stuck, flap, EOR timeout warnings |
+| `dhcp-client` | Present only while an interface asks for its address by DHCP. Degraded while one of them has none (`doctor-iface-dhcp-no-address`) <!-- source: internal/plugins/iface/dhcp/register.go -- init --> |
 | `fib` | Sync failure, orphan routes, programming lag |
 | `firewall` | Stale ze_* tables, chain drift vs config, a ze_* table the kernel lost, and an audit that could not read the kernel |
 | `iface` | RX/TX error counter increases |

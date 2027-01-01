@@ -107,6 +107,7 @@ func (c *DHCPClient) runV4() {
 // its back-off wait (or at Stop) when nothing was bound.
 func (c *DHCPClient) acquireV4(w *v4State) (*v4Lease, bool) {
 	logger := loggerPtr.Load()
+	c.onInterface(familyV4, heldV4Key) // What the last attempt met says nothing of this one.
 
 	// Fetched for this exchange: an os-name or mac/match entry binds the
 	// logical name to another kernel device, and the binding can move.
@@ -114,7 +115,7 @@ func (c *DHCPClient) acquireV4(w *v4State) (*v4Lease, bool) {
 	if err != nil {
 		logger.Warn("iface dhcp v4: interface lookup failed",
 			"iface", c.ifaceName, "err", err)
-		c.sleepOrStop(v4ResolveBackoff)
+		c.retryV4(v4ResolveBackoff)
 		return nil, false
 	}
 
@@ -130,12 +131,13 @@ func (c *DHCPClient) acquireV4(w *v4State) (*v4Lease, bool) {
 		lease, refusal := v4LeaseFromAck(reply.msg, reply.sent, reply.offerServer)
 		if refusal != nil {
 			c.logV4Refusal(w, reply.msg, refusal)
-			c.sleepOrStop(v4AcquireBackoff)
+			c.retryV4(v4AcquireBackoff)
 			return nil, false
 		}
 		w.refusedServer = ""
 		if !c.installV4Lease(w, lease, iface.TopicDHCPLeaseAcquired) {
-			c.sleepOrStop(v4AcquireBackoff)
+			c.notOnInterface(familyV4, heldV4Key)
+			c.retryV4(v4AcquireBackoff)
 			return nil, false
 		}
 		return lease, true
@@ -147,8 +149,15 @@ func (c *DHCPClient) acquireV4(w *v4State) (*v4Lease, bool) {
 	case v4OutcomeUnspecified:
 		panic("BUG: iface dhcp v4: acquire returned no outcome")
 	}
-	c.sleepOrStop(v4AcquireBackoff)
+	c.retryV4(v4AcquireBackoff)
 	return nil, false
+}
+
+// retryV4 waits before the next attempt, after it reported that the interface has
+// no address where that is due.
+func (c *DHCPClient) retryV4(wait time.Duration) {
+	c.noAddress(familyV4)
+	c.sleepOrStop(wait)
 }
 
 // holdV4 runs BOUND, RENEWING and REBINDING for lease. It returns after
@@ -173,6 +182,7 @@ func (c *DHCPClient) holdV4(w *v4State, lease *v4Lease) {
 				"iface", c.ifaceName, "addr", c.v4Address)
 			c.teardownV4(w)
 			c.publishDHCP(iface.TopicDHCPLeaseExpired, c.v4Payload(lease.ack, lease.duration))
+			c.settleFamily(familyV4)
 			return
 		}
 		if w.route.pending && !now.Before(w.route.retryAt) {
@@ -257,6 +267,7 @@ func (c *DHCPClient) extendV4(w *v4State, lease *v4Lease) (*v4Lease, bool) {
 		c.logV4Nak(reply.msg, phaseName(rebinding))
 		c.teardownV4(w)
 		c.publishDHCP(iface.TopicDHCPLeaseExpired, c.v4Payload(lease.ack, lease.duration))
+		c.settleFamily(familyV4)
 		return nil, false
 	case v4OutcomeNoAnswer:
 		logger.Debug("iface dhcp v4: no answer to lease extension",
@@ -584,6 +595,7 @@ func (c *DHCPClient) installV4Lease(w *v4State, lease *v4Lease, topic string) bo
 	c.setV4Resolvers(payload.DNSAll, v4ResolverValidity(lease, c.clock.Now()))
 
 	c.publishDHCP(topic, payload)
+	c.settleFamily(familyV4)
 
 	logger.Info("iface dhcp v4: lease obtained",
 		"iface", c.ifaceName, "addr", cidr, "lease", lease.duration, "server", lease.server)

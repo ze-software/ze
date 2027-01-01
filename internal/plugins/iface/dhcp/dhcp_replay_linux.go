@@ -55,6 +55,46 @@ func (h *heldLeases) all() []iface.DHCPPayload {
 	return held
 }
 
+// holds reports whether an address of family f is held that is not in off, and for
+// IPv6 whether a delegated prefix is.
+func (h *heldLeases) holds(f leaseFamily, off map[string]bool) (address, prefix bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for key := range h.leases {
+		if (key == heldV4Key) != (f == familyV4) {
+			continue
+		}
+		if h.leases[key].Delegated {
+			prefix = true
+			continue
+		}
+		if !off[key] {
+			address = true
+		}
+	}
+	return address, prefix
+}
+
+// announced reports whether the lease with that key was announced and did not end.
+func (h *heldLeases) announced(key string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_, ok := h.leases[key]
+	return ok
+}
+
+// forget drops the leases of family f without an announcement, for a worker that
+// ended and no longer stands for them.
+func (h *heldLeases) forget(f leaseFamily) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for key := range h.leases {
+		if (key == heldV4Key) == (f == familyV4) {
+			delete(h.leases, key)
+		}
+	}
+}
+
 func heldKey(address string, bits int) string {
 	addr, err := netip.ParseAddr(address)
 	if err != nil {

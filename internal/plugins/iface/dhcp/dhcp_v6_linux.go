@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -513,6 +514,7 @@ func (w *v6Worker) applyExtension(reply *dhcpv6.Message, at time.Time) v6End {
 // effect installs, refreshes and removes what a Reply changed, publishes the
 // events, and records the DNS servers.
 func (w *v6Worker) effect(applied v6Applied, topic string) {
+	defer w.c.settleFamily(familyV6)
 	logger := loggerPtr.Load()
 	if applied.discarded > 0 {
 		logger.Info("iface dhcp v6: discarded invalid leases or IAs from the server",
@@ -524,6 +526,9 @@ func (w *v6Worker) effect(applied v6Applied, topic string) {
 	if err := w.registerLeased(); err != nil {
 		logger.Warn("iface dhcp v6: leased-address registration refused, addresses not installed",
 			"iface", w.c.ifaceName, "err", err)
+		for _, b := range applied.installed {
+			w.notInstalled(b, w.c.held.announced(b.prefix.String()))
+		}
 		return
 	}
 	for _, b := range applied.installed {
@@ -534,8 +539,10 @@ func (w *v6Worker) effect(applied v6Applied, topic string) {
 			if err := iface.ReplaceAddressWithLifetime(w.c.ifaceName, b.prefix.String(), v6Seconds(b.valid), v6Seconds(b.preferred)); err != nil {
 				logger.Warn("iface dhcp v6: address install failed",
 					"iface", w.c.ifaceName, "addr", b.prefix.String(), "err", err)
+				w.notInstalled(b, w.c.held.announced(b.prefix.String()))
 				continue
 			}
+			w.c.onInterface(familyV6, b.prefix.String())
 			w.queueDAD(b.prefix)
 		}
 		w.c.publishDHCP(topic, w.payload(b, int(b.valid/time.Second)))
@@ -543,6 +550,27 @@ func (w *v6Worker) effect(applied v6Applied, topic string) {
 	// RFC 9915 Section 18.2.10.5: the Reply's servers replace the lease's;
 	// a Reply without the option withdraws them.
 	w.c.setV6Resolvers(w.lease.dns, v6ResolverValidity(w.lease, w.c.clock.Now()))
+}
+
+// notInstalled records an address that the system refused, unless the interface has it
+// all the same: a refresh that fails leaves the address there, up to the end of its
+// old lifetime. there is the answer for a backend that cannot tell.
+func (w *v6Worker) notInstalled(b v6Binding, there bool) {
+	if b.kind != v6KindAddress {
+		return
+	}
+	// refuse-by-default: guards notInstalled -- an interface that cannot be read takes the caller's answer
+	if state, err := iface.ReadAddressState(w.c.ifaceName); err == nil {
+		there = slices.ContainsFunc(state.Addresses, func(a iface.AddrInfo) bool {
+			held, err := netip.ParseAddr(a.Address)
+			return err == nil && held == b.prefix.Addr()
+		})
+	}
+	if there {
+		w.c.onInterface(familyV6, b.prefix.String())
+		return
+	}
+	w.c.notOnInterface(familyV6, b.prefix.String())
 }
 
 // v6Seconds is a lifetime as the kernel takes it: 0xffffffff is infinite.
@@ -640,6 +668,7 @@ func (w *v6Worker) reportReleaseFailed(step string, err error) {
 // expires is reported, an IA_PD prefix included.
 func (w *v6Worker) drop(b v6Binding) {
 	delete(w.dadChecked, b.prefix)
+	w.c.onInterface(familyV6, b.prefix.String())
 	if b.kind == v6KindAddress {
 		w.removeAddress(b.prefix.String())
 	}
@@ -655,6 +684,7 @@ func (w *v6Worker) expireDue() {
 	for _, b := range gone {
 		w.drop(b)
 	}
+	w.c.settleFamily(familyV6)
 	if err := w.registerLeased(); err != nil {
 		w.reportLeaseRegisterFailed(err)
 	}
@@ -763,6 +793,7 @@ func (w *v6Worker) completionMatcher() func(*dhcpv6.Message) bool {
 // warnOutage logs one Warn per outage; further failures go to Debug until
 // an answer ends the outage.
 func (w *v6Worker) warnOutage(msg string, args ...any) {
+	w.c.noAddress(familyV6)
 	args = append([]any{"iface", w.c.ifaceName}, args...)
 	if w.outage {
 		loggerPtr.Load().Debug("iface dhcp v6: "+msg, args...)

@@ -720,6 +720,24 @@ device appears, and a config is validated on machines that will never run it.
 <!-- source: internal/component/iface/config_apply.go -- reconcileOnReadyWithJournal, learnedAddrSet, kernelLoopbackAddr, addrLearned -->
 <!-- source: internal/component/iface/address_owner.go -- RegisterLeasedAddresses, leasedAddressSet -->
 
+An interface that asks for its address by DHCP and has none is a fault. A lease that runs
+out or that the server takes back is reported at once, and so is a leased address that Ze
+could not put on the interface. An interface that never got a lease is reported by the
+first attempt that fails after a minute, so an ordinary start raises nothing.
+`ze show doctor` and `ze show warnings` list the fault under
+`doctor-iface-dhcp-no-address`, `ze show health` reports `dhcp-client` as degraded, and a
+lost address gives one warning in the log. The message names the interface and the
+address family, says since when, and gives the reason that Ze can see: the interface is
+turned off, its link is down, its network card is not there, its PPPoE session is down, or
+no server answers. On VPP a pulled cable reads as a server that does not answer. The fault
+ends when an address arrives, or when DHCP is removed from the interface. IPv4 and IPv6
+are separate faults. A server that only ever leases an IPv6 prefix raises none, but a
+prefix does not hide the loss of an address. The metric `ze_iface_dhcp_address_held` shows
+the same state ([monitoring](../guide/monitoring.md#dhcp-client-address-metric)). Both
+follow the lease: an address that another program removes from the interface is not seen.
+<!-- source: internal/plugins/iface/dhcp/dhcp_address_fault_linux.go -- settleFamily, noAddress, faultMessage, endFamilies -->
+<!-- test: internal/plugins/iface/dhcp/dhcp_address_fault_linux_test.go -->
+
 The DHCPv6 client follows RFC 9915. It acquires a lease with Solicit, Advertise,
 Request and Reply, or with a Rapid Commit Reply. It extends the lease with Renew to
 the leasing server at the earliest T1 of its IAs and with Rebind to any server at

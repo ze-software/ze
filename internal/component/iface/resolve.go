@@ -146,6 +146,9 @@ type AddressState struct {
 	Addresses   []AddrInfo
 	State       string
 	DADReported bool
+	// AdminState is the administrative state, AdminStateUnreported when the
+	// backend did not read it.
+	AdminState AdminState
 }
 
 // ErrAddressesNotReported is the ReadAddressState error of a backend that does
@@ -170,6 +173,7 @@ func ReadAddressState(name string) (AddressState, error) {
 		Addresses:   classifyAddresses(info.Addresses),
 		State:       info.State,
 		DADReported: info.DADReported,
+		AdminState:  info.AdminState,
 	}, nil
 }
 

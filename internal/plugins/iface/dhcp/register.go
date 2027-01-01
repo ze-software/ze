@@ -10,7 +10,9 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/health"
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
@@ -35,8 +37,7 @@ var (
 )
 
 func init() {
-	d := slogutil.DiscardLogger()
-	loggerPtr.Store(d)
+	loggerPtr.Store(discardLogger)
 
 	// Register the DHCP client factory so the interface plugin can
 	// create clients without importing this package directly.
@@ -62,12 +63,30 @@ func init() {
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: iface-dhcp: registration failed: " + err.Error())
 	}
+	// The clients run in the interface plugin, and nothing starts the engine of this
+	// one unless the operator names it. So neither the metrics hook nor the logger
+	// hook of the registration reaches them in an ordinary configuration.
+	registry.InjectPluginMetrics("iface-dhcp", addressGauge.bind)
+	health.RegisterWhen("dhcp-client", addressGauge.any, report.HealthProbeDegraded(codeDoctorIfaceDHCPNoAddress))
+}
+
+// discardLogger is the logger before the first client starts.
+var discardLogger = slogutil.DiscardLogger()
+
+// startLogger gives the clients their logger. The first client calls it, because init is
+// too early to know the log levels of the configuration. It makes one logger only: a
+// second one of the same name would take the runtime changes of the level.
+func startLogger() {
+	if loggerPtr.Load() == discardLogger {
+		loggerPtr.CompareAndSwap(discardLogger, slogutil.Logger("iface.dhcp"))
+	}
 }
 
 // newDHCPClientFromFactory creates and starts a DHCPClient, returning it as
 // a dhcpStopper interface. This bridges the iface package's factory callback
 // to the ifacedhcp package's concrete type.
 func newDHCPClientFromFactory(ifaceName, unit string, eb ze.EventBus, v4, v6 bool, hostname, clientID string, pdRequested bool, pdLength int, duid, duidDevice string, routeMetric int) (iface.DHCPStopper, error) {
+	startLogger()
 	cfg := dHCPConfig{
 		Hostname:    hostname,
 		ClientID:    clientID,

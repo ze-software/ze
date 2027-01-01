@@ -9,6 +9,7 @@ const (
 	codeDoctorIfaceDHCPRemoveFailed  = "doctor-iface-dhcp-remove-failed"
 	codeDoctorIfaceDHCPLeaseRegister = "doctor-iface-dhcp-lease-register"
 	codeDoctorIfaceDHCPReleaseFailed = "doctor-iface-dhcp-release-failed"
+	codeDoctorIfaceDHCPNoAddress     = "doctor-iface-dhcp-no-address"
 	exampleShowDoctor                = "ze show doctor"
 	exampleShowErrors                = "ze show errors"
 	exampleShowInterface             = "ze show interface"
@@ -41,6 +42,12 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Description: "While stopping a DHCPv6 client that held an active lease, Ze could not construct the Release message or open the link socket to send it. Local addresses were removed, but the DHCPv6 server was not notified and will hold the lease until its valid lifetime expires. Inspect interface state with `ze show interface` and check link readiness with `ze show doctor`.",
 		Examples:    []string{exampleShowDoctor, exampleShowErrors, exampleShowInterface, "ze show diagnostic " + codeDoctorIfaceDHCPReleaseFailed},
 	},
+	{
+		Code:        codeDoctorIfaceDHCPNoAddress,
+		Title:       "Interface configured for DHCP has no address",
+		Description: "The interface asks for its address by DHCP and holds none: it lost the one it had, or no server gave it one in the first minute. The message says which, since when, and the reason that Ze can see: the link, the network card, the PPPoE session, an address that could not be put on the interface, or a server that does not answer. The report ends when an address arrives or DHCP is removed from the interface. The metric `ze_iface_dhcp_address_held` is 0 for the same time. Inspect the interface with `ze show interface`.",
+		Examples:    []string{exampleShowDoctor, exampleShowInterface, "ze show diagnostic " + codeDoctorIfaceDHCPNoAddress},
+	},
 }
 
 func init() {
@@ -60,5 +67,8 @@ func init() {
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorIfaceDHCPReleaseFailed}); err != nil {
 		panic("BUG: ifacedhcp: release-failed event code registration refused: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorIfaceDHCPNoAddress}); err != nil {
+		panic("BUG: ifacedhcp: no-address event code registration refused: " + err.Error())
 	}
 }

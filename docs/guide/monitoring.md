@@ -534,6 +534,28 @@ at zero from the moment the component has a metrics registry.
 | `config-confirm` | `write` | One config write on the commit-confirm worker (a gNMI Set, an SSH, web or API commit, an accept, an abort, a managed push): its caller gets an error saying the write may be partly applied and naming the `ze show crashes` command; the worker serves the next write and the open window's deadline |
 <!-- source: internal/component/config/confirm/panic_guard.go -- writeTask, writeEndedByPanic -->
 
+### DHCP Client Address Metric
+
+Each interface unit that asks for its address by DHCP publishes one series for each
+address family:
+
+| Metric | Type | Meaning |
+|--------|------|---------|
+| `ze_iface_dhcp_address_held{interface,unit,family}` | gauge | 1 while the client holds a lease and the address is on the interface, 0 while it has none. `family` is `ipv4` or `ipv6`. For IPv6, a delegated prefix counts as long as the interface never had an address of its own |
+
+The value is 0 from the start of the client to its first lease, so give an alert a
+short delay:
+
+```
+- alert: DHCPAddressMissing
+  expr: ze_iface_dhcp_address_held == 0
+  for: 2m
+```
+
+The series goes when DHCP is removed from the interface. `ze show doctor` says why there is
+no address, under `doctor-iface-dhcp-no-address`.
+<!-- source: internal/plugins/iface/dhcp/dhcp_address_fault_linux.go -- heldGauge, addressGauge -->
+
 ### PPPoE Client IPv6 Metrics
 
 A home CPE on a PPPoE WAN publishes whether IPv6 reached the WAN and whether

@@ -182,13 +182,20 @@ func (w *v6Worker) linkMoved(ev iface.LinkEvent) bool {
 func (w *v6Worker) noteMove() {
 	now := w.clock().Now()
 	clear(w.dadChecked)
+	defer w.c.settleFamily(familyV6)
 	for _, b := range w.lease.live(v6KindAddress, now) {
 		valid := v6SecondsUp(b.remainingAt(b.valid, now))
 		preferred := v6Seconds(b.remainingAt(b.preferred, now))
 		if err := iface.ReplaceAddressWithLifetime(w.c.ifaceName, b.prefix.String(), valid, preferred); err != nil {
 			loggerPtr.Load().Warn("iface dhcp v6: cannot install the leased address again after the link came back up",
 				"iface", w.c.ifaceName, "addr", b.prefix.String(), "err", err)
+			// The kernel took the address off while the link was down.
+			w.notInstalled(b, false)
 			continue
+		}
+		w.c.onInterface(familyV6, b.prefix.String())
+		if !w.c.held.announced(b.prefix.String()) {
+			w.c.publishDHCP(iface.TopicDHCPLeaseAcquired, w.payload(b, v6Seconds(b.valid)))
 		}
 		w.queueDAD(b.prefix)
 	}
@@ -335,6 +342,7 @@ func (w *v6Worker) dropAddresses() {
 		}
 		w.drop(b)
 	}
+	w.c.settleFamily(familyV6)
 	if err := w.registerLeased(); err != nil {
 		w.reportLeaseRegisterFailed(err)
 	}
@@ -578,6 +586,7 @@ func (w *v6Worker) decline(duplicates []netip.Prefix) v6End {
 		declined = append(declined, b)
 		w.drop(b)
 	}
+	w.c.settleFamily(familyV6)
 	if err := w.registerLeased(); err != nil {
 		w.reportLeaseRegisterFailed(err)
 	}

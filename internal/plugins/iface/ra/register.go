@@ -14,7 +14,6 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
-	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -24,8 +23,20 @@ import (
 // write.
 var loggerPtr atomic.Pointer[slog.Logger]
 
+// discardLogger is the logger before the first sender starts.
+var discardLogger = slogutil.DiscardLogger()
+
+// startLogger gives the senders their logger. The first sender calls it, because init is
+// too early to know the log levels of the configuration. It makes one logger only: a
+// second one of the same name would take the runtime changes of the level.
+func startLogger() {
+	if loggerPtr.Load() == discardLogger {
+		loggerPtr.CompareAndSwap(discardLogger, slogutil.Logger("iface.ra"))
+	}
+}
+
 func init() {
-	loggerPtr.Store(slogutil.DiscardLogger())
+	loggerPtr.Store(discardLogger)
 
 	// Hand the interface component a way to start senders without importing
 	// this package. Removing this plugin leaves the factory unset, and
@@ -46,10 +57,13 @@ func init() {
 			loggerPtr.Store(l)
 		}
 	}
-	reg.ConfigureMetrics = func(r metrics.Registry) { SetMetricsRegistry(r) }
 	if err := registry.Register(reg); err != nil {
 		panic("BUG: iface-ra: registration failed: " + err.Error())
 	}
+	// The senders run in the interface plugin, and nothing starts the engine of this
+	// one unless the operator names it. So the metrics hook of the registration would
+	// not reach them in an ordinary configuration.
+	registry.InjectPluginMetrics("iface-ra", SetMetricsRegistry)
 
 	// The forwarding warning belongs to the package that owns the dependency,
 	// so removing this plugin removes the check with it.
@@ -61,6 +75,7 @@ func init() {
 // newSenderFromFactory starts one sender, bridging the interface component's
 // factory callback to this package's concrete type.
 func newSenderFromFactory(spec iface.RASenderSpec) (iface.RASender, error) {
+	startLogger()
 	return NewSender(spec, loggerPtr.Load())
 }
 
