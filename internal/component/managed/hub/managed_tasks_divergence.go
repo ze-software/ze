@@ -165,6 +165,10 @@ func (s *ManagedServer) RunDivergenceAdopt(
 	return taskID, fnErr
 }
 
+// finishAdoptMark ends the mark of one adopt write and records its decision.
+// Writes queued before the adopt reach the task model first, so none of them
+// replaces the decision. A newer write found behind the mark is queued here and
+// applied after the decision, which it does replace.
 func (s *ManagedServer) finishAdoptMark(
 	device string,
 	markID uint64,
@@ -176,6 +180,10 @@ func (s *ManagedServer) finishAdoptMark(
 	var createTask bool
 	var writeAt time.Time
 	var connected bool
+
+	s.pushDrainMu.Lock()
+	defer s.pushDrainMu.Unlock()
+	s.drainPushTaskQueueLocked()
 
 	s.mu.Lock()
 	marks := s.writerMarks[device]
@@ -276,7 +284,9 @@ func (s *ManagedServer) finishAdoptMark(
 }
 
 // RecordDivergenceRevertTask records one divergence-resolution task for a
-// revert decision with account as actor, wanting hubVersion.
+// revert decision with account as actor, wanting hubVersion. Writes queued
+// before the decision reach the task model first: one applied afterwards would
+// read as newer and show the operator a canceled decision that the device took.
 func (s *ManagedServer) RecordDivergenceRevertTask(device, account, deviceVersion, hubVersion string) string {
 	if s == nil {
 		return ""
@@ -287,6 +297,10 @@ func (s *ManagedServer) RecordDivergenceRevertTask(device, account, deviceVersio
 	if device == "" {
 		return ""
 	}
+	s.pushDrainMu.Lock()
+	defer s.pushDrainMu.Unlock()
+	s.drainPushTaskQueueLocked()
+
 	now := s.currentTime().UTC()
 	s.mu.Lock()
 	var connected bool

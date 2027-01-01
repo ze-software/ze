@@ -392,6 +392,14 @@ func (s *ManagedServer) pushTaskWorker() {
 }
 
 func (s *ManagedServer) drainPushTaskQueue() {
+	s.pushDrainMu.Lock()
+	defer s.pushDrainMu.Unlock()
+	s.drainPushTaskQueueLocked()
+}
+
+// drainPushTaskQueueLocked applies every queued event in queue order. The
+// caller MUST hold pushDrainMu and MUST NOT hold mu.
+func (s *ManagedServer) drainPushTaskQueueLocked() {
 	for {
 		s.mu.Lock()
 		if len(s.pushTaskQueue) == 0 {

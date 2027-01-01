@@ -253,7 +253,12 @@ type ManagedServer struct {
 	// enough: a worker that takes a name and leaves others puts the token back.
 	notifyWake chan struct{}
 	// pushTaskWake wakes pushTaskWorker when pushTaskQueue is non-empty.
-	pushTaskWake     chan struct{}
+	pushTaskWake chan struct{}
+	// pushDrainMu admits one reader of pushTaskQueue at a time, so events reach
+	// the task model in the order they were queued. A divergence decision holds
+	// it too, which places the decision after every write queued before it.
+	// Lock order: pushDrainMu, then mu, then the task model lock.
+	pushDrainMu      sync.Mutex
 	pushTaskQueue    []*pushTaskEvent
 	writerMarks      map[string][]*managedWriterMark
 	nextWriterMarkID uint64
