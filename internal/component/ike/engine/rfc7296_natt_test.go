@@ -167,7 +167,7 @@ func TestNattRepliesToTheObservedSourcePort(t *testing.T) {
 
 // VALIDATES: an UNAUTHENTICATED datagram never moves the SA's stored peer endpoint,
 // and the address the next self-initiated send resolves to is not the one it claims
-// to come from.
+// to come from, whether its Message ID is the next expected one or the answered one.
 // PREVENTS: one forged 28-byte header repointing an established SA at a victim,
 // which is what makes the cached-response replay a spoofable amplifier.
 //
@@ -175,18 +175,29 @@ func TestNattRepliesToTheObservedSourcePort(t *testing.T) {
 // validated packet is found, a host ... SHOULD send all packets (including
 // retransmission packets) to the IP address and port in the validated packet, and
 // SHOULD store this as the new address and port combination for the SA". The update
-// is owed to a VALIDATED packet only, one "whose integrity protection validates". A
-// datagram with the right SPI pair and an in-window Message ID but ciphertext that
-// fails the integrity check, sent from a new address and port, leaves the stored
-// endpoint and remoteUDPAddr where the authenticated request put them.
+// is owed to a VALIDATED packet only, one "whose integrity protection validates". The
+// responder is not behind a NAT and runs no MOBIKE, so the row binds it. A request with
+// the right SPI pair and the next expected Message ID, whose checksum is wrong by one
+// octet and which comes from a new address and port, is counted as one unauthenticated
+// drop and leaves the stored endpoint and remoteUDPAddr where the authenticated request
+// put them. The same request with its checksum intact then moves the stored endpoint to
+// that address and port. A forgery at the Message ID already answered leaves both in
+// place too, and is not counted, because no integrity check judges it.
 //
-// The adoption therefore sits AFTER decryptAndParse and AFTER the Message ID window.
-// This test drives a packet that clears the window and fails the integrity check.
+// The adoption therefore sits AFTER openProtected and AFTER the Message ID window. The
+// "next" packet clears the window, so the integrity check alone refuses it. The
+// "answered" one takes the cached-response branch, which decrypts nothing here.
 func TestNattUnauthenticatedPacketDoesNotMoveTheEndpoint(t *testing.T) {
 	log := slogutil.DiscardLogger()
 	ini, resp, ps := establishPSK(t)
 	peerTr, ikeTr, _ := nttNATTLink(t, resp)
 	resp.bindSockets(ikeTr, nil)
+	if resp.BehindNAT {
+		t.Fatal("setup: the responder believes it is behind a NAT, so the row does not apply")
+	}
+	if resp.mobike.enabled {
+		t.Fatal("setup: MOBIKE is enabled, so the row does not apply")
+	}
 
 	// First, an AUTHENTICATED request establishes a known endpoint.
 	good := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: nttOddPort}
@@ -197,22 +208,59 @@ func TestNattUnauthenticatedPacketDoesNotMoveTheEndpoint(t *testing.T) {
 		t.Fatal("setup failed: no endpoint stored from the authenticated request")
 	}
 
-	// Now a forgery from somewhere else: the right SPI pair, a Message ID in window,
-	// and ciphertext that is not.
+	// Now forgeries from somewhere else: the right SPI pair, and a checksum that is
+	// wrong in its last octet. The Message ID decides which check judges each one.
 	attacker := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 2), Port: 9999}
-	forged := append([]byte(nil), req...)
-	forged[len(forged)-1] ^= 0xFF
-	ps.handleOwnedInbound(resp, transport.Packet{Data: forged, RemoteAddr: attacker}, ikeTr, nil, log)
+	next := rtxIKEDelete(t, ini, resp.ExpectedMsgID)
+	for _, tc := range []struct {
+		name    string
+		genuine []byte
+		class   inboundClass
+		drops   uint64
+	}{
+		{"answered Message ID", req, inboundRetransmit, 0},
+		{"next Message ID", next, inboundNewRequest, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := classifyInbound(resp, parseMsg(t, tc.genuine).Header.MessageID, false, nil); got != tc.class {
+				t.Fatalf("setup: the packet classifies as %d, want %d, so it meets another check", got, tc.class)
+			}
+			forged := append([]byte(nil), tc.genuine...)
+			forged[len(forged)-1] ^= 0xFF
+			counted := resp.unauthenticatedDropCount()
+			ps.handleOwnedInbound(resp, transport.Packet{Data: forged, RemoteAddr: attacker}, ikeTr, nil, log)
 
-	if resp.peerEndpoint == nil {
-		t.Fatal("the endpoint was cleared by an unauthenticated packet")
+			if got := resp.unauthenticatedDropCount() - counted; got != tc.drops {
+				t.Errorf("the forged packet raised the unauthenticated drop count by %d, want %d", got, tc.drops)
+			}
+			if resp.peerEndpoint == nil {
+				t.Fatal("the endpoint was cleared by an unauthenticated packet")
+			}
+			if resp.peerEndpoint.Port != before.Port || !resp.peerEndpoint.IP.Equal(before.IP) {
+				t.Errorf("an unauthenticated packet moved the peer endpoint from %v to %v. One forged datagram can now aim this SA at any address",
+					before, resp.peerEndpoint)
+			}
+			if got := resp.remoteUDPAddr(); got.Port == attacker.Port {
+				t.Errorf("the next self-initiated request would go to the attacker's port %d", attacker.Port)
+			}
+			// before points into the SA, so both are also compared with the address the
+			// authenticated request came from.
+			if !sameUDPEndpoint(resp.peerEndpoint, good) {
+				t.Errorf("the stored endpoint is %v after a forged packet, want %v, where the authenticated request came from",
+					resp.peerEndpoint, good)
+			}
+			if got := resp.remoteUDPAddr(); got == nil || !sameUDPEndpoint(got, good) {
+				t.Errorf("the next self-initiated request would go to %v after a forged packet, want %v", got, good)
+			}
+		})
 	}
-	if resp.peerEndpoint.Port != before.Port || !resp.peerEndpoint.IP.Equal(before.IP) {
-		t.Errorf("an unauthenticated packet moved the peer endpoint from %v to %v. One forged datagram can now aim this SA at any address",
-			before, resp.peerEndpoint)
-	}
-	if got := resp.remoteUDPAddr(); got.Port == attacker.Port {
-		t.Errorf("the next self-initiated request would go to the attacker's port %d", attacker.Port)
+
+	// Control: the "next" packet with its checksum intact does move the endpoint from the
+	// same address, so the wrong octet is the one reason the forgery did not.
+	ps.handleOwnedInbound(resp, transport.Packet{Data: next, RemoteAddr: attacker}, ikeTr, nil, log)
+	if !sameUDPEndpoint(resp.peerEndpoint, attacker) {
+		t.Errorf("control: the validated packet from %v left the endpoint at %v, so the forgery proves nothing",
+			attacker, resp.peerEndpoint)
 	}
 	_ = peerTr
 }

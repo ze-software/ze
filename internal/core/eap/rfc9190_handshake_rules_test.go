@@ -40,6 +40,15 @@ const (
 	tlsClientHelloRandomOctets        = 32
 )
 
+// tlsSealedAlertOctets is the fragment length of a TLS 1.3 protected record that holds
+// one alert: the level and the description (RFC 8446 Section 6, "struct Alert"), the
+// inner content type (Section 5.2, "struct TLSInnerPlaintext") and the 16-octet tag of
+// every TLS 1.3 cipher suite of crypto/tls, which adds no padding.
+//
+// No other record of an EAP-TLS 1.3 exchange has this length. The success indication
+// holds one octet of data, and a handshake message opens with a header of four.
+const tlsSealedAlertOctets = 2 + 1 + 16
+
 // tlsRecord is one TLS record read off the EAP-TLS wire.
 type tlsRecord struct {
 	contentType byte
@@ -454,27 +463,70 @@ func requireRemoteAlert(t *testing.T, who string, err error) {
 // TestEAPTLS13CompletedExchangeCarriesNoAlert is the negative of the test above.
 //
 // RFC requirement: RFC9190-2.1.4-3 negative -- the alert follows a fatal error
-// and nothing else: over a complete exchange neither end's TLS engine records a
-// received alert, and both derive the same MSK. An end that closed every
-// conversation with an alert, or sent one on the success path, fails here.
+// and nothing else: over a complete exchange neither end sends an alert, in
+// plaintext or as a TLS 1.3 protected record, the peer records no failed
+// handshake and no failed read after it, and both derive the same MSK. An end
+// that closed every conversation with an alert, close_notify included, or sent
+// one on the success path, fails here.
+//
+// A protected alert is read by its length, because no engine reports them all:
+// the peer's reads a close_notify as the end of the stream, and the
+// authenticator's reads nothing after its handshake. The control at the end has
+// the authenticator's engine send a close_notify and finds it by that length.
 func TestEAPTLS13CompletedExchangeCarriesNoAlert(t *testing.T) {
 	pki := newEAPTLSPKI(t)
 	peer := NewPeerSessionTLS("eap-tls-client", pki.resumptionPeerConfig(NewResumption(time.Now, true)))
 	fl := driveEAPTLSFlight(t, pki.serverConfig(), peer, tls.VersionTLS13, eapTLS13Rounds)
+
+	// The two error fields come before requireCompleted: an alert the peer reads after
+	// its handshake also makes it refuse the EAP-Success, and the alert is the cause.
+	if p := peer.tlsErr.Load(); p != nil {
+		t.Fatalf("the peer's TLS engine recorded an error on a completed exchange: %v", *p)
+	}
+	if p := peer.indicationErr.Load(); p != nil {
+		t.Fatalf("the peer's read after its handshake failed on a completed exchange: %v", *p)
+	}
 	requireCompleted(t, fl, "a full EAP-TLS 1.3 exchange")
 	if err := fl.sess.Err(); err != nil {
 		t.Fatalf("the authenticator recorded an error on a completed exchange: %v", err)
 	}
-	if p := peer.tlsErr.Load(); p != nil {
-		t.Fatalf("the peer's TLS engine recorded an error on a completed exchange: %v", *p)
-	}
-	for i, m := range eapTLSMessages(t, fl.serverSent) {
-		for _, r := range tlsRecords(t, m) {
-			if r.contentType == tlsRecordAlert {
-				t.Errorf("authenticator message %d carries a plaintext alert record on a completed exchange", i)
+	for _, end := range []struct {
+		name string
+		sent []*Packet
+	}{{"authenticator", fl.serverSent}, {"peer", fl.peerSent}} {
+		for i, m := range eapTLSMessages(t, end.sent) {
+			for _, r := range tlsRecords(t, m) {
+				if r.contentType == tlsRecordAlert {
+					t.Errorf("%s message %d carries a plaintext alert record on a completed exchange", end.name, i)
+				}
+				if isSealedAlert(r) {
+					t.Fatalf("%s message %d carries an encrypted alert record on a completed exchange", end.name, i)
+				}
 			}
 		}
 	}
+
+	// Control: a real alert of the same connection is found by its length.
+	method, ok := fl.sess.method.(*tlsMethod)
+	if !ok {
+		t.Fatalf("authenticator method is %T, want *tlsMethod", fl.sess.method)
+	}
+	if err := method.conn.CloseWrite(); err != nil {
+		t.Fatalf("control: send a close_notify: %v", err)
+	}
+	control := tlsRecords(t, method.transport.waitServerData())
+	if len(control) != 1 {
+		t.Fatalf("control: a close_notify is %d records, want 1", len(control))
+	}
+	if !isSealedAlert(control[0]) {
+		t.Fatalf("control: a close_notify of %d octets is not read as an encrypted alert, so the check above sees none", len(control[0].fragment))
+	}
+}
+
+// isSealedAlert reports whether r is a TLS 1.3 protected record of the length that one
+// alert has (tlsSealedAlertOctets).
+func isSealedAlert(r tlsRecord) bool {
+	return r.contentType == tlsRecordApplicationData && len(r.fragment) == tlsSealedAlertOctets
 }
 
 // keyMaterialExchange drives a complete EAP-TLS 1.3 exchange and answers the

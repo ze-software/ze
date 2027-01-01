@@ -1,5 +1,6 @@
 // Design: docs/architecture/ike/ipsec-9-ikev2-eap-nat.md -- NAT traversal, reply to the observed endpoint
 // Related: rfc7296_natt_test.go -- the NAT link fixture and the stored-endpoint assertions
+// Related: rfc7296_reply_address_linux_test.go -- the configured remote that differs by address
 
 package engine
 
@@ -23,8 +24,15 @@ func rpoReply(t *testing.T) (*SA, uint32, *net.UDPConn, *transport.UDPTransport)
 	log := slogutil.DiscardLogger()
 	ini, resp, ps := establishPSK(t)
 	peerTr, ikeTr, _ := nttNATTLink(t, resp)
+	// peerTr stands for the configured remote, so the configuration names its address.
+	listening := nttPeerAddr(t, peerTr)
+	resp.PeerCfg.RemoteAddress = listening.IP.String()
 
 	observed := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: nttOddPort}
+	if configured := resp.remoteUDPAddr(); configured == nil || !sameUDPEndpoint(configured, listening) {
+		t.Fatalf("the configured endpoint %v is not the socket %v that stands for it, so its silence proves nothing",
+			configured, listening)
+	}
 	if configured := resp.remoteUDPAddr(); configured == nil || configured.Port == observed.Port {
 		t.Fatalf("the configured endpoint %v matches the observed one %v, so nothing discriminates",
 			configured, observed)
@@ -76,12 +84,29 @@ func TestRFC7296ReplyLandsOnTheRequestSourcePort(t *testing.T) {
 
 // RFC requirement: RFC7296-2.11-2 negative -- the non-compliant destination, the configured
 // remote endpoint the SA would fall back to, receives no datagram when the request came from a
-// different port: the response goes to the request's source and not to the configured peer.
+// different port of the same address, and a response to the request is read at its source.
 func TestRFC7296ReplyDoesNotGoToTheConfiguredEndpoint(t *testing.T) {
-	_, _, _, configured := rpoReply(t)
+	_, msgID, oddConn, configured := rpoReply(t)
 
 	if raw := rtxRecv(t, configured); raw != nil {
 		t.Errorf("a %d-octet datagram went to the configured remote instead of the request's source",
 			len(raw))
+	}
+
+	// Control: Ze did answer this request, so the silence above is not an absent response.
+	if err := oddConn.SetReadDeadline(time.Now().Add(rtxArrive)); err != nil {
+		t.Fatalf("set read deadline: %v", err)
+	}
+	buf := make([]byte, 65535)
+	n, _, err := oddConn.ReadFromUDP(buf)
+	if err != nil {
+		t.Fatalf("no response reached the request's source: %v", err)
+	}
+	msg := parseMsg(t, buf[:n])
+	if msg.Header.Flags&wire.FlagResponse == 0 {
+		t.Errorf("the datagram at the request's source is not a response (flags %#x)", msg.Header.Flags)
+	}
+	if msg.Header.MessageID != msgID {
+		t.Errorf("the response carries Message ID %d, want the request's %d", msg.Header.MessageID, msgID)
 	}
 }

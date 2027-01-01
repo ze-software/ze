@@ -25,11 +25,11 @@
     "rid": "RFC7296-2.23-13",
     "polarity": "negative",
     "unit": "internal/component/ike/engine/rfc7296_natt_test.go::TestNattUnauthenticatedPacketDoesNotMoveTheEndpoint",
-    "unit-sha": "1fc4ababdc9d5fc8",
-    "claim-sha": "423585bedc83f1ce",
+    "unit-sha": "c28f5379589743de",
+    "claim-sha": "540fd035e658d48c",
     "route": "mutant",
-    "producer": "internal/component/ike/engine/inbound.go::handleOwnedInbound",
-    "producer-sha": "15bb5f1fdf9d527b",
-    "break": "line 67: \"isResponse := msg.Header.Flags\u0026wire.FlagResponse != 0\" -\u003e \"isResponse := msg.Header.Flags\u0026wire.FlagResponse != 0; sa.adoptAuthenticatedEndpoint(pkt.RemoteAddr, pkt.NATT, log)\""
+    "producer": "internal/component/ike/engine/auth.go::decryptSKPayload",
+    "producer-sha": "33fdc1644406af4a",
+    "break": "line 848: \"err != nil\" -\u003e \"err != nil \u0026\u0026 false\""
   }
 ]

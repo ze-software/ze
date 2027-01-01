@@ -13,9 +13,20 @@
   {
     "rid": "RFC7296-2.11-2",
     "polarity": "negative",
+    "unit": "internal/component/ike/engine/rfc7296_reply_address_linux_test.go::TestRFC7296ReplyGoesToTheRequestAddressNotTheConfiguredOne",
+    "unit-sha": "0b495263ed44a711",
+    "claim-sha": "767a5679863a0e14",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/sa.go::adoptAuthenticatedEndpoint",
+    "producer-sha": "142d234e21a24324",
+    "break": "line 819: \"copyUDPAddr(observed)\" -\u003e \"\u0026net.UDPAddr{IP: sa.remoteUDPAddr().IP, Port: observed.Port}\""
+  },
+  {
+    "rid": "RFC7296-2.11-2",
+    "polarity": "negative",
     "unit": "internal/component/ike/engine/rfc7296_reply_port_test.go::TestRFC7296ReplyDoesNotGoToTheConfiguredEndpoint",
-    "unit-sha": "cc4870e55c4d0969",
-    "claim-sha": "17c9f0241ffdaffd",
+    "unit-sha": "0317273944e0df0f",
+    "claim-sha": "a6f21d8221f91d72",
     "route": "mutant",
     "producer": "internal/component/ike/engine/sa.go::adoptAuthenticatedEndpoint",
     "producer-sha": "142d234e21a24324",

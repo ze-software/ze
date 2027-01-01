@@ -3,12 +3,12 @@
     "rid": "RFC9190-2.1.4-3",
     "polarity": "negative",
     "unit": "internal/core/eap/rfc9190_handshake_rules_test.go::TestEAPTLS13CompletedExchangeCarriesNoAlert",
-    "unit-sha": "bada471cecb0ac12",
-    "claim-sha": "be73ca420e533baf",
+    "unit-sha": "9e56d33633f41363",
+    "claim-sha": "33ca45c0b5ff6a37",
     "route": "mutant",
-    "producer": "internal/core/eap/eap_tls.go::Process",
-    "producer-sha": "a7122cb1288ea14a",
-    "break": "line 902: \"startSending(serverData)\" -\u003e \"startSending(append([]byte{21, 3, 3, 0, 2, 1, 90}, serverData...))\""
+    "producer": "internal/core/eap/eap_tls.go::indicateSuccess",
+    "producer-sha": "e55eb8085c523b86",
+    "break": "line 961: \"m.successIndicated = true\" -\u003e \"m.successIndicated = true; _ = m.transport.feedPeerData(make([]byte, 5)); _, _ = m.conn.Read(make([]byte, 1))\""
   },
   {
     "rid": "RFC9190-2.1.4-3",

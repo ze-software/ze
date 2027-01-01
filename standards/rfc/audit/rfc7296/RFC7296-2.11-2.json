@@ -1,15 +1,17 @@
 {
-  "note": "TestRFC7296ReplyLandsOnTheRequestSourcePort reads the reply datagram on the socket bound to the request's odd source port (response flag, request Message ID, decrypts under the IKE SA). The negative is now TestRFC7296ReplyDoesNotGoToTheConfiguredEndpoint alone: the configured remote, the violating destination, receives nothing. The NAT-T unauthenticated-packet unit moved to RFC7296-2.23-13, the row it proves. The older natt positive asserts only the stored endpoint and is supplementary.",
+  "note": "Re-judged 2027-01-01 from source; the Linux unit had not run. RFC 7296 Section 2.11: an implementation 'MUST respond to the address and port from which the request was received.' Proven for an INFORMATIONAL request on an established SA (handleOwnedInbound, adoptAuthenticatedEndpoint, sendRaw): the response is read at the odd source port, the configured endpoint receives nothing, and the new Linux unit separates the address from the port, with a sentinel as fence and the answered request as control. Not proven: every response before establishment. handleSAInitRequest, resendResponderSAInit, the IKE_AUTH and EAP answers and the COOKIE challenge (responder.go, responder_eap.go) do not read the stored endpoint: each passes the datagram's source to sendReplyFrom. If handleSAInitRequest sent to sa.remoteUDPAddr(), the configured remote, a peer behind a port-translating NAT would never get an IKE_SA_INIT response, and all four tagged units would stay green. TestNattReplyLeavesFromTheArrivalSocket drives the resend alone and is tagged RFC7296-2.11-3.",
   "requirement_sha": "0d57af8ddbfd3571",
   "tests": {
-    "internal/component/ike/engine/rfc7296_natt_test.go::TestNattRepliesToTheObservedSourcePort": "6070547cac160716",
-    "internal/component/ike/engine/rfc7296_reply_port_test.go::TestRFC7296ReplyDoesNotGoToTheConfiguredEndpoint": "10566beea1d5b441",
-    "internal/component/ike/engine/rfc7296_reply_port_test.go::TestRFC7296ReplyLandsOnTheRequestSourcePort": "10566beea1d5b441"
+    "internal/component/ike/engine/rfc7296_natt_test.go::TestNattRepliesToTheObservedSourcePort": "d418b0bcca7e35af",
+    "internal/component/ike/engine/rfc7296_reply_address_linux_test.go::TestRFC7296ReplyGoesToTheRequestAddressNotTheConfiguredOne": "459ccfc11c7cbffe",
+    "internal/component/ike/engine/rfc7296_reply_port_test.go::TestRFC7296ReplyDoesNotGoToTheConfiguredEndpoint": "de4aec54cfdc24a6",
+    "internal/component/ike/engine/rfc7296_reply_port_test.go::TestRFC7296ReplyLandsOnTheRequestSourcePort": "de4aec54cfdc24a6"
   },
   "units": {
     "internal/component/ike/engine/rfc7296_natt_test.go::TestNattRepliesToTheObservedSourcePort": "970af1bba30bf5fb",
-    "internal/component/ike/engine/rfc7296_reply_port_test.go::TestRFC7296ReplyDoesNotGoToTheConfiguredEndpoint": "7525cf8b89507d6a",
+    "internal/component/ike/engine/rfc7296_reply_address_linux_test.go::TestRFC7296ReplyGoesToTheRequestAddressNotTheConfiguredOne": "cadcd085c4dcbe75",
+    "internal/component/ike/engine/rfc7296_reply_port_test.go::TestRFC7296ReplyDoesNotGoToTheConfiguredEndpoint": "59e6f5b8c876f596",
     "internal/component/ike/engine/rfc7296_reply_port_test.go::TestRFC7296ReplyLandsOnTheRequestSourcePort": "612fb69fb7fad033"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }
