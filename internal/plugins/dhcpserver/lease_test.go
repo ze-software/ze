@@ -32,7 +32,7 @@ func TestLeaseExpiry(t *testing.T) {
 	t.Parallel()
 
 	clk := newTestLeaseClock()
-	p := newPool([]addressRange{{Name: "pool", Start: netip.MustParseAddr("10.0.0.1"), Stop: netip.MustParseAddr("10.0.0.5")}}, nil)
+	p := newPool([]addressRange{{Name: "pool", Start: netip.MustParseAddr("10.0.0.1"), Stop: netip.MustParseAddr("10.0.0.5")}}, nil, clk)
 	lt := newLeaseTable(p, clk)
 	defer lt.stop()
 
@@ -61,7 +61,7 @@ func TestLeaseReAddExtends(t *testing.T) {
 	t.Parallel()
 
 	clk := newTestLeaseClock()
-	p := newPool([]addressRange{{Name: "pool", Start: netip.MustParseAddr("10.0.0.1"), Stop: netip.MustParseAddr("10.0.0.5")}}, nil)
+	p := newPool([]addressRange{{Name: "pool", Start: netip.MustParseAddr("10.0.0.1"), Stop: netip.MustParseAddr("10.0.0.5")}}, nil, clk)
 	lt := newLeaseTable(p, clk)
 	defer lt.stop()
 
@@ -86,7 +86,7 @@ func TestLeaseReAddExtends(t *testing.T) {
 func TestLeaseRelease(t *testing.T) {
 	t.Parallel()
 
-	p := newPool([]addressRange{{Name: "pool", Start: netip.MustParseAddr("10.0.0.1"), Stop: netip.MustParseAddr("10.0.0.5")}}, nil)
+	p := newPool([]addressRange{{Name: "pool", Start: netip.MustParseAddr("10.0.0.1"), Stop: netip.MustParseAddr("10.0.0.5")}}, nil, newTestLeaseClock())
 	lt := newLeaseTable(p, newTestLeaseClock())
 	defer lt.stop()
 
@@ -109,7 +109,7 @@ func TestLeaseRelease(t *testing.T) {
 func TestLeaseLookupByAddr(t *testing.T) {
 	t.Parallel()
 
-	p := newPool([]addressRange{{Name: "pool", Start: netip.MustParseAddr("10.0.0.1"), Stop: netip.MustParseAddr("10.0.0.5")}}, nil)
+	p := newPool([]addressRange{{Name: "pool", Start: netip.MustParseAddr("10.0.0.1"), Stop: netip.MustParseAddr("10.0.0.5")}}, nil, newTestLeaseClock())
 	lt := newLeaseTable(p, newTestLeaseClock())
 	defer lt.stop()
 

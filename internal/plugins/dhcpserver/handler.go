@@ -132,7 +132,7 @@ const shortLeaseSec = 60
 const option6ServersMax = 63
 
 func newDHCPHandler(sub subnetConfig, pxe pxeConfig) *dhcpHandler {
-	p := newPool(sub.Ranges, sub.StaticMappings)
+	p := newPool(sub.Ranges, sub.StaticMappings, clock.RealClock{})
 	return newDHCPHandlerWithTables(sub, pxe, p, newLeaseTable(p, clock.RealClock{}))
 }
 

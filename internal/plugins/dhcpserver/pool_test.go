@@ -13,7 +13,7 @@ func makeRange(start, stop string) []addressRange {
 func TestPoolAllocate(t *testing.T) {
 	t.Parallel()
 
-	p := newPool(makeRange("192.168.1.100", "192.168.1.105"), nil)
+	p := newPool(makeRange("192.168.1.100", "192.168.1.105"), nil, newTestLeaseClock())
 
 	seen := make(map[netip.Addr]bool)
 	for range 6 {
@@ -48,7 +48,7 @@ func TestPoolAllocateSkipsStaticMappings(t *testing.T) {
 		{Name: "reserved", MAC: net.HardwareAddr{0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff}, IP: staticIP},
 	}
 
-	p := newPool(makeRange("192.168.1.100", "192.168.1.102"), statics)
+	p := newPool(makeRange("192.168.1.100", "192.168.1.102"), statics, newTestLeaseClock())
 
 	for range 2 {
 		addr, ok := p.allocate(nil)
@@ -69,7 +69,7 @@ func TestPoolAllocateSkipsStaticMappings(t *testing.T) {
 func TestPoolExhaustion(t *testing.T) {
 	t.Parallel()
 
-	p := newPool(makeRange("10.0.0.1", "10.0.0.3"), nil)
+	p := newPool(makeRange("10.0.0.1", "10.0.0.3"), nil, newTestLeaseClock())
 
 	for range 3 {
 		_, ok := p.allocate(nil)
@@ -87,7 +87,7 @@ func TestPoolExhaustion(t *testing.T) {
 func TestPoolRelease(t *testing.T) {
 	t.Parallel()
 
-	p := newPool(makeRange("10.0.0.1", "10.0.0.1"), nil)
+	p := newPool(makeRange("10.0.0.1", "10.0.0.1"), nil, newTestLeaseClock())
 
 	addr, ok := p.allocate(nil)
 	if !ok {
@@ -115,7 +115,7 @@ func TestPoolAllocateForMAC(t *testing.T) {
 
 	mac := net.HardwareAddr{0x11, 0x22, 0x33, 0x44, 0x55, 0x66}
 
-	p := newPool(makeRange("10.0.0.1", "10.0.0.5"), nil)
+	p := newPool(makeRange("10.0.0.1", "10.0.0.5"), nil, newTestLeaseClock())
 
 	addr1, ok := p.allocate(mac)
 	if !ok {
@@ -134,7 +134,7 @@ func TestPoolAllocateForMAC(t *testing.T) {
 func TestPoolReleaseOutOfRange(t *testing.T) {
 	t.Parallel()
 
-	p := newPool(makeRange("10.0.0.1", "10.0.0.3"), nil)
+	p := newPool(makeRange("10.0.0.1", "10.0.0.3"), nil, newTestLeaseClock())
 
 	p.release(netip.MustParseAddr("10.0.0.100"))
 
@@ -147,7 +147,7 @@ func TestPoolReleaseOutOfRange(t *testing.T) {
 func TestPoolStats(t *testing.T) {
 	t.Parallel()
 
-	p := newPool(makeRange("10.0.0.1", "10.0.0.10"), nil)
+	p := newPool(makeRange("10.0.0.1", "10.0.0.10"), nil, newTestLeaseClock())
 
 	total, allocated, available := p.stats()
 	if total != 10 || allocated != 0 || available != 10 {
@@ -170,7 +170,7 @@ func TestPoolStats(t *testing.T) {
 func TestPoolReserve(t *testing.T) {
 	t.Parallel()
 
-	p := newPool(makeRange("10.0.0.1", "10.0.0.5"), nil)
+	p := newPool(makeRange("10.0.0.1", "10.0.0.5"), nil, newTestLeaseClock())
 
 	mac := net.HardwareAddr{0x11, 0x22, 0x33, 0x44, 0x55, 0x66}
 	addr := netip.MustParseAddr("10.0.0.3")
@@ -199,7 +199,7 @@ func TestPoolReserve(t *testing.T) {
 		t.Error("reserve out-of-range should fail")
 	}
 
-	emptyPool := newPool(nil, nil)
+	emptyPool := newPool(nil, nil, newTestLeaseClock())
 	ok = emptyPool.reserve(addr, mac)
 	if ok {
 		t.Error("reserve on empty pool should fail")
@@ -209,7 +209,7 @@ func TestPoolReserve(t *testing.T) {
 func TestPoolMarkUnavailable(t *testing.T) {
 	t.Parallel()
 
-	p := newPool(makeRange("10.0.0.1", "10.0.0.3"), nil)
+	p := newPool(makeRange("10.0.0.1", "10.0.0.3"), nil, newTestLeaseClock())
 
 	target := netip.MustParseAddr("10.0.0.2")
 	p.markUnavailable(target)
@@ -245,7 +245,7 @@ func TestPoolMultipleRanges(t *testing.T) {
 		{Name: "low", Start: netip.MustParseAddr("10.0.0.1"), Stop: netip.MustParseAddr("10.0.0.3")},
 		{Name: "high", Start: netip.MustParseAddr("10.0.0.10"), Stop: netip.MustParseAddr("10.0.0.12")},
 	}
-	p := newPool(ranges, nil)
+	p := newPool(ranges, nil, newTestLeaseClock())
 
 	total, _, available := p.stats()
 	if total != 6 || available != 6 {
@@ -287,7 +287,7 @@ func TestPoolMultipleRangesExhaustion(t *testing.T) {
 		{Name: "small", Start: netip.MustParseAddr("10.0.0.1"), Stop: netip.MustParseAddr("10.0.0.2")},
 		{Name: "big", Start: netip.MustParseAddr("10.0.0.10"), Stop: netip.MustParseAddr("10.0.0.13")},
 	}
-	p := newPool(ranges, nil)
+	p := newPool(ranges, nil, newTestLeaseClock())
 
 	for range 2 {
 		_, ok := p.allocate(nil)
@@ -316,7 +316,7 @@ func TestPoolMultipleRangesStatic(t *testing.T) {
 	statics := []staticMapping{
 		{Name: "srv", MAC: net.HardwareAddr{0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff}, IP: netip.MustParseAddr("10.0.0.11")},
 	}
-	p := newPool(ranges, statics)
+	p := newPool(ranges, statics, newTestLeaseClock())
 
 	total, allocated, available := p.stats()
 	if total != 6 || allocated != 1 || available != 5 {
@@ -348,7 +348,7 @@ func TestPoolMultipleRangesStats(t *testing.T) {
 		{Name: "a", Start: netip.MustParseAddr("10.0.0.1"), Stop: netip.MustParseAddr("10.0.0.5")},
 		{Name: "b", Start: netip.MustParseAddr("10.0.0.20"), Stop: netip.MustParseAddr("10.0.0.24")},
 	}
-	p := newPool(ranges, nil)
+	p := newPool(ranges, nil, newTestLeaseClock())
 
 	total, allocated, available := p.stats()
 	if total != 10 {

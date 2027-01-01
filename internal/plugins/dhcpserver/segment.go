@@ -146,6 +146,7 @@ func (s segment) discover(pkt []byte, mac net.HardwareAddr) []byte {
 	// RFC 2131 Section 4.3.1: "The client's current address as recorded in the
 	// client's current binding, ELSE"
 	if h, addr, ok := s.held(mac); ok {
+		h.pool.extendOffer(mac)
 		return s.offer(h, pkt, addr)
 	}
 	// RFC 2131 Section 4.3.1: "The address requested in the 'Requested IP
@@ -335,8 +336,10 @@ func (s segment) release(mac net.HardwareAddr) {
 	}
 }
 
-// decline marks the declined address unavailable in the subnet that holds it
-// and drops the client's binding on the segment.
+// decline takes the declined address out of use for declineHold, when the server
+// gave it to this client, and drops the client's binding on the segment. A
+// DHCPDECLINE of an address that the client was not given is a mistake or an
+// attack, and it changes no address.
 //
 // RFC 2131 Section 4.3.3: "If the server receives a DHCPDECLINE message, the
 // client has discovered through some other means that the suggested network
@@ -346,7 +349,7 @@ func (s segment) release(mac net.HardwareAddr) {
 func (s segment) decline(pkt []byte, mac net.HardwareAddr) {
 	if declined := parseOptionAddr(pkt, optRequestedIP); declined.IsValid() {
 		if h := s.subnetOf(declined); h != nil {
-			h.pool.markUnavailable(declined)
+			h.pool.decline(declined, mac)
 		}
 	}
 	s.release(mac)

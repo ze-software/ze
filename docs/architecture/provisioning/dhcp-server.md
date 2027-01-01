@@ -260,7 +260,17 @@ The instinct to "reject the client somehow" is the wrong one.
 **DECLINE marks the address unavailable; it does not release it.** RFC 2131
 section 4.3.3. Releasing it hands the same conflicting address to the next
 client. The address to mark comes from the requested-IP option, not from the
-client's current lease.
+client's current lease. Only the client that the server gave the address to can
+decline it: a DECLINE of any other address changes nothing, or one packet for each
+address would empty the pool. The address is offered again after 10 minutes
+(`declineHold`). If it is still in use, the next client declines it again.
+
+**Every address that one client's packets can take comes back.** An offer that no
+REQUEST answers ends after one minute (`offerHold`), as RFC 2131 section 3.1 asks.
+A client that is offered one address and takes another gives the first one back. A
+state that only a later packet from the client can end is a leak, because a
+passing client, or an attacker, never sends that packet.
+<!-- source: internal/plugins/dhcpserver/pool.go -- sweep, withdrawOffer, decline -->
 
 **Replacing a lease must release the old address.** Removing the client from the
 address index alone leaks the address out of the pool forever.
