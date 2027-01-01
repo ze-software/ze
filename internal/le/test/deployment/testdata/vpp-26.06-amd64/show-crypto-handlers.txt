@@ -1,0 +1,87 @@
+[33mAlgorithm                    [0m [33mOp  [0m [33mSimple                   [0m [33mChained           [0m [33mAsync[0m
+[1;32mdes-cbc                      [0m enc [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32m                             [0m dec [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32m3des-cbc                     [0m enc [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32m                             [0m dec [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32maes-128-cbc                  [0m enc [0m openssl [36mnative*[0m ipsecmb  [0m [36mopenssl*[0m          [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mnative*[0m ipsecmb  [0m [36mopenssl*[0m          [0m -    [0m
+[1;32maes-192-cbc                  [0m enc [0m openssl [36mnative*[0m ipsecmb  [0m [36mopenssl*[0m          [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mnative*[0m ipsecmb  [0m [36mopenssl*[0m          [0m -    [0m
+[1;32maes-256-cbc                  [0m enc [0m openssl [36mnative*[0m ipsecmb  [0m [36mopenssl*[0m          [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mnative*[0m ipsecmb  [0m [36mopenssl*[0m          [0m -    [0m
+[1;32maes-128-ctr                  [0m enc [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mnative*[0m   [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mnative*[0m   [0m -    [0m
+[1;32maes-192-ctr                  [0m enc [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mnative*[0m   [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mnative*[0m   [0m -    [0m
+[1;32maes-256-ctr                  [0m enc [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mnative*[0m   [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mnative*[0m   [0m -    [0m
+[1;32maes-128-gcm                  [0m enc [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32maes-192-gcm                  [0m enc [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32maes-256-gcm                  [0m enc [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32maes-128-null-gmac            [0m enc [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32m                             [0m dec [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32maes-192-null-gmac            [0m enc [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32m                             [0m dec [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32maes-256-null-gmac            [0m enc [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32m                             [0m dec [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32mchacha20-poly1305            [0m enc [0m openssl [36mipsecmb*[0m         [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mipsecmb*[0m         [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32mmd5                          [0m hmac[0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32msha1-160                     [0m hmac[0m openssl [36mipsecmb*[0m         [0m [36mopenssl*[0m          [0m -    [0m
+[1;32msha2-224                     [0m hmac[0m openssl [36mipsecmb*[0m         [0m [36mopenssl*[0m          [0m -    [0m
+[1;32msha2-256                     [0m hmac[0m openssl [36mipsecmb*[0m         [0m [36mopenssl*[0m          [0m -    [0m
+[1;32msha2-384                     [0m hmac[0m openssl [36mipsecmb*[0m         [0m [36mopenssl*[0m          [0m -    [0m
+[1;32msha2-512                     [0m hmac[0m openssl [36mipsecmb*[0m         [0m [36mopenssl*[0m          [0m -    [0m
+[1;32mmd5-icv12                    [0m hmac[0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32msha1-160-icv12               [0m hmac[0m openssl [36mipsecmb*[0m         [0m [36mopenssl*[0m          [0m -    [0m
+[1;32msha2-256-icv12               [0m hmac[0m openssl [36mipsecmb*[0m         [0m [36mopenssl*[0m          [0m -    [0m
+[1;32msha2-256-icv16               [0m hmac[0m openssl [36mipsecmb*[0m         [0m [36mopenssl*[0m          [0m -    [0m
+[1;32msha2-384-icv24               [0m hmac[0m openssl [36mipsecmb*[0m         [0m [36mopenssl*[0m          [0m -    [0m
+[1;32msha2-512-icv32               [0m hmac[0m openssl [36mipsecmb*[0m         [0m [36mopenssl*[0m          [0m -    [0m
+[1;32maes-128-gcm-icv16-aad8       [0m enc [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32maes-128-gcm-icv16-aad12      [0m enc [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32maes-128-gcm-icv16-aad20      [0m enc [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32maes-128-gcm-icv16-aad28      [0m enc [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32maes-192-gcm-icv16-aad8       [0m enc [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32maes-192-gcm-icv16-aad12      [0m enc [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32maes-192-gcm-icv16-aad20      [0m enc [0m [36mnative*[0m                  [0m -                 [0m -    [0m
+[1;32m                             [0m dec [0m [36mnative*[0m                  [0m -                 [0m -    [0m
+[1;32maes-192-gcm-icv16-aad28      [0m enc [0m [36mnative*[0m                  [0m -                 [0m -    [0m
+[1;32m                             [0m dec [0m [36mnative*[0m                  [0m -                 [0m -    [0m
+[1;32maes-256-gcm-icv16-aad8       [0m enc [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32maes-256-gcm-icv16-aad12      [0m enc [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32maes-256-gcm-icv16-aad20      [0m enc [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32maes-256-gcm-icv16-aad28      [0m enc [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mnative*[0m ipsecmb  [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32maes-128-null-gmac-icv16-aad8 [0m enc [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32m                             [0m dec [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32maes-128-null-gmac-icv16-aad12[0m enc [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32m                             [0m dec [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32maes-192-null-gmac-icv16-aad8 [0m enc [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32m                             [0m dec [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32maes-192-null-gmac-icv16-aad12[0m enc [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32m                             [0m dec [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32maes-256-null-gmac-icv16-aad8 [0m enc [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32m                             [0m dec [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32maes-256-null-gmac-icv16-aad12[0m enc [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32m                             [0m dec [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32mchacha20-poly1305-icv16-aad8 [0m enc [0m openssl [36mipsecmb*[0m         [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mipsecmb*[0m         [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32mchacha20-poly1305-icv16-aad12[0m enc [0m openssl [36mipsecmb*[0m         [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mipsecmb*[0m         [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32mchacha20-poly1305-icv16-aad0 [0m enc [0m openssl [36mipsecmb*[0m         [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32m                             [0m dec [0m openssl [36mipsecmb*[0m         [0m openssl [36mipsecmb*[0m  [0m -    [0m
+[1;32m3des-cbc-md5                 [0m enc [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m
+[1;32m                             [0m dec [0m [36mopenssl*[0m                 [0m [36mopenssl*[0m          [0m -    [0m

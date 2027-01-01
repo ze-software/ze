@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ze-software/ze/internal/appliance"
 	"github.com/ze-software/ze/internal/core/programbundle"
@@ -206,13 +207,130 @@ func TestCryptoEngineFault(t *testing.T) {
 	}
 }
 
-// VALIDATES: until the answer of VPP v26.06 is recorded, no text passes on a CPU with
-// AES. The text here is no layout of VPP on purpose.
+// VALIDATES: a text that is no layout of VPP fails on a CPU with AES.
 // PREVENTS: a handler that nobody read and that the report calls proven.
 func TestUnreadCryptoHandlersFail(t *testing.T) {
-	wantFault(t, cryptoHandlerFault("any answer", true), "not recorded")
+	wantFault(t, cryptoHandlerFault("any answer", true), "no line with the columns Algorithm, Op, Simple, Chained, Async")
 	wantFault(t, cryptoHandlerFault("any answer", false), "")
 	wantFault(t, cryptoHandlerFault(" \n", false), "answered nothing")
+}
+
+// recordedCryptoHandlers is the first part of what VPP v26.06 answered on amd64, byte
+// for byte, with its terminal colors.
+func recordedCryptoHandlers(t *testing.T) string {
+	t.Helper()
+	recorded, err := os.ReadFile(filepath.Join("testdata", "vpp-26.06-amd64", "show-crypto-handlers.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(recorded)
+}
+
+// VALIDATES: the recorded answer is read by its columns: the engine with the star, in
+// both rows of an algorithm, and the cell in which no engine has a handler.
+// PREVENTS: a parser that takes the first engine of a cell, or a chained one for a
+// simple one.
+func TestParseVPPCryptoHandlers(t *testing.T) {
+	rows, err := parseVPPCryptoHandlers(recordedCryptoHandlers(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[cryptoHandlerKey]cryptoHandlersInUse{
+		{"des-cbc", "enc"}:                       {"openssl", "openssl"},
+		{"aes-128-cbc", "dec"}:                   {"native", "openssl"},
+		{"aes-256-gcm-icv16-aad8", "enc"}:        {"native", "ipsecmb"},
+		{"aes-256-gcm-icv16-aad8", "dec"}:        {"native", "ipsecmb"},
+		{"aes-192-gcm-icv16-aad20", "dec"}:       {"native", ""},
+		{"chacha20-poly1305", "enc"}:             {"ipsecmb", "ipsecmb"},
+		{"sha1-160-icv12", "hmac"}:               {"ipsecmb", "openssl"},
+		{"aes-256-null-gmac", "dec"}:             {"openssl", "openssl"},
+		{"aes-128-gcm-icv16-aad12", "enc"}:       {"native", "ipsecmb"},
+		{"chacha20-poly1305-icv16-aad12", "dec"}: {"ipsecmb", "ipsecmb"},
+	} {
+		if got, listed := rows[key]; !listed || got != want {
+			t.Errorf("%v answers %v (listed %t), want %v", key, got, listed, want)
+		}
+	}
+}
+
+// VALIDATES: OpenSSL in use for one form of AES-GCM fails, for a packet in one buffer
+// and in a chain, and so does a form without a row, without a handler or without a star.
+// PREVENTS: a VPP that encrypts slowly and passes, and a changed layout that passes.
+func TestCryptoHandlerFault(t *testing.T) {
+	recorded := recordedCryptoHandlers(t)
+	wantFault(t, cryptoHandlerFault(recorded, true), "")
+	plain := terminalColorRe.ReplaceAllString(recorded, "")
+	wantFault(t, cryptoHandlerFault(plain, true), "")
+
+	const row = "aes-256-gcm-icv16-aad8        enc  openssl native* ipsecmb   openssl ipsecmb*   -    \r\n"
+	if strings.Count(plain, row) != 1 {
+		t.Fatalf("the recorded answer does not hold the row %q once", row)
+	}
+	for _, test := range []struct{ name, row, want string }{
+		{"OpenSSL in one buffer", strings.Replace(row, "openssl native* ipsecmb ", "openssl* native ipsecmb ", 1),
+			"uses OpenSSL for aes-256-gcm-icv16-aad8 enc and a packet in one buffer"},
+		{"OpenSSL in a chain", strings.Replace(row, "openssl ipsecmb*", "openssl* ipsecmb", 1),
+			"uses OpenSSL for aes-256-gcm-icv16-aad8 enc and a packet in a chain"},
+		{"no handler", strings.Replace(row, "openssl ipsecmb*", "-               ", 1), "no handler for aes-256-gcm-icv16-aad8 enc"},
+		{"another name", strings.Replace(row, "gcm-icv16-aad8", "gcm-icv12-aad8", 1), "no row for aes-256-gcm-icv16-aad8 enc"},
+		{"no star", strings.Replace(row, "native*", "native ", 1), "no engine is marked"},
+		{"two stars", strings.Replace(row, "openssl native* ipsecmb ", "openssl native* ipsecmb*", 1), "both native and ipsecmb"},
+		{"moved columns", strings.Replace(row, "enc  ", "enc      ", 1), "does not fit the columns"},
+		{"a short row", "aes-256-gcm-icv16-aad8        enc  native*\r\n", "all the columns"},
+		{"a row twice", row + row, "two rows"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			wantFault(t, cryptoHandlerFault(strings.Replace(plain, row, test.row, 1), true), test.want)
+		})
+	}
+	wantFault(t, cryptoHandlerFault(strings.Replace(plain, "Chained", "Batched", 1), true), "no line with the columns")
+}
+
+// VALIDATES: OpenSSL in use fails for each of the 18 rows of AES-GCM that IPsec can use
+// (three key sizes, three forms, both directions), for a packet in one buffer and in a chain.
+// PREVENTS: a verdict that looks at one key size, or at encryption alone.
+func TestCryptoHandlerFaultReadsEachForm(t *testing.T) {
+	plain := terminalColorRe.ReplaceAllString(recordedCryptoHandlers(t), "")
+	lines := strings.SplitAfter(plain, "\n")
+	var name string
+	rows := 0
+	for i, line := range lines {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		// The row for dec leaves the name out, because it belongs to the row above.
+		op := fields[0]
+		if op != "dec" {
+			if len(fields) < 2 {
+				continue
+			}
+			name, op = fields[0], fields[1]
+		}
+		// RFC 4106 Section 5: the AAD of ESP is 8 octets, or 12 with extended sequence
+		// numbers. VPP lists 20 and 28 as well, which ESP never uses.
+		if !strings.HasSuffix(name, "-gcm") && !strings.HasSuffix(name, "-gcm-icv16-aad8") && !strings.HasSuffix(name, "-gcm-icv16-aad12") {
+			continue
+		}
+		rows++
+		for _, change := range []struct{ from, to, want string }{
+			{"openssl native* ipsecmb ", "openssl* native ipsecmb ", "a packet in one buffer"},
+			{"openssl ipsecmb*", "openssl* ipsecmb", "a packet in a chain"},
+		} {
+			t.Run(name+" "+op+" "+change.want, func(t *testing.T) {
+				if strings.Count(line, change.from) != 1 {
+					t.Fatalf("the recorded row does not hold %q once: %q", change.from, line)
+				}
+				changed := slices.Clone(lines)
+				changed[i] = strings.Replace(line, change.from, change.to, 1)
+				wantFault(t, cryptoHandlerFault(strings.Join(changed, ""), true),
+					"uses OpenSSL for "+name+" "+op+" and "+change.want)
+			})
+		}
+	}
+	if rows != 18 {
+		t.Fatalf("the recorded answer has %d rows of AES-GCM, want 18", rows)
+	}
 }
 
 func TestCPUHasAES(t *testing.T) {
@@ -326,10 +444,82 @@ func TestUninterruptedPingFault(t *testing.T) {
 	summary := func(counts string) string {
 		return "--- 10.151.2.2 ping statistics ---\n" + counts + ", time 30000ms\n"
 	}
-	wantFault(t, uninterruptedPingFault("IPsec", summary("300 packets transmitted, 300 received, 0% packet loss")), "")
-	wantFault(t, uninterruptedPingFault("IPsec", summary("300 packets transmitted, 299 received, 0.3% packet loss")), "1 of 300")
+	wantFault(t, uninterruptedPingFault("IPsec", summary("900 packets transmitted, 900 received, 0% packet loss")), "")
+	wantFault(t, uninterruptedPingFault("IPsec", summary("900 packets transmitted, 899 received, 0.1% packet loss")), "1 of 900")
+	wantFault(t, uninterruptedPingFault("IPsec", summary("300 packets transmitted, 300 received, 0% packet loss")), "sent 300")
 	wantFault(t, uninterruptedPingFault("IPsec", summary("20 packets transmitted, 20 received, 0% packet loss")), "sent 20")
 	wantFault(t, uninterruptedPingFault("IPsec", ""), "summary line")
+}
+
+// VALIDATES: ESP inside UDP port 4500 counts as ESP in its direction. IKE on the same
+// port counts as neither tunnel, and the evidence shows it.
+// PREVENTS: a working tunnel that fails because IKE chose UDP, and packets of IKE that
+// pass for ESP.
+func TestWireTrafficReadsESPInUDP(t *testing.T) {
+	const ike = "IP 192.0.2.1.4500 > 192.0.2.2.4500: NONESP-encap: isakmp: child_sa  ikev2_auth[I]"
+	wire := parseWireTraffic(ike + "\n" +
+		"IP 192.0.2.1.4500 > 192.0.2.2.4500: UDP-encap: ESP(spi=0xc0000001,seq=0x1), length 136\n" +
+		"IP 192.0.2.2.4500 > 192.0.2.1.4500: UDP-encap: ESP(spi=0xc0000002,seq=0x1), length 136\n" +
+		"IP 192.0.2.2.4500 > 192.0.2.1.4500: UDP-encap: ESP(spi=0xc0000002,seq=0x2), length 136\n")
+	if wire.ESPOut != 1 || wire.ESPIn != 2 || wire.ESPInUDP != 3 {
+		t.Errorf("ESP counts %d out, %d in and %d in UDP, want 1, 2 and 3", wire.ESPOut, wire.ESPIn, wire.ESPInUDP)
+	}
+	wantFault(t, wireEncryptedFault(&wire, 1), "WireGuard from VPP")
+	for _, want := range []string{"ESP: 1 from VPP, 2 to VPP, 3 of them in UDP", "WireGuard: 0 from VPP", "other: " + ike} {
+		if evidence := wire.evidence(); !strings.Contains(evidence, want) {
+			t.Errorf("the evidence has no %q:\n%s", want, evidence)
+		}
+	}
+}
+
+// VALIDATES: the WireGuard interfaces are read under the names that VPP gave them.
+// PREVENTS: counters of an interface that only ze calls wg0.
+func TestVPPWireGuardNames(t *testing.T) {
+	const answer = "              Name               Idx    State  MTU (L3/IP4/IP6/MPLS)     Counter          Count\r\n" +
+		"local0                            0     down          0/0/0/0\r\n" +
+		"tap51                             1      up          9000/0/0/0     rx packets                    12\r\n" +
+		"wg0                               5      up          1420/0/0/0     rx packets                    12\r\n" +
+		"                                                                    tx packets                    13\r\n" +
+		"wg12                              6      up          1420/0/0/0\r\n" +
+		"wgate0                            7      up          1420/0/0/0\r\n"
+	if got, want := vppWireGuardNames(answer), []string{"wg0", "wg12"}; !slices.Equal(got, want) {
+		t.Errorf("the names are %q, want %q", got, want)
+	}
+	if got := vppWireGuardNames(""); len(got) != 0 {
+		t.Errorf("no answer names %q", got)
+	}
+}
+
+// VALIDATES: the pings have to go on for 20 s after ze is gone, and end before the
+// peer gives the killed ze up.
+// PREVENTS: a slow lab that kills ze as the pings end, and calls that no interruption.
+func TestKillTimeFault(t *testing.T) {
+	wantFault(t, killTimeFault(5*time.Second), "")
+	wantFault(t, killTimeFault(memoryLongPingLength-memoryAfterKillMin), "")
+	wantFault(t, killTimeFault(memoryLongPingLength-memoryAfterKillMin+time.Second), "1m11s after the pings began")
+	gap, err := time.ParseDuration(memoryLongPingGap + "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := memoryLongPing * gap; got != memoryLongPingLength {
+		t.Errorf("%d packets last %s, want %s", memoryLongPing, got, memoryLongPingLength)
+	}
+	// The default of dead-peer-detection timeout (ze-ipsec-conf.yang).
+	peerGivesUp := 120 * time.Second
+	if memoryLongPingLength >= peerGivesUp {
+		t.Errorf("the pings last %s, and the peer removes the tunnel after %s", memoryLongPingLength, peerGivesUp)
+	}
+}
+
+// VALIDATES: a VPP that ended has no start time, although Linux still has its entry.
+// PREVENTS: a dead VPP that passes for the process that ze started.
+func TestProcessStartTimeRefusesAnEndedProcess(t *testing.T) {
+	for _, state := range []string{"Z", "X"} {
+		stat := "42 (vpp main) " + state + " 1 42 42 0 -1 4194560 1 0 0 0 5 6 0 0 20 0 3 0 987654 100 200\n"
+		if got, err := processStartTime(stat); err == nil {
+			t.Errorf("a process in state %s has the start time %s", state, got)
+		}
+	}
 }
 
 func TestProcessStartTime(t *testing.T) {

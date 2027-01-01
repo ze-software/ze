@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ze-software/ze/internal/core/programbundle"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -26,13 +27,23 @@ const (
 	startCheckUsable   = "usable"
 	startCheckRefused  = "refused"
 	moduleMissingCode  = "doctor-vpp-module-missing"
+	openSSLEngine      = "openssl"
 	wireESPPrefix      = "ESP("
+	wireESPInUDPPrefix = "UDP-encap: ESP("
 	vppDirectionRx     = "rx"
 	vppDirectionTx     = "tx"
 	startTimeFieldStat = 22
+	// wireOtherLinesMax bounds the packets of neither tunnel that a report shows.
+	wireOtherLinesMax = 20
 )
 
 var (
+	cryptoHandlerColumns = []string{"Algorithm", "Op", "Simple", "Chained", "Async"}
+	cryptoEngineNameRe   = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+	terminalColorRe      = regexp.MustCompile("\x1b\\[[0-9;]*m")
+	// VPP names a WireGuard interface by a number that VPP chooses.
+	vppWireGuardNameRe = regexp.MustCompile(`^wg\d+$`)
+
 	// The two protected networks are 10.151.0.0/16 and 10.152.0.0/16. On the cable
 	// they appear only inside an encrypted packet, which tcpdump cannot show.
 	wireInnerAddressRe = regexp.MustCompile(`\b10\.15[12]\.\d{1,3}\.\d{1,3}`)
@@ -273,12 +284,124 @@ func cpuHasAES(cpuinfo string) (bool, error) {
 	return false, errors.New("/proc/cpuinfo names no CPU flags")
 }
 
+// cryptoHandlerKey is one row of `show crypto handlers`.
+type cryptoHandlerKey struct{ algorithm, operation string }
+
+// cryptoHandlersInUse names the engine that VPP uses for a row: for a packet in one
+// buffer, and for one in a chain of buffers. An empty name means that no engine has
+// a handler.
+type cryptoHandlersInUse struct{ simple, chained string }
+
+// cryptoHandlerLayout is where the columns of `show crypto handlers` start.
+type cryptoHandlerLayout struct{ simple, chained, async int }
+
+// parseVPPCryptoHandlers reads `show crypto handlers`. VPP writes a table with fixed
+// columns and terminal colors, and marks the engine in use with a star. The second row
+// of an algorithm leaves the first column empty:
+//
+//	Algorithm        Op   Simple                    Chained            Async
+//	aes-256-gcm      enc  openssl native* ipsecmb   openssl ipsecmb*   -
+//	                 dec  openssl native* ipsecmb   openssl ipsecmb*   -
+//
+// Any other layout is an error, because a wrong column would name a wrong engine.
+func parseVPPCryptoHandlers(output string) (map[cryptoHandlerKey]cryptoHandlersInUse, error) {
+	rows := make(map[cryptoHandlerKey]cryptoHandlersInUse)
+	var layout cryptoHandlerLayout
+	algorithm := ""
+	for line := range strings.Lines(output) {
+		line = strings.TrimRight(terminalColorRe.ReplaceAllString(line, ""), " \r\n")
+		if line == "" {
+			continue
+		}
+		if layout.simple == 0 {
+			if slices.Equal(strings.Fields(line), cryptoHandlerColumns) {
+				layout = cryptoHandlerLayout{strings.Index(line, "Simple"), strings.Index(line, "Chained"), strings.Index(line, "Async")}
+			}
+			continue
+		}
+		key, use, err := layout.readRow(line, algorithm)
+		if err != nil {
+			return nil, fmt.Errorf("`show crypto handlers`, row %q: %w", line, err)
+		}
+		if _, twice := rows[key]; twice {
+			return nil, errors.New(tbDetail("`show crypto handlers` has two rows for ", key.algorithm, " ", key.operation))
+		}
+		rows[key] = use
+		algorithm = key.algorithm
+	}
+	if layout.simple == 0 {
+		return nil, errors.New(tbDetail("`show crypto handlers` has no line with the columns ", strings.Join(cryptoHandlerColumns, ", ")))
+	}
+	return rows, nil
+}
+
+// readRow reads one row without its colors. above is the algorithm of the row before.
+func (l cryptoHandlerLayout) readRow(line, above string) (cryptoHandlerKey, cryptoHandlersInUse, error) {
+	refuse := func(err error) (cryptoHandlerKey, cryptoHandlersInUse, error) {
+		return cryptoHandlerKey{}, cryptoHandlersInUse{}, err
+	}
+	if len(line) <= l.async {
+		return refuse(errors.New("it does not have all the columns"))
+	}
+	for _, column := range []int{l.simple, l.chained, l.async} {
+		if line[column-1] != ' ' {
+			return refuse(errors.New("it does not fit the columns of the first line"))
+		}
+	}
+	var key cryptoHandlerKey
+	names := strings.Fields(line[:l.simple])
+	switch {
+	case len(names) == 2 && line[0] != ' ':
+		key = cryptoHandlerKey{algorithm: names[0], operation: names[1]}
+	case len(names) == 1 && line[0] == ' ' && above != "":
+		key = cryptoHandlerKey{algorithm: above, operation: names[0]}
+	default:
+		return refuse(errors.New("it does not name one algorithm and one operation"))
+	}
+	var use cryptoHandlersInUse
+	var err error
+	if use.simple, err = handlerInUse(line[l.simple:l.chained]); err != nil {
+		return refuse(err)
+	}
+	if use.chained, err = handlerInUse(line[l.chained:l.async]); err != nil {
+		return refuse(err)
+	}
+	return key, use, nil
+}
+
+// handlerInUse answers the one engine of a cell that has the star. A cell of "-"
+// answers the empty name: no engine has a handler.
+func handlerInUse(cell string) (string, error) {
+	engines := strings.Fields(cell)
+	if slices.Equal(engines, []string{"-"}) {
+		return "", nil
+	}
+	inUse := ""
+	for _, engine := range engines {
+		name, starred := strings.CutSuffix(engine, "*")
+		if !cryptoEngineNameRe.MatchString(name) {
+			return "", errors.New(tbDetail(strconv.Quote(engine), " is no name of an engine"))
+		}
+		if !starred {
+			continue
+		}
+		if inUse != "" {
+			return "", errors.New(tbDetail("both ", inUse, " and ", name, " are marked as in use"))
+		}
+		inUse = name
+	}
+	if inUse == "" {
+		return "", errors.New("no engine is marked as in use")
+	}
+	return inUse, nil
+}
+
 // cryptoHandlerFault judges that VPP does not fall back to OpenSSL on a CPU with AES
 // instructions. Without them OpenSSL is the right choice, and nothing is judged.
 //
-// The layout of `show crypto handlers` of VPP v26.06 is not recorded in this
-// repository yet, so no answer can be read and every one fails. The report holds the
-// whole answer: put it in testdata, and write the parser against it.
+// It asks about each form of AES-GCM that ESP can use. ESP authenticates 8 bytes
+// beside the packet, or 12 with extended sequence numbers, and its tag has 16 bytes.
+// VPP has a name for each of these fixed sizes, and one for any size.
 func cryptoHandlerFault(output string, hasAES bool) string {
 	if strings.TrimSpace(output) == "" {
 		return "VPP answered nothing to `show crypto handlers`"
@@ -286,8 +409,38 @@ func cryptoHandlerFault(output string, hasAES bool) string {
 	if !hasAES {
 		return ""
 	}
-	return "the layout of `show crypto handlers` is not recorded yet, so the engine in use is unknown: " +
-		"record the answer below and write its parser in cryptoHandlerFault"
+	rows, err := parseVPPCryptoHandlers(output)
+	if err != nil {
+		return err.Error()
+	}
+	for _, cipher := range []string{"aes-128-gcm", "aes-192-gcm", "aes-256-gcm"} {
+		for _, size := range []string{"", "-icv16-aad8", "-icv16-aad12"} {
+			for _, operation := range []string{"enc", "dec"} {
+				key := cryptoHandlerKey{algorithm: cipher + size, operation: operation}
+				use, listed := rows[key]
+				if !listed {
+					return tbDetail("`show crypto handlers` has no row for ", key.algorithm, " ", key.operation)
+				}
+				if fault := slowHandlerFault(key, "a packet in one buffer", use.simple); fault != "" {
+					return fault
+				}
+				if fault := slowHandlerFault(key, "a packet in a chain of buffers", use.chained); fault != "" {
+					return fault
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func slowHandlerFault(key cryptoHandlerKey, packet, engine string) string {
+	if engine == "" {
+		return tbDetail("VPP has no handler for ", key.algorithm, " ", key.operation, " and ", packet)
+	}
+	if engine == openSSLEngine {
+		return tbDetail("VPP uses OpenSSL for ", key.algorithm, " ", key.operation, " and ", packet, ", on a CPU with AES instructions")
+	}
+	return ""
 }
 
 // withoutReadlinkFault judges what ze did with a VPP whose library leaves readlink
@@ -330,11 +483,34 @@ type wireTraffic struct {
 	WireGuardIn  int
 	ClearOut     int
 	ClearIn      int
+	// ESPInUDP is how many of the ESP packets were inside UDP.
+	ESPInUDP int
 	// ClearLines holds the first clear packets.
 	ClearLines []string
+	// OtherLines holds the first packets of neither tunnel, such as those of IKE.
+	OtherLines []string
 }
 
-// parseWireTraffic reads the output of `tcpdump -n -t -r <file>`.
+// evidence answers the counts, the clear packets and the first other ones, so that
+// a failure shows what the cable carried in place of a tunnel.
+func (w *wireTraffic) evidence() string {
+	var tb textbuf.Buffer
+	tb.Str("ESP: ").Int(int64(w.ESPOut)).Str(" from VPP, ").Int(int64(w.ESPIn)).Str(" to VPP, ").
+		Int(int64(w.ESPInUDP)).Str(" of them in UDP\nWireGuard: ").Int(int64(w.WireGuardOut)).Str(" from VPP, ").
+		Int(int64(w.WireGuardIn)).Str(" to VPP\ncleartext: ").Int(int64(w.ClearOut)).Str(" from VPP, ").
+		Int(int64(w.ClearIn)).Str(" to VPP")
+	for _, line := range w.OtherLines {
+		tb.Str("\nother: ").Str(line)
+	}
+	for _, line := range w.ClearLines[:min(len(w.ClearLines), wireOtherLinesMax)] {
+		tb.Str("\ncleartext: ").Str(line)
+	}
+	return tb.String()
+}
+
+// parseWireTraffic reads the output of `tcpdump -n -t -r <file>`. IKE chooses between
+// plain ESP and ESP inside UDP port 4500 by what it finds out about NAT, and both are
+// encrypted, so both count as ESP. IKE on that port is "NONESP-encap" and does not.
 func parseWireTraffic(output string) wireTraffic {
 	var wire wireTraffic
 	for line := range strings.Lines(output) {
@@ -352,11 +528,34 @@ func parseWireTraffic(output string) wireTraffic {
 			countWirePacket(source, &wire.ESPOut, &wire.ESPIn)
 			continue
 		}
+		if strings.HasPrefix(rest, wireESPInUDPPrefix) {
+			wire.ESPInUDP++
+			countWirePacket(source, &wire.ESPOut, &wire.ESPIn)
+			continue
+		}
 		if strings.HasSuffix(source, "."+memoryWGPort) {
 			countWirePacket(source, &wire.WireGuardOut, &wire.WireGuardIn)
+			continue
+		}
+		if len(wire.OtherLines) < wireOtherLinesMax {
+			wire.OtherLines = append(wire.OtherLines, line)
 		}
 	}
 	return wire
+}
+
+// vppWireGuardNames answers the WireGuard interfaces that `show interface` lists,
+// under the names of VPP.
+func vppWireGuardNames(output string) []string {
+	var names []string
+	for line := range strings.Lines(output) {
+		// A line of a counter starts with a space and has no name.
+		name, _, _ := strings.Cut(line, " ")
+		if vppWireGuardNameRe.MatchString(strings.TrimSpace(name)) {
+			names = append(names, strings.TrimSpace(name))
+		}
+	}
+	return names
 }
 
 func (w *wireTraffic) addClear(source, line string) {
@@ -505,8 +704,20 @@ func uninterruptedPingFault(name, output string) string {
 	return ""
 }
 
+// killTimeFault judges whether enough of the long pings was left when ze was gone.
+// sincePings is the time from before the first ping to after the kill.
+func killTimeFault(sincePings time.Duration) string {
+	left := memoryLongPingLength - sincePings
+	if left >= memoryAfterKillMin {
+		return ""
+	}
+	return tbDetail("ze was gone ", sincePings.Round(time.Second).String(), " after the pings began, and they last ",
+		memoryLongPingLength.String(), ": at least ", memoryAfterKillMin.String(), " of them has to follow the kill")
+}
+
 // processStartTime reads the start time out of /proc/<pid>/stat. With the PID it
-// names one process, also when Linux uses the number again.
+// names one process, also when Linux uses the number again. A process that ended and
+// that nobody waited for still has the file, and is an error.
 func processStartTime(stat string) (string, error) {
 	// The name of the process is in parentheses and can hold spaces.
 	_, afterName, found := strings.CutLast(stat, ")")
@@ -518,6 +729,9 @@ func processStartTime(stat string) (string, error) {
 	const index = startTimeFieldStat - 3
 	if len(fields) <= index {
 		return "", errors.New("/proc/<pid>/stat has no start time")
+	}
+	if slices.Contains([]string{"Z", "X"}, fields[0]) {
+		return "", errors.New(tbDetail("the process has ended: its state is ", fields[0]))
 	}
 	return fields[index], nil
 }

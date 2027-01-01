@@ -1292,7 +1292,7 @@ VPP's packet generator, and verifies `show errors`, `show trace`, and per-SA
 | `probe-esp-udp4500-unmatched` | RFC 3948 UDP 4500 SA-less ESP (non-zero SPI) to `100.64.45.1` | dropped | `IPSec policy not matched` 1, `bypass` 0; SA #1 and SA #2 unchanged |
 | `probe-transit-esp-bypass` | Transit SA-less ESP from `100.64.49.10` to `100.64.50.10` | forwarded | `IPSec policy bypass` 1, `discard` 0 |
 | `probe-transit-esp-discard-tie` | Transit SA-less ESP from `100.64.49.130` to `100.64.50.10` (equal-priority BYPASS + DISCARD) | dropped | `IPSec policy discard` 1, `bypass` 0 |
-| `probe-readback` | none: `TestVPPRealReadbackProbe` runs `ListSAs` and `ListPolicies` against live VPP and `/run/vpp/stats.sock` | verified | `ListSAs(1)` returns `ErrNotSupported`. `ListSAs(0)` matches `vppctl` counters (SA #1 3/216, SA #2 2/144, foreign 0/0) with no key bytes in JSON. `ListPolicies` returns Ze's WAN SPD and foreign SPD `999` (IPv4/IPv6 ranges, port range, PROTECT) |
+| `probe-readback` | none: `TestVPPRealReadbackProbe` runs `ListSAs` and `ListPolicies` against live VPP and `/run/vpp/stats.sock` | verified | `ListSAs(1)` returns `ErrNotSupported`. `ListSAs(0)` matches `vppctl` counters (SA #1 3/216, SA #2 2/144, foreign 0/0) with no key bytes in JSON. `ListPolicies` returns Ze's WAN SPD, with an entry for `::/0`, and foreign SPD `999` (IPv4/IPv6 ranges, port range, PROTECT) |
 | `probe-catchall-discard-install` | none: `TestVPPRealCleartextCatchAllProbe` (`stage=discard`) installs `PolicyRoleCatchAll` `SPActionDiscard` at `PriorityUnmatched` on the bound WAN SPD | verified | `ze-vpp-cleartext: catchall-discard-ok` with zero skipped probe tests |
 | `probe-catchall-discard` | ICMP echo from `100.64.51.10` to `100.64.45.1` (unmatched, with `PolicyRoleCatchAll` `DISCARD`) | dropped | `IPSec policy discard` 1, `not matched` 0, `bypass` 0 |
 | `probe-catchall-bypass-install` | none: `TestVPPRealCleartextCatchAllProbe` (`stage=bypass`) upserts `PolicyRoleCatchAll` `SPActionBypass` over `DISCARD` at `PriorityUnmatched` on the bound WAN SPD | verified | `ze-vpp-cleartext: catchall-bypass-ok` with zero skipped probe tests |
@@ -1337,6 +1337,21 @@ kernel probe. When `ipsec-vpp-tunnel` is selected,
 (never `--privileged`) to the single patched VPP v26.06 container
 (`ze-vpp-deployment`, patches `0106`, `0109`, and `0110`).
 
+Both tunnel scenarios, this one and `ipsec-wireguard-vpp-memory`, also need
+`net.core.rmem_max` of at least 67108864 on the Docker host. That is the netlink receive
+buffer of VPP's Linux control plane, and `ze` refuses to start VPP below it. After the
+kernel check, and before the lab looks for an image or starts a container of its own,
+`checkReceiveBuffer` reads the limit in a container with its own network namespace, where
+`ze` reads it. A lower value ends the run with the value found and this command, whose
+guest sets the limit:
+
+```
+./le test qemu docker-lab lab "test deployment vpp scenario <name>" timeout 45m
+```
+
+A container cannot raise the limit, and the lab does not change the host. A kernel that
+hides the limit from containers is not refused, because `ze` cannot read it there either.
+
 The scenario runs two unmodified `ze` daemons in that one container with zero
 `ze.test.ike.*` overrides:
 
@@ -1360,15 +1375,16 @@ The scenario runs two unmodified `ze` daemons in that one container with zero
 
 <!-- source: internal/le/test/deployment/vppevidenceipsec_tunnel.go -- runIPsecVPPTunnel, vppIPsecTunnelGWConfig, vppIPsecTunnelPeerConfig, defaultNetnsXFRMFault, vppIPsecCleanFault -->
 <!-- source: internal/le/test/deployment/vppevidence.go -- optInScenarioRuns, needsNetns, evidenceKernelCapabilities -->
+<!-- source: internal/le/test/deployment/vppevidencereceivebuffer.go -- checkReceiveBuffer, receiveBufferFault -->
 <!-- source: internal/le/test/deployment/vppevidencescenarios.go -- VPPScenarioIPsecVPPTunnel -->
 <!-- source: internal/le/test/deployment/vppevidencecleartext.go -- findVPPSAIndexBySPI, parseVPPSACounters, parseVPPOutboundSACounters -->
 
 ### Tunnels through a VPP that ze starts from memory (`ipsec-wireguard-vpp-memory`)
 
-**Status, 2027-01-01:** written, and not run yet against real VPP. The check
-`crypto-handler` fails on every CPU with AES, because the answer of VPP v26.06 to
-`show crypto handlers` is not recorded yet and the scenario has no parser for it. The
-report holds the whole answer.
+**Status, 2027-01-01:** one run on amd64 against real VPP v26.06, in the guest. The first
+three checks passed, IKE came up, and 5 of 5 echoes crossed the IPsec tunnel. The run then
+stopped at `cli-dataplane-readback`, where `show vpn ipsec dataplane policy` failed on a
+defect of `ze`. No run has reached the later checks yet.
 
 `./le test deployment vpp scenario ipsec-wireguard-vpp-memory` builds a `ze` that
 carries the cached VPP bundle and runs it without `ZE_FOLDER`, so VPP starts from
@@ -1394,11 +1410,19 @@ and that would look like cleartext.
 | `no-vpp-file-on-disk` | No file of the container has the SHA-256 of a program or library of the bundle |
 | `crypto-engines` | VPP lists each engine of the bundle. The report holds the whole answers to `show crypto engines` and `show crypto handlers` |
 | the first four checks of `ipsec-vpp-tunnel` | The AES-GCM tunnel, by the same producer |
-| `both-tunnels-both-ways` | Pings from each side cross each tunnel. The XFRM and `wg show` counters of the peer advance in each direction, and so do those of VPP |
-| `no-cleartext` | The cable carried ESP and WireGuard both ways, and no packet with an address of a protected network |
+| `both-tunnels-both-ways` | Pings from each side cross each tunnel. The XFRM and `wg show` counters of the peer advance in each direction, and so do those of VPP. VPP numbers its WireGuard interfaces itself, so the lab finds the one of `ze` by the tag `ze:wg0` that `ze` writes |
+| `no-cleartext` | The cable carried ESP and WireGuard both ways, and no packet with an address of a protected network. ESP inside UDP port 4500 counts as ESP, and the report says how many packets used it |
 | `capture-shows-cleartext` | The control: a ping outside both tunnels shows in the same capture, both ways |
 | `vpp-forwards-without-ze` | `ze` gets `SIGKILL` while a ping runs through each tunnel. No ping is lost, VPP is the same process, and new packets cross both ways |
-| `crypto-handler` | VPP does not use OpenSSL where the CPU has AES instructions. It is the last check, so its failure hides no other |
+| `crypto-handler` | On a CPU with AES instructions VPP does not use OpenSSL for AES-GCM of any key size that ESP can use, for encryption and decryption, and for packets in one buffer and in a chain. A missing row or another layout of `show crypto handlers` fails. It is the last check, so its failure hides no other |
+
+The limits of `vpp-forwards-without-ze`:
+
+| Limit | Why |
+|-------|-----|
+| No packet of 900 may be lost in either tunnel | A busy host delays a packet and does not lose it. VPP that stopped or started again loses each packet sent meanwhile, one every 0.1 s |
+| The pings last 90 s | The commands before the kill are slow in a guest. The `ze` of the peer declares the killed one dead 120 s after a probe without an answer, and then removes the tunnel, so the pings have to end before that |
+| At least 20 s of them follow the kill | Less would prove little. A lab too slow for it ends with an error that gives no verdict |
 
 What a `ze` that comes back does with that VPP is not judged. `zeComesBack` is the place
 for it.
@@ -1412,7 +1436,7 @@ and runs on.
 
 <!-- source: internal/le/test/deployment/vppevidencememory.go -- runMemoryTunnels, prove, forwardsWithoutZe, zeComesBack, runMemoryWithoutReadlink -->
 <!-- source: internal/le/test/deployment/vppevidencememorybuild.go -- runFromMemory, memoryContainerSpec, hideReadlink -->
-<!-- source: internal/le/test/deployment/vppevidencememoryjudge.go -- memoryStartFault, vppFilesOnDisk, cryptoHandlerFault, wireEncryptedFault -->
+<!-- source: internal/le/test/deployment/vppevidencememoryjudge.go -- memoryStartFault, vppFilesOnDisk, parseVPPCryptoHandlers, cryptoHandlerFault, wireEncryptedFault, killTimeFault -->
 
 ## Real VPP failure lifecycle and FRR interop proofs (`vpp-lifecycle`)
 

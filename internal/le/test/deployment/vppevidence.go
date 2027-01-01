@@ -11,6 +11,7 @@
 // Detail: vppevidencetelemetry.go -- the telemetry-stat-groups producer
 // Detail: vppevidenceipsec_tunnel.go -- the opt-in ipsec-vpp-tunnel producer
 // Detail: vppevidencememory.go -- the two opt-in producers in which ze carries VPP
+// Detail: vppevidencereceivebuffer.go -- what the tunnel scenarios need of net.core.rmem_max
 // Detail: vppevidencereport.go -- the structured result of each scenario
 // Related: vppiface.go -- the shared VPP container and command machinery
 //
@@ -176,6 +177,9 @@ func (v *VPP) runShared(started VPPReport, steps []vppEvidenceRunStep) (report V
 	if err := buildCheckedDaemon(v.ctx, v.Tree, v.Goarch, evidenceKernelCapabilities(steps), func() error {
 		return v.buildBinaries(steps)
 	}); err != nil {
+		return report, err
+	}
+	if err := v.checkReceiveBuffer(steps); err != nil {
 		return report, err
 	}
 	if err := v.readyImage(); err != nil {

@@ -63,6 +63,9 @@ func (v *VPP) runFromMemory(started VPPReport, step *vppEvidenceRunStep) (report
 	}); err != nil {
 		return report, err
 	}
+	if err := v.checkReceiveBuffer([]vppEvidenceRunStep{*step}); err != nil {
+		return report, err
+	}
 	// vppctl comes from this image, in a container beside the one of ze.
 	if err := v.readyImage(); err != nil {
 		return report, err

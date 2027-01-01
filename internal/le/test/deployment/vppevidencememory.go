@@ -40,7 +40,11 @@ const (
 	// wireguardKind is an interface kind, for ip(8) and in the configuration of ze.
 	wireguardKind = "wireguard"
 
+	// memoryWGVPPIf is the name in the configuration of ze. VPP gives the interface a
+	// name of its own, and ze writes this one into the interface's tag
+	// (InterfaceTag, internal/component/vpp/interface_tag.go).
 	memoryWGVPPIf      = "wg0"
+	memoryWGVPPTag     = "ze:" + memoryWGVPPIf
 	memoryWGPeerIf     = "wg-peer"
 	memoryWGPort       = "51820"
 	memoryWGLanVPPAddr = "10.152.1.1"
@@ -61,11 +65,27 @@ const (
 
 	// A ping of each burst comes from each side, so each direction of a tunnel gets
 	// the requests of one and the answers of the other.
-	memoryBurst           = 5
-	memoryDirectionFloor  = 2 * memoryBurst
-	memoryLongPing        = 300
-	memoryLongPingGap     = "0.1"
-	memoryLongPingWait    = 60 * time.Second
+	memoryBurst          = 5
+	memoryDirectionFloor = 2 * memoryBurst
+
+	// The long pings run while ze is killed. None of their packets may be lost: a busy
+	// host delays a packet, and VPP that stopped or started again loses each one sent
+	// meanwhile. A packet every 0.1 s shows an interruption of that length.
+	//
+	// 90 s leaves time for the commands before the kill, which are slow in a guest. It
+	// has to stay below 120 s: the ze of the peer declares the killed one dead 120 s
+	// after a probe without an answer, and then it removes the tunnel itself.
+	memoryLongPing       = 900
+	memoryLongPingGap    = "0.1"
+	memoryLongPingLength = 90 * time.Second
+	// A VPP that ends with ze does so at once, and this is much longer.
+	memoryAfterKillMin = 20 * time.Second
+	// A ping ends one round trip after its last packet. The rest is for a slow host.
+	memoryLongPingWait = memoryLongPingLength + 30*time.Second
+	// pingLateLine is what ping -O prints when a packet has no answer as the next one
+	// leaves. The answer may still come, so it is evidence and no verdict.
+	pingLateLine = "no answer yet"
+
 	memoryStateWait       = 30 * time.Second
 	memoryRefusalWait     = 90 * time.Second
 	memoryInnerPacketSize = 84 // an ICMP echo of ping, with its IPv4 header
@@ -97,6 +117,9 @@ type memoryTunnels struct {
 	record    startRecordIdentity
 	startTime string
 	stored    storedStartCheck
+
+	// wireGuard is the name that VPP gave to the WireGuard interface of ze.
+	wireGuard string
 
 	handlers string
 	hasAES   bool
@@ -471,15 +494,15 @@ func (m *memoryTunnels) tunnelCounters() ([]tunnelCounter, error) {
 	if err != nil {
 		return nil, err
 	}
-	device, err := m.query(m.container, "show interface "+memoryWGVPPIf)
+	device, err := m.query(m.container, "show interface "+m.wireGuard)
 	if err != nil {
 		return nil, err
 	}
-	wgRx, err := parseVPPInterfacePackets(device, memoryWGVPPIf, vppDirectionRx)
+	wgRx, err := parseVPPInterfacePackets(device, m.wireGuard, vppDirectionRx)
 	if err != nil {
 		return nil, err
 	}
-	wgTx, err := parseVPPInterfacePackets(device, memoryWGVPPIf, vppDirectionTx)
+	wgTx, err := parseVPPInterfacePackets(device, m.wireGuard, vppDirectionTx)
 	if err != nil {
 		return nil, err
 	}
@@ -504,9 +527,10 @@ var memoryPings = []memoryPing{
 	{"WireGuard from the peer", ipsecTunnelNSPeer, memoryWGPeerIP, memoryWGLanHostIP},
 }
 
-func (p memoryPing) argv(count int, gap string) []string {
-	return []string{"ip", ipNetns, fwWaitIPExec, p.netns, pingProgram, "-n", "-c", strconv.Itoa(count), "-i", gap,
-		"-W", ipsecTunnelPingWaitSeconds, "-I", p.source, p.destination}
+func (p memoryPing) argv(count int, gap string, options ...string) []string {
+	argv := append([]string{"ip", ipNetns, fwWaitIPExec, p.netns, pingProgram, "-n"}, options...)
+	return append(argv, "-c", strconv.Itoa(count), "-i", gap,
+		"-W", ipsecTunnelPingWaitSeconds, "-I", p.source, p.destination)
 }
 
 // burst sends memoryBurst packets each way through each tunnel, and judges the
@@ -537,7 +561,34 @@ func (m *memoryTunnels) burst(check, detail string) (VPPCheck, error) {
 	return passVPPCheck(check, detail, renderTunnelCounters(before, after)...), nil
 }
 
+// findWireGuard learns the name that VPP gave to the WireGuard interface of ze, from
+// the tag that ze wrote.
+func (m *memoryTunnels) findWireGuard() error {
+	interfaces, err := m.query(m.container, "show interface")
+	if err != nil {
+		return err
+	}
+	names := vppWireGuardNames(interfaces)
+	tags := make([]string, 0, len(names))
+	for _, name := range names {
+		tag, err := m.query(m.container, "show interface tag "+name)
+		if err != nil {
+			return err
+		}
+		if strings.HasSuffix(strings.TrimSpace(tag), memoryWGVPPTag) {
+			m.wireGuard = name
+			return nil
+		}
+		tags = append(tags, strings.TrimSpace(tag))
+	}
+	return errors.New(tbDetail("no WireGuard interface of VPP has the tag ", memoryWGVPPTag, ". Those of VPP are [",
+		strings.Join(names, ", "), "], with the tags [", strings.Join(tags, ", "), "]"))
+}
+
 func (m *memoryTunnels) carriesBothTunnels() (VPPCheck, error) {
+	if err := m.findWireGuard(); err != nil {
+		return m.fail(memoryCheckTraffic, err.Error(), m.ipsecTunnelTrafficDiagnostics(m.container)), nil
+	}
 	// The first packet of a WireGuard tunnel waits for its handshake.
 	for _, one := range memoryPings[2:] {
 		if err := m.awaitCommand(one.name, one.argv(1, "1")...); err != nil {
@@ -553,9 +604,10 @@ func (m *memoryTunnels) cableIsEncrypted() (VPPCheck, error) {
 		return VPPCheck{}, err
 	}
 	if fault := wireEncryptedFault(&wire, memoryDirectionFloor); fault != "" {
-		return m.fail(memoryCheckWire, fault, strings.Join(wire.ClearLines, "\n")), nil
+		return m.fail(memoryCheckWire, fault, wire.evidence()), nil
 	}
-	return passVPPCheck(memoryCheckWire, "the cable carried ESP and WireGuard both ways, and no packet with an address of a protected network"), nil
+	return passVPPCheck(memoryCheckWire, "the cable carried ESP and WireGuard both ways, and no packet with an address of a protected network",
+		tailLines(wire.evidence())...), nil
 }
 
 // captureShowsCleartext is the control of the check before it, in the same state of
@@ -575,7 +627,7 @@ func (m *memoryTunnels) captureShowsCleartext() (VPPCheck, error) {
 		return m.fail(memoryCheckControl, "the ping outside both tunnels got no answer", text), nil
 	}
 	if fault := wireControlFault(&wire); fault != "" {
-		return m.fail(memoryCheckControl, fault, text), nil
+		return m.fail(memoryCheckControl, fault, tbDetail(text, "\n", wire.evidence())), nil
 	}
 	return passVPPCheck(memoryCheckControl, "the same capture shows a packet outside both tunnels in the clear, both ways", wire.ClearLines...), nil
 }
@@ -588,12 +640,13 @@ func (m *memoryTunnels) forwardsWithoutZe() (VPPCheck, error) {
 	}
 	before, err := m.tunnelCounters()
 	if err != nil {
-		return m.fail(memoryCheckWithoutZe, err.Error(), ""), nil
+		return m.fail(memoryCheckWithoutZe, err.Error(), m.ipsecTunnelTrafficDiagnostics(m.container)), nil
 	}
 	running := []memoryPing{memoryPings[0], memoryPings[2]}
 	pings := make([]*watchedCommand, 0, len(running))
+	began := time.Now()
 	for _, one := range running {
-		ping, err := m.watch("ping> ", "", one.argv(memoryLongPing, memoryLongPingGap))
+		ping, err := m.watch("ping> ", pingLateLine, one.argv(memoryLongPing, memoryLongPingGap, "-O"))
 		if err != nil {
 			return VPPCheck{}, err
 		}
@@ -601,15 +654,20 @@ func (m *memoryTunnels) forwardsWithoutZe() (VPPCheck, error) {
 		pings = append(pings, ping)
 	}
 	if fault := m.awaitTraffic(before); fault != "" {
-		return m.fail(memoryCheckWithoutZe, tbDetail("no traffic before the kill: ", fault), ""), nil
+		return m.fail(memoryCheckWithoutZe, tbDetail("no traffic before the kill: ", fault), m.ipsecTunnelTrafficDiagnostics(m.container)), nil
 	}
 	if err := m.killZe(); err != nil {
 		return VPPCheck{}, err
 	}
+	sincePings := time.Since(began)
 	for i, ping := range pings {
 		if ping.proc.exited() {
-			return VPPCheck{}, errors.New(tbDetail("the lab: ", running[i].name, " ended before ze was killed, so the kill proves nothing"))
+			return VPPCheck{}, errors.New(tbDetail("the lab: ", running[i].name, " ended before ze was killed, so the kill proves nothing:\n",
+				strings.Join(ping.seen.tailLines(), "\n")))
 		}
+	}
+	if fault := killTimeFault(sincePings); fault != "" {
+		return VPPCheck{}, errors.New("the lab is too slow for this check: " + fault)
 	}
 
 	check, err := m.burst(memoryCheckWithoutZe,
@@ -617,40 +675,56 @@ func (m *memoryTunnels) forwardsWithoutZe() (VPPCheck, error) {
 	if err != nil {
 		return VPPCheck{}, err
 	}
+	// A VPP that ended explains every other failure, so it is named first.
+	if fault := m.vppProcessFault(); fault != "" {
+		return m.fail(memoryCheckWithoutZe, fault, tbDetail(check.Detail, "\n", m.vppLogTail())), nil
+	}
 	if check.Verdict != VPPProofPass {
 		return check, nil
 	}
 	for i, ping := range pings {
 		if !ping.proc.awaitExit(memoryLongPingWait) {
-			return VPPCheck{}, errors.New(tbDetail("the lab: ", running[i].name, " did not end"))
+			return VPPCheck{}, errors.New(tbDetail("the lab: ", running[i].name, " did not end within ", memoryLongPingWait.String(), ":\n",
+				strings.Join(ping.seen.tailLines(), "\n")))
 		}
 		ping.seen.wait()
 		output := strings.Join(ping.seen.tailLines(), "\n")
 		if fault := uninterruptedPingFault(running[i].name, output); fault != "" {
-			return m.fail(memoryCheckWithoutZe, fault, output), nil
+			// The report keeps the end of its evidence, so the log of VPP comes first.
+			lines := ping.seen.tailLines()
+			return m.fail(memoryCheckWithoutZe, fault, tbDetail(m.vppLogTail(), "\nthe first packets with a late answer or none:\n",
+				strings.Join(ping.seen.carrying(pingLateLine), "\n"), "\nthe end of the ping:\n", strings.Join(lines[max(0, len(lines)-5):], "\n"))), nil
 		}
 	}
-	startTime, err := m.vppStartTime()
-	if err != nil {
-		return m.fail(memoryCheckWithoutZe, tbDetail("VPP ended after ze was killed: ", err.Error()), m.vppLogTail()), nil
-	}
-	if startTime != m.startTime {
-		return m.fail(memoryCheckWithoutZe, "the process of VPP is another one after ze was killed", m.vppLogTail()), nil
+	if fault := m.vppProcessFault(); fault != "" {
+		return m.fail(memoryCheckWithoutZe, fault, m.vppLogTail()), nil
 	}
 	wire, err := m.capture.read()
 	if err != nil {
 		return VPPCheck{}, err
 	}
 	if fault := wireEncryptedFault(&wire, memoryLongPing); fault != "" {
-		return m.fail(memoryCheckWithoutZe, fault, strings.Join(wire.ClearLines, "\n")), nil
+		return m.fail(memoryCheckWithoutZe, fault, wire.evidence()), nil
 	}
 	return check, nil
+}
+
+// vppProcessFault judges that the process that ze started from memory still runs.
+func (m *memoryTunnels) vppProcessFault() string {
+	startTime, err := m.vppStartTime()
+	if err != nil {
+		return tbDetail("VPP ended after ze was killed: ", err.Error())
+	}
+	if startTime != m.startTime {
+		return tbDetail("the process of VPP is another one after ze was killed: it started at ", startTime, " clock ticks, and the first one at ", m.startTime)
+	}
+	return ""
 }
 
 // awaitTraffic waits until packets cross each tunnel both ways, and answers what
 // still stands still when they do not.
 func (m *memoryTunnels) awaitTraffic(before []tunnelCounter) string {
-	deadline := time.Now().Add(memoryLongPingWait / 6)
+	deadline := time.Now().Add(memoryStateWait)
 	for {
 		now, err := m.tunnelCounters()
 		if err != nil {
