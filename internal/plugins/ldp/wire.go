@@ -264,7 +264,10 @@ func DecodeTLV(buf []byte) (TLV, int, error) {
 const (
 	statusFatalBit uint32 = 0x80000000
 
-	statusBadProtocolVersion            = statusFatalBit | 0x00000002
+	statusBadProtocolVersion = statusFatalBit | 0x00000002
+	// RFC 5036 Section 3.5.1.2.1 signals a Message Length that is too small or
+	// too large with it. Section 3.9 gives it E = 1 and Status Data 0x00000005.
+	statusBadMessageLength              = statusFatalBit | 0x00000005
 	statusUnknownTLV             uint32 = 0x00000006
 	statusMalformedTLVValue             = statusFatalBit | 0x00000008
 	statusShutdown                      = statusFatalBit | 0x0000000A

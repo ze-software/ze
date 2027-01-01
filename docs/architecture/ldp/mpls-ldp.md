@@ -279,6 +279,18 @@ initialization delay timer and frees the neighbor with its delay count, and
 `nbr_new` allocates the next one zeroed, so a neighbor rediscovered later is
 dialed with no delay.
 
+The TCP connect runs on a goroutine of its own (`openSession`), and never with
+`sessionsMu` held. A Hello names the address, and any host on the link can send
+one, so a connect on the discovery goroutine would let one Hello stop every other
+neighbor for the length of the dial timeout. A neighbor has one connect at a time,
+and at most 64 run at once (`setupDialsMax`). A Hello over that limit starts
+nothing, and the neighbor's next Hello tries again.
+<!-- source: internal/plugins/ldp/register.go -- startSessionForAdj, openSession, setupDialsMax -->
+
+A Message Length that is too small, or that goes past the PDU, ends the session
+with a Bad Message Length Notification (RFC 5036 section 3.5.1.2.1).
+<!-- source: internal/plugins/ldp/session.go -- processMessages, badMessageLength -->
+
 The interop scenario `ldp-backoff-clear-frr` checks the operational case against
 FRR: after `clear mpls ldp neighbor` ends a session that was OPERATIONAL, ze
 dials again on FRR's next Hello and logs no setup backoff for that end.

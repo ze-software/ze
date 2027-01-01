@@ -133,9 +133,11 @@ func newSessionEndHarness(t *testing.T) *sessionEndHarness {
 		return local, nil
 	}
 	t.Cleanup(func() {
+		// A connect that still runs reads dialSession, and cancel ends it.
+		cancel()
+		h.awaitNoDial()
 		dialSession = prevDial
 		eventBusPtr.Store(prevBus)
-		cancel()
 	})
 	t.Cleanup(h.drain)
 	return h
@@ -146,15 +148,51 @@ func newSessionEndHarness(t *testing.T) *sessionEndHarness {
 // nothing.
 func (h *sessionEndHarness) start(adj *Adjacency) net.Conn {
 	h.t.Helper()
-	startSessionForAdj(h.ctx, slogutil.DiscardLogger(), adj, [4]byte{10, 0, 0, 1}, netip.Addr{},
-		DefaultKeepaliveTime, DefaultHopCountMax, h.lib, h.sessions, h.retries, &h.mu, h.fib)
+	h.hello(adj)
+	h.awaitDialed(AdjacencyKey(adj.PeerLSRID, adj.PeerLabelSpace))
 	select {
 	case remote := <-h.dialed:
 		h.remotes = append(h.remotes, remote)
 		h.started = append(h.started, AdjacencyKey(adj.PeerLSRID, adj.PeerLabelSpace))
 		return remote
-	default: // startSessionForAdj dials synchronously: no connection means no attempt
+	default: // the connect is over: no connection means no attempt
 		return nil
+	}
+}
+
+// hello runs startSessionForAdj for adj, as discovery does on a Hello.
+func (h *sessionEndHarness) hello(adj *Adjacency) {
+	startSessionForAdj(h.ctx, slogutil.DiscardLogger(), adj, [4]byte{10, 0, 0, 1}, netip.Addr{},
+		DefaultKeepaliveTime, DefaultHopCountMax, h.lib, h.sessions, h.retries, &h.mu, h.fib)
+}
+
+// awaitDialed waits until no TCP connect runs for key.
+func (h *sessionEndHarness) awaitDialed(key string) {
+	h.t.Helper()
+	h.awaitDials(func() bool {
+		r := h.retries[key]
+		return r != nil && r.dialing
+	})
+}
+
+// awaitNoDial waits until no TCP connect runs.
+func (h *sessionEndHarness) awaitNoDial() {
+	h.t.Helper()
+	h.awaitDials(func() bool { return dialsRunning(h.retries) > 0 })
+}
+
+// awaitDials waits while running answers true. It calls running with h.mu held.
+func (h *sessionEndHarness) awaitDials(running func() bool) {
+	h.t.Helper()
+	locked := func() bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return running()
+	}
+	for deadline := time.Now().Add(ldpReadTimeout); locked(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			h.t.Fatalf("a connect still runs after %s", ldpReadTimeout)
+		}
 	}
 }
 

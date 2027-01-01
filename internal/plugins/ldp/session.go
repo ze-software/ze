@@ -83,6 +83,9 @@ var (
 	errPeerFatalNotification = errors.New("ldp: peer sent a fatal notification")
 	// Initialization accepts only the next message prescribed by the session FSM.
 	errUnexpectedInitializationMessage = errors.New("ldp: unexpected message during initialization")
+	// errBadMessageLength ends a session whose peer sent a Message Length that does
+	// not fit its message.
+	errBadMessageLength = errors.New("ldp: bad message length")
 	// errFatalNotificationSent refuses a PDU write after ze has written, or tried
 	// to write, a fatal Notification: that Notification is the session's last PDU.
 	errFatalNotificationSent = errors.New("ldp: session ending, a fatal notification was sent")
@@ -602,8 +605,19 @@ func (s *Session) processMessages(body []byte, peerLSRID [4]byte, peerLabelSpace
 		}
 		s.handlingType = msgHdr.Type
 		msgEnd := off + ldpTLVHdrLen + int(msgHdr.Length)
+		// RFC 5036 Section 3.5.1.2.1: "The Message Length is too large, that is,
+		// indicates that the message extends beyond the end of the containing LDP
+		// PDU. This is a fatal error signaled by the Bad Message Length Status
+		// Code."
 		if msgEnd > len(body) {
-			break
+			return s.badMessageLength(msgHdr)
+		}
+		// RFC 5036 Section 3.5.1.2.1: "The Message Length is too small, that is,
+		// smaller than the smallest possible value component. This is a fatal
+		// error signaled by the Bad Message Length Status Code." The length counts
+		// the 4-octet Message ID, so a smaller one ends the body before it starts.
+		if msgEnd < off+ldpMsgHdrLen {
+			return s.badMessageLength(msgHdr)
 		}
 		// RFC 5036 Section 2.5.4, OPENSENT and OPENREC: "Receive Any other
 		// LDP msg NON EXISTENT Action: Transmit Error Notification msg (NAK)
@@ -876,6 +890,16 @@ func (s *Session) rejectInit(status, initMsgID uint32, cause error) error {
 	if err := s.sendNotification(status, initMsgID, MsgTypeInitialize); err != nil {
 		s.log.Warn("ldp: the rejection notification could not be sent",
 			"status", status, "error", err)
+	}
+	return cause
+}
+
+// badMessageLength tells the peer that the length of msg is wrong, and answers the
+// error that ends the session.
+func (s *Session) badMessageLength(msg MessageHeader) error {
+	cause := fmt.Errorf("%w: type %#04x, length %d", errBadMessageLength, msg.Type, msg.Length)
+	if err := s.sendNotification(statusBadMessageLength, msg.MessageID, msg.Type); err != nil {
+		return fmt.Errorf("%w, and the notification could not be sent: %w", cause, err)
 	}
 	return cause
 }

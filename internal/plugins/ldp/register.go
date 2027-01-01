@@ -658,6 +658,7 @@ const (
 // The engine keeps one per adjacency key while attempts fail and drops it when
 // a session that reached operational ends, or when the adjacency expires.
 type setupRetry struct {
+	dialing   bool          // an attempt's TCP connect is running
 	delay     time.Duration // the delay the last failure imposed; 0 before the first
 	notBefore time.Time     // the earliest time the next attempt is allowed
 }
@@ -677,8 +678,12 @@ func (r *setupRetry) failed(now time.Time) time.Duration {
 	return r.delay
 }
 
-// allows reports whether a setup attempt at now is permitted.
+// allows reports whether a setup attempt at now is permitted. It refuses a second
+// attempt while the connect of the first one runs.
 func (r *setupRetry) allows(now time.Time) bool {
+	if r.dialing {
+		return false
+	}
 	return !now.Before(r.notBefore)
 }
 
@@ -707,9 +712,30 @@ func sessionUpEvent(adj *Adjacency, key string) *SessionEvent {
 	}
 }
 
-// startSessionForAdj opens the session for adj unless one exists or the setup
+// setupDialsMax bounds the TCP connects that run at once. Each Hello can name an
+// address that never answers, and each connect then holds a socket until the
+// dialer's timeout.
+const setupDialsMax = 64
+
+// dialsRunning counts the attempts whose TCP connect runs. The caller MUST hold
+// sessionsMu.
+func dialsRunning(retries map[string]*setupRetry) int {
+	running := 0
+	for _, r := range retries {
+		if r.dialing {
+			running++
+		}
+	}
+	return running
+}
+
+// startSessionForAdj starts the session for adj unless one exists or the setup
 // backoff for it has not elapsed. Discovery calls it on every Hello from adj, so
 // the Hello cadence is the retry timer and a dead adjacency retries nothing.
+//
+// It returns before the TCP connect, which runs on a goroutine of its own. A
+// Hello names the address, so a connect on the discovery goroutine, or with
+// sessionsMu held, would let one Hello stop every other neighbor.
 func startSessionForAdj(ctx context.Context, log *slog.Logger, adj *Adjacency, lsrID [4]byte, localTransport netip.Addr, keepalive time.Duration, hopCountMax uint8, lib *LIB, sessions map[string]*Session, retries map[string]*setupRetry, sessionsMu *sync.Mutex, fib *ldpFIB) {
 	sessionsMu.Lock()
 	defer sessionsMu.Unlock()
@@ -717,19 +743,52 @@ func startSessionForAdj(ctx context.Context, log *slog.Logger, adj *Adjacency, l
 	if _, exists := sessions[key]; exists {
 		return
 	}
-	if r, pending := retries[key]; pending && !r.allows(time.Now()) {
+	attempt, pending := retries[key]
+	if pending && !attempt.allows(time.Now()) {
 		return
 	}
+	if dialsRunning(retries) >= setupDialsMax {
+		log.Debug("ldp: session setup waits for the neighbor's next Hello, too many connects run", "peer", key)
+		return
+	}
+	if !pending {
+		attempt = &setupRetry{}
+		retries[key] = attempt
+	}
+	attempt.dialing = true
+	// The adjacency is copied, because discovery updates it on the next Hello.
+	peer := *adj
+	go openSession(ctx, log, &peer, attempt, lsrID, localTransport, keepalive, hopCountMax, lib, sessions, retries, sessionsMu, fib)
+}
 
+// openSession connects to adj and starts its session. attempt is the entry of
+// retries that startSessionForAdj marked as dialing for it.
+func openSession(ctx context.Context, log *slog.Logger, adj *Adjacency, attempt *setupRetry, lsrID [4]byte, localTransport netip.Addr, keepalive time.Duration, hopCountMax uint8, lib *LIB, sessions map[string]*Session, retries map[string]*setupRetry, sessionsMu *sync.Mutex, fib *ldpFIB) {
+	key := AdjacencyKey(adj.PeerLSRID, adj.PeerLabelSpace)
 	tcpAddr := net.TCPAddr{
 		IP:   adj.TransportAddr.AsSlice(),
 		Port: ldpSessionPort,
 	}
 	tcpConn, err := dialSession(ctx, localTransport, tcpAddr.String())
+
+	sessionsMu.Lock()
+	defer sessionsMu.Unlock()
+	attempt.dialing = false
+	// The adjacency expired during the connect (expireAdjacencies), so the
+	// session has no Hello adjacency to belong to.
+	if retries[key] != attempt {
+		if err == nil {
+			_ = tcpConn.Close() //nolint:errcheck // nothing was written, and no session owns the connection
+		}
+		return
+	}
 	if err != nil {
 		log.Warn("ldp: TCP connect failed", "peer", adj.TransportAddr, "error", err)
 		recordSetupFailure(log, retries, key, time.Now())
 		return
+	}
+	if attempt.delay == 0 {
+		delete(retries, key)
 	}
 
 	sessCfg := sessionConfigForAdj(lsrID, keepalive, adj)
