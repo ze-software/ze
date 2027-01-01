@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -70,26 +71,52 @@ func treeWithSampleInterval(seconds int) *config.Tree {
 	bus := config.NewTree()
 	hub := config.NewTree()
 	historyCfg := config.NewTree()
-	historyCfg.Set("interval", jsonNumber(seconds))
+	historyCfg.Set("interval", strconv.Itoa(seconds))
 	hub.SetContainer("history", historyCfg)
 	bus.SetContainer("hub", hub)
 	tree.SetContainer("bus", bus)
 	return tree
 }
 
-func jsonNumber(n int) string {
-	return []string{"0", "1", "60", "300"}[func() int {
-		switch n {
-		case 0:
-			return 0
-		case 1:
-			return 1
-		case 60:
-			return 2
-		default:
-			return 3
-		}
-	}()]
+// TestPointsOfARangeLongerThanTheRetention asks for a week of a device whose hub
+// keeps less.
+//
+// VALIDATES: the points are two samples wide or more over the part of the range
+// the hub still keeps.
+// PREVENTS: points narrower than the sampling interval, which draw a healthy
+// device with gaps.
+func TestPointsOfARangeLongerThanTheRetention(t *testing.T) {
+	to := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
+	week := fleetui.TimeSpan{From: to.Add(-7 * 24 * time.Hour), To: to}
+
+	for _, tc := range []struct {
+		name          string
+		intervalSec   int
+		retentionDays int
+		points        string
+	}{
+		{name: "one day at 5 minutes", intervalSec: 300, retentionDays: 1, points: "144"},
+		{name: "one day at one hour", intervalSec: 3600, retentionDays: 1, points: "12"},
+		{name: "the whole week at one hour", intervalSec: 3600, retentionDays: 7, points: "84"},
+		{name: "the whole week at one minute", intervalSec: 60, retentionDays: 7, points: "300"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tree := treeWithSampleInterval(tc.intervalSec)
+			tree.GetContainer("bus").GetContainer("hub").GetContainer("history").Set("retention-days", strconv.Itoa(tc.retentionDays))
+			var seen string
+			viewer := fakeViewer{
+				tree: tree,
+				dispatch: func(_ context.Context, line string) (*plugin.Response, error) {
+					seen = line
+					return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON([]byte("[]"))), nil
+				},
+			}
+
+			_, err := deviceSeriesFor(t.Context(), viewer, "edge-01", fleetui.MetricCPU, week, 300)
+			require.NoError(t, err)
+			assert.True(t, strings.HasSuffix(seen, "| points "+tc.points), seen)
+		})
+	}
 }
 
 // TestHistoryPartDrawsFleet8Series proves AC-9 for DeviceSeries across every
@@ -574,20 +601,29 @@ func TestHistoryPartSelectsASet(t *testing.T) {
 	})
 }
 
-// TestHistoryPartEndsASetAtAWholeSlot ensures SetSeries aligns its end time
-// down to the last completed sampling slot and preserves span length.
+// TestHistoryPartEndsASetAtAWholeSlot asks for a set while a sampling slot is
+// open, at intervals that are and are not whole minutes.
+//
+// VALIDATES: the query ends at the last completed slot of the hub, an interval
+// rounded up to whole minutes and counted from 1970, and keeps its length.
+// PREVENTS: an end inside a slot of the hub, whose last total then lacks the
+// devices that have yet to report in it.
 func TestHistoryPartEndsASetAtAWholeSlot(t *testing.T) {
 	base := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 	to := base.Add(10*time.Minute + 27*time.Second)
 	from := to.Add(-time.Hour)
 
 	for _, tc := range []struct {
-		name         string
-		intervalSec  int
-		wantInterval time.Duration
+		name        string
+		intervalSec int
+		wantEnd     time.Time
 	}{
-		{name: "active 60s interval", intervalSec: 60, wantInterval: time.Minute},
-		{name: "interval 0 falls back to 1m slots", intervalSec: 0, wantInterval: time.Minute},
+		{name: "active 60s interval", intervalSec: 60, wantEnd: base.Add(10 * time.Minute)},
+		{name: "interval 0 falls back to 1m slots", intervalSec: 0, wantEnd: base.Add(10 * time.Minute)},
+		{name: "45s has slots of 1m", intervalSec: 45, wantEnd: base.Add(10 * time.Minute)},
+		{name: "90s has slots of 2m", intervalSec: 90, wantEnd: base.Add(10 * time.Minute)},
+		// 12:04 is 29,925,364 minutes after 1970, a multiple of 7.
+		{name: "420s has slots of 7m from 1970", intervalSec: 420, wantEnd: base.Add(4 * time.Minute)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var seen string
@@ -602,10 +638,8 @@ func TestHistoryPartEndsASetAtAWholeSlot(t *testing.T) {
 			_, err := setSeriesFor(t.Context(), viewer, fleetui.DeviceSet{}, fleetui.MetricTrafficIn, fleetui.TimeSpan{From: from, To: to}, 300)
 			require.NoError(t, err)
 
-			wantEnd := to.UTC().Truncate(tc.wantInterval)
-			wantFrom := from.UTC().Add(-to.UTC().Sub(wantEnd))
-			assert.Contains(t, seen, "| limit from "+wantFrom.Format(time.RFC3339Nano))
-			assert.Contains(t, seen, "| limit until "+wantEnd.Format(time.RFC3339Nano))
+			assert.Contains(t, seen, "| limit from "+tc.wantEnd.Add(-time.Hour).Format(time.RFC3339Nano)+" ")
+			assert.Contains(t, seen, "| limit until "+tc.wantEnd.Format(time.RFC3339Nano)+" ")
 		})
 	}
 }

@@ -601,7 +601,7 @@ func seedHistoricalShardsForCap(s *fleetHoldScenario, slot15Start time.Time) (ol
 		for _, spec := range figures {
 			r := nextRand()
 			var val float64
-			if spec.HasMax {
+			if spec.Unit == fleet.SampleUnitPercent {
 				val = float64(r%9900)/100.0 + 0.37
 			} else {
 				val = float64(r%1_000_000) + float64(r%997)/997.0 + 1.0

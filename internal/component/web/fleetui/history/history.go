@@ -138,31 +138,41 @@ func deviceFigureSpec(metric fleetui.Metric) (metricFigureSpec, error) {
 	}
 }
 
-func sampleInterval(viewer historyViewer) time.Duration {
-	defaultInterval := time.Duration(fleet.DefaultSampleIntervalSeconds) * time.Second
+// historySettings answers how often the hub samples a device, 0 when sampling is
+// off, and how long it keeps the samples. A configuration that sets neither, or
+// that cannot be read, answers the defaults.
+func historySettings(viewer historyViewer) (interval, retention time.Duration) {
+	const day = 24 * time.Hour
+	interval = time.Duration(fleet.DefaultSampleIntervalSeconds) * time.Second
+	retention = fleet.DefaultHistoryRetentionDays * day
 	tree := viewer.AcceptedConfig()
 	if tree == nil {
-		return defaultInterval
+		return interval, retention
 	}
 	bus := tree.GetContainer("bus")
 	if bus == nil {
-		return defaultInterval
+		return interval, retention
 	}
 	if bus.GetContainer("hub") == nil {
-		return defaultInterval
+		return interval, retention
 	}
 	cfg, err := config.ExtractHubConfig(tree)
 	if err != nil {
-		return defaultInterval
+		return interval, retention
 	}
-	if cfg.History.IntervalSeconds <= 0 {
-		return 0
+	if cfg.History.RetentionDays > 0 {
+		retention = time.Duration(cfg.History.RetentionDays) * day
 	}
 
-	return time.Duration(cfg.History.IntervalSeconds) * time.Second
+	return time.Duration(max(0, cfg.History.IntervalSeconds)) * time.Second, retention
 }
 
-func seriesPointsBudget(span fleetui.TimeSpan, interval time.Duration, maxPoints int) int {
+// seriesPointsBudget answers how many points a query asks for: two samples or
+// more for each. The hub cuts the range to its retention and divides what is left
+// by the points, so the part of span that it no longer keeps does not count.
+// Counting it would make each point narrower than the sampling interval, and a
+// healthy device would show gaps.
+func seriesPointsBudget(span fleetui.TimeSpan, interval, retention time.Duration, maxPoints int) int {
 	slot := interval
 	if slot <= 0 {
 		slot = time.Duration(fleet.DefaultSampleIntervalSeconds) * time.Second
@@ -174,7 +184,7 @@ func seriesPointsBudget(span fleetui.TimeSpan, interval time.Duration, maxPoints
 	if budget > fleetui.SeriesBucketsMax {
 		budget = fleetui.SeriesBucketsMax
 	}
-	spanLen := span.To.Sub(span.From)
+	spanLen := min(span.To.Sub(span.From), retention)
 	if spanLen <= 0 {
 		return 1
 	}
@@ -230,17 +240,23 @@ func formatDeviceSeriesCommand(device, figure string, span fleetui.TimeSpan, poi
 	return cmd.String(), nil
 }
 
-// setSeriesSpan ends a set query at a completed sampling slot boundary when
-// periodic sampling is enabled, shifting From back by the same delta so the
-// window keeps its length without reading an in-progress slot.
+// setSeriesSpan ends a set query at the end of the last sampling slot that has
+// ended, and shifts From back by the same amount, so the window keeps its length
+// and reads no slot that devices still have to report in. The slots are those the
+// hub adds a set up in: the interval rounded up to whole minutes, counted from
+// 1 January 1970. time.Time.Truncate counts from the year 1, where a slot of 7
+// minutes starts at other times.
+//
+// The hub takes a longer slot for a range that holds samples of a longer earlier
+// interval. Its answer does not name the slot, so the page cannot align to it.
+// The hub then cuts the last period at the end asked for, and the device counts
+// of that period say how many it lacks.
 func setSeriesSpan(span fleetui.TimeSpan, interval time.Duration) fleetui.TimeSpan {
-	slot := interval
-	if slot <= 0 {
-		slot = time.Minute
-	}
+	slotMinutes := max(int64(1), int64((interval+time.Minute-1)/time.Minute))
+	slotSeconds := slotMinutes * 60
 	from := span.From.UTC()
 	to := span.To.UTC()
-	end := to.Truncate(slot)
+	end := time.Unix(to.Unix()/slotSeconds*slotSeconds, 0).UTC()
 	shift := to.Sub(end)
 
 	return fleetui.TimeSpan{From: from.Add(-shift), To: end}
@@ -308,9 +324,9 @@ func setSeriesFor(ctx context.Context, viewer historyViewer, set fleetui.DeviceS
 		return fleetui.Series{}, err
 	}
 
-	interval := sampleInterval(viewer)
+	interval, retention := historySettings(viewer)
 	aligned := setSeriesSpan(span, interval)
-	points := seriesPointsBudget(aligned, interval, maxPoints)
+	points := seriesPointsBudget(aligned, interval, retention, maxPoints)
 	line, err := formatSetSeriesCommand(set, spec.figure, aligned, points)
 	if err != nil {
 		return fleetui.Series{}, err
@@ -343,8 +359,8 @@ func deviceSeriesFor(ctx context.Context, viewer historyViewer, device string, m
 	if err != nil {
 		return fleetui.Series{}, err
 	}
-	interval := sampleInterval(viewer)
-	points := seriesPointsBudget(span, interval, maxPoints)
+	interval, retention := historySettings(viewer)
+	points := seriesPointsBudget(span, interval, retention, maxPoints)
 	line, err := formatDeviceSeriesCommand(device, spec.figure, span, points)
 	if err != nil {
 		return fleetui.Series{}, err

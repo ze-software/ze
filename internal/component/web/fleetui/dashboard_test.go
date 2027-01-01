@@ -595,6 +595,48 @@ func TestDashboardChartWithoutSamples(t *testing.T) {
 	require.Empty(t, data.Series)
 }
 
+// TestDashboardChartWithoutSamplesInThePeriod asks for the charts of devices
+// that reported a sample, over a period that holds none of them, and of a device
+// whose last sample the hub cannot tell.
+//
+// VALIDATES: the message says that the period holds no sample, and no first
+// sample is expected.
+// PREVENTS: "No samples have been reported yet" on a device that reported before
+// the period, or on one nobody can tell that about.
+func TestDashboardChartWithoutSamplesInThePeriod(t *testing.T) {
+	device := "/fleet/fragment/" + fragmentDashboardChart + "/device/"
+	query := "/dashboard/?item=" + chartCPU
+
+	for _, tc := range []struct {
+		name    string
+		address string
+		untold  bool
+	}{
+		{name: "an estate that reported", address: pathChartEstate + "?item=" + chartTraffic},
+		{name: "a device that reported", address: device + edgeLon01 + query},
+		{name: "a hub without the latest samples", address: device + cpe0200 + query, untold: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parts := partsOf(newDashboardSource())
+			parts.HistoryPart = &recordingSetHistory{}
+			if tc.untold {
+				parts.LatestSamplePart = nil
+			}
+			recorder := getFleet(t, NewRoutes(parts, "insecure"), tc.address)
+			require.Equal(t, http.StatusOK, recorder.Code)
+
+			var data chartData
+			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &data))
+			require.True(t, data.Empty)
+			require.Equal(t, "No samples were reported in this period", data.Message)
+			require.Empty(t, data.Expected)
+			require.False(t, data.Failed)
+			require.Zero(t, data.Retry)
+			require.Equal(t, 60, data.Refresh, "the chart asks again")
+		})
+	}
+}
+
 // TestDashboardRangeSelectorMarksTheCurrentRange checks the range links.
 //
 // VALIDATES: the selector lists hour, day and week, marks the address's
@@ -1349,10 +1391,10 @@ func TestChartWithoutSamplesNamesTheSetting(t *testing.T) {
 		assert.Equal(t, 0, data.Refresh)
 	})
 
-	t.Run("sampling on with no held samples keeps expected time", func(t *testing.T) {
+	t.Run("sampling on with no sample ever keeps expected time", func(t *testing.T) {
 		parts := partsOf(newDashboardSource())
 		parts.HistoryPart = samplingOffHistoryPart{interval: 60 * time.Second, hasSamples: false}
-		rec := getFleet(t, NewRoutes(parts, "insecure"), "/fleet/fragment/"+fragmentDashboardChart+"/estate/dashboard/?item="+chartTraffic)
+		rec := getFleet(t, NewRoutes(parts, "insecure"), "/fleet/fragment/"+fragmentDashboardChart+"/device/"+cpe0200+"/dashboard/?item="+chartCPU)
 		require.Equal(t, http.StatusOK, rec.Code)
 
 		var data chartData

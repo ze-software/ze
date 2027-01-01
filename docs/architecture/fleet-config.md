@@ -1184,23 +1184,35 @@ with Prometheus; the hub's history store is bounded to this fixed sample set.
 `pkg/fleet/sample.go` owns the fixed 15-figure vocabulary, units, valid numeric
 domains, owning producer names, and cross-device aggregation rules:
 
-| Figure | Unit | Owner | Aggregation |
-|--------|------|-------|-------------|
-| `cpu-used` | `percent` (`0..100`) | `host` | mean |
-| `memory-used` | `bytes` | `host` | sum (paired capacity ratio with `memory-total`) |
-| `memory-total` | `bytes` | `host` | sum |
-| `storage-used` | `bytes` | `host` | sum (paired capacity ratio with `storage-total`) |
-| `storage-total` | `bytes` | `host` | sum |
-| `load-1m` | `number` | `host` | mean |
-| `uptime` | `seconds` | `host` | mean |
-| `interfaces-up` | `count` | `iface` | sum |
-| `interfaces-configured` | `count` | `iface` | sum |
-| `traffic-in` | `bps` | `iface` | sum |
-| `traffic-out` | `bps` | `iface` | sum |
-| `bgp-peers-established` | `count` | `bgp-peer` | sum |
-| `bgp-peers-configured` | `count` | `bgp-peer` | sum |
-| `routes-held` | `count` | `bgp-rib` | sum |
-| `subscriber-sessions` | `count` | `l2tp` + `pppoe` (additive) | sum |
+| Figure | Unit | Maximum | Owner | Aggregation |
+|--------|------|---------|-------|-------------|
+| `cpu-used` | `percent` | 100 | `host` | mean |
+| `memory-used` | `bytes` | 2^50 (1 PiB) | `host` | sum (paired capacity ratio with `memory-total`) |
+| `memory-total` | `bytes` | 2^50 (1 PiB) | `host` | sum |
+| `storage-used` | `bytes` | 2^60 (1 EiB) | `host` | sum (paired capacity ratio with `storage-total`) |
+| `storage-total` | `bytes` | 2^60 (1 EiB) | `host` | sum |
+| `load-1m` | `number` | 2^22 | `host` | mean |
+| `uptime` | `seconds` | 3,162,240,000 (100 years) | `host` | mean |
+| `interfaces-up` | `count` | 2^24 | `iface` | sum |
+| `interfaces-configured` | `count` | 2^24 | `iface` | sum |
+| `traffic-in` | `bps` | 10^16 (10 Pbit/s) | `iface` | sum |
+| `traffic-out` | `bps` | 10^16 (10 Pbit/s) | `iface` | sum |
+| `bgp-peers-established` | `count` | 2^24 | `bgp-peer` | sum |
+| `bgp-peers-configured` | `count` | 2^24 | `bgp-peer` | sum |
+| `routes-held` | `count` | 2^40 | `bgp-rib` | sum |
+| `subscriber-sessions` | `count` | 2^24 | `l2tp` + `pppoe` (additive) | sum |
+
+Every figure has a minimum of 0 and a maximum. No router reaches the maximum,
+and a total of 4,096 devices over a week at the maximum stays finite, so one
+device cannot make a total infinite, which `encoding/json` refuses. A report
+with a value outside the range is refused whole, before the history or the
+alarms see it, and the refusal names the figure and the limit. A device applies
+the same range to its own sources. Loading a stored record applies it too: the
+hub skips that record of that device, reports it as
+`doctor-managed-history-corrupt`, and keeps every other record. Queries then
+show the device as missing where the record held its samples.
+<!-- test: pkg/fleet/sample_test.go TestSampleFigureMaximumRefused -->
+<!-- test: internal/component/managed/hub/managed_history_bounds_test.go TestStoredValueAboveMaximumLeavesTheFleetReadable -->
 
 <!-- source: pkg/fleet/sample.go -- AllSampleFigures, LookupSampleFigure, SampleReport, EncodeSampleReport, DecodeAndValidateSampleReport, SourceSnapshot, ValidateSourceSnapshot -->
 
@@ -1279,6 +1291,11 @@ malformed payloads, replaced sessions, or backwards hub wall-clock steps.
   (`gap: true`). For a single device with `| points`, native slots are grouped
   by equal time windows across the seam and a window too short to hold the
   start of any native slot is omitted.
+  The coarse ring holds whole 15-minute slots, the current one included, so its
+  oldest slot begins up to 15 minutes after now minus the retention. A range
+  that reaches further back starts at that slot. A set query starts at the first
+  sampling slot held whole, which is later when the slot does not divide 15
+  minutes.
 - **Persistence and checkpointing:** flushed every 5 minutes by a long-lived
   worker and joined on graceful shutdown (`FlushFinal`) before releasing the
   borrowed hub store. Each device persists versioned JSON latest data under
@@ -1316,7 +1333,10 @@ malformed payloads, replaced sessions, or backwards hub wall-clock steps.
   evaluating alarms. `QueryLatest`, `QuerySeries`, and `QueryStorage` acquire
   and release `ManagedHistoryStore.mu` in 8-device slices (waiting samples
   proceed between slices, mid-query forgotten devices count as missing, and
-  serialized size checks run outside the lock). Across all command surfaces,
+  serialized size checks run outside the lock). `QuerySeries` sizes its rows from
+  the count that the 4,096-row bound judged, and one set of native buckets
+  serves every slice, so a one-week query of 4,096 devices with `| points 1`
+  allocates at most 32 MiB in all. Across all command surfaces,
   `ManagedHistorySeries` bounds set queries (no device filter) to at most 2
   running and 10 waiting, with at most 1 running and 3 waiting per authenticated
   account (`FleetDeviceScope.Username`; anonymous requests share one account),
@@ -1328,6 +1348,7 @@ malformed payloads, replaced sessions, or backwards hub wall-clock steps.
   cancellation or hub shutdown.
 <!-- source: internal/component/managed/hub/managed_history.go -- ManagedHistoryStore, Ingest, IngestWithGeneration, DeviceGeneration, DeviceNames, QueryLatest, ReduceLatestRows, RankLatestRows, QuerySeries, QueryStorage, ManagedHistorySeries, CheckpointOnce, FlushFinal, LoadFromStore, FenceForgetDevice -->
 <!-- source: internal/component/managed/hub/managed_serve.go -- recordSampleReport, HistorySeries, Stop -->
+<!-- test: internal/component/managed/hub/managed_history_bounds_test.go TestSeriesOfManyDevicesAllocatesForItsRows, TestFullRangeStartsInTheOldestHeldSlot, TestFullRangeStartsAtAWholeHourlySlot -->
 <!-- source: internal/component/managed/hub/managed_record_store.go -- observeDeviceRecord, forgetDeviceRecordLocked -->
 <!-- source: internal/component/managed/hub/managed_apply.go -- PrepareManagedListenersWithHistory, ApplyManagedListeners -->
 <!-- source: pkg/fleet/sample.go -- SampleHistoryBusyProblem, SampleHistoryBusyRetrySeconds -->

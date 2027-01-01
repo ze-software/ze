@@ -338,8 +338,9 @@ type EstateFigures struct {
 	// count. It is not reported when no connected device's does, and holds the state
 	// of the latest-sample part when that gave no answer.
 	Peers Fact[PeerFigures]
-	// AlarmsOpen counts the open alarms, or holds the state of the activity part
-	// when that gave no answer.
+	// AlarmsOpen counts the open alarms that are not hidden behind their cause, the
+	// rows its link opens, or holds the state of the activity part when that gave
+	// no answer.
 	AlarmsOpen Fact[int]
 }
 
@@ -390,7 +391,7 @@ func Figures(views []DeviceView, alarms Fact[[]Alarm], siteKey string) EstateFig
 func figuresIn(snapshot *Snapshot, views []DeviceView, alarms Fact[[]Alarm], siteKey string) EstateFigures {
 	figures := EstateFigures{
 		Devices:    len(views),
-		AlarmsOpen: factOf(alarms, func(open []Alarm) int { return len(open) }),
+		AlarmsOpen: factOf(alarms, func(open []Alarm) int { return len(shownAlarms(open)) }),
 	}
 
 	var peers PeerFigures

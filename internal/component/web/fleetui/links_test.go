@@ -256,7 +256,8 @@ func (s *pagedTestAlarmsSource) Alarms(_ context.Context, cursor string) (AlarmP
 }
 
 // TestAlarmCountsMatchTheirRows validates AC-14 and AC-15 across estate, group,
-// and device scopes: shown/hidden summary counts, card counts, device alarm
+// and device scopes: shown/hidden summary counts, card counts, the "Open alarms"
+// figure of the Estate and the Group card (AC-1), device alarm
 // column counts, and tree alarm badges match the rows rendered when following
 // every link (including has:cause and >1,024 paged snapshots).
 func TestAlarmCountsMatchTheirRows(t *testing.T) {
@@ -340,6 +341,18 @@ func TestAlarmCountsMatchTheirRows(t *testing.T) {
 			openedCard := getFleet(t, routes, card.Card.Link.Href)
 			require.Equal(t, 200, openedCard.Code, card.Card.Link.Href)
 			require.Equal(t, tc.wantShown, strings.Count(openedCard.Body.String(), `class="fleet-table-row"`), card.Card.Link.Href)
+
+			// The "Open alarms" figure of the Estate and the Group card counts the
+			// rows its own link opens. A device dashboard has no such figure.
+			if req.Address.Kind != ObjectDevice {
+				figures := estateFigures(req, dashboardScopeFor(t, req))
+				at := slices.IndexFunc(figures, func(figure FigureView) bool { return figure.Caption == wordOpenAlarms })
+				require.GreaterOrEqual(t, at, 0, tc.name)
+				require.Equal(t, Own(strconv.Itoa(tc.wantShown)), figures[at].Value, tc.name)
+				openedFigure := getFleet(t, routes, figures[at].Href)
+				require.Equal(t, 200, openedFigure.Code, figures[at].Href)
+				require.Equal(t, tc.wantShown, strings.Count(openedFigure.Body.String(), `class="fleet-table-row"`), figures[at].Href)
+			}
 
 			// Following dashboard card "hidden behind their cause" link must render wantHidden rows.
 			require.NotEmpty(t, card.List.HiddenHref, tc.name)

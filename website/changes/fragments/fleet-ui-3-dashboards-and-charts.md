@@ -28,7 +28,8 @@ hour, day or week. A time with no samples is a gap in the line, never a zero.
 
 Each chart over several devices says how many of them it covers, and marks the
 times when some did not report. The charts stay in place when a device changes
-state. When the hub is busy, a chart says so and asks again. A chart whose
+state. When the hub is busy, a chart says so and asks again. When a refresh fails,
+a chart keeps its lines and says so until the next answer. A chart whose
 samples could not be loaded says why and has a **Retry this card** button.
 
 **Administration -> History** shows how much space the history uses. It says
@@ -54,6 +55,9 @@ In every `ze` that runs as a hub:
   wait up to 5 seconds, or are told to ask again in 10 seconds.
 - Devices no longer wait for a whole history query before the hub takes their
   samples.
+- Every figure a device sends has a maximum, far above what a router can reach. The
+  hub refuses a report with a figure above it, so one faulty or hostile device can
+  no longer make the charts and totals of the whole fleet fail.
 
 The web pages are in `zem`. The standard `ze` downloads, the appliance and the
 Docker image do not carry them. The commands are in all of them.

@@ -234,8 +234,13 @@ type chartDataSeries struct {
 
 // The messages of a chart with nothing to draw.
 const (
-	chartNoSamples   = "No samples have been reported yet"
-	chartSamplingOff = "This hub takes no samples (bus hub history interval is 0)."
+	// chartNoSamples is said only when no device of the chart ever sent a sample
+	// (dashboardScope.neverSampled).
+	chartNoSamples = "No samples have been reported yet"
+	// chartNoSamplesInPeriod is true of every chart whose period holds no sample,
+	// also of a device that reported before it.
+	chartNoSamplesInPeriod = "No samples were reported in this period"
+	chartSamplingOff       = "This hub takes no samples (bus hub history interval is 0)."
 )
 
 // dashboardChartFragment answers the JSON of the chart its item names, over
@@ -295,11 +300,14 @@ func chartAnswer(ctx context.Context, request *PageRequest, key string) chartDat
 	}
 	if !hasSamples {
 		data.Empty = true
-		if interval <= 0 {
+		switch {
+		case interval <= 0:
 			data.Message = chartSamplingOff
-		} else {
+		case scope.neverSampled():
 			data.Message = chartNoSamples
 			data.Expected = chartExpected(now, interval)
+		default:
+			data.Message = chartNoSamplesInPeriod
 		}
 
 		return data
@@ -323,6 +331,22 @@ func chartAnswer(ctx context.Context, request *PageRequest, key string) chartDat
 	}
 
 	return data
+}
+
+// neverSampled reports whether no device of the scope ever sent a sample. It is
+// false while the latest-sample part gives no answer, because nothing then says
+// whether one did.
+func (scope *dashboardScope) neverSampled() bool {
+	if deviceFromSamples.missingIn(scope.snapshot, scope.views) != nil {
+		return false
+	}
+	for index := range scope.views {
+		if scope.views[index].Device.Latest.Reported {
+			return false
+		}
+	}
+
+	return true
 }
 
 // chartDeviceSet turns a group node path into the DeviceSet a set query selects

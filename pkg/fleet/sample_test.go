@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"math"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -29,20 +30,20 @@ func TestSampleFigureVocabulary(t *testing.T) {
 		additive    bool
 	}{
 		FigureCPUUsed:              {SampleUnitPercent, SampleOwnerHost, SampleAggMean, true, 100, "", false},
-		FigureMemoryUsed:           {SampleUnitBytes, SampleOwnerHost, SampleAggSum, false, 0, FigureMemoryTotal, false},
-		FigureMemoryTotal:          {SampleUnitBytes, SampleOwnerHost, SampleAggSum, false, 0, "", false},
-		FigureStorageUsed:          {SampleUnitBytes, SampleOwnerHost, SampleAggSum, false, 0, FigureStorageTotal, false},
-		FigureStorageTotal:         {SampleUnitBytes, SampleOwnerHost, SampleAggSum, false, 0, "", false},
-		FigureLoad1m:               {SampleUnitNumber, SampleOwnerHost, SampleAggMean, false, 0, "", false},
-		FigureUptime:               {SampleUnitSeconds, SampleOwnerHost, SampleAggMean, false, 0, "", false},
-		FigureInterfacesUp:         {SampleUnitCount, SampleOwnerIface, SampleAggSum, false, 0, "", false},
-		FigureInterfacesConfigured: {SampleUnitCount, SampleOwnerIface, SampleAggSum, false, 0, "", false},
-		FigureTrafficIn:            {SampleUnitBPS, SampleOwnerIface, SampleAggSum, false, 0, "", false},
-		FigureTrafficOut:           {SampleUnitBPS, SampleOwnerIface, SampleAggSum, false, 0, "", false},
-		FigureBGPPeersEstablished:  {SampleUnitCount, SampleOwnerBGPPeer, SampleAggSum, false, 0, "", false},
-		FigureBGPPeersConfigured:   {SampleUnitCount, SampleOwnerBGPPeer, SampleAggSum, false, 0, "", false},
-		FigureRoutesHeld:           {SampleUnitCount, SampleOwnerBGPRIB, SampleAggSum, false, 0, "", false},
-		FigureSubscriberSessions:   {SampleUnitCount, SampleOwnerL2TP, SampleAggSum, false, 0, "", true},
+		FigureMemoryUsed:           {SampleUnitBytes, SampleOwnerHost, SampleAggSum, true, 1 << 50, FigureMemoryTotal, false},
+		FigureMemoryTotal:          {SampleUnitBytes, SampleOwnerHost, SampleAggSum, true, 1 << 50, "", false},
+		FigureStorageUsed:          {SampleUnitBytes, SampleOwnerHost, SampleAggSum, true, 1 << 60, FigureStorageTotal, false},
+		FigureStorageTotal:         {SampleUnitBytes, SampleOwnerHost, SampleAggSum, true, 1 << 60, "", false},
+		FigureLoad1m:               {SampleUnitNumber, SampleOwnerHost, SampleAggMean, true, 1 << 22, "", false},
+		FigureUptime:               {SampleUnitSeconds, SampleOwnerHost, SampleAggMean, true, 3162240000, "", false},
+		FigureInterfacesUp:         {SampleUnitCount, SampleOwnerIface, SampleAggSum, true, 1 << 24, "", false},
+		FigureInterfacesConfigured: {SampleUnitCount, SampleOwnerIface, SampleAggSum, true, 1 << 24, "", false},
+		FigureTrafficIn:            {SampleUnitBPS, SampleOwnerIface, SampleAggSum, true, 1e16, "", false},
+		FigureTrafficOut:           {SampleUnitBPS, SampleOwnerIface, SampleAggSum, true, 1e16, "", false},
+		FigureBGPPeersEstablished:  {SampleUnitCount, SampleOwnerBGPPeer, SampleAggSum, true, 1 << 24, "", false},
+		FigureBGPPeersConfigured:   {SampleUnitCount, SampleOwnerBGPPeer, SampleAggSum, true, 1 << 24, "", false},
+		FigureRoutesHeld:           {SampleUnitCount, SampleOwnerBGPRIB, SampleAggSum, true, 1 << 40, "", false},
+		FigureSubscriberSessions:   {SampleUnitCount, SampleOwnerL2TP, SampleAggSum, true, 1 << 24, "", true},
 	}
 
 	for name, want := range wantSpecs {
@@ -273,6 +274,46 @@ func TestSampleReportEncodeDecodeAndValidate(t *testing.T) {
 			}
 		}
 	})
+}
+
+// VALIDATES: every registered figure has a maximum, a report at the maximum is
+// accepted, and one just above it is refused with the figure and the limit.
+// The largest total a hub can add up stays finite: 4,096 devices, one sample a
+// second for a week, weighed by the minutes of a week.
+// PREVENTS: one device sending a huge finite value whose sum is infinite, which
+// encoding/json refuses, so that every chart of the figure fails.
+func TestSampleFigureMaximumRefused(t *testing.T) {
+	const devices, samplesPerWeek, minutesPerWeek = 4096, 7 * 24 * 60 * 60, 7 * 24 * 60
+	for _, spec := range AllSampleFigures() {
+		t.Run(spec.Name, func(t *testing.T) {
+			if !spec.HasMax {
+				t.Fatal("figure has no maximum")
+			}
+			if total := spec.Max * devices * samplesPerWeek * minutesPerWeek; math.IsInf(total, 0) {
+				t.Fatalf("a total of values at maximum %g is infinite", spec.Max)
+			}
+			report := SampleReport{
+				SchemaVersion: SampleSchemaVersion,
+				Samples:       []SampleReading{{Figure: spec.Name, Value: spec.Max}},
+			}
+			if err := report.Validate(); err != nil {
+				t.Fatalf("value at the maximum refused: %v", err)
+			}
+			for _, value := range []float64{math.Nextafter(spec.Max, math.Inf(1)), 1.7e308} {
+				report.Samples[0].Value = value
+				err := report.Validate()
+				if err == nil {
+					t.Fatalf("value %g above maximum %g accepted", value, spec.Max)
+				}
+				limit := strconv.FormatFloat(spec.Max, 'g', -1, 64)
+				for _, want := range []string{spec.Name, limit} {
+					if !strings.Contains(err.Error(), want) {
+						t.Fatalf("refusal %q does not name %q", err, want)
+					}
+				}
+			}
+		})
+	}
 }
 
 func TestValidateSourceSnapshot(t *testing.T) {

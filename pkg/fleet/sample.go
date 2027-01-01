@@ -158,6 +158,38 @@ func (k SampleAggKind) Valid() bool {
 	}
 }
 
+// Largest value one device may report for each figure. Every figure has one,
+// for two reasons. No router reaches it, so a larger value is a defect or a
+// lie. And no total over the fleet can overflow: the largest total a hub adds
+// up is 4,096 devices times 604,800 samples (one a second for a week), about
+// 2.5e9 values, and a chart of one device multiplies by at most 10,080 minutes.
+// The largest limit here, 2^60, stays below 1e32 after both, far under the
+// 1.8e308 a float64 holds. An infinite total matters because encoding/json
+// refuses it, which fails the whole answer and not only the row it is in.
+const (
+	// samplePercentMax is a fully used resource.
+	samplePercentMax = 100
+	// sampleMemoryBytesMax is 1 PiB. The largest servers sold hold tens of TiB.
+	sampleMemoryBytesMax = 1 << 50
+	// sampleStorageBytesMax is 1 EiB, for the root file system of one router.
+	sampleStorageBytesMax = 1 << 60
+	// sampleLoadMax is the most tasks a Linux kernel can hold (PID_MAX_LIMIT).
+	// The load average counts tasks, so it cannot pass their number.
+	sampleLoadMax = 1 << 22
+	// sampleUptimeSecondsMax is 100 years of 366 days.
+	sampleUptimeSecondsMax = 100 * 366 * 24 * 60 * 60
+	// sampleObjectsMax, about 16.7 million, bounds interfaces, BGP peers and
+	// subscriber sessions. Each one costs a router at least 1 KiB of state, so
+	// this many would need 16 GiB for that state alone.
+	sampleObjectsMax = 1 << 24
+	// sampleTrafficBPSMax is 10 Pbit/s, which is 25,000 full ports of 400 Gbit/s
+	// on one router.
+	sampleTrafficBPSMax = 1e16
+	// sampleRoutesMax, about 1.1e12, is a million full Internet tables. Even at
+	// one byte a route it would need 1 TiB of memory.
+	sampleRoutesMax = 1 << 40
+)
+
 // SampleFigureSpec describes one figure in the fixed fleet sample vocabulary.
 type SampleFigureSpec struct {
 	Name           string
@@ -179,7 +211,7 @@ var sampleFigureVocabulary = []SampleFigureSpec{
 		Agg:    SampleAggMean,
 		Min:    0,
 		HasMax: true,
-		Max:    100,
+		Max:    samplePercentMax,
 	},
 	{
 		Name:        FigureMemoryUsed,
@@ -187,14 +219,18 @@ var sampleFigureVocabulary = []SampleFigureSpec{
 		Owner:       SampleOwnerHost,
 		Agg:         SampleAggSum,
 		Min:         0,
+		HasMax:      true,
+		Max:         sampleMemoryBytesMax,
 		Denominator: FigureMemoryTotal,
 	},
 	{
-		Name:  FigureMemoryTotal,
-		Unit:  SampleUnitBytes,
-		Owner: SampleOwnerHost,
-		Agg:   SampleAggSum,
-		Min:   0,
+		Name:   FigureMemoryTotal,
+		Unit:   SampleUnitBytes,
+		Owner:  SampleOwnerHost,
+		Agg:    SampleAggSum,
+		Min:    0,
+		HasMax: true,
+		Max:    sampleMemoryBytesMax,
 	},
 	{
 		Name:        FigureStorageUsed,
@@ -202,77 +238,99 @@ var sampleFigureVocabulary = []SampleFigureSpec{
 		Owner:       SampleOwnerHost,
 		Agg:         SampleAggSum,
 		Min:         0,
+		HasMax:      true,
+		Max:         sampleStorageBytesMax,
 		Denominator: FigureStorageTotal,
 	},
 	{
-		Name:  FigureStorageTotal,
-		Unit:  SampleUnitBytes,
-		Owner: SampleOwnerHost,
-		Agg:   SampleAggSum,
-		Min:   0,
+		Name:   FigureStorageTotal,
+		Unit:   SampleUnitBytes,
+		Owner:  SampleOwnerHost,
+		Agg:    SampleAggSum,
+		Min:    0,
+		HasMax: true,
+		Max:    sampleStorageBytesMax,
 	},
 	{
-		Name:  FigureLoad1m,
-		Unit:  SampleUnitNumber,
-		Owner: SampleOwnerHost,
-		Agg:   SampleAggMean,
-		Min:   0,
+		Name:   FigureLoad1m,
+		Unit:   SampleUnitNumber,
+		Owner:  SampleOwnerHost,
+		Agg:    SampleAggMean,
+		Min:    0,
+		HasMax: true,
+		Max:    sampleLoadMax,
 	},
 	{
-		Name:  FigureUptime,
-		Unit:  SampleUnitSeconds,
-		Owner: SampleOwnerHost,
-		Agg:   SampleAggMean,
-		Min:   0,
+		Name:   FigureUptime,
+		Unit:   SampleUnitSeconds,
+		Owner:  SampleOwnerHost,
+		Agg:    SampleAggMean,
+		Min:    0,
+		HasMax: true,
+		Max:    sampleUptimeSecondsMax,
 	},
 	{
-		Name:  FigureInterfacesUp,
-		Unit:  SampleUnitCount,
-		Owner: SampleOwnerIface,
-		Agg:   SampleAggSum,
-		Min:   0,
+		Name:   FigureInterfacesUp,
+		Unit:   SampleUnitCount,
+		Owner:  SampleOwnerIface,
+		Agg:    SampleAggSum,
+		Min:    0,
+		HasMax: true,
+		Max:    sampleObjectsMax,
 	},
 	{
-		Name:  FigureInterfacesConfigured,
-		Unit:  SampleUnitCount,
-		Owner: SampleOwnerIface,
-		Agg:   SampleAggSum,
-		Min:   0,
+		Name:   FigureInterfacesConfigured,
+		Unit:   SampleUnitCount,
+		Owner:  SampleOwnerIface,
+		Agg:    SampleAggSum,
+		Min:    0,
+		HasMax: true,
+		Max:    sampleObjectsMax,
 	},
 	{
-		Name:  FigureTrafficIn,
-		Unit:  SampleUnitBPS,
-		Owner: SampleOwnerIface,
-		Agg:   SampleAggSum,
-		Min:   0,
+		Name:   FigureTrafficIn,
+		Unit:   SampleUnitBPS,
+		Owner:  SampleOwnerIface,
+		Agg:    SampleAggSum,
+		Min:    0,
+		HasMax: true,
+		Max:    sampleTrafficBPSMax,
 	},
 	{
-		Name:  FigureTrafficOut,
-		Unit:  SampleUnitBPS,
-		Owner: SampleOwnerIface,
-		Agg:   SampleAggSum,
-		Min:   0,
+		Name:   FigureTrafficOut,
+		Unit:   SampleUnitBPS,
+		Owner:  SampleOwnerIface,
+		Agg:    SampleAggSum,
+		Min:    0,
+		HasMax: true,
+		Max:    sampleTrafficBPSMax,
 	},
 	{
-		Name:  FigureBGPPeersEstablished,
-		Unit:  SampleUnitCount,
-		Owner: SampleOwnerBGPPeer,
-		Agg:   SampleAggSum,
-		Min:   0,
+		Name:   FigureBGPPeersEstablished,
+		Unit:   SampleUnitCount,
+		Owner:  SampleOwnerBGPPeer,
+		Agg:    SampleAggSum,
+		Min:    0,
+		HasMax: true,
+		Max:    sampleObjectsMax,
 	},
 	{
-		Name:  FigureBGPPeersConfigured,
-		Unit:  SampleUnitCount,
-		Owner: SampleOwnerBGPPeer,
-		Agg:   SampleAggSum,
-		Min:   0,
+		Name:   FigureBGPPeersConfigured,
+		Unit:   SampleUnitCount,
+		Owner:  SampleOwnerBGPPeer,
+		Agg:    SampleAggSum,
+		Min:    0,
+		HasMax: true,
+		Max:    sampleObjectsMax,
 	},
 	{
-		Name:  FigureRoutesHeld,
-		Unit:  SampleUnitCount,
-		Owner: SampleOwnerBGPRIB,
-		Agg:   SampleAggSum,
-		Min:   0,
+		Name:   FigureRoutesHeld,
+		Unit:   SampleUnitCount,
+		Owner:  SampleOwnerBGPRIB,
+		Agg:    SampleAggSum,
+		Min:    0,
+		HasMax: true,
+		Max:    sampleRoutesMax,
 	},
 	{
 		Name:           FigureSubscriberSessions,
@@ -281,6 +339,8 @@ var sampleFigureVocabulary = []SampleFigureSpec{
 		AdditiveOwners: []string{SampleOwnerL2TP, SampleOwnerPPPoE},
 		Agg:            SampleAggSum,
 		Min:            0,
+		HasMax:         true,
+		Max:            sampleObjectsMax,
 	},
 }
 

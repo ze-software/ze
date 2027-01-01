@@ -419,11 +419,198 @@ func checkChartRetry(t *testing.T, srv *httptest.Server, failing *atomic.Bool, f
 	}
 }
 
+// What a refresh of the chart that checkChartRefresh watches is answered. The
+// part gives each but refreshRefused, which the server answers in its place.
+const (
+	refreshAnswers int32 = iota
+	refreshFails
+	refreshBusy
+	refreshEmpty
+	refreshRefused
+)
+
+const (
+	refreshFailure = "The device history could not be read."
+	refreshBusyHub = "The history is busy."
+)
+
+// refreshedHistory is the sample history, but for the devices that report, whose
+// answer state chooses.
+type refreshedHistory struct {
+	fleetui.HistoryPart
+	state *atomic.Int32
+}
+
+func (part refreshedHistory) SetSeries(ctx context.Context, set fleetui.DeviceSet, metric fleetui.Metric, span fleetui.TimeSpan, maxPoints int) (fleetui.Series, error) {
+	series, err := part.HistoryPart.SetSeries(ctx, set, metric, span, maxPoints)
+	if err != nil {
+		return series, err
+	}
+	if metric != fleetui.MetricDevicesReporting {
+		return series, nil
+	}
+	switch part.state.Load() {
+	case refreshFails:
+		return fleetui.Series{}, opererr.New(refreshFailure, "The test refuses it.", "ze show fleet sample storage")
+	case refreshBusy:
+		return fleetui.Series{}, opererr.Wrap(fleetui.ErrHistoryBusy, refreshBusyHub, "The test says so.", "ask again")
+	case refreshEmpty:
+		series.Buckets = nil
+	}
+
+	return series, nil
+}
+
+// holdPageTimersJS keeps every timer of ten seconds or more that the page starts
+// after it, and runs those on demand. It stands in for the clock of the browser:
+// a drawn chart asks again after 60 seconds or more, and nothing else makes it.
+const holdPageTimersJS = `(() => {
+	const held = new Map();
+	const start = window.setTimeout;
+	const stop = window.clearTimeout;
+	let last = 0;
+	window.setTimeout = (run, delay, ...args) => {
+		if (!(delay >= 10000)) return start.call(window, run, delay, ...args);
+		last -= 1;
+		held.set(last, () => run(...args));
+		return last;
+	};
+	window.clearTimeout = id => { if (!held.delete(id)) stop.call(window, id); };
+	window.runHeldTimers = () => {
+		const due = Array.from(held.values());
+		held.clear();
+		due.forEach(run => run());
+		return due.length;
+	};
+	return true;
+})()`
+
+// checkChartRefresh refreshes a drawn chart of the estate dashboard while its
+// history fails, its request fails, the hub is busy, it answers, and it holds no
+// sample.
+func checkChartRefresh(t *testing.T) {
+	t.Helper()
+	const key = "devices-reporting"
+	const chart = `document.querySelector('#fleet-card-chart-` + key + ` .fleet-chart')`
+
+	var state atomic.Int32
+	var stepper fleetui.Stepper
+	server := newChangedFleetServer(t, func(parts *fleetui.Parts) {
+		parts.HistoryPart = refreshedHistory{HistoryPart: parts.HistoryPart, state: &state}
+		stepper, _ = parts.EventPart.(fleetui.Stepper)
+	}, func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if state.Load() == refreshRefused && strings.Contains(r.URL.Path, "/fragment/dashboard-chart/") {
+				http.Error(w, "refused by the test", http.StatusInternalServerError)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
+	if stepper == nil {
+		t.Fatal("the sample estate has no steps")
+	}
+
+	browser := newFleetIntegrationBrowser(t, server.URL)
+	if err := browser.setViewport(1280, 900); err != nil {
+		t.Fatal(err)
+	}
+	run := func(what, script string) {
+		t.Helper()
+		if _, err := browser.runAgentOutput("eval", script); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	await := func(what string, want chartCardReport) {
+		t.Helper()
+		if err := awaitChartCard(browser, key, want); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	awaitTrue := func(what, expr string) {
+		t.Helper()
+		err := browser.retryCommand(func() error {
+			held, err := evalJSON[bool](browser, expr)
+			if err != nil {
+				return err
+			}
+			if !held {
+				return fmt.Errorf("the page does not show it: %s", expr)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	refresh := func(answer int32) {
+		t.Helper()
+		state.Store(answer)
+		ran, err := evalJSON[int](browser, `window.runHeldTimers()`)
+		if err != nil {
+			t.Fatalf("refresh the chart: %v", err)
+		}
+		if ran == 0 {
+			t.Fatal("the chart set no time to ask again")
+		}
+	}
+	const switchTheme = `document.querySelector('[data-fleet-action="theme-toggle"]').click();true`
+
+	// A chart that failed sets no timer, so the one of its first good answer is
+	// the first to set one, and the page holds it.
+	state.Store(refreshFails)
+	if err := browser.Open("/fleet/estate/dashboard/"); err != nil {
+		t.Fatal(err)
+	}
+	await("a first load that failed", chartCardReport{Loads: "1", Note: refreshFailure, Retry: true})
+	awaitTrue("the live updates", `document.documentElement.getAttribute('data-fleet-stream') === 'open'`)
+	run("hold the timers", holdPageTimersJS)
+	state.Store(refreshAnswers)
+	run("retry the chart", chart+`.querySelector('[data-chart-retry]').click();true`)
+	await("the chart drawn", chartCardReport{Loads: "2", Drawn: true})
+
+	refresh(refreshFails)
+	failed := chartCardReport{Loads: "2", Note: "Refresh failed: " + refreshFailure, Drawn: true}
+	await("a refresh that failed", failed)
+	run("switch the theme", switchTheme)
+	await("the failed refresh after a change of theme", failed)
+	run("mark the chart", chart+`.dataset.testReplaced = 'no';true`)
+	if _, err := stepper.Step(); err != nil {
+		t.Fatalf("step the estate: %v", err)
+	}
+	awaitTrue("a live update that replaces the chart", `!`+chart+`.dataset.testReplaced`)
+	await("the failed refresh after a live update", failed)
+
+	refresh(refreshRefused)
+	refused := chartCardReport{Loads: "2", Note: "Refresh failed (status 500).", Drawn: true}
+	await("a refresh whose request failed", refused)
+	run("switch the theme", switchTheme)
+	await("the refused refresh after a change of theme", refused)
+
+	refresh(refreshBusy)
+	await("a refresh of a busy hub", chartCardReport{Loads: "2", Note: "Refresh failed: " + refreshBusyHub, Drawn: true})
+
+	refresh(refreshAnswers)
+	await("a refresh that is answered", chartCardReport{Loads: "2", Drawn: true})
+	run("switch the theme", switchTheme)
+	await("the answered chart after a change of theme", chartCardReport{Loads: "2", Drawn: true})
+
+	refresh(refreshEmpty)
+	await("a refresh that holds no sample", chartCardReport{Loads: "2", Note: "No samples were reported in this period"})
+	awaitTrue("the legend of a chart with no sample", chart+`.querySelector('[data-chart-latest]').textContent.endsWith('declared')`)
+
+	refresh(refreshAnswers)
+	await("samples after a period without one", chartCardReport{Loads: "2", Drawn: true})
+}
+
 // TestFleetPagesNarrowAndKeyboard verifies registered-page coverage, negative
 // fixture detection, 900px responsive layout/scroll containment, and 1,280px
 // keyboard navigation and visible focus indicators across spec-fleet-ui-2 pages.
 // Its chart-retry steps verify AC-5 of spec-fleet-ui-3: a chart whose first load
 // failed offers a retry, which asks again and clears the error once answered.
+// Its chart-refresh step verifies what a drawn chart shows after a refresh: the
+// plot and a lasting note when it failed, and the empty state when no sample is
+// left in the period.
 func TestFleetPagesNarrowAndKeyboard(t *testing.T) {
 	t.Run("registry-completeness", func(t *testing.T) {
 		registered := fleetui.RegisteredPageKeys()
@@ -579,6 +766,8 @@ func TestFleetPagesNarrowAndKeyboard(t *testing.T) {
 		})
 		checkChartRetry(t, server, &failing, "The samples could not be loaded (status 500).")
 	})
+
+	t.Run("chart-refresh", checkChartRefresh)
 
 	t.Run("keyboard-1280px", func(t *testing.T) {
 		browser := newFleetIntegrationBrowser(t, srv.URL)

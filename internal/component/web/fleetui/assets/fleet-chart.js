@@ -27,6 +27,10 @@
  *     "retry": 10                         optional seconds before re-asking a busy hub
  *   }
  *
+ * An empty answer that neither failed nor names a retry is a state of the data:
+ * it replaces a drawn plot. One that failed or came from a busy hub leaves the
+ * plot, with a note under it until the next good answer.
+ *
  * A null value is a period with no sample. It is drawn as a gap: the line is
  * never joined across it. A series the legend does not name is not drawn, and
  * at most four are. Partial periods (where a set device missed part or all of
@@ -78,6 +82,23 @@
   function showRetry(root, on) {
     var control = root.querySelector('[data-chart-retry]');
     if (control) control.hidden = !on;
+  }
+
+  // sayLatest writes the reading of a legend item, and keeps the words the card
+  // came with for restoreLatest.
+  function sayLatest(element, text) {
+    if (!element.hasAttribute('data-chart-initial')) {
+      element.setAttribute('data-chart-initial', element.textContent);
+    }
+    element.textContent = text;
+  }
+
+  // restoreLatest takes every reading of a plot that is gone off the legend.
+  function restoreLatest(root) {
+    root.querySelectorAll('[data-chart-initial]').forEach(function(element) {
+      element.textContent = element.getAttribute('data-chart-initial');
+      element.removeAttribute('data-chart-initial');
+    });
   }
 
   function legendItems(root) {
@@ -335,19 +356,19 @@
       if (!element) return;
       var index = latestIndex(line.average);
       if (index < 0) {
-        element.textContent = '-';
+        sayLatest(element, '-');
         return;
       }
       var whenSec = Array.isArray(ends) && ends[index] ? ends[index] : timestamps[index];
       var when = whenSec ? ' ' + formatTime(whenSec) : '';
       var coverage = formatCoverage(line, index);
       if (coverage) {
-        element.textContent = !unit || unit === 'devices'
+        sayLatest(element, !unit || unit === 'devices'
           ? coverage + when
-          : formatValue(line.average[index], unit) + when + ' · ' + coverage;
+          : formatValue(line.average[index], unit) + when + ' · ' + coverage);
         return;
       }
-      element.textContent = formatValue(line.average[index], unit) + when;
+      sayLatest(element, formatValue(line.average[index], unit) + when);
     });
     var cursor = root.querySelector('[data-chart-cursor]');
     if (cursor) cursor.textContent = '';
@@ -411,7 +432,7 @@
       root.setAttribute('data-chart-gaps', '0');
       root.setAttribute('data-chart-partial', '0');
       updatePartialLegend(root, false);
-      var message = data.message || 'No samples have been reported yet';
+      var message = data.message || 'No samples were reported in this period';
       if (data.retry > 0) {
         note(root, message + ' Asking again in ' + retryText(data.retry) + '.');
       } else if (data.expected) {
@@ -420,12 +441,13 @@
         note(root, message);
       }
       showRetry(root, offersRetry(data));
+      restoreLatest(root);
       showLatest(root, drawn, data.unit, timestamps, ends);
       return;
     }
 
     holder.hidden = false;
-    note(root, '');
+    note(root, state.refreshNote);
     showRetry(root, false);
 
     var axis = cssValue('--text-secondary');
@@ -529,6 +551,14 @@
     }
   }
 
+  // keepPlot says text under a plot whose refresh gave no answer. The entry holds
+  // it, so a live update or a change of theme that draws the plot again says it
+  // too.
+  function keepPlot(entry, text) {
+    entry.refreshNote = text;
+    note(entry.root, text);
+  }
+
   function runLoad(entry, fromTimer) {
     var root = entry.root;
     if (!root || !entry.url || typeof uPlot === 'undefined') {
@@ -560,19 +590,20 @@
           drainQueue();
           return;
         }
-        if (data.empty === true && hasDrawn(entry.data)) {
+        if (data.empty === true && offersRetry(data) && hasDrawn(entry.data)) {
           var reason = data.message || 'the hub gave no answer';
           if (data.retry > 0) {
-            note(entry.root, 'Refresh failed: ' + reason + ' Asking again in ' + retryText(data.retry) + '.');
+            keepPlot(entry, 'Refresh failed: ' + reason + ' Asking again in ' + retryText(data.retry) + '.');
             scheduleRefresh(entry, data.retry, true);
           } else {
-            note(entry.root, 'Refresh failed: ' + reason);
+            keepPlot(entry, 'Refresh failed: ' + reason);
             scheduleRefresh(entry, data.refresh || entry.data.refresh, false);
           }
           drainQueue();
           return;
         }
         entry.data = data;
+        entry.refreshNote = '';
         draw(entry.root);
         if (data.retry > 0) {
           scheduleRefresh(entry, data.retry, true);
@@ -590,7 +621,7 @@
         }
         var reason = error && error.message ? error.message : 'no reason given';
         if (hasDrawn(entry.data)) {
-          note(entry.root, 'Refresh failed (' + reason + ').');
+          keepPlot(entry, 'Refresh failed (' + reason + ').');
           if (entry.data.refresh > 0) {
             scheduleRefresh(entry, entry.data.refresh, false);
           }
@@ -647,6 +678,7 @@
         root: root,
         data: null,
         plot: null,
+        refreshNote: '',
         timer: null,
         loading: false,
         queued: false,

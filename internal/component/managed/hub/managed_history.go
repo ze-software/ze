@@ -1462,7 +1462,7 @@ func (h *ManagedHistoryStore) pruneAllExpiredLocked(now time.Time) {
 	nowUnix := now.Unix()
 	minFineMinute := (nowUnix / 60) - int64(HistoryFineHorizonMinutes) + 1
 	maxCoarse := h.cfg.RetentionDays * HistoryCoarseSlotsPerDay
-	minCoarseSlot := (nowUnix / (HistoryCoarseSlotMinutes * 60)) - int64(maxCoarse) + 1
+	minCoarseSlot := oldestHeldSlot15(nowUnix/(HistoryCoarseSlotMinutes*60), maxCoarse)
 	for _, dev := range h.devices {
 		var pruned bool
 		for _, ser := range dev.series {
@@ -2034,11 +2034,8 @@ func RankLatestRows(rows []HistoryLatestRow, figure string) ([]HistoryLatestRow,
 	return measured, nil
 }
 
-// QuerySeries returns dual-resolution time series rows for one device or a
-// reduced set across authorized devices, counting every period once across the
-// 1-day fine/coarse boundary, computing exact aligned set maxima from packed
-// per-minute contributions, preserving offline gaps, and enforcing row and
-// serialized byte output bounds. Safe for concurrent use.
+// validateSeriesQueryInputs refuses a figure outside the vocabulary and a point
+// count outside 0..HistorySeriesMaxPoints, where 0 means that none was given.
 func validateSeriesQueryInputs(query HistorySeriesQuery) error {
 	if query.Figure != "" {
 		if _, ok := fleet.LookupSampleFigure(query.Figure); !ok {
@@ -2065,6 +2062,10 @@ type seriesQueryPlan struct {
 	periods      []reducedPeriod
 	coarseSlots  []int64
 	fineMinutes  []int64
+	// figureRowsMax is the most rows one figure answers. The row bound was
+	// judged on it, so every buffer of answer rows is sized from it and never
+	// from the native buckets, which a small points count hides from the bound.
+	figureRowsMax int
 }
 
 func (h *ManagedHistoryStore) prepareSeriesPlan(scope FleetDeviceScope, meta map[string]HistoryDeviceMeta, query HistorySeriesQuery, now time.Time) (seriesQueryPlan, error) {
@@ -2085,6 +2086,7 @@ func (h *ManagedHistoryStore) prepareSeriesPlan(scope FleetDeviceScope, meta map
 		holdStart = time.Now()
 	}
 	configuredRetention := h.configuredRetentionLocked()
+	coarseSlotsMax := h.cfg.RetentionDays * HistoryCoarseSlotsPerDay
 	intervalSec := h.cfg.IntervalSeconds
 	storeNames = h.appendDeviceNamesLocked(storeNames, query.Device)
 	var holdElapsed time.Duration
@@ -2111,9 +2113,14 @@ func (h *ManagedHistoryStore) prepareSeriesPlan(scope FleetDeviceScope, meta map
 
 	// Clip [from, until) to the supported retained horizon before allocating
 	// any UTC slot grid so an unbounded caller range (e.g. year 0001..9999)
-	// cannot exhaust memory. Allow up to the end of the current UTC minute so a
-	// query including the just-ingested minute bucket stays intact.
-	horizonStart := nowUTC.Add(-configuredRetention)
+	// cannot exhaust memory. The horizon is the oldest slot a ring can hold, not
+	// now minus the retention: that instant lies inside a slot which every
+	// device that reports has already evicted, so a range from there would show
+	// a whole fleet as missing for up to 15 minutes. Allow up to the end of the
+	// current UTC minute so a query including the just-ingested minute bucket
+	// stays intact.
+	nowSlot15 := floorDivInt64(nowUTC.Unix(), HistoryCoarseSlotMinutes*60)
+	horizonStart := time.Unix(oldestHeldSlot15(nowSlot15, coarseSlotsMax)*HistoryCoarseSlotMinutes*60, 0).UTC()
 	horizonEnd := time.Unix(((nowUTC.Unix()/60)+1)*60, 0).UTC()
 	clippedFrom := from
 	if clippedFrom.Before(horizonStart) {
@@ -2158,6 +2165,17 @@ func (h *ManagedHistoryStore) prepareSeriesPlan(scope FleetDeviceScope, meta map
 
 	if query.Reduce {
 		plan.slotMinutes = h.setSlotMinutesSliced(names, clippedFrom, intervalSec)
+		if clippedFrom.Equal(horizonStart) {
+			// A sampling slot that does not divide 15 minutes can begin before the horizon,
+			// and then its sample may be evicted already. Start at the first
+			// sampling slot that is held whole, or a healthy fleet reads as missing.
+			slotSec := plan.slotMinutes * 60
+			wholeSlot := time.Unix(ceilDivInt64(clippedFrom.Unix(), slotSec)*slotSec, 0).UTC()
+			if wholeSlot.Before(clippedUntil) {
+				clippedFrom = wholeSlot
+				plan.clippedFrom = wholeSlot
+			}
+		}
 		plan.periods = buildReducedPeriods(clippedFrom, clippedUntil, boundary, plan.slotMinutes, query.Points)
 		if len(plan.periods) == 0 {
 			plan.specs = nil
@@ -2168,6 +2186,7 @@ func (h *ManagedHistoryStore) prepareSeriesPlan(scope FleetDeviceScope, meta map
 		if seriesCount > 0 && effectivePoints > HistoryQueryMaxRows/seriesCount {
 			return seriesQueryPlan{}, historyRowBoundError(seriesCount * effectivePoints)
 		}
+		plan.figureRowsMax = effectivePoints
 		return plan, nil
 	}
 
@@ -2185,6 +2204,7 @@ func (h *ManagedHistoryStore) prepareSeriesPlan(scope FleetDeviceScope, meta map
 	if seriesCount > 0 && effectivePoints > HistoryQueryMaxRows/seriesCount {
 		return seriesQueryPlan{}, historyRowBoundError(seriesCount * effectivePoints)
 	}
+	plan.figureRowsMax = len(names) * effectivePoints
 	return plan, nil
 }
 
@@ -2198,11 +2218,21 @@ func (h *ManagedHistoryStore) querySeriesSpec(meta map[string]HistoryDeviceMeta,
 		return rows
 	}
 
-	rows := make([]HistorySeriesRow, 0, len(plan.names)*(len(plan.coarseSlots)+len(plan.fineMinutes)))
+	rows := make([]HistorySeriesRow, 0, plan.figureRowsMax)
+	// One set of native buckets serves every slice. A device of a one-week query
+	// has about 2,000 of them, so a fresh set for each of 4,096 devices would
+	// allocate over 1 GiB for an answer of one row each. Rows copy what they
+	// need, so nothing refers to the buckets when the next slice reuses them.
+	sliceDevices := min(historyQuerySliceDevices, len(plan.names))
+	nativeBuckets := len(plan.coarseSlots) + len(plan.fineMinutes)
+	sliceBuckets := make([][]historySeriesBucketAccum, sliceDevices)
+	for i := range sliceBuckets {
+		sliceBuckets[i] = make([]historySeriesBucketAccum, 0, nativeBuckets)
+	}
+	include := make([]bool, sliceDevices)
 	for start := 0; start < len(plan.names); start += historyQuerySliceDevices {
 		end := min(start+historyQuerySliceDevices, len(plan.names))
-		sliceBuckets := make([][]historySeriesBucketAccum, end-start)
-		include := make([]bool, end-start)
+		clear(include)
 		h.mu.Lock()
 		for i, name := range plan.names[start:end] {
 			dev := h.devices[name]
@@ -2211,7 +2241,7 @@ func (h *ManagedHistoryStore) querySeriesSpec(meta map[string]HistoryDeviceMeta,
 				continue
 			}
 			include[i] = true
-			sliceBuckets[i] = h.buildDeviceBucketsLocked(dev, &spec, plan.coarseSlots, plan.fineMinutes, plan.clippedFrom, plan.clippedUntil)
+			sliceBuckets[i] = h.appendDeviceBucketsLocked(sliceBuckets[i][:0], dev, &spec, plan.coarseSlots, plan.fineMinutes, plan.clippedFrom, plan.clippedUntil)
 		}
 		h.mu.Unlock()
 		for i, name := range plan.names[start:end] {
@@ -2234,6 +2264,11 @@ func (h *ManagedHistoryStore) querySeriesSpec(meta map[string]HistoryDeviceMeta,
 	return rows
 }
 
+// QuerySeries returns dual-resolution time series rows for one device or a
+// reduced set across authorized devices, counting every period once across the
+// 1-day fine/coarse boundary, computing exact aligned set maxima from packed
+// per-minute contributions, preserving offline gaps, and enforcing row and
+// serialized byte output bounds. Safe for concurrent use.
 func (h *ManagedHistoryStore) QuerySeries(scope FleetDeviceScope, meta map[string]HistoryDeviceMeta, query HistorySeriesQuery, now time.Time) ([]HistorySeriesRow, error) {
 	plan, err := h.prepareSeriesPlan(scope, meta, query, now)
 	if err != nil {
@@ -2246,7 +2281,7 @@ func (h *ManagedHistoryStore) QuerySeries(scope FleetDeviceScope, meta map[strin
 		return []HistorySeriesRow{}, nil
 	}
 
-	rows := make([]HistorySeriesRow, 0, len(plan.specs)*min(HistoryQueryMaxRows, max(len(plan.periods), len(plan.coarseSlots)+len(plan.fineMinutes))))
+	rows := make([]HistorySeriesRow, 0, len(plan.specs)*plan.figureRowsMax)
 	for _, spec := range plan.specs {
 		rows = append(rows, h.querySeriesSpec(meta, &plan, spec)...)
 		if len(rows) > HistoryQueryMaxRows {
@@ -2633,8 +2668,9 @@ func clipMinuteRange(slotStart, slotEnd, from, until time.Time) (startMin, endMi
 	return startMin, endMin, clipStart, clipEnd
 }
 
-func (h *ManagedHistoryStore) buildDeviceBucketsLocked(dev *historyDevice, spec *fleet.SampleFigureSpec, coarseSlots, fineMinutes []int64, from, until time.Time) []historySeriesBucketAccum {
-	out := make([]historySeriesBucketAccum, 0, len(coarseSlots)+len(fineMinutes))
+// appendDeviceBucketsLocked appends one native bucket for each slot and minute
+// of the grid to out, a gap where dev is nil or holds no sample, and returns it.
+func (h *ManagedHistoryStore) appendDeviceBucketsLocked(out []historySeriesBucketAccum, dev *historyDevice, spec *fleet.SampleFigureSpec, coarseSlots, fineMinutes []int64, from, until time.Time) []historySeriesBucketAccum {
 	figIdx := historyFigureIdx[spec.Name]
 	denIdx := -1
 	if spec.Denominator != "" {
@@ -3575,6 +3611,13 @@ func (r *coarseRing) popOldest() {
 	}
 }
 
+// oldestHeldSlot15 returns the oldest 15-minute slot that a ring of slotsMax
+// slots can hold beside newestSlot15. Eviction and the start of a query range
+// both take it from here, so a query never begins in a slot that is gone.
+func oldestHeldSlot15(newestSlot15 int64, slotsMax int) int64 {
+	return newestSlot15 - int64(slotsMax) + 1
+}
+
 func (r *coarseRing) evictBefore(minSlot15 int64) bool {
 	evicted := false
 	for r.count > 0 && r.buckets[r.head].Slot15 < minSlot15 {
@@ -3617,7 +3660,7 @@ func (r *coarseRing) push(slot15 int64, minuteOffset int, val float64, capMax in
 
 	prevCount := r.count
 	prevValCount := r.valCount
-	r.evictBefore(slot15 - int64(capMax) + 1)
+	r.evictBefore(oldestHeldSlot15(slot15, capMax))
 	if r.count == len(r.buckets) {
 		if len(r.buckets) < capMax {
 			r.growBuckets(capMax)

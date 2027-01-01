@@ -218,7 +218,10 @@ as dots, charts on a page request their JSON one after another so at most one
 chart request is open at a time, live updates swapping dashboard cards keep each
 chart's held data and refresh timer (at least 60 seconds when sampling is
 enabled) without re-querying, and a refused or failed refresh preserves the
-existing plot with a status note below it. Group nodes filtered by `state`,
+existing plot with a status note below it until a refresh is answered. When the
+period no longer holds a sample, the plot goes and the chart reads **No samples
+were reported in this period**. A chart whose devices never sent a sample reads
+**No samples have been reported yet** and says when the first is expected. Group nodes filtered by `state`,
 configuration `group`, or missing `version` (or by a level whose backing part
 gave no answer) display why the hub cannot chart them without sending a history
 query. When the hub answers that it is busy with other history queries, the card
@@ -268,11 +271,12 @@ charts.
 <!-- source: internal/component/web/fleetui/sample/source.go -- estate.SetSeries -->
 <!-- source: internal/component/web/fleetui/sample/history.go -- reported, sampleHistoryBusyError -->
 <!-- test: internal/component/web/fleetui/history/history_test.go TestHistoryPartSelectsASet, TestHistoryPartEndsASetAtAWholeSlot, TestHistoryPartShowsABusyHub -->
-<!-- test: internal/component/web/fleetui/dashboard_test.go TestDashboardChartsOfAGroupNode, TestDashboardChartRefreshFloorAndMaximum, TestDashboardChartBusyCustomRetryAndTotalAttr, TestDashboardEstatePageRendersEveryCard, TestLatestFigureShowsItsAge, TestChartWithoutSamplesNamesTheSetting, TestDevicesCardCountsDegraded, TestDashboardDonutCountsEqualTheirRows, TestDashboardFailingCardKeepsThePage -->
+<!-- test: internal/component/web/fleetui/dashboard_test.go TestDashboardChartsOfAGroupNode, TestDashboardChartRefreshFloorAndMaximum, TestDashboardChartBusyCustomRetryAndTotalAttr, TestDashboardEstatePageRendersEveryCard, TestLatestFigureShowsItsAge, TestDashboardChartWithoutSamplesInThePeriod, TestChartWithoutSamplesNamesTheSetting, TestDevicesCardCountsDegraded, TestDashboardDonutCountsEqualTheirRows, TestDashboardFailingCardKeepsThePage -->
 <!-- test: cmd/ze/hub/fleet_ui_health_test.go TestDevicesCardAgreesWithFleetHealth -->
 <!-- test: internal/component/web/fleetui/sample/estate_test.go TestSampleHistoryHoldsALoneSample, TestSampleHistoryBusyOnceOnVersion139 -->
 <!-- test: test/web/fleet-dashboard-history.wb -->
 <!-- test: test/web/fleet-dashboard-charts.wb -->
+<!-- test: internal/component/web/testing/fleet_pages_integration_test.go TestFleetPagesNarrowAndKeyboard -->
 <!-- test: test/web/fleet-dashboard-offline.wb -->
 
 ## Tasks and Notifications

@@ -1110,7 +1110,9 @@ func TestManagedHistorySeriesHorizonClippingAndSubMinuteBounds(t *testing.T) {
 	require.NoError(t, err)
 	require.Less(t, time.Since(startExec), 5*time.Second)
 	require.Len(t, rows, 10)
-	require.Equal(t, now.Add(-7*24*time.Hour), rows[0].Start)
+	// At 10:05 the newest slot is 10:00, and a week of slots ends 671 before it.
+	oldestHeld := time.Date(2026, 11, 13, 10, 15, 0, 0, time.UTC)
+	require.Equal(t, oldestHeld, rows[0].Start)
 	require.Equal(t, now.Add(time.Minute), rows[len(rows)-1].End)
 
 	// Omitted From with far-future Until still defaults From to retained horizon.
@@ -1122,7 +1124,7 @@ func TestManagedHistorySeriesHorizonClippingAndSubMinuteBounds(t *testing.T) {
 	}, now)
 	require.NoError(t, err)
 	require.Len(t, openFromRows, 10)
-	require.Equal(t, now.Add(-7*24*time.Hour), openFromRows[0].Start)
+	require.Equal(t, oldestHeld, openFromRows[0].Start)
 	require.Equal(t, now.Add(time.Minute), openFromRows[len(openFromRows)-1].End)
 
 	// Ranges completely outside retained horizon return empty without error.

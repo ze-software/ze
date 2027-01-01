@@ -981,12 +981,18 @@ bus {
 | Leaf | Range | Default | Description |
 |------|-------|---------|-------------|
 | `interval` | `0..3600` seconds | `60` | Seconds between periodic metric sample reports advertised to connected clients. Set `0` to disable sampling. Configuration sync stays active. |
-| `retention-days` | `1..7` days | `7` | Maximum days the hub retains coarse metric history per device before old buckets expire. |
+| `retention-days` | `1..7` days | `7` | Maximum days the hub retains coarse metric history per device before old buckets expire. The hub drops whole 15-minute slots, so a full-range query starts up to 15 minutes later than this many days ago, and a set query up to one sampling interval later than that when the interval does not divide 15 minutes. |
 | `device-budget-bytes` | `4096..max` bytes | `1048576` (1 MiB) | Hard persisted byte cap per managed device, including indices, the retained latest observation, and write headroom. Oldest buckets evict first. |
 | `hub-budget-bytes` | `4096..max` bytes | `2147483648` (2 GiB) | Hard persisted byte cap across all managed devices on the hub. Reserves at least 4,096 bytes per declared device. |
 
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- container history -->
 <!-- source: pkg/fleet/sample.go -- DefaultSampleIntervalSeconds, DefaultHistoryRetentionDays, DefaultHistoryPerDeviceBytes, DefaultHistoryHubBytes -->
+
+Each figure also has a maximum that no router reaches, such as 1 PiB of memory
+or 10 Pbit/s of traffic. The hub refuses a whole sample report that holds a
+larger value, and the refusal names the figure and the limit. `rejected-reports`
+in `show fleet sample storage` counts refused reports.
+<!-- source: pkg/fleet/sample.go -- AllSampleFigures, SampleReport.Validate -->
 
 #### What a set total covers and known limits
 
