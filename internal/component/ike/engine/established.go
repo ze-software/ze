@@ -1238,9 +1238,10 @@ func (ps *PeerSession) cleanupChild(dp dataplane.Dataplane, bus ze.EventBus, log
 	live := ps.getChildSA()
 	if old := ps.supersededChild; old != nil {
 		ps.supersededChild = nil
-		// Whichever survivor shares the selector keeps the policies alive; they are
-		// removed by that survivor's own teardown -- once, in total.
-		removeChildSAExcept(old, firstSharingSelector(old, live, pending), dp, log)
+		// Each policy a survivor installs as well stays, and is removed by that survivor's
+		// own teardown -- once, in total. Both survivors are named, because each can need
+		// a policy the other does not have.
+		removeChildSAKeeping(old, dp, log, live, pending)
 	}
 	if live != nil {
 		removeChildSAExcept(live, firstSharingSelector(live, pending), dp, log)

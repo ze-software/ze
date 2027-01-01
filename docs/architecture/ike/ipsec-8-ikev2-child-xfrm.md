@@ -48,6 +48,7 @@ VPP.
 | On Linux v7.3 an outbound XFRM policy with a template and without an SA drops the packet, and counts XfrmOutNoStates. | https://github.com/torvalds/linux v7.3 net/xfrm/xfrm_policy.c xfrm_lookup_with_ifid | verified: read this function in the Linux v7.3 source. Not run | 2027-01-01 |
 | On Linux v7.3 an XFRM interface drops a packet whose lookup at its if_id gives no SA. | https://github.com/torvalds/linux v7.3 net/xfrm/xfrm_interface_core.c xfrmi_xmit2 | verified: read this function in the Linux v7.3 source. Not run | 2027-01-01 |
 | XFRM policies of Linux v7.3 belong to the network namespace and not to the process that wrote them, so they stay when it ends. A policy that is set on a socket goes with the socket. | https://github.com/torvalds/linux v7.3 net/xfrm/xfrm_policy.c xfrm_policy_insert, https://github.com/torvalds/linux v7.3 net/xfrm/xfrm_user.c xfrm_add_policy | verified: read these functions in the Linux v7.3 source. No policy records its writer. Not run | 2027-01-01 |
+| On Linux v7.3 a UNIX socket with an abstract name belongs to its network namespace. One socket of a type can have the name there, and the name is free when that socket closes. The bind asks for no privilege, and a program that connects to a listening one can read the user and the process that listen. | https://github.com/torvalds/linux v7.3 net/unix/af_unix.c unix_bind_abstract __unix_find_socket_byname unix_release_sock unix_listen | verified: read these functions in the Linux v7.3 source. Not run | 2027-01-01 |
 | The command ip xfrm policy deleteall of iproute2 deletes every policy that its filters select, and takes the filters action, priority and index. The command ip xfrm policy setdefault takes one action for each direction that it names. | https://github.com/iproute2/iproute2 main ip/xfrm_policy.c xfrm_policy_list_or_deleteall xfrm_spd_setdefault | verified: read these functions in the iproute2 source. Not run | 2027-01-01 |
 | strongSwan 6.1.0 installs a trap policy for a configured Child SA that has no SA, at a rank behind that of a tunnel. Its trap manager takes the trap policies out when it is flushed. | https://github.com/strongswan/strongswan 6.1.0 src/libcharon/sa/child_sa.c install_policies, https://github.com/strongswan/strongswan 6.1.0 src/libcharon/sa/trap_manager.c flush, https://github.com/strongswan/strongswan 6.1.0 src/libcharon/plugins/kernel_netlink/kernel_netlink_ipsec.c get_priority | verified: read these functions in the strongSwan 6.1.0 source. Not run | 2027-01-01 |
 | When strongSwan 6.1.0 moves the policies of a tunnel to another address, it puts a drop policy in first. | https://github.com/strongswan/strongswan 6.1.0 src/libcharon/sa/child_sa.c update | verified: read this function in the strongSwan 6.1.0 source. Its comment gives the reason as avoiding traffic leaks. Not run | 2027-01-01 |
@@ -713,9 +714,11 @@ under `unmatched discard`. A pair whose two sides are equal (0.0.0.0/0 to 0.0.0.
 gets none either: the kernel tells policies apart by selector, direction and if_id,
 never by action or priority, so the entry would replace that pair's inbound forward
 policy (`appendChildOutboundForwardPolicy`). The ownership ledger records the entry's
-owner although it is template-free (`ownedEntry`, `dataplane/policy_owner.go`), so
-another peer's forward PROTECT policy on the same selector is neither replaced by it
-nor deleted with it. Install puts it after OUT and teardown removes it before OUT
+owner although it is template-free (`ownedEntry`, `dataplane/policy_owner.go`). Where
+another peer's forward PROTECT policy has the same selector, that policy is the one in
+the kernel and this entry waits behind it, whichever came first. Neither peer's removal
+deletes what the other has
+([One selector and several entries](#one-selector-and-several-entries)). Install puts it after OUT and teardown removes it before OUT
 (`removeChildSAOutgoing`), so no forwarded packet is admitted while OUT does not
 protect it. MOBIKE does not move it (`childMigratedPolicies`): it names no endpoint.
 `TestChildOutboundForwardPolicyAdmitsProtectedHostTransit` and
@@ -1632,7 +1635,7 @@ one field cannot serve both.
 
 Reading it to orient those selectors installed a port-swapped policy at the first
 peer-initiated rekey. The kernel then protected the peer's port as this node's.
-`samePolicySelector` stopped recognizing the pair the replacement shares its
+`samePolicySelector`, which the removal asked then, stopped recognizing the pair the replacement shares its
 policy with, so retiring the superseded pair removed the live pair's policy.
 
 The orientation travels with the selectors it describes, so it names the exchange
@@ -1979,7 +1982,7 @@ SPD only: OSPFv3 RFC 4552 manual keying (`internal/plugins/ospf/ipsec_install.go
 installs its own per-interface protocol-89 `PolicyRoleOSPFCatchAll` final
 `DISCARD` entries (`buildIPsecCatchAll`, `PriorityUnmatched`) first after
 protecting the socket and removes them last (`uninstallLocked`) via
-`policyOwners` (`yieldFinal` / `reinstateFinal`, `sharedPolicyKey` with `role`),
+`policyOwners` (`yield` / `takeOver`, `sharedPolicyKey` with `role`),
 outside IKE's `releaseSPD`. The engine records whether configuration reached the
 an SDK startup failure before it removes nothing, so a pre-existing policy it
 never managed survives.
@@ -3196,8 +3199,8 @@ that a successful program load alone does not exercise.
 ## Policy ownership
 
 Two peers whose selectors overlap would otherwise take each other's kernel
-policy. `policyOwners.claim` refuses a claim when the policy is already held by
-another owner.
+policy. `policyOwners.claim` refuses the tunnel policy of a second peer on a
+selector that the tunnel policy of a first one has.
 
 Transport mode is compared for overlap as well as identity. Two clients behind
 one NAT reach the server from one address, so their transport-mode selectors
@@ -3279,7 +3282,9 @@ policy the Child SA installed is gone by `policyGone`: removed, ENOENT, owned by
 another peer, or refused as a dataplane with no XFRM (`isXFRMUnsupported`, the
 same refusal on which `installChildSA` kept a degraded Child SA and its record).
 The SPD ledger (`spdLeftover.record`) reads the same predicate, so the two never
-disagree. Any other failure strands the record with the policies left. An
+disagree. It tells the entries of two peers on one selector apart (`spdLeftKey`),
+because the removal of an entry that waits succeeds while the kernel still holds
+the other one. Any other failure strands the record with the policies left. An
 overlapping peer is then refused with `errInnerSelectorStranded`, whose text
 names, for each policy, the removal command of the dataplane that holds it and
 no configuration of the holder, which may have been removed. The command is the
@@ -3343,16 +3348,76 @@ the guard exists to refuse is admitted in silence. The test that covered it
 compared two empties, because its own fixture never set the field. Drive a guard
 from the entry point that PRODUCES its input, never from the guard's own helper.
 
-An owner record is kept for every template-carrying policy and for the
-template-free allows a Child SA installs (`ownedEntry`). A node-wide entry (a
-catch-all, an operator bypass or discard, an interface exemption) belongs to
-the node rather than to a peer and has no owner record, but it still meets an
-owned entry in the kernel, which replaces by selector, direction and if_id
-whatever the priority. `claim` and `deleteThenRelease` therefore refuse, with
-`PolicyOwnedError` naming the role of the node-wide side: a node-wide install or
-delete at a selector an owner holds, whatever its role, and an owned install or
-delete at a selector an operator entry holds (`operatorHeldLocked`, read from
-the label written once the kernel accepted the entry).
+### One selector and several entries
+
+The kernel holds one policy for each selector, direction and if_id, whatever the
+priority, and Ze can want several there. The ledger keeps them in one ordered
+list for each such identity (`policyOwners.lists`). The first entry is in the
+kernel and the others wait. When the first one goes, the next is written over it
+in one `XFRM_MSG_UPDPOLICY` (`takeOver`), so the lookup never holds neither.
+
+| Place, lowest first (`policyPlace`) | Entry |
+|---|---|
+| Tunnel | A policy that protects: a Child SA's, or an OSPFv3 one |
+| Operator | A `vpn ipsec policy` entry, its gates included |
+| Pass on | The delivery entry and the outbound forward entry of a Child SA |
+| Node-wide | Any other node-wide entry, such as an interface exemption |
+| Final | The final entry of an SPD |
+
+The place is not the priority, which orders entries of different selectors.
+
+A hub with one `traffic-selector` for each pair of spokes needs the list. Its
+tunnel to spoke A carries `10.2.0.0/16` to `10.1.0.0/16`, and its tunnel to spoke
+B the reverse. The delivery entry of B then has the selector of A's outbound
+tunnel policy, and the outbound forward entry of B that of A's forward tunnel
+policy. The tunnel policy is the one that a packet from B to A must meet, so B's
+entries wait behind it, and A's behind B's, whichever tunnel comes up first.
+
+**Known defect: the traffic of a tunnel that goes down leaves in the clear.** When
+A's tunnel goes, B's delivery entry takes its place at once, and what B then sends
+to A leaves in the clear. Without the list this happened only when B came up first:
+with A first, B's tunnel was refused and carried nothing. With it, it happens in
+both orders. It stays until each tunnel has an entry that drops its traffic while
+it is down, which has its place in the list between the operator entries and the
+delivery entries.
+
+A Child SA that goes takes only the policies that no other Child SA of its peer
+still needs (`removeChildSAKeeping`), judged one at a time. The registry knows
+them (`innerSelectorRegistry.installedOf`): the live one, the one a rekey retired,
+and that of a parallel handshake. An install that the kernel refuses half way
+gives each policy that it wrote over back to the Child SA that had it, with that
+one's endpoints (`rollbackChildPolicies`). A peer may answer a
+rekey of {X} with {X, Y}. The policies of X then belong to the new Child SA, and
+removing them with the old one would put another peer's delivery entry over a live
+tunnel.
+
+| Event | What the backend does |
+|---|---|
+| An entry is installed where one that comes before it is | No kernel call, success. It waits (`yield`). The same entry again, by a rekey or a reload, replaces what waits |
+| An entry is installed where only entries that come after it are | One update, which replaces the one in the kernel. They wait (`claim`) |
+| The entry in the kernel is removed and another one waits | One update with the next entry, and no delete (`takeOver`) |
+| An entry that waits is removed | No kernel call, success (`deleteThenRelease`) |
+| An entry that Ze does not record is removed, and Ze has another one there | No kernel call. `ENOENT` when the two may share the selector, which is the repeated removal of a tunnel that is gone, and `PolicyOwnedError` when they may not. The engine reads both as gone (`missingEntry`) |
+| The kernel refuses any of these | The kernel and the list stay as they were, and the error goes to the caller. A removal is tried again like any failed removal |
+
+`sharesSelector` decides which two may have one selector. `claim` and
+`deleteThenRelease` refuse the others with `PolicyOwnedError`: two tunnel policies
+of two peers; an operator entry, or another node-wide entry, at a selector that
+an entry of a peer has; and an entry of a peer at a selector that an operator
+entry has. The final entry is the one node-wide entry that may wait behind a
+tunnel policy. An entry has an owner when it protects or when a Child SA
+installed it (`ownedEntry`). Every other one belongs to the node, and the refusal
+names it by its role.
+
+`show vpn ipsec dataplane policy` lists the entry that is in the kernel. Of those
+that wait, it names the final entry alone.
+<!-- source: internal/component/ike/dataplane/policy_final.go -- policyPlace, placeOf, sharesSelector, yield, takeOver, missingEntry -->
+<!-- source: internal/component/ike/dataplane/policy_owner.go -- policyOwners, claim, label, annotate, deleteThenRelease, ownedEntry, PolicyOwnedError -->
+<!-- source: internal/component/ike/engine/child.go -- removeChildSAKeeping, policiesNotIn, sameInstalledPolicy, rollbackChildPolicies, rollbackSurvivors -->
+<!-- source: internal/component/ike/engine/inner_selectors.go -- innerSelectorRegistry.installedOf -->
+<!-- source: internal/component/ike/engine/spd_left.go -- spdLeftKey, spdLeftover.record -->
+<!-- test: internal/component/ike/dataplane/xfrm_one_selector_linux_test.go -- TestOneSelectorKeepsTheFirstEntry -->
+<!-- test: internal/component/ike/engine/hub_selector_pairs_integration_linux_test.go -- TestHubWithASelectorForEachPair -->
 
 An owned PROTECT install over a catch-all is not refused: a peer that negotiates
 the wildcard of a family (0.0.0.0/0 to 0.0.0.0/0, any protocol and port)
@@ -3364,14 +3429,14 @@ RFC 4301 Section 5 ("If no policy is found in the SPD that matches a packet (for
 either inbound or outbound traffic), the packet MUST be discarded.") has no
 packet left to speak of in that direction and family, and it passes none in
 clear. The value of `unmatched` does not change that: a bypass catch-all would
-pass only what no other entry matched. The ledger keeps the final entry it was
-asked for (`policyOwners.finals`, written by `label` and `yieldFinal`):
+pass only what no other entry matched. So the final entry waits behind it in the
+list:
 
 | Event | What the backend does |
 |---|---|
-| The catch-all is installed again, on a reload or by the address worker, while the PROTECT policy is live | No kernel call, success. The entry kept is replaced, so a changed `unmatched` is what comes back (`yieldFinal`) |
-| The peer's PROTECT policy is removed | One `XFRM_MSG_UPDPOLICY` of the kept catch-all, which replaces the PROTECT policy; no delete is sent, so the lookup never holds neither (`reinstateFinal`). If the kernel refuses it, the PROTECT policy and its record stay and the removal is retried like any failed removal |
-| The catch-all is removed while the PROTECT policy is live | No kernel call; the kept entry is dropped, and the PROTECT policy's removal is then a plain delete (`deleteThenRelease`) |
+| The catch-all is installed again, on a reload or by the address worker, while the PROTECT policy is live | No kernel call, success. The entry kept is replaced, so a changed `unmatched` is what comes back (`yield`) |
+| The peer's PROTECT policy is removed | One `XFRM_MSG_UPDPOLICY` of the kept catch-all, which replaces the PROTECT policy; no delete is sent, so the lookup never holds neither (`takeOver`). If the kernel refuses it, the PROTECT policy and its record stay and the removal is retried like any failed removal |
+| The catch-all is removed while the PROTECT policy is live | No kernel call; the entry that waits is dropped, and the PROTECT policy's removal is then a plain delete (`deleteThenRelease`) |
 | A peer's delete arrives where the catch-all itself holds the selector (a rollback of a policy that was never installed) | No kernel call, `ENOENT`: a delete would remove the catch-all |
 | A peer's template-free allow is installed on a selector a final entry holds | Refused with `PolicyOwnedError`: an allow cannot stand in for a final entry. No Child SA builds one on the wildcard |
 
@@ -3386,8 +3451,8 @@ strongSwan reaches the same kernel state by keeping every policy requested for
 one selector and direction in a priority-ordered list, installing the first and
 installing the next when the first is deleted (`kernel_netlink_ipsec.c`,
 `add_policy`, `del_policy`).
-<!-- source: internal/component/ike/dataplane/policy_owner.go -- claim, deleteThenRelease, operatorHeldLocked, PolicyOwnedError -->
-<!-- source: internal/component/ike/dataplane/policy_final.go -- finalEntry, yieldFinal, reinstateFinal, DisplacedFinalEntry -->
+<!-- source: internal/component/ike/dataplane/policy_owner.go -- claim, deleteThenRelease, PolicyOwnedError -->
+<!-- source: internal/component/ike/dataplane/policy_final.go -- finalEntry, yield, takeOver, DisplacedFinalEntry -->
 <!-- source: internal/component/ike/dataplane/xfrm_linux.go -- InstallPolicy, RemovePolicyParams -->
 
 Installation and readback use the same ownership key. A nil selector becomes the

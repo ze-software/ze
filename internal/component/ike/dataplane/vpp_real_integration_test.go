@@ -401,7 +401,7 @@ func realVPPCloseRemovesWhatItInstalled(t *testing.T, reader api.Channel, ifaceN
 	}
 
 	// Retire Child SA #1 via RemoveSA WITHOUT calling RemovePolicyParams first
-	// (matching removeChildSAExcept with dropPolicy=false).
+	// (as removeChildSAKeeping does for shared policies).
 	if err := b.RemoveSA(inSA1.SPI, inSA1.Dst, inSA1.Proto); err != nil {
 		t.Fatalf("rekey RemoveSA inSA1: %v", err)
 	}

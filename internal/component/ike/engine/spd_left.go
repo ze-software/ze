@@ -48,16 +48,28 @@ func selectorOf(p *dataplane.SPParams) spdSelector {
 //
 // It is process-wide because the SPD is: a Child SA policy that failed to leave during
 // a rekey is still in the database at exit, whichever session removed it. A later
-// successful removal of the same selector takes the entry back out of the ledger.
+// successful removal of the same entry takes it back out of the ledger.
+//
+// Two peers can want an entry on one selector (dataplane/policy_final.go): the tunnel of
+// one and the delivery entry of the other. The removal of the second succeeds without a
+// kernel call while the first is still in the kernel, so the ledger tells them apart.
 //
 // Safe for concurrent use: Child SA teardown runs on each session's goroutine.
 type spdLeftover struct {
 	mu      sync.Mutex
-	entries map[spdSelector]dataplane.SPParams
+	entries map[spdLeftKey]dataplane.SPParams
+}
+
+// spdLeftKey is one entry among those wanted on a selector: who installed it, and whether
+// it protects or hands a packet on.
+type spdLeftKey struct {
+	selector spdSelector
+	owner    string
+	protects bool
 }
 
 // spdLeft is the engine's one ledger.
-var spdLeft = &spdLeftover{entries: map[spdSelector]dataplane.SPParams{}}
+var spdLeft = &spdLeftover{entries: map[spdLeftKey]dataplane.SPParams{}}
 
 // removeZePolicy removes one SPD entry Ze installed and records the outcome in the
 // ledger. It returns the backend's error unchanged, so each caller keeps its own log.
@@ -85,7 +97,7 @@ func removeZePolicy(dp dataplane.Dataplane, p dataplane.SPParams) error {
 }
 
 func (l *spdLeftover) record(p *dataplane.SPParams, err error) {
-	sel := selectorOf(p)
+	key := spdLeftKey{selector: selectorOf(p), owner: p.Owner, protects: p.Action == dataplane.SPActionProtect}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if _, owned := errors.AsType[*dataplane.PolicyOwnedError](err); owned {
@@ -94,10 +106,10 @@ func (l *spdLeftover) record(p *dataplane.SPParams, err error) {
 	// policyGone (child.go) is the one answer to whether the entry left the dataplane,
 	// so the ledger and the cross-peer record a Child SA keeps never disagree.
 	if policyGone(err) {
-		delete(l.entries, sel)
+		delete(l.entries, key)
 		return
 	}
-	l.entries[sel] = *p
+	l.entries[key] = *p
 }
 
 // describe names every entry still in the ledger as the command dp names for removing
@@ -117,8 +129,8 @@ func (l *spdLeftover) describe(dp dataplane.Dataplane) []string {
 	// backend, which takes its own lock.
 	l.mu.Lock()
 	left := make([]dataplane.SPParams, 0, len(l.entries))
-	for sel := range l.entries {
-		left = append(left, l.entries[sel])
+	for key := range l.entries {
+		left = append(left, l.entries[key])
 	}
 	l.mu.Unlock()
 

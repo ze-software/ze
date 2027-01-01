@@ -55,7 +55,7 @@ This path is Linux-only.
   template carries the reqid and no address so the destination of the flow picks
   which of the interface states resolves it. Because XFRM holds one policy per
   selector, `policyOwners` retains the displaced `DISCARD` entry and
-  `reinstateFinal` restores it atomically if `PROTECT` is removed first, while
+  `takeOver` restores it atomically if `PROTECT` is removed first, while
   `uninstallLocked` removes `PROTECT` first, SAs second, and
   `PolicyRoleOSPFCatchAll` last. Non-OSPF cleartext and non-IPsec OSPF
   interfaces stay unaffected, and the OSPF entries survive IKE `releaseSPD`. The
@@ -64,7 +64,7 @@ This path is Linux-only.
   took, and the route to a local unicast address is on `lo`
   (`__xfrm_decode_session` and `ip6_rt_get_dev_rcu`, Linux 7.3).
   <!-- source: internal/plugins/ospf/ipsec_install.go -- buildIPsecCatchAll, buildIPsecPolicies, installLocked, uninstallLocked -->
-  <!-- source: internal/component/ike/dataplane/policy_final.go -- finalEntry, yieldFinal, reinstateFinal -->
+  <!-- source: internal/component/ike/dataplane/policy_final.go -- finalEntry, yield, takeOver -->
   <!-- test: internal/plugins/ospf/rfc4301_ospf_final_entry_test.go -- TestRFC4301OSPFv3FinalSPDEntryInstalledFirstRemovedLast, TestRFC4301OSPFv3FinalSPDEntryRefusesFailedCatchAll -->
   <!-- test: internal/plugins/ospf/rfc4301_ospf_final_entry_integration_linux_test.go -- TestRFC4301OSPFv3ManualKeyFinalEntrySurvivesIKERelease -->
 - **The OSPF socket itself requires IPsec, and that is what guards unicast.** Each

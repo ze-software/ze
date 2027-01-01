@@ -34,7 +34,8 @@ are read in the code unless they say otherwise.
 | Moment | Linux kernel | VPP |
 |--------|--------------|-----|
 | The tunnel is up | Yes | Yes. Shown on a real VPP |
-| The tunnel is down or not up yet, `unmatched discard` (the default) | Yes, by the final entry | Yes, by the final entry |
+| The tunnel is down or not up yet, `unmatched discard` (the default) | Yes, by the final entry, apart from the next row | Yes, by the final entry |
+| The same, for a packet that another policy-based tunnel brought | No: the delivery entry of that tunnel lets it out, when its local side covers the destination. The packet then follows its route in the clear (`appendChildDeliveryPolicy`) | VPP has no delivery entry |
 | The same with `unmatched bypass` | No: the packet matches no entry and leaves | No, for the same reason |
 | Ze is killed or crashes | Yes, by the entries that stay | Yes, by the entries that stay. Shown on a real VPP |
 | Ze restarts as planned (`ze request restart`) | No: `releaseSPD` takes the entries out, and the kernel forwards on | No, for the same reason, with systemd |
@@ -44,6 +45,7 @@ are read in the code unless they say otherwise.
 | The machine starts, before the rules are in force | Not checked | No: the links of VPP are up before the rules are bound |
 <!-- source: internal/component/ike/engine/apply.go -- releaseSPD -->
 <!-- source: internal/component/ike/engine/unmatched.go -- installUnmatchedEntries -->
+<!-- source: internal/component/ike/engine/child.go -- appendChildDeliveryPolicy -->
 <!-- source: internal/component/vpp/runningvpp.go -- endVPPLeftByManager -->
 
 ## The engine runs inside the daemon only
@@ -468,7 +470,7 @@ IKE-SA rekey copies it, and every Child SA built on the SA carries it with its
 peer's configured remote selectors (`innerSelectorGuard`), which a rekeyed
 Child SA inherits. `narrowChildSelectorsIn` reads it to drop conflicting pairs,
 `installChildSA` checks and records under one mutex before any dataplane call
-and releases on a failed install, and `removeChildSAExcept`, the funnel every
+and releases on a failed install, and `removeChildSAKeeping`, the funnel every
 removal path reaches, releases before its nil-dataplane return. Same-peer pairs
 never conflict, and two pairs whose remote halves the operator configured are
 kept only when the two peers' policy priorities differ, the order RFC 4301
@@ -476,7 +478,7 @@ Section 4.4.1 gives the operator (`operatorOrdered`); at one priority nothing
 orders them and the second is refused. Transport mode is not recorded: `policyOwners.claim` refuses its overlap
 (RFC 3948 Section 5.2).
 <!-- source: internal/component/ike/engine/inner_selectors.go -- innerSelectorRegistry, innerSelectorGuard, dropForeignInnerOverlaps -->
-<!-- source: internal/component/ike/engine/child.go -- installChildSA, removeChildSAExcept -->
+<!-- source: internal/component/ike/engine/child.go -- installChildSA, removeChildSAKeeping -->
 
 **A reload reaches the engine through `OnConfigApply`, and an apply with nothing
 staged is refused.** The plugin protocol splits a reload into a verify phase and

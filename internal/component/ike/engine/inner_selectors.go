@@ -7,9 +7,11 @@
 package engine
 
 import (
+	"cmp"
 	"fmt"
 	"log/slog"
 	"net"
+	"slices"
 	"sync"
 
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
@@ -49,7 +51,7 @@ type innerSelectorRegistry struct {
 	retryMu sync.Mutex
 	mu      sync.Mutex
 	// held is bounded by the live Child SAs plus the stranded ones: beginInstall adds one entry
-	// per installed Child SA, and removeChildSAExcept removes it when the Child SA goes
+	// per installed Child SA, and removeChildSAKeeping removes it when the Child SA goes
 	// away, or strands it when a policy of it stayed in the dataplane, until
 	// retryStranded removes that policy. Written only through putLocked and
 	// deleteLocked, which keep stranded in step.
@@ -57,15 +59,21 @@ type innerSelectorRegistry struct {
 	// stranded counts the holdings in held that carry stranded policies, so the retry
 	// that runs before every proposal returns at once when nothing is stranded.
 	stranded int
+	// installs counts the Child SAs whose policies were installed whole, and orders them
+	// (innerSelectorHolding.installed).
+	installs uint64
 }
 
 // innerSelectorHolding is what one Child SA holds: its peer and its pairs. stranded is
 // nil while the Child SA is live, and names the policies still to remove once its
-// removal left some in the dataplane (releaseInnerRecord).
+// removal left some in the dataplane (releaseInnerRecord). installed is the Child SA's
+// number in the order of installation, and 0 while the dataplane does not hold all its
+// policies: during the install, and for one kept degraded.
 type innerSelectorHolding struct {
-	owner    string
-	pairs    []innerSelectorPair
-	stranded *strandedPolicies
+	owner     string
+	pairs     []innerSelectorPair
+	stranded  *strandedPolicies
+	installed uint64
 }
 
 // strandedPolicies is what a removed Child SA left in the dataplane: the policies whose
@@ -471,9 +479,44 @@ func (r *innerSelectorRegistry) finishInstall(child *ChildSA, installs []datapla
 	defer r.retryMu.Unlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(installs) != 0 {
-		r.adoptStrandedLocked(child.Owner, installs)
+	if len(installs) == 0 {
+		return
 	}
+	if holding, ok := r.held[child]; ok {
+		r.installs++
+		holding.installed = r.installs
+		r.putLocked(child, holding)
+	}
+	r.adoptStrandedLocked(child.Owner, installs)
+}
+
+// installedOf returns the live Child SAs of owner whose policies the dataplane holds, the
+// one installed last first. A peer session can hold several: the live one, the one a rekey
+// retired, and that of a parallel handshake (RFC 7296 Section 2.4), which no single
+// caller of an install or a removal knows together.
+//
+// The caller MUST be of owner's session: under its childLifecycleMu, on its owner
+// goroutine, or after it stopped. Those are where the endpoints of a Child SA change.
+func (r *innerSelectorRegistry) installedOf(owner string) []*ChildSA {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var children []*ChildSA
+	for child, holding := range r.held {
+		if holding.owner != owner {
+			continue
+		}
+		if holding.installed == 0 {
+			continue
+		}
+		if holding.stranded != nil {
+			continue
+		}
+		children = append(children, child)
+	}
+	slices.SortFunc(children, func(a, b *ChildSA) int {
+		return cmp.Compare(r.held[b].installed, r.held[a].installed)
+	})
+	return children
 }
 
 // adoptStrandedLocked drops from every stranded holding of owner the policies installs
@@ -523,10 +566,16 @@ func (r *innerSelectorRegistry) deleteLocked(child *ChildSA) {
 	delete(r.held, child)
 }
 
-// installsSelector reports whether installs holds an entry with p's selector.
+// installsSelector reports whether installs holds p: an entry with p's selector that
+// protects when p does. A delivery entry on the selector of a stranded PROTECT policy is
+// another entry (dataplane/policy_final.go), and re-installs nothing of it.
 func installsSelector(installs []dataplane.SPParams, p *dataplane.SPParams) bool {
 	sel := selectorOf(p)
+	protects := p.Action == dataplane.SPActionProtect
 	for i := range installs {
+		if (installs[i].Action == dataplane.SPActionProtect) != protects {
+			continue
+		}
 		if selectorOf(&installs[i]) == sel {
 			return true
 		}
@@ -843,6 +892,15 @@ func (g innerSelectorGuard) finishInstall(child *ChildSA, installed bool) {
 	}
 	// RFC 3948 Section 5.1.
 	g.registry.finishInstall(child, policies)
+}
+
+// installedOf returns the installed Child SAs of owner (innerSelectorRegistry.installedOf).
+func (g innerSelectorGuard) installedOf(owner string) []*ChildSA {
+	// refuse-by-default: guards innerSelectorGuard -- only a Child SA a test built by hand carries no registry, and its test names every survivor itself
+	if g.registry == nil {
+		return nil
+	}
+	return g.registry.installedOf(owner)
 }
 
 // retryStranded retries the stranded records of its registry (innerSelectorRegistry.retryStranded).

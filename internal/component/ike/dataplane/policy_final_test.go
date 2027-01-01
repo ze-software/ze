@@ -1,5 +1,5 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- Policy ownership, a PROTECT policy on the catch-all's selector
-// Related: policy_final.go -- yieldFinal and reinstateFinal, the methods under test
+// Related: policy_final.go -- yield and takeOver, the methods under test
 // Related: policy_owner.go -- claim, label, annotate and deleteThenRelease, which they extend
 // Related: xfrm_final_entry_linux_test.go -- the same sequences through InstallPolicy and RemovePolicyParams
 
@@ -49,12 +49,12 @@ func finalTestDisplaced(o *policyOwners, p SPParams) PolicyInfo {
 //
 // Method: the ledger calls InstallPolicy and RemovePolicyParams make, in the order a
 // running daemon produces them: the catch-all at start (claim, label), the peer's
-// PROTECT policy over it (claim, label), a reload (yieldFinal), the teardown
-// (reinstateFinal). install records every entry it is handed. The catch-all discards.
+// PROTECT policy over it (claim, label), a reload (yield), the teardown
+// (takeOver). install records every entry it is handed. The catch-all discards.
 //
-// MUTATION: making yieldFinal answer false sends the reload to claim, which answers
+// MUTATION: making yield answer false sends the reload to claim, which answers
 // PolicyOwnedError, the refusal that failed every reload; the "reload" step fails.
-// Making reinstateFinal answer (false, nil) sends the teardown to deleteThenRelease,
+// Making takeOver answer (false, nil) sends the teardown to deleteThenRelease,
 // which deletes the selector's only policy; the "install ran" step fails.
 func TestFinalEntryYieldsToALivePeerProtectPolicy(t *testing.T) {
 	catchAll, protect := finalTestPair(t, SPActionDiscard)
@@ -80,8 +80,8 @@ func TestFinalEntryYieldsToALivePeerProtectPolicy(t *testing.T) {
 	}
 
 	// The reload: the catch-all is asked for again.
-	if !o.yieldFinal(catchAll) {
-		t.Fatal("reload: yieldFinal(catch-all) = false on a selector peer-a's PROTECT policy holds; " +
+	if !o.yield(catchAll) {
+		t.Fatal("reload: yield(catch-all) = false on a selector peer-a's PROTECT policy holds; " +
 			"the catch-all would go to claim and the reload would be refused")
 	}
 	if owner, known := o.ownerOf(protect); !known || owner != "peer-a" {
@@ -90,12 +90,12 @@ func TestFinalEntryYieldsToALivePeerProtectPolicy(t *testing.T) {
 
 	// The teardown: one install of the catch-all, the upsert that replaces the policy.
 	var installed []SPParams
-	handled, err := o.reinstateFinal(protect, func(final SPParams) error {
+	handled, err := o.takeOver(protect, func(final SPParams) error {
 		installed = append(installed, final)
 		return nil
 	})
 	if !handled || err != nil {
-		t.Fatalf("teardown: reinstateFinal(peer-a PROTECT) = %v, %v; want it handled", handled, err)
+		t.Fatalf("teardown: takeOver(peer-a PROTECT) = %v, %v; want it handled", handled, err)
 	}
 	if len(installed) != 1 || installed[0].Role != PolicyRoleCatchAll || installed[0].Action != SPActionDiscard ||
 		installed[0].Priority != PriorityUnmatched || !PolicySelectorsEqual(installed[0], catchAll) {
@@ -112,8 +112,8 @@ func TestFinalEntryYieldsToALivePeerProtectPolicy(t *testing.T) {
 	}
 
 	// With the peer gone the catch-all is an ordinary install again.
-	if o.yieldFinal(catchAll) {
-		t.Fatal("yieldFinal(catch-all) = true with no owner on the selector: the catch-all would never be written")
+	if o.yield(catchAll) {
+		t.Fatal("yield(catch-all) = true with no owner on the selector: the catch-all would never be written")
 	}
 	if _, err := o.claim(catchAll); err != nil {
 		t.Fatalf("claim(catch-all) once peer-a left = %v", err)
@@ -129,7 +129,7 @@ func TestFinalEntryYieldsToALivePeerProtectPolicy(t *testing.T) {
 // changed). The row must name the bypass, and the teardown must install the bypass.
 //
 // MUTATION: recording the final entry only when none is recorded yet (dropping the
-// overwrite in yieldFinal) puts the discard back, and the last step fails.
+// overwrite in yield) puts the discard back, and the last step fails.
 func TestFinalEntryAskedForUnderALivePeerComesBackAsLastAsked(t *testing.T) {
 	discard, protect := finalTestPair(t, SPActionDiscard)
 	bypass, _ := finalTestPair(t, SPActionBypass)
@@ -143,23 +143,23 @@ func TestFinalEntryAskedForUnderALivePeerComesBackAsLastAsked(t *testing.T) {
 		t.Fatalf("the PROTECT row reports displaced %+v before any catch-all was asked for", row.Displaced)
 	}
 
-	if !o.yieldFinal(discard) {
-		t.Fatal("yieldFinal(catch-all discard) = false under peer-a's PROTECT policy")
+	if !o.yield(discard) {
+		t.Fatal("yield(catch-all discard) = false under peer-a's PROTECT policy")
 	}
-	if !o.yieldFinal(bypass) {
-		t.Fatal("yieldFinal(catch-all bypass) = false under peer-a's PROTECT policy")
+	if !o.yield(bypass) {
+		t.Fatal("yield(catch-all bypass) = false under peer-a's PROTECT policy")
 	}
 	if row := finalTestDisplaced(&o, protect); row.Displaced.Role != PolicyRoleCatchAll || row.Displaced.Action != SPActionBypass {
 		t.Fatalf("the PROTECT row reports displaced %+v, want the catch-all as last asked for, a bypass", row.Displaced)
 	}
 
 	var installed []SPParams
-	handled, err := o.reinstateFinal(protect, func(final SPParams) error {
+	handled, err := o.takeOver(protect, func(final SPParams) error {
 		installed = append(installed, final)
 		return nil
 	})
 	if !handled || err != nil {
-		t.Fatalf("reinstateFinal(peer-a PROTECT) = %v, %v; want it handled", handled, err)
+		t.Fatalf("takeOver(peer-a PROTECT) = %v, %v; want it handled", handled, err)
 	}
 	if len(installed) != 1 || installed[0].Action != SPActionBypass {
 		t.Fatalf("install ran with %+v, want the bypass the last reload asked for", installed)
@@ -172,14 +172,14 @@ func TestFinalEntryAskedForUnderALivePeerComesBackAsLastAsked(t *testing.T) {
 // Method: one ledger per case, each with the catch-all recorded.
 //   - The kernel refuses the catch-all's install: the PROTECT policy is still there, so
 //     the owner record stays and the error is returned, and a retry succeeds.
-//   - Another peer asks: reinstateFinal does not apply, and deleteThenRelease refuses
+//   - Another peer asks: takeOver does not apply, and deleteThenRelease refuses
 //     before the kernel.
 //   - The catch-all itself holds the selector (no owner): install is not called and the
 //     answer is ENOENT, where a kernel delete would have removed the catch-all.
 //
-// MUTATION: dropping the owner record before install in reinstateFinal fails the first
-// case at "still owns". Removing the `!existed` arm of reinstateFinal sends the third
-// case to deleteThenRelease, whose delete runs.
+// MUTATION: dropping the owner record before install in takeOver fails the first
+// case at "still owns". Removing the errAnotherEntryHolds arm of takeOver makes the third
+// case answer handled false, and that step fails.
 func TestFinalEntryIsNeverLostToAFailedOrForeignRemoval(t *testing.T) {
 	catchAll, protect := finalTestPair(t, SPActionDiscard)
 
@@ -189,12 +189,12 @@ func TestFinalEntryIsNeverLostToAFailedOrForeignRemoval(t *testing.T) {
 			t.Fatalf("claim: %v", err)
 		}
 		o.label(protect)
-		if !o.yieldFinal(catchAll) {
-			t.Fatal("yieldFinal(catch-all) = false")
+		if !o.yield(catchAll) {
+			t.Fatal("yield(catch-all) = false")
 		}
-		handled, err := o.reinstateFinal(protect, func(SPParams) error { return syscall.EPERM })
+		handled, err := o.takeOver(protect, func(SPParams) error { return syscall.EPERM })
 		if !handled || !errors.Is(err, syscall.EPERM) {
-			t.Fatalf("reinstateFinal with a refusing kernel = %v, %v; want handled with the kernel's EPERM", handled, err)
+			t.Fatalf("takeOver with a refusing kernel = %v, %v; want handled with the kernel's EPERM", handled, err)
 		}
 		if owner, known := o.ownerOf(protect); !known || owner != "peer-a" {
 			t.Fatalf("owner after the refused install = %q (known %v), want peer-a still owns: the kernel still holds its policy", owner, known)
@@ -202,7 +202,7 @@ func TestFinalEntryIsNeverLostToAFailedOrForeignRemoval(t *testing.T) {
 		if row := finalTestDisplaced(&o, protect); row.Role != PolicyRoleChildSA || !row.Displaced.Held() {
 			t.Fatalf("the row after the refused install is role %v displaced %+v, want the PROTECT policy still standing in", row.Role, row.Displaced)
 		}
-		handled, err = o.reinstateFinal(protect, func(SPParams) error { return nil })
+		handled, err = o.takeOver(protect, func(SPParams) error { return nil })
 		if !handled || err != nil {
 			t.Fatalf("the retry = %v, %v; want it handled", handled, err)
 		}
@@ -214,15 +214,15 @@ func TestFinalEntryIsNeverLostToAFailedOrForeignRemoval(t *testing.T) {
 			t.Fatalf("claim: %v", err)
 		}
 		o.label(protect)
-		if !o.yieldFinal(catchAll) {
-			t.Fatal("yieldFinal(catch-all) = false")
+		if !o.yield(catchAll) {
+			t.Fatal("yield(catch-all) = false")
 		}
 		foreign := protect
 		foreign.Owner = "peer-b"
 		ran := false
-		handled, err := o.reinstateFinal(foreign, func(SPParams) error { ran = true; return nil })
+		handled, err := o.takeOver(foreign, func(SPParams) error { ran = true; return nil })
 		if handled || err != nil || ran {
-			t.Fatalf("reinstateFinal(peer-b on peer-a's selector) = %v, %v (install ran %v); want it left to deleteThenRelease", handled, err, ran)
+			t.Fatalf("takeOver(peer-b on peer-a's selector) = %v, %v (install ran %v); want it left to deleteThenRelease", handled, err, ran)
 		}
 		var owned *PolicyOwnedError
 		if err := o.deleteThenRelease(foreign, func() error { ran = true; return nil }); !errors.As(err, &owned) || ran {
@@ -237,7 +237,7 @@ func TestFinalEntryIsNeverLostToAFailedOrForeignRemoval(t *testing.T) {
 		}
 		o.label(catchAll)
 		ran := false
-		handled, err := o.reinstateFinal(protect, func(SPParams) error { ran = true; return nil })
+		handled, err := o.takeOver(protect, func(SPParams) error { ran = true; return nil })
 		if !handled || !errors.Is(err, syscall.ENOENT) || ran {
 			t.Fatalf("peer-a delete where only the catch-all is installed = %v, %v (install ran %v); "+
 				"want handled with ENOENT and no kernel call: a delete would remove the catch-all", handled, err, ran)
@@ -260,7 +260,7 @@ func TestFinalEntryIsNeverLostToAFailedOrForeignRemoval(t *testing.T) {
 //   - An operator entry on the wildcard is not a final entry (finalEntry), so the
 //     backend sends it to claim, which refuses it at an owner's selector.
 //
-// MUTATION: removing the `held.protects` test of yieldFinal makes the second case
+// MUTATION: making sharesSelector answer true for policyPlaceFinal makes the second case
 // yield to the allow, and that step fails.
 func TestFinalEntryYieldsOnlyToAProtectPolicy(t *testing.T) {
 	catchAll, protect := finalTestPair(t, SPActionDiscard)
@@ -284,8 +284,8 @@ func TestFinalEntryYieldsOnlyToAProtectPolicy(t *testing.T) {
 	if created, err := first.claim(allow); err != nil || !created {
 		t.Fatalf("claim(peer-a template-free allow, no final entry recorded) = %v, %v; want a created record", created, err)
 	}
-	if first.yieldFinal(catchAll) {
-		t.Fatal("yieldFinal(catch-all) = true under a template-free allow: the lookup would have a bypass of everything as its final entry")
+	if first.yield(catchAll) {
+		t.Fatal("yield(catch-all) = true under a template-free allow: the lookup would have a bypass of everything as its final entry")
 	}
 	if _, err := first.claim(catchAll); !errors.As(err, &owned) {
 		t.Fatalf("claim(catch-all on the allow's selector) = %v, want PolicyOwnedError", err)
@@ -316,7 +316,7 @@ func TestFinalEntryYieldsOnlyToAProtectPolicy(t *testing.T) {
 // Method: PROTECT policy, catch-all asked for, catch-all removed, peer removed. The
 // delete callback of each step records whether it ran.
 //
-// MUTATION: keeping the finals record in the catch-all's deleteThenRelease makes the
+// MUTATION: keeping the waiting entry in the catch-all's deleteThenRelease makes the
 // peer's removal reinstate a catch-all nobody holds any more, and the last step fails.
 func TestFinalEntryRemovedUnderALivePeerIsNotPutBack(t *testing.T) {
 	catchAll, protect := finalTestPair(t, SPActionDiscard)
@@ -326,8 +326,8 @@ func TestFinalEntryRemovedUnderALivePeerIsNotPutBack(t *testing.T) {
 		t.Fatalf("claim: %v", err)
 	}
 	o.label(protect)
-	if !o.yieldFinal(catchAll) {
-		t.Fatal("yieldFinal(catch-all) = false")
+	if !o.yield(catchAll) {
+		t.Fatal("yield(catch-all) = false")
 	}
 
 	ran := false
@@ -339,9 +339,9 @@ func TestFinalEntryRemovedUnderALivePeerIsNotPutBack(t *testing.T) {
 		t.Fatalf("the PROTECT row still reports displaced %+v after the catch-all was removed", row.Displaced)
 	}
 
-	handled, err := o.reinstateFinal(protect, func(SPParams) error { return nil })
+	handled, err := o.takeOver(protect, func(SPParams) error { return nil })
 	if handled || err != nil {
-		t.Fatalf("reinstateFinal(peer-a PROTECT) once the catch-all was removed = %v, %v; want it left to a plain delete", handled, err)
+		t.Fatalf("takeOver(peer-a PROTECT) once the catch-all was removed = %v, %v; want it left to a plain delete", handled, err)
 	}
 	if err := o.deleteThenRelease(protect, func() error { ran = true; return nil }); err != nil || !ran {
 		t.Fatalf("peer-a delete of its PROTECT policy = %v (delete ran %v), want the kernel delete", err, ran)
@@ -369,7 +369,7 @@ func TestFinalEntryYieldsToOperatorWildcardAcrossReloadAndReinstates(t *testing.
 	}
 	o.label(discard)
 
-	// Operator wildcard replaces the catch-all in the kernel and keeps finals[key].
+	// Operator wildcard replaces the catch-all in the kernel, and the catch-all waits.
 	if _, err := o.claim(opWildcard); err != nil {
 		t.Fatalf("claim(operator wildcard) = %v", err)
 	}
@@ -379,10 +379,10 @@ func TestFinalEntryYieldsToOperatorWildcardAcrossReloadAndReinstates(t *testing.
 		t.Fatalf("operator wildcard row = %+v, want role operator displacing discard catch-all", row)
 	}
 
-	// Subsequent reload changes unmatched to bypass: yieldFinal must suppress kernel write
+	// Subsequent reload changes unmatched to bypass: yield must suppress kernel write
 	// and update the kept final entry to bypass.
-	if !o.yieldFinal(bypass) {
-		t.Fatal("reload: yieldFinal(bypass) = false under operator wildcard; assertUnmatched would overwrite the operator entry")
+	if !o.yield(bypass) {
+		t.Fatal("reload: yield(bypass) = false under operator wildcard; assertUnmatched would overwrite the operator entry")
 	}
 	row = finalTestDisplaced(&o, opWildcard)
 	if row.Role != PolicyRoleOperator || !row.Displaced.Held() || row.Displaced.Action != SPActionBypass {
@@ -391,12 +391,12 @@ func TestFinalEntryYieldsToOperatorWildcardAcrossReloadAndReinstates(t *testing.
 
 	// Removing the operator wildcard reinstates the kept bypass catch-all in one upsert.
 	var installed []SPParams
-	handled, err := o.reinstateFinal(opWildcard, func(final SPParams) error {
+	handled, err := o.takeOver(opWildcard, func(final SPParams) error {
 		installed = append(installed, final)
 		return nil
 	})
 	if !handled || err != nil {
-		t.Fatalf("reinstateFinal(operator wildcard) = %v, %v; want handled without error", handled, err)
+		t.Fatalf("takeOver(operator wildcard) = %v, %v; want handled without error", handled, err)
 	}
 	if len(installed) != 1 || installed[0].Role != PolicyRoleCatchAll || installed[0].Action != SPActionBypass {
 		t.Fatalf("reinstated = %+v, want single bypass catch-all", installed)
@@ -407,18 +407,18 @@ func TestFinalEntryYieldsToOperatorWildcardAcrossReloadAndReinstates(t *testing.
 	}
 
 	// A stale or repeated delete of the operator wildcard once the catch-all holds the
-	// selector must answer errFinalEntryHolds (ENOENT) and never fall through to delete
+	// selector must answer errAnotherEntryHolds (ENOENT) and never fall through to delete
 	// the live catch-all.
 	installCalls := 0
-	handled, err = o.reinstateFinal(opWildcard, func(SPParams) error {
+	handled, err = o.takeOver(opWildcard, func(SPParams) error {
 		installCalls++
 		return nil
 	})
-	if !handled || !errors.Is(err, syscall.ENOENT) || !errors.Is(err, errFinalEntryHolds) {
-		t.Fatalf("repeated reinstateFinal(operator wildcard) = %v, %v; want handled with errFinalEntryHolds (ENOENT)", handled, err)
+	if !handled || !errors.Is(err, syscall.ENOENT) || !errors.Is(err, errAnotherEntryHolds) {
+		t.Fatalf("repeated takeOver(operator wildcard) = %v, %v; want handled with errAnotherEntryHolds (ENOENT)", handled, err)
 	}
 	if installCalls != 0 {
-		t.Fatalf("repeated reinstateFinal called install %d times; want 0", installCalls)
+		t.Fatalf("repeated takeOver called install %d times; want 0", installCalls)
 	}
 }
 
@@ -508,17 +508,17 @@ func TestPolicyRoleOSPFCatchAllFinalEntry(t *testing.T) {
 		row.Displaced.Role != PolicyRoleOSPFCatchAll || row.Displaced.Action != SPActionDiscard {
 		t.Fatalf("displaced row = %+v, want PolicyRoleOSPF displacing PolicyRoleOSPFCatchAll DISCARD", row)
 	}
-	if !o.yieldFinal(ospfCatchAll) {
-		t.Fatal("yieldFinal(ospfCatchAll) = false under PolicyRoleOSPF PROTECT")
+	if !o.yield(ospfCatchAll) {
+		t.Fatal("yield(ospfCatchAll) = false under PolicyRoleOSPF PROTECT")
 	}
 
 	var reinstated []SPParams
-	handled, err := o.reinstateFinal(ospfProtect, func(final SPParams) error {
+	handled, err := o.takeOver(ospfProtect, func(final SPParams) error {
 		reinstated = append(reinstated, final)
 		return nil
 	})
 	if !handled || err != nil {
-		t.Fatalf("reinstateFinal(ospfProtect) = (%v, %v), want (true, nil)", handled, err)
+		t.Fatalf("takeOver(ospfProtect) = (%v, %v), want (true, nil)", handled, err)
 	}
 	if len(reinstated) != 1 || reinstated[0].Role != PolicyRoleOSPFCatchAll || reinstated[0].Action != SPActionDiscard {
 		t.Fatalf("reinstated = %+v, want single PolicyRoleOSPFCatchAll DISCARD", reinstated)

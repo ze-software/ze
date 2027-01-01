@@ -269,7 +269,7 @@ func installUnmatchedEntries(dp dataplane.Dataplane, action dataplane.SPAction, 
 // The XFRM backend's ownership ledger refuses without asking the kernel
 // (dataplane.PolicyOwnedError), and nothing on the host changes that. A peer's PROTECT
 // policy on the catch-all's selector is not such a refusal: the backend keeps it as
-// the lookup's final entry and answers success (dataplane policyOwners.yieldFinal).
+// the lookup's final entry and answers success (dataplane policyOwners.yield).
 // What is left is a peer's template-free allow on the wildcard, which no Child SA
 // builds and the ledger refuses to install. A restart rebuilds the SPD, worded for
 // this process by spdInstallFixRestart.

@@ -155,9 +155,9 @@ func finalWantRow(t *testing.T, b *xfrmBackend, step string, want *SPParams, act
 // between the two, and must leave the catch-all with the disposition the last reload
 // asked for.
 //
-// MUTATION: removing the `finalEntry(p) && b.policies.yieldFinal(p)` branch of
+// MUTATION: removing the `b.policies.yield(p)` branch of
 // InstallPolicy makes the first reload answer PolicyOwnedError, the failure every reload
-// had while such a peer was up. Removing the reinstateFinal call of RemovePolicyParams
+// had while such a peer was up. Removing the takeOver call of RemovePolicyParams
 // makes the teardown delete the PROTECT policies and leave both directions empty: the
 // delete count is 2 and the last read finds no policy.
 func TestReloadAndTeardownWithAWildcardPeerKeepAFinalEntry(t *testing.T) {

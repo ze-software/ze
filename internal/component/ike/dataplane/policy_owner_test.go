@@ -194,9 +194,10 @@ func TestPolicySelectorsOverlapExported(t *testing.T) {
 // TestPolicyOwnersOwnAChildSAForwardAllow proves the ledger owns a template-free entry a
 // peer installs, here a tunnel Child SA's outbound forward allow; the Child's delivery
 // allow in OUT takes the same Role branch of ownedEntry, so this row stands for both.
-// The kernel tells policies apart by selector, never by action, so another peer's
-// forward PROTECT policy on the same selector must neither replace the allow nor be
-// deleted with it, and the allow must not replace that peer's PROTECT policy either.
+// The kernel tells policies apart by selector, never by action, so the allow and another
+// peer's forward PROTECT policy on the same selector are one kernel policy. The PROTECT
+// policy is the one that must be there: it may be written over the allow, and the allow
+// is never written over it and waits instead. Neither peer deletes what the other has.
 // A node-wide template-free entry on the same selector is refused too, since the kernel
 // would replace the peer's entry with it whatever its priority
 // (TestPolicyOwnersRefuseANodeWideEntryOnAnOwnedSelector). Method: claim,
@@ -218,10 +219,22 @@ func TestPolicyOwnersOwnAChildSAForwardAllow(t *testing.T) {
 	if created, err := o.claim(allow); err != nil || !created {
 		t.Fatalf("claim(peer-a forward allow) = %v, %v; want a created record", created, err)
 	}
-	var owned *PolicyOwnedError
-	if _, err := o.claim(protect); !errors.As(err, &owned) {
-		t.Fatalf("claim(peer-b forward protect on peer-a's selector) = %v, want PolicyOwnedError", err)
+	// A tunnel comes before an entry that only hands a packet on, so peer-b's PROTECT
+	// policy may be written over peer-a's allow, which waits behind it.
+	if created, err := o.claim(protect); err != nil || !created {
+		t.Fatalf("claim(peer-b forward protect over peer-a's allow) = %v, %v; want a created record", created, err)
 	}
+	if owner, _ := o.ownerOf(protect); owner != "peer-b" {
+		t.Fatalf("the selector's owner is %q once peer-b's PROTECT policy is written there, want peer-b", owner)
+	}
+	// The kernel refused that write, so peer-a's allow is what it holds, as before.
+	if err := o.release(protect); err != nil {
+		t.Fatalf("release(peer-b forward protect the kernel refused) = %v", err)
+	}
+	if owner, _ := o.ownerOf(allow); owner != "peer-a" {
+		t.Fatalf("the selector's owner is %q after the refused write, want peer-a", owner)
+	}
+	var owned *PolicyOwnedError
 	if _, err := o.claim(operator); !errors.As(err, &owned) || owned.HeldBy != "peer-a" || owned.WantedRole != PolicyRoleOperator {
 		t.Fatalf("claim(node-wide operator bypass on peer-a's selector) = %v, want a PolicyOwnedError "+
 			"held by peer-a and wanted by the operator role: the kernel would replace peer-a's allow with it", err)
@@ -243,5 +256,11 @@ func TestPolicyOwnersOwnAChildSAForwardAllow(t *testing.T) {
 	}
 	if _, err := o.claim(allow); !errors.As(err, &owned) {
 		t.Fatalf("claim(peer-a forward allow on peer-b's protect) = %v, want PolicyOwnedError", err)
+	}
+	if !o.yield(allow) {
+		t.Fatal("yield(peer-a forward allow on peer-b's protect) = false, want it to wait: peer-a's tunnel would be refused")
+	}
+	if owner, _ := o.ownerOf(protect); owner != "peer-b" {
+		t.Fatalf("the selector's owner is %q while peer-a's allow waits, want peer-b", owner)
 	}
 }

@@ -525,11 +525,14 @@ func (ps *PeerSession) migrateMobikeChild(sa *SA, dp dataplane.Dataplane, local 
 		moved++
 	}
 	// A superseded pair remains installed until Delete. Move distinct policies
-	// too, but do not migrate policies it shares with the current pair twice.
+	// too, but do not migrate policies it shares with the current pair twice: they
+	// already name the new endpoints, and the migrator refuses a policy that does not
+	// name the old ones. Each policy is judged alone, because a rekey can add pairs.
 	if old := ps.supersededChild; old != nil && old != current {
-		var policies []dataplane.SPParams
-		if !samePolicySelector(current, old) {
-			policies = childMigratedPolicies(old)
+		policies := policiesNotIn(childMigratedPolicies(old), current)
+		if len(policies) == 0 {
+			// Nil moves the states alone (dataplane.TunnelMigration).
+			policies = nil
 		}
 		if err := ps.migrateMobikePair(sa, old, policies, dp, local); err != nil {
 			return moved, err

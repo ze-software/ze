@@ -166,7 +166,7 @@ func TestVPPChildSARekeyUpsertsOutboundKeepsInboundCoexistentAndCleansRetiredSA(
 		t.Errorf("after identical re-install: spdEntries = %d, want 3", len(b.spdEntries))
 	}
 
-	// Retire Child SA #1 the way removeChildSAExcept(dropPolicy=false) does:
+	// Retire Child SA #1 the way removeChildSAKeeping does for shared policies:
 	// RemoveSA only, with no prior RemovePolicyParams.
 	ch.sent = nil
 	if err := b.RemoveSA(out1.SPI, out1.Dst, out1.Proto); err != nil {

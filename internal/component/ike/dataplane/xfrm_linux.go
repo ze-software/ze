@@ -32,8 +32,8 @@ import (
 var xfrmPolicyDel = netlink.XfrmPolicyDel
 
 // xfrmPolicyUpdate is the kernel call InstallPolicy makes, and the one RemovePolicyParams
-// makes to put an SPD's final entry back in place of a PROTECT policy
-// (policyOwners.reinstateFinal). It is a variable for the reason xfrmPolicyDel is: a
+// makes to put the entry that waits for a selector in place of the one that leaves
+// (policyOwners.takeOver). It is a variable for the reason xfrmPolicyDel is: a
 // test over the two entry points can then hold the kernel's one-policy-per-selector
 // rule in a map and read, after every call, what each selector holds.
 var xfrmPolicyUpdate = netlink.XfrmPolicyUpdate
@@ -65,10 +65,10 @@ type xfrmBackend struct {
 	// inbound state that asks for both is registered here as well as with the kernel.
 	espForms *espFormReceiver
 
-	// policies records who owns each installed policy selector, because the kernel
-	// cannot. Every policy below is upserted, so without this a second peer on the
-	// same selector would replace the first peer's policy instead of being refused.
-	// See SPParams.Owner.
+	// policies records every policy Ze wants on each selector and who owns it, because
+	// the kernel holds one and cannot say whose. Every policy below is upserted, so
+	// without this a second peer on the same selector would replace the first peer's
+	// policy instead of being refused. See SPParams.Owner.
 	policies policyOwners
 
 	// migrationCleanup holds alternate SAD identities after a failed rollback
@@ -674,13 +674,16 @@ func (b *xfrmBackend) InstallPolicy(p SPParams) error {
 	// RFC 4301 Section 4.4.1: "Every SPD SHOULD have a nominal, final entry that matches
 	// anything that is otherwise unmatched, and discards it."
 	//
-	// One node-wide entry is neither written nor refused there: the final entry of an
-	// SPD, at a selector a peer's PROTECT policy holds because the peer negotiated the
-	// wildcard. That policy matches everything the final entry would and passes nothing
-	// in clear, so it is the lookup's final entry while it is live. The entry asked for
-	// is kept, and RemovePolicyParams puts it back when the PROTECT policy goes
-	// (policy_final.go).
-	if finalEntry(p) && b.policies.yieldFinal(p) {
+	// Two entries are neither written nor refused at a selector a peer's PROTECT policy
+	// holds. One is the final entry of an SPD, when the peer negotiated the wildcard: the
+	// PROTECT policy matches everything the final entry would and passes nothing in clear,
+	// so it is the lookup's final entry while it is live. The other is an entry that hands
+	// a packet on for another tunnel, when a hub has one traffic selector for each pair of
+	// spokes: the PROTECT policy is what the packet must meet. Either is kept, and
+	// RemovePolicyParams puts it in when the PROTECT policy goes (policy_final.go). The
+	// other order of arrival needs nothing here: the claim accepts the PROTECT policy, the
+	// upsert replaces the entry that was there, and that entry waits from then on.
+	if b.policies.yield(p) {
 		return nil
 	}
 	created, err := b.policies.claim(p)
@@ -752,24 +755,24 @@ func (b *xfrmBackend) RemovePolicyParams(p SPParams) error {
 	// RFC 4301 Section 5: "If no policy is found in the SPD that matches a packet (for
 	// either inbound or outbound traffic), the packet MUST be discarded."
 	//
-	// A PROTECT policy that stands in for an SPD's final entry is not deleted: the final
-	// entry is upserted over it, one kernel request that replaces the one with the other,
-	// so no packet meets that lookup with neither in it (policyOwners.reinstateFinal).
-	handled, err := b.policies.reinstateFinal(p, func(final SPParams) error {
-		finalPol, buildErr := xfrmPolicyFromParams(final)
+	// A policy that another entry waits behind is not deleted: that entry is upserted over
+	// it, one kernel request that replaces the one with the other, so no packet meets that
+	// lookup with neither in it (policyOwners.takeOver).
+	handled, err := b.policies.takeOver(p, func(next SPParams) error {
+		nextPol, buildErr := xfrmPolicyFromParams(next)
 		if buildErr != nil {
 			return buildErr
 		}
-		return xfrmPolicyUpdate(finalPol)
+		return xfrmPolicyUpdate(nextPol)
 	})
 	if handled {
 		if err == nil {
 			return nil
 		}
-		if errors.Is(err, errFinalEntryHolds) {
+		if errors.Is(err, errAnotherEntryHolds) {
 			return fmt.Errorf("xfrm: policy del: %w", err)
 		}
-		return fmt.Errorf("xfrm: policy del: put the SPD's final entry back in place of the policy: %w", err)
+		return fmt.Errorf("xfrm: policy del: put the entry that waits for the selector in place of the policy: %w", err)
 	}
 	if err := b.policies.deleteThenRelease(p, func() error { return xfrmPolicyDel(pol) }); err != nil {
 		if _, ok := errors.AsType[*PolicyOwnedError](err); ok {

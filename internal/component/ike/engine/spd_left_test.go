@@ -223,3 +223,36 @@ func TestSPDLeftoverNamesTheBackendCommand(t *testing.T) {
 		t.Fatalf("describe on a backend naming no command named %q", left)
 	}
 }
+
+// VALIDATES: a tunnel policy that could not be removed stays in the SPD ledger when the
+// delivery entry of another peer on the same selector is removed.
+// METHOD: record a failed removal of spoke-a's OUT policy, then a successful one of
+// spoke-b's delivery entry, as the XFRM backend answers it while that entry waits behind
+// the policy, and then the successful retry of the first.
+// PREVENTS: the second removal taking the first entry out of the ledger, so that an exit
+// removes the catch-all from beneath a policy the kernel still holds.
+//
+// MUTATION: leaving owner and protects out of the key in spdLeftover.record empties the
+// ledger at the second step.
+func TestSPDLeftoverTellsTwoPeersOnOneSelectorApart(t *testing.T) {
+	resetSPDLeft(t)
+	_, spokeB, _ := net.ParseCIDR("10.2.0.0/16")
+	_, spokeA, _ := net.ParseCIDR("10.1.0.0/16")
+	tunnel := dataplane.SPParams{
+		Src: spokeB, Dst: spokeA, Dir: dataplane.SADirOut, Owner: "spoke-a",
+		Role: dataplane.PolicyRoleChildSA, Priority: dataplane.PriorityChildSA,
+	}
+	delivery := tunnel
+	delivery.Owner, delivery.Action, delivery.Priority = "spoke-b", dataplane.SPActionBypass, dataplane.PriorityChildSA+1
+
+	spdLeft.record(&tunnel, errors.New("netlink error: operation not permitted"))
+	spdLeft.record(&delivery, nil)
+	want := []string{"ip xfrm policy delete dir out src 10.2.0.0/16 dst 10.1.0.0/16"}
+	if left := spdLeft.describe(&xfrmCommandDP{}); !slices.Equal(left, want) {
+		t.Fatalf("after spoke-b's delivery entry left, the ledger names %q, want spoke-a's policy %q", left, want)
+	}
+	spdLeft.record(&tunnel, nil)
+	if left := spdLeft.describe(&xfrmCommandDP{}); len(left) != 0 {
+		t.Fatalf("after the retry removed spoke-a's policy, the ledger still names %q", left)
+	}
+}

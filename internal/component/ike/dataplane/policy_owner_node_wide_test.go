@@ -106,7 +106,7 @@ func TestPolicyOwnersRefuseANodeWideEntryOnAnOwnedSelector(t *testing.T) {
 // the kernel never accepted (claimed, never labeled) holds nothing. Once the operator
 // entry is removed the peer is accepted.
 //
-// MUTATION: removing the operatorHeldLocked branch of claim makes claim(protect) answer
+// MUTATION: making sharesSelector answer true for policyPlaceTunnel makes claim(protect) answer
 // a created record, and this test fails there.
 func TestPolicyOwnersRefuseAnOwnedEntryOnAnOperatorSelector(t *testing.T) {
 	protect, gate := nodeWideTestPair(t)

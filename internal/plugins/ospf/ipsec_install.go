@@ -869,7 +869,7 @@ func (i *ipsecInstaller) removeLocked(name string) {
 }
 
 // uninstallLocked deletes every kernel entry rec holds in reverse barrier order
-// (PROTECT policies first so policyOwners.reinstateFinal atomically restores DISCARD,
+// (PROTECT policies first so policyOwners.takeOver atomically restores DISCARD,
 // then SAs, then the PolicyRoleOSPFCatchAll DISCARD policies last) and reports each one
 // that stays.
 func (i *ipsecInstaller) uninstallLocked(dp ipsecDataplane, name string, rec installedIPsec) {

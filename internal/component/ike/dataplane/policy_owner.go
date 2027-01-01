@@ -1,5 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- XFRM kernel backend
 // RFC: standards/rfc/short/rfc4301.md -- SPD entries are keyed by their selector
+// Related: policy_final.go -- which entry of one selector is in the kernel and which waits (yield, takeOver)
 // Related: xfrm_linux.go -- the backend that claims and releases through this registry
 
 package dataplane
@@ -64,100 +65,69 @@ func cidrKey(n *net.IPNet, ipv6 bool) string {
 	return n.String()
 }
 
-// policyOwners records who installed each policy selector, so a backend that UPSERTS
-// can still refuse a takeover.
+// policyOwners records every policy Ze wants in the kernel, in one ordered list for each
+// kernel identity (policySelectorKey), so a backend that UPSERTS can still refuse a
+// takeover and can put the next entry in when the first goes.
 //
-// SPParams.Owner carries the reason this exists: a peer's policy has no per-peer
+// SPParams.Owner carries the reason the refusal exists: a peer's policy has no per-peer
 // identity in the kernel, so two site-to-site peers negotiating 0.0.0.0/0 install one
 // policy between them. The upsert xfrmBackend.InstallPolicy needs for a Child SA rekey
 // then lets the second peer to establish capture the first peer's traffic, and lets
 // either peer's teardown blackhole the survivor.
 //
 // A node-wide template-free entry (a catch-all, an operator BYPASS or DISCARD, an
-// interface exemption) has no owner record: it carries no per-peer identity, and two
-// node-wide installs of one selector are one installer re-asserting its entry. The
-// template-free entries a peer installs are owned (ownedEntry): a tunnel Child SA's
-// outbound forward allow and its delivery allow (engine/child.go
-// childOutboundForwardPolicy, appendChildDeliveryPolicy).
+// interface exemption) belongs to no peer: two node-wide installs of one selector are one
+// installer re-asserting its entry. The template-free entries a peer installs are owned
+// (ownedEntry): a tunnel Child SA's outbound forward allow and its delivery allow
+// (engine/child.go childOutboundForwardPolicy, appendChildDeliveryPolicy).
 //
-// A node-wide entry and an owned one still meet in the kernel, which tells policies
-// apart by selector, direction and if_id and never by action or priority
-// (xfrm_policy_insert_list). An operator entry's transit gate can name the selector of a
-// peer's OUT PROTECT policy, and its upsert would then replace the PROTECT with an
-// allow, so the peer's traffic would leave in clear. So claim and deleteThenRelease
-// refuse, in both directions:
+// The kernel tells policies apart by selector, direction and if_id and never by action
+// or priority (xfrm_policy_insert_list), so entries of different jobs meet on one
+// identity. An operator entry's transit gate can name the selector of a peer's OUT
+// PROTECT policy, and its upsert would then replace the PROTECT with an allow, so the
+// peer's traffic would leave in clear. sharesSelector (policy_final.go) says which two
+// may have one selector. What may not is refused, by claim on an install and by
+// deleteThenRelease on a delete:
 //
-//   - a node-wide install or delete at a selector an owner holds, whatever the node-wide
-//     entry's role (the backend asks yieldFinal first for an SPD's final entry, which
-//     yields to a PROTECT policy instead of replacing it);
-//   - an owned install or delete at a selector an operator entry holds
-//     (operatorHeldLocked).
+//   - two tunnels of two peers;
+//   - a node-wide install or delete at a selector a peer holds, whatever the node-wide
+//     entry's role, except the final entry of an SPD at a PROTECT policy's selector;
+//   - a peer's install or delete at a selector an operator entry holds.
 //
-// An owned PROTECT install over a catch-all is not refused: a peer that negotiates the
-// wildcard of a family in an SPD installs a PROTECT policy on the catch-all's own
-// selector, which matches every packet the catch-all would. The kernel then holds one of
-// the two, so the PROTECT policy stands in for the SPD's final entry while it is live,
-// and the final entry is kept here (finals) and put back, in the same kernel request
-// that takes the PROTECT policy out, when its owner removes it (policy_final.go).
+// What may is one list. Its first entry is in the kernel, and the others wait: the
+// backend asks yield before claim, and takeOver before deleteThenRelease.
 //
-// It also keeps, for EVERY entry Ze installed, template-free ones included, the role
-// and SPD name the installer gave it (labels), so a read can say which job and which
-// SPD each kernel row has. The label follows the kernel's lifetime of the entry, written
-// once the kernel accepted the install and dropped once the kernel confirmed the
-// removal, which is why it is also the record of the operator entries the kernel holds.
+// The list keeps each entry as it was asked for, with the role and SPD name the
+// installer gave it, so a read can say which job and which SPD each kernel row has. An
+// entry that goes into the kernel is recorded by label once the kernel accepted it, and
+// dropped once the kernel confirmed the removal. The one entry recorded before the
+// kernel answered is a peer's, by claim, and InstallPolicy releases it when the kernel
+// refused. So outside such an install the first entry of each list is what the kernel
+// holds.
 //
 // Safe for concurrent use: one PeerSession goroutine per peer reaches it, and the apply
 // goroutine for the node-wide entries. The backend's own lock (xfrmBackend.mu) spans
-// claim, the kernel call and label, so no claim runs between an install and its label.
+// yield, claim, the kernel call and label, so no other install runs between them.
 type policyOwners struct {
-	mu     sync.Mutex
-	owners map[policySelectorKey]policyHolder
-	labels map[policySelectorKey]policyLabel
-	// finals holds the final entry Ze was last asked to keep at each selector (the
-	// node-wide catch-all, an XFRM interface's catch-all), as it was asked for. The
-	// kernel holds that entry, or, where owners has the selector too, the PROTECT
-	// policy standing in for it (policy_final.go).
-	finals map[policySelectorKey]SPParams
+	mu sync.Mutex
+	// lists holds no empty list: a selector Ze wants nothing on has no key.
+	lists map[policySelectorKey][]SPParams
 }
 
-// policyLabel is what an installer said about one entry: why it built it and which
-// XFRM interface's SPD holds it (SPParams.Role, SPParams.SPD).
-type policyLabel struct {
-	role PolicyRole
-	spd  string
-}
-
-// label records p's role and SPD name against p's selector. The caller MUST call it
-// only after the kernel accepted p: a label written before would outlive a refused
-// install and name an entry the kernel does not hold. A re-install of the same
-// selector (a Child SA rekey, a re-asserted catch-all) overwrites the label.
+// label records that the kernel holds p on its selector. The caller MUST call it only
+// after the kernel accepted p: a record written before would outlive a refused install
+// and name an entry the kernel does not hold. A re-install of the same selector (a Child
+// SA rekey, a re-asserted catch-all) overwrites what was recorded.
 func (o *policyOwners) label(p SPParams) {
-	key := policyKey(p)
-
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.labels == nil {
-		o.labels = make(map[policySelectorKey]policyLabel)
-	}
-	o.labels[key] = policyLabel{role: p.Role, spd: p.SPD}
-	if finalEntry(p) {
-		if o.finals == nil {
-			o.finals = make(map[policySelectorKey]SPParams)
-		}
-		o.finals[key] = p
-		return
-	}
-	if !ownedEntry(p) && p.Role != PolicyRoleOperator {
-		// Another non-operator node-wide entry took the selector, so the kernel no
-		// longer holds the final entry there and nothing stands in for it.
-		delete(o.finals, key)
-	}
+	o.putLocked(policyKey(p), p)
 }
 
-// annotate joins one kernel row back to what Ze recorded for its selector: the owner
-// of a template-carrying entry, and the role and SPD name of any entry Ze installed.
-// A row Ze holds no record for keeps OwnerKnown false and PolicyRoleUnspecified,
-// which a renderer shows as "unknown" (ai/rules/evidence.md).
+// annotate joins one kernel row back to what Ze recorded for its selector: the owner of
+// a peer's entry, the role and SPD name of any entry Ze installed, and the final entry
+// that waits behind it. A row Ze holds no record for keeps OwnerKnown false and
+// PolicyRoleUnspecified, which a renderer shows as "unknown" (ai/rules/evidence.md).
 func (o *policyOwners) annotate(info *PolicyInfo) {
 	key := policyKey(SPParams{
 		Src:        info.Src,
@@ -172,20 +142,26 @@ func (o *policyOwners) annotate(info *PolicyInfo) {
 
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if held, ok := o.owners[key]; ok {
-		info.Owner, info.OwnerKnown = held.owner, true
+	list := o.lists[key]
+	if len(list) == 0 {
+		return
 	}
-	if label, ok := o.labels[key]; ok {
-		info.Role, info.SPDInterface = label.role, label.spd
+	held := &list[0]
+	if ownedEntry(*held) {
+		info.Owner, info.OwnerKnown = held.Owner, true
 	}
-	if final, kept := o.finals[key]; kept {
-		_, owned := o.owners[key]
-		if owned || o.operatorHeldLocked(key) {
-			info.Displaced = DisplacedFinalEntry{Role: final.Role, Action: final.Action}
-			if info.SPDInterface == "" {
-				info.SPDInterface = final.SPD
-			}
-		}
+	info.Role, info.SPDInterface = held.Role, held.SPD
+	// The final entry comes last in the list, so it is the last of those that wait.
+	last := &list[len(list)-1]
+	if last == held {
+		return
+	}
+	if !finalEntry(*last) {
+		return
+	}
+	info.Displaced = DisplacedFinalEntry{Role: last.Role, Action: last.Action}
+	if info.SPDInterface == "" {
+		info.SPDInterface = last.SPD
 	}
 }
 
@@ -193,8 +169,8 @@ func (o *policyOwners) annotate(info *PolicyInfo) {
 // install or delete of p's selector: every template-carrying policy, and a template-free
 // entry a Child SA installs (PolicyRoleChildSA, its outbound forward and delivery
 // allows), which belongs to one peer as its PROTECT policies do. Every other
-// template-free entry is node-wide: it has no owner record, and claim and
-// deleteThenRelease refuse it at a selector an owner holds.
+// template-free entry is node-wide: it has no owner, and claim and deleteThenRelease
+// refuse it at a selector an owner holds.
 func ownedEntry(p SPParams) bool {
 	if !p.Action.isTemplateFree() {
 		return true
@@ -202,27 +178,26 @@ func ownedEntry(p SPParams) bool {
 	return p.Role == PolicyRoleChildSA
 }
 
-// policyHolder is the record for one claimed selector: who installed it, whether it
-// is a transport-mode policy, which claim compares for overlap as well as identity, and
-// whether it protects, which is what lets it stand in for an SPD's final entry
-// (yieldFinal).
-type policyHolder struct {
-	owner     string
-	transport bool
-	protects  bool
-}
-
-// claim records p's owner against p's selector, and REFUSES when a different owner
-// already holds it, or, for a transport-mode policy, when a different owner holds a
+// claim asks to WRITE p to the kernel, and records p when it is a peer's. It REFUSES
+// when an entry that may not share p's selector is recorded there (sharesSelector), when
+// p would have to wait, or, for a transport-mode policy, when a different owner holds a
 // transport-mode selector that overlaps it.
+//
+// The caller MUST ask yield first. An entry that may wait is recorded there and is not
+// written. What reaches claim is written, so claim never lets an entry be written over
+// one that comes before it.
 //
 // The same owner re-claiming its own selector succeeds and is what a Child SA rekey
 // does: newRekeyedChild (engine/rekey.go) inherits every selector field from the
-// retired pair, so the replacement's install is an upsert of the same policy.
+// retired pair, so the replacement's install is an upsert of the same policy. The record
+// stays as it was until label, so a refused upsert leaves what the kernel still holds.
 //
-// A node-wide entry (ownedEntry false) creates no record, and is REFUSED at a selector
-// an owner holds; an owned entry is refused at a selector an operator entry holds. Both
-// are the same collision seen from its two sides (policyOwners).
+// An entry that comes before those recorded, such as a tunnel's PROTECT policy on the
+// selector of another peer's delivery entry, is accepted: the upsert puts it in their
+// place and they wait.
+//
+// A node-wide entry (ownedEntry false) is not recorded here: label does it once the
+// kernel holds the entry.
 //
 // The first result reports whether this call CREATED the record. A caller that must
 // undo a failed install may release only what it created: releasing a record that
@@ -234,48 +209,17 @@ func (o *policyOwners) claim(p SPParams) (created bool, err error) {
 
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	held, existed := o.owners[key]
+	if refusal := o.refusalLocked(key, &p); refusal != nil {
+		return false, refusal
+	}
+	list := o.lists[key]
+	if waitsBehind(list, &p) {
+		return false, policyOwnedError(key, &list[0], &p)
+	}
 	if !ownedEntry(p) {
-		// RFC 4301 Section 4.4.1: "An SPD must discriminate among traffic that is afforded
-		// IPsec protection and traffic that is allowed to bypass IPsec."
-		//
-		// The kernel replaces the policy that holds this selector whatever its priority,
-		// so a node-wide BYPASS or DISCARD written here would take the place of the
-		// owner's entry: its PROTECT policy, or the allow that hands its decrypted
-		// traffic on. The owner's entry stays, and the node-wide one is refused.
-		if existed {
-			return false, &PolicyOwnedError{Selector: key, HeldBy: held.owner, WantedRole: p.Role}
-		}
 		return false, nil
 	}
-	if existed && held.owner != p.Owner {
-		return false, &PolicyOwnedError{Selector: key, HeldBy: held.owner, Wanted: p.Owner}
-	}
-	if !existed {
-		// RFC 4301 Section 4.4.1: "Thus, a user or administrator MUST be able to order
-		// the entries to express a desired access control policy."
-		//
-		// The operator's entry and this one would be one kernel policy, so no order
-		// between them could be kept: this install would replace the operator's
-		// disposition, and this owner's teardown would delete it.
-		if o.operatorHeldLocked(key) {
-			return false, &PolicyOwnedError{Selector: key, HeldRole: PolicyRoleOperator, Wanted: p.Owner}
-		}
-		// RFC 4301 Section 5: "If no policy is found in the SPD that matches a packet
-		// (for either inbound or outbound traffic), the packet MUST be discarded."
-		//
-		// A PROTECT policy may take the place of the final entry, because it leaves no
-		// packet of that lookup unmatched and passes none in clear. A template-free
-		// allow of a peer may not: it would replace the final entry with a bypass of
-		// everything. No Child SA builds one on the wildcard (engine/child.go
-		// appendChildDeliveryPolicy, appendChildOutboundForwardPolicy), so this refuses
-		// only a Ze defect.
-		if final, kept := o.finals[key]; kept && p.Action.isTemplateFree() {
-			return false, &PolicyOwnedError{Selector: key, HeldRole: final.Role, Wanted: p.Owner}
-		}
-	}
-	transport := p.Mode == ModeTransport
-	if transport {
+	if p.Mode == ModeTransport {
 		// RFC 3948 Section 5.2: "If the <traffic desc1> overlaps <traffic desc2>, then
 		// simple filter lookups may not be sufficient to determine which SA has to be
 		// used to send traffic. Implementations MUST handle this situation, either by
@@ -291,44 +235,62 @@ func (o *policyOwners) claim(p SPParams) (created bool, err error) {
 		// before any backend is called (RFC 3948 Section 5.1,
 		// ike/engine/inner_selectors.go), which reaches every backend rather than this
 		// one.
-		for other, holder := range o.owners {
-			if !holder.transport {
+		for other, entries := range o.lists {
+			holder := transportHolder(entries)
+			if holder == nil {
 				continue
 			}
-			if holder.owner == p.Owner {
+			if holder.Owner == p.Owner {
 				continue
 			}
 			if selectorsOverlap(key, other) {
 				return false, &TransportSelectorConflictError{
-					Selector: key, Overlaps: other, HeldBy: holder.owner, Wanted: p.Owner,
+					Selector: key, Overlaps: other, HeldBy: holder.Owner, Wanted: p.Owner,
 				}
 			}
 		}
 	}
-	if o.owners == nil {
-		o.owners = make(map[policySelectorKey]policyHolder)
+	if entryIndex(list, &p) >= 0 {
+		return false, nil
 	}
-	o.owners[key] = policyHolder{owner: p.Owner, transport: transport, protects: !p.Action.isTemplateFree()}
-	return !existed, nil
+	o.putLocked(key, p)
+	return true, nil
 }
 
-// operatorHeldLocked reports whether the kernel holds an operator `vpn ipsec policy`
-// entry at key: a label with the operator role and no owner record. The caller holds
-// o.mu.
-//
-// Only the operator role is asked for. A catch-all on the same selector yields to an
-// owner's PROTECT policy (policyOwners), and no other node-wide role shares a selector
-// with a Child SA policy: an interface exemption names an interface index, which no
-// Child SA policy carries.
-func (o *policyOwners) operatorHeldLocked(key policySelectorKey) bool {
-	if _, owned := o.owners[key]; owned {
-		return false
+// transportHolder answers the transport-mode policy of a peer in one selector's list, or
+// nil when it has none. Such a policy protects, so it is the first entry or is not there.
+func transportHolder(list []SPParams) *SPParams {
+	// refuse-by-default: guards claim -- a selector with no entry has no transport-mode policy to overlap
+	if len(list) == 0 {
+		return nil
 	}
-	label, labeled := o.labels[key]
-	if !labeled {
-		return false
+	held := &list[0]
+	// refuse-by-default: guards claim -- a tunnel-mode or template-free entry is not compared for overlap
+	if held.Mode != ModeTransport {
+		return nil
 	}
-	return label.role == PolicyRoleOperator
+	// refuse-by-default: guards claim -- a node-wide entry belongs to no peer, so it is no conflicting connection
+	if !ownedEntry(*held) {
+		return nil
+	}
+	return held
+}
+
+// policyOwnedError builds the refusal of wanted at a selector held has: each side by its
+// owner, or by its role when it is node-wide.
+func policyOwnedError(key policySelectorKey, held, wanted *SPParams) *PolicyOwnedError {
+	refusal := &PolicyOwnedError{Selector: key}
+	if ownedEntry(*held) {
+		refusal.HeldBy = held.Owner
+	} else {
+		refusal.HeldRole = held.Role
+	}
+	if ownedEntry(*wanted) {
+		refusal.Wanted = wanted.Owner
+	} else {
+		refusal.WantedRole = wanted.Role
+	}
+	return refusal
 }
 
 // selectorsOverlap reports whether one packet can match both selectors: the same
@@ -403,13 +365,12 @@ func prefixesOverlap(a, b string) bool {
 	return an.Contains(bn.IP) || bn.Contains(an.IP)
 }
 
-// release reports whether the caller may delete p's policy from the kernel, and drops
-// the record when it may.
+// release drops the record of p, a peer's entry that claim recorded and the kernel then
+// refused. The entries that were there before it are first again, which is what the
+// kernel still holds.
 //
-// It refuses a delete for a selector a DIFFERENT owner holds. That refusal is the
-// second half of the same defect: installChildSA rolls back a failed policy install by
-// removing the policy of the other direction, so a peer whose install was refused
-// would otherwise take the owning peer's live policy down on its way out.
+// It refuses when p is not recorded and the entry in the kernel is one that p may not
+// share the selector with (missingEntry).
 func (o *policyOwners) release(p SPParams) error {
 	if !ownedEntry(p) {
 		return nil
@@ -418,21 +379,28 @@ func (o *policyOwners) release(p SPParams) error {
 
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if held, ok := o.owners[key]; ok && held.owner != p.Owner {
-		return &PolicyOwnedError{Selector: key, HeldBy: held.owner, Wanted: p.Owner}
+	list := o.lists[key]
+	at := entryIndex(list, &p)
+	if at >= 0 {
+		o.dropLocked(key, at)
+		return nil
 	}
-	delete(o.owners, key)
-	return nil
+	missing := missingEntry(key, list, &p)
+	if errors.Is(missing, errAnotherEntryHolds) {
+		return nil
+	}
+	return missing
 }
 
 // deleteThenRelease runs one owner-checked policy delete, and drops the record only once
-// the kernel has confirmed the policy is gone.
+// the kernel has confirmed the policy is gone. The caller MUST have asked takeOver
+// first: with an entry waiting behind p, a delete would leave the selector empty.
 //
-// THE ORDER IS THE GUARD. release above both CHECKS the owner and DROPS the record, so a
-// caller that released first and then asked the kernel held no record over a policy that
-// was still installed whenever the kernel refused. That is a guard failing OPEN: the next
-// foreign peer's claim finds no owner, succeeds, and upserts over a LIVE tunnel's policy
-// -- the takeover SPParams.Owner exists to refuse (ai/rules/evidence.md).
+// THE ORDER IS THE GUARD. A caller that released first and then asked the kernel would
+// hold no record over a policy that is still installed whenever the kernel refuses. That
+// is a guard failing OPEN: the next foreign peer's claim finds no owner, succeeds, and
+// upserts over a LIVE tunnel's policy -- the takeover SPParams.Owner exists to refuse
+// (ai/rules/evidence.md).
 //
 // Checking without releasing closes that window rather than compensating for it. The
 // record outlives the kernel policy, never the other way round, so there is no instant at
@@ -441,12 +409,13 @@ func (o *policyOwners) release(p SPParams) error {
 // ENOENT is the one refusal that says the kernel holds no such policy. The record is then
 // dropped, because keeping it would refuse a later, legitimate install of that selector.
 //
-// del is not called at all for a selector a DIFFERENT owner holds: a refused delete must
-// not reach the kernel. The same holds across the two kinds of entry, for the reason
-// claim gives: a node-wide delete at a selector an owner holds would remove the owner's
-// policy (an operator entry that leaves the configuration would take a peer's PROTECT
-// policy with it), and an owned delete at a selector an operator entry holds would
-// remove the operator's entry (the teardown of a Child SA whose install claim refused).
+// del is not called for an entry that waits: the kernel holds another one, so p is
+// forgotten and the answer is success. Nor is it called for an entry that is not
+// recorded while Ze records another on the selector, because the delete would remove
+// that one (missingEntry): a peer's delete of another peer's policy, a node-wide delete
+// at a selector a peer holds (an operator entry that leaves the configuration would take
+// a peer's PROTECT policy with it), and a peer's delete at a selector an operator entry
+// holds (the teardown of a Child SA whose install claim refused).
 func (o *policyOwners) deleteThenRelease(p SPParams, del func() error) error {
 	key := policyKey(p)
 
@@ -463,49 +432,26 @@ func (o *policyOwners) deleteThenRelease(p SPParams, del func() error) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
-	held, existed := o.owners[key]
-	if !ownedEntry(p) {
-		if existed {
-			if _, displaced := o.finals[key]; displaced && finalEntry(p) {
-				// The kernel holds the owner's PROTECT policy here, not this final entry,
-				// so there is nothing to delete: the entry is forgotten, and the owner's
-				// removal then deletes its policy and puts no final entry back.
-				delete(o.finals, key)
-				return nil
-			}
-			// A refused delete must not reach the kernel.
-			return &PolicyOwnedError{Selector: key, HeldBy: held.owner, WantedRole: p.Role}
-		}
-		if o.operatorHeldLocked(key) && finalEntry(p) {
-			// The kernel holds the operator's wildcard entry here, not this final entry,
-			// so forget the final entry without deleting the operator's kernel policy.
-			delete(o.finals, key)
-			return nil
-		}
-		delErr := del()
-		if delErr != nil && !errors.Is(delErr, syscall.ENOENT) {
-			// The kernel still holds the entry, so its label stays.
-			return delErr
-		}
-		delete(o.labels, key)
-		delete(o.finals, key)
-		return delErr
+	list := o.lists[key]
+	at := entryIndex(list, &p)
+	if at > 0 {
+		o.dropLocked(key, at)
+		return nil
 	}
-	if existed && held.owner != p.Owner {
+	if at < 0 {
 		// A refused delete must not reach the kernel.
-		return &PolicyOwnedError{Selector: key, HeldBy: held.owner, Wanted: p.Owner}
-	}
-	if o.operatorHeldLocked(key) {
-		// A refused delete must not reach the kernel.
-		return &PolicyOwnedError{Selector: key, HeldRole: PolicyRoleOperator, Wanted: p.Owner}
+		if missing := missingEntry(key, list, &p); missing != nil {
+			return missing
+		}
 	}
 	delErr := del()
 	if delErr != nil && !errors.Is(delErr, syscall.ENOENT) {
 		// The kernel still holds the policy, so the record has to as well.
 		return delErr
 	}
-	delete(o.owners, key)
-	delete(o.labels, key)
+	if at == 0 {
+		o.dropLocked(key, at)
+	}
 	// The ENOENT still reaches the caller. It is a fact about the kernel -- ze asked it
 	// to remove a policy it did not have -- and swallowing it would make that
 	// indistinguishable from a routine removal. Only the RECORD's fate turns on it.
@@ -524,31 +470,28 @@ func (o *policyOwners) releaseBySelector(src, dst *net.IPNet, dir SADir) {
 
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	for key := range o.owners {
+	for key := range o.lists {
 		if key.src == selector.src && key.dst == selector.dst && key.dir == selector.dir {
-			delete(o.owners, key)
-		}
-	}
-	for key := range o.labels {
-		if key.src == selector.src && key.dst == selector.dst && key.dir == selector.dir {
-			delete(o.labels, key)
-		}
-	}
-	for key := range o.finals {
-		if key.src == selector.src && key.dst == selector.dst && key.dir == selector.dir {
-			delete(o.finals, key)
+			delete(o.lists, key)
 		}
 	}
 }
 
-// ownerOf reports the recorded owner of p's selector, and whether one exists.
+// ownerOf reports the owner of the entry Ze has in the kernel at p's selector, and
+// whether that entry has one.
 func (o *policyOwners) ownerOf(p SPParams) (string, bool) {
 	key := policyKey(p)
 
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	held, ok := o.owners[key]
-	return held.owner, ok
+	list := o.lists[key]
+	if len(list) == 0 {
+		return "", false
+	}
+	if !ownedEntry(list[0]) {
+		return "", false
+	}
+	return list[0].Owner, true
 }
 
 // PolicyOwnedError reports that a policy selector belongs to a different installer.
@@ -559,8 +502,8 @@ func (o *policyOwners) ownerOf(p SPParams) (string, bool) {
 //
 // Each side is an owner or a node-wide entry. HeldBy and Wanted name an owner. HeldRole
 // and WantedRole name a node-wide entry by its role, and stay PolicyRoleUnspecified for
-// a side that is an owner's, so at most one of the two roles is set: two node-wide
-// entries never refuse each other.
+// a side that is an owner's. Two node-wide entries never refuse each other, so a refusal
+// the backend returns has at most one of the two roles set.
 type PolicyOwnedError struct {
 	Selector   policySelectorKey
 	HeldBy     string

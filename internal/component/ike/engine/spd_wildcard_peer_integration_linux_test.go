@@ -119,9 +119,9 @@ func wildcardWantProtect(t *testing.T, step string, want *dataplane.SPParams, di
 // that changes `unmatched` to bypass and one that changes it back, the teardown
 // (removeChildSA), and a last reload.
 //
-// MUTATION: removing the `finalEntry(p) && b.policies.yieldFinal(p)` branch of
+// MUTATION: removing the `b.policies.yield(p)` branch of
 // xfrmBackend.InstallPolicy (dataplane/xfrm_linux.go) makes the first reload answer the
-// ledger's PolicyOwnedError. Removing the reinstateFinal call of RemovePolicyParams
+// ledger's PolicyOwnedError. Removing the takeOver call of RemovePolicyParams
 // makes the teardown delete the PROTECT policies, and the read after it finds no
 // policy on the wildcard selector.
 //

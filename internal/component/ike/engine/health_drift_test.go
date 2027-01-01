@@ -257,7 +257,7 @@ func TestHealthUnknownUntilEveryDataplaneWriterFinishes(t *testing.T) {
 		done[i] = make(chan struct{})
 		go func() {
 			defer close(done[i])
-			removeChildSAOutgoing(&ChildSA{OutboundSPI: uint32(300 + i)}, d, slogutil.DiscardLogger(), false)
+			removeChildSAOutgoing(&ChildSA{OutboundSPI: uint32(300 + i)}, d, slogutil.DiscardLogger(), nil)
 		}()
 		<-d.entered
 	}
@@ -288,7 +288,7 @@ func TestHealthUnknownBetweenRemovalAndChildPublication(t *testing.T) {
 	establishedPeer(t, "peer-alpha", 100, 200)
 	ps := ActivePeers()["peer-alpha"]
 	// The backend removal has returned, but the owner has not cleared belief yet.
-	removeChildSAOutgoing(ps.getChildSA(), &mockDP{}, slogutil.DiscardLogger(), false)
+	removeChildSAOutgoing(ps.getChildSA(), &mockDP{}, slogutil.DiscardLogger(), nil)
 	useDriftSAD(t, []dataplane.SAInfo{{SPI: 100, Proto: dataplane.ProtoESP}}, nil)
 	status, detail := checkIPsecHealth()
 	if status == health.StatusHealthy || strings.Contains(detail, "drift:") || detail == "" {

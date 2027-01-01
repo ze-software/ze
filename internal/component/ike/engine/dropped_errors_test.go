@@ -223,8 +223,8 @@ func TestIKEEngineDroppedErrorsWarnWithDoctorCodes(t *testing.T) {
 		}
 
 		// ENOENT / ESRCH must stay silent at Warn and enqueue nothing.
-		removeChildSAOutgoing(child, &erroringDP{removeSAErr: syscall.ENOENT}, log, false)
-		removeChildSAIncoming(child, &erroringDP{removeSAErr: syscall.ESRCH}, log, false)
+		removeChildSAOutgoing(child, &erroringDP{removeSAErr: syscall.ENOENT}, log, nil)
+		removeChildSAIncoming(child, &erroringDP{removeSAErr: syscall.ESRCH}, log, nil)
 		q.Flush()
 		if len(capture.warns()) != 0 || len(pub.snapshot()) != 0 {
 			t.Fatalf("ENOENT/ESRCH produced warns=%d issues=%d, want 0/0", len(capture.warns()), len(pub.snapshot()))
@@ -232,9 +232,9 @@ func TestIKEEngineDroppedErrorsWarnWithDoctorCodes(t *testing.T) {
 
 		// Real kernel refusal must Warn + enqueue once per peer/direction, coalescing repeats.
 		permDP := &erroringDP{removeSAErr: errors.New("operation not permitted")}
-		removeChildSAOutgoing(child, permDP, log, false)
-		removeChildSAOutgoing(child, permDP, log, false)
-		removeChildSAIncoming(child, permDP, log, false)
+		removeChildSAOutgoing(child, permDP, log, nil)
+		removeChildSAOutgoing(child, permDP, log, nil)
+		removeChildSAIncoming(child, permDP, log, nil)
 		q.Flush()
 
 		warns := capture.warns()

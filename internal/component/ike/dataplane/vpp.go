@@ -611,7 +611,7 @@ func (b *vppBackend) installSALocked(p *SAParams) (saIdentity, error) {
 //
 // A VPP SA is refcounted by every PROTECT SPD entry that names its sad_id
 // (vppBackend.spdEntries). During make-before-break Child SA rekey,
-// removeChildSAExcept (ike/engine/child.go) passes dropPolicy=false while the
+// removeChildSAKeeping (ike/engine/child.go) keeps the shared policies while the
 // retired inbound PROTECT entry still references the retiring SA. Before calling
 // deleteSAD, RemoveSA deletes every recorded PROTECT entry referencing sadID
 // and releases its protectLocal IKE bypass ref. It then verifies via

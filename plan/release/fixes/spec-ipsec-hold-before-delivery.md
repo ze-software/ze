@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Scope | protocol |
 | Priority | P0 |
 | Subsystem | ipsec |
@@ -17,104 +17,76 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-**The defect.** Ze is a hub. Its side of both tunnels is `10.0.0.0/8`, spoke A is `10.1.0.0/16` and spoke B is `10.2.0.0/16`. Spoke A is down and spoke B is up. A packet from 10.2.0.5 to 10.1.0.5 comes out of B's tunnel, and Ze sends it on in the clear. `unmatched discard`, the default, does not stop it.
+**The defect.** Ze is a hub on the Linux kernel. Its side of both tunnels is `10.0.0.0/8`, spoke A is `10.1.0.0/16`, spoke B is `10.2.0.0/16`. A is down and B is up. What B sends to A comes out of B's tunnel, and Ze sends it on in the clear, also with the default `unmatched discard`. With `policy-priority` 1000 for B and 2000 for A, the same happens while A is up.
 
-**The cause.** A policy-based tunnel has an entry that lets decrypted packets go on to the hosts behind the hub, the *delivery entry* (`appendChildDeliveryPolicy` in `internal/component/ike/engine/child.go`). It passes everything from the far side of the tunnel to the hub's side, one number behind the tunnel. Here the hub's side contains spoke A, so the entry also passes what is for spoke A, and no entry of spoke A is there to stop it.
+**The cause.** The *delivery entry* of a tunnel lets decrypted packets go on to the hosts behind the hub (`appendChildDeliveryPolicy` in `internal/component/ike/engine/child.go`). It names no output device and stands one number behind its tunnel, so before the tunnel of a later peer and before the final entry.
 
-**The same entry leaks with both tunnels up** when B has the lower `policy-priority`: B 1000, A 2000. B's delivery entry is then 1001 and is tried before A's tunnel.
+**Goal, in one sentence for the operator:** a packet that a configured tunnel names goes through a tunnel or is dropped, unless a `bypass` of yours passes it.
 
-**Goal:** a packet that the configuration names for a tunnel never leaves through the delivery entry of another tunnel.
-
-**How:** each such tunnel gets a permanent entry behind it that drops its traffic, the *hold*, and a delivery entry that could pass this traffic moves behind the hold. This is one piece of `plan/release/fixes/spec-ipsec-tunnel-traffic-never-in-clear.md`, which gives every configured tunnel a hold for its whole life. This piece has the hold while IPsec runs on the Linux kernel. The wider spec then keeps the same hold through an exit, a boot and a refused commit, and adds VPP.
+**How:** each tunnel has a permanent entry that drops its traffic, the *hold*. All holds have one fixed rank behind every tunnel and operator entry, and all delivery entries one fixed rank behind the holds. "The wider spec" is `plan/release/fixes/spec-ipsec-tunnel-traffic-never-in-clear.md`, which builds on this.
 
 ## Required Reading
 
-- [ ] `ai/doors/system.md` - boundaries
-  → Constraint: the repair stays inside the IPsec engine and its dataplane package. Nothing outside names it.
-- [ ] `internal/component/ike/README.md`, `docs/architecture/ike/README.md` - the packages
-  → Constraint: `dataplane` is shared with OSPFv3, so an ownership rule there must not reach an OSPFv3 entry.
-- [ ] `docs/architecture/ike/ipsec-7-ikev2-engine.md` - the table of moments, the reload, the 10 second retry
-  → Constraint: a peer restarts when any member of its resolved configuration differs, and every writer of the engine state holds `applyMu`.
-- [ ] `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` - Facts, "SPD dispositions", "Transit traffic", "Policy ownership"
-  → Constraint: the kernel holds one policy for each selector, direction and `if_id`, whatever the rank. The hold of a tunnel has the selector of that tunnel, so the ledger has to change one for the other in one request, as it does for the final entry (`policy_final.go`).
-  → Constraint: a forwarded packet meets FWD and then OUT. So one entry in OUT stops it, wherever it came from.
-  → Constraint: XFRM policies at `if_id` 0 are asked before a packet reaches an XFRM interface.
-- [ ] `docs/architecture/core-design.md` - Design decisions
-  → Decision: traffic that the configuration sends through a tunnel goes through the tunnel, or Ze drops it.
-  → Constraint: ze always starts. An entry that the kernel refuses at a start is reported and tried again.
-- [ ] `docs/architecture/testing/interop.md` - "A spoke whose tunnel is down"
-  → Constraint: the three lab scenarios exist, and they have to be red before the repair.
-- [ ] RFC 4301 Sections 4.4.1, 5.1 and 5.2, `standards/rfc/short/rfc4301.md`
-  → Constraint: Section 4.4.1: the operator orders the entries. An operator entry that ranks before a tunnel wins against its hold.
-  → Constraint: Section 5.2 judges a decrypted packet against its SA. It says nothing that lets the packet out again unprotected when the SPD names a tunnel for it.
+- [ ] `ai/doors/system.md`, `internal/component/ike/README.md`, `docs/architecture/ike/README.md`
+  → Constraint: OSPFv3 shares `dataplane`, and its entries stay as they are.
+- [ ] `docs/architecture/ike/ipsec-7-ikev2-engine.md`
+  → Constraint: a commit restarts a tunnel only when its own configuration changed. `test/ipsec/ipsec-peer-reload-leaves-tunnel-alone.ci` adds a peer and refuses a restart of the other. So no rank may depend on which peers exist.
+- [ ] `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`
+  → Constraint: the kernel holds one policy for each selector, direction and `if_id`, whatever the rank.
+  → Constraint: a forwarded packet meets FWD and then OUT, so one entry in OUT stops it.
+- [ ] `docs/architecture/testing/interop.md`, "A spoke whose tunnel is down"
+  → Constraint: the three lab scenarios have to be red before the repair.
+- [ ] RFC 4301 Sections 4.4.1, 5.1 and 5.2
+  → Constraint: the operator orders the entries, so an entry of his wins against a hold.
 
 ## Current Behavior
 
 **Source files read:** (on 1 January 2027)
-- [ ] `internal/component/ike/engine/child.go` - `appendChildDeliveryPolicies` builds the delivery entries for a tunnel-mode Child SA at `if_id` 0, when the backend needs a forward policy. `childSendPolicies` is the set for install and removal
-- [ ] `internal/component/ike/engine/spd_order.go` - `peerConfiguredPolicies` projects a peer to its entries, `spdOrderRefusals` refuses a tie with an operator entry. A peer without `traffic-selector` is every address on both sides
-- [ ] `internal/component/ike/engine/unmatched.go` - the final entries have the last rank
-- [ ] `internal/component/ike/engine/apply.go` - the order of an apply. `releaseSPD` removes every entry at an exit
-- [ ] `internal/component/ike/dataplane/policy_final.go` - the ledger keeps the final entry that a tunnel entry displaced and puts it back in one request
-- [ ] `internal/component/ike/dataplane/vpp.go` - `RequiresForwardPolicy` is false, so VPP has no delivery entry
-- [ ] `internal/component/ike/engine/inner_selectors.go` - two peers may have overlapping remote sides only at different `policy-priority` values (`operatorOrdered`)
+- [ ] `internal/component/ike/engine/child.go` - the tunnel entries at the `policy-priority`, and one number behind them the forwarding entry (FWD) and the delivery entry (OUT)
+- [ ] `internal/component/ike/engine/spd_order.go` - refuses an operator entry with the rank or the selector of an entry of a peer
+- [ ] `internal/component/ike/engine/spd_policy.go` - a `bypass` also gets a *gate* in the other forwarding lookup, at 4294967293
+- [ ] `internal/component/ike/engine/unmatched_xfrm_interface.go` - under `unmatched discard`, the exemption passes what is routed into a bound XFRM interface, at 4294967294
+- [ ] `internal/component/ike/engine/apply.go` - the order of an apply, and the exit, which takes all out
+- [ ] `internal/component/ike/engine/icmp_overlap.go` - a `bypass` into the remote side of a peer needs `icmp-error-check false` there
+- [ ] `internal/component/ike/dataplane/policy_owner.go`, `internal/component/ike/dataplane/policy_final.go` - the ledger refuses a second entry with the selector of another owner. The final entry alone can wait behind a tunnel entry
+- [ ] `internal/component/ike/dataplane/dataplane.go` - an `order` and a `policy-priority` end at 2147483647. The final entry has 4294967295
 
-**How the packet goes today**, 10.2.0.5 to 10.1.0.5, default settings, A down:
-
-| Check | Entries that match | Result |
-|-------|--------------------|--------|
-| The packet arrives from B as ESP | B's inbound SA | Decrypted |
-| FWD | B's tunnel entry, `10.2.0.0/16` to `10.0.0.0/8`, rank 2000 | Passed, because it came through B's SA |
-| Route | The default route | The WAN |
-| OUT | B's delivery entry, `10.2.0.0/16` to `10.0.0.0/8`, rank 2001. Then the final `discard`, rank 4294967295 | Passed without a transform: in the clear |
-
-| Who sends to A while A is down | `unmatched discard` | `unmatched bypass` |
-|--------------------------------|---------------------|--------------------|
-| A host of spoke B | In the clear | In the clear |
-| The hub itself | Dropped by the final entry: its source is not in B's side | In the clear: no tunnel names it, and the final entry passes it |
-| A host of the hub's LAN | Dropped in FWD | In the clear, as above |
-
-On VPP there is no delivery entry. The Facts say that VPP judges what leaves the WAN interface against the SPD. So the final entry drops the packet under `discard`, and passes it under `bypass`.
+**A second defect at the same place, read and not run.** A hub with one selector for each pair of spokes has `10.2.0.0/16` to `10.1.0.0/16` for A, and the reverse for B. B's delivery entry then has the selector of A's tunnel entry, and its forwarding entry that of A's inbound one. The ledger refuses whichever comes second, so one of the two tunnels never comes up. When B is first, its packets for A leave in the clear.
 
 **Behavior to preserve:**
-- What a tunnel delivers to a network of the hub that no other tunnel names still arrives.
-- A tunnel that is up carries what it carries today, at the same rank against every operator entry.
-- An operator entry that ranks before a tunnel wins, with the tunnel up or down.
+- A tunnel that is up keeps its rank against every operator entry and every other tunnel.
+- What a tunnel brings for a network that no tunnel names arrives.
 - A second tunnel carries the traffic of the first while that is down.
-- An exit of ze leaves no entry in the kernel. The wider spec changes that.
-- VPP gets no new entry.
+- An exit leaves no entry in the kernel. VPP, which has no delivery entry, gets no new one.
 
 **Behavior to change:**
-- While a tunnel is down, the traffic for the networks that its `traffic-selector` names is dropped, whoever sent it.
-- A delivery entry that could pass such traffic is tried after every tunnel and every hold that names it.
+- The traffic that a down tunnel names is dropped, whoever sent it, also under `unmatched bypass`.
 
 ## Existing Mechanisms
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| The delivery entry | `internal/component/ike/engine/child.go`, `appendChildDeliveryPolicy` | Passes decrypted packets to the hub's side, one rank behind the tunnel | Extends: its rank follows from the holds |
+| The delivery entry | `internal/component/ike/engine/child.go`, `appendChildDeliveryPolicy` | One number behind its tunnel | Extends: a fixed rank |
 | Projection of a peer to entries | `internal/component/ike/engine/spd_order.go`, `peerConfiguredPolicies` | The commit check reads it | Extends: the hold is its outbound half |
-| The entry that stands behind another | `internal/component/ike/dataplane/policy_final.go`, `yieldFinal`, `reinstateFinal` | Gives way to a tunnel entry with its selector and comes back in one request | Extends: a hold does the same |
-| The role `tunnel-hold` | `internal/component/ike/dataplane/policy_role.go`, `PolicyRoleTunnelHold` | VPP alone, for what an earlier ze left | Extends: the kernel lists its holds under the same role |
-| The exemption of an XFRM interface | `internal/component/ike/engine/unmatched_xfrm_interface.go`, `xfrmInterfaceExemptions` | Under `unmatched discard`, passes what is routed into a bound interface before the final entry | Extends: the same before each hold, under both values of `unmatched` |
-| Refusal of a tie of rank | `internal/component/ike/engine/spd_order.go`, `spdOrderRefusals` | Operator entries against tunnels | Extends: against the holds and the moved delivery entries |
-| The restart of a changed peer | `internal/component/ike/engine/reconcile.go`, `peerConfigChanged` | Any member that differs restarts the peer | Applies as it is: the rank of the delivery entry becomes such a member |
-| The 10 second retry, and its finding | `internal/component/ike/engine/final_entry_retry.go`, `doctor-ipsec-spd-install-refused` | Tries a refused entry again | Extends: a refused hold too |
-| The final entry, `vpn ipsec unmatched` | `internal/component/ike/engine/unmatched.go` | Decides what no entry names | Does not apply: the delivery entry is tried before it, and has to be |
-| The permanent hold | `plan/release/fixes/spec-ipsec-tunnel-traffic-never-in-clear.md` | Design only | This is its first piece. See "What the wider spec takes over" |
+| The entry that waits behind another | `internal/component/ike/dataplane/policy_final.go`, `yield`, `takeOver` | The final entry waits, and since phase 1 a delivery or forwarding entry | Extends: more entries can wait |
+| The role `tunnel-hold` | `internal/component/ike/dataplane/policy_role.go` | VPP alone | Extends: the kernel too |
+| The exemption of an XFRM interface | `internal/component/ike/engine/unmatched_xfrm_interface.go` | Before the final entry, under `discard` | Extends: before the holds, under both values |
+| The 10 second retry | `internal/component/ike/engine/final_entry_retry.go` | Tries a refused entry again | Extends: a refused hold |
+| A commit that cuts its own session | `internal/core/sourceaccess/commit_check.go`, `RegisterCommitCheck` | The interfaces and the listeners use it | Extends: IPsec registers |
+| A warning that lets a commit go on | `pkg/plugin/rpc/types.go`, `VerifyWarning`, severity `info` | VPP uses it | Extends: IPsec answers two |
 
 ## Design documents
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Design decisions | derived | "The traffic of a configured tunnel goes through the tunnel or is dropped" | agrees | This is the repair of one place where Ze does not do it |
+| `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Design decisions | derived | "The traffic of a configured tunnel goes through the tunnel or is dropped" | agrees | This repairs one place where Ze does not do it |
 | `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Design decisions | derived | "The IPsec engine (the `ike` plugin) runs inside the daemon only" | agrees | Nothing runs outside the daemon |
-| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | SPD dispositions | `internal/component/ike` | "not acting as an IPsec implementation then (owner decision 2026-10-20)." | agrees | The holds come with the first apply and go at the exit. The wider spec departs from this, and this piece does not |
-| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | `internal/component/ike` | "Of two XFRM policies with one priority that match a packet, Linux v7.3 takes the older one." | agrees | So a hold shares its rank with no delivery entry and no operator entry that overlaps it |
+| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | SPD dispositions | `internal/component/ike` | "not acting as an IPsec implementation then (owner decision 2026-10-20)." | agrees | The holds come with the first apply and go at the exit |
+| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | `internal/component/ike` | "Of two XFRM policies with one priority that match a packet, Linux v7.3 takes the older one." | agrees | So a hold and a delivery entry never share a rank |
 | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | `internal/component/ike` | "Linux v7.3 puts a new XFRM policy in before it takes the one that it replaces out, under one lock." | agrees | A tunnel entry and its hold change places with no packet between them |
-| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | `internal/component/ike` | "On Linux v7.3 an XFRM interface drops a packet whose lookup at its if_id gives no SA." | agrees | So the exemption for such an interface opens nothing |
-| `standards/rfc/short/rfc4301.md` | Compliance Checklist | `internal/component/ike` | "[RFC4301-4.4.1-4] [MUST] Thus, a user or administrator MUST be able to order the entries to express a desired access control policy. (§4.4.1)" | agrees | The rank of a hold follows from the number of its tunnel, and a tie is refused |
-| `docs/architecture/core-design.md` | Design decisions | derived | "Traffic that the configuration sends through a tunnel goes through the tunnel, or Ze drops it." | agrees | The hold drops it. Each way that stays open is named under Known Limitations |
+| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | `internal/component/ike` | "On Linux v7.3 an XFRM interface drops a packet whose lookup at its if_id gives no SA." | agrees | So the exemption opens nothing before the holds |
+| `standards/rfc/short/rfc4301.md` | Compliance Checklist | `internal/component/ike` | "[RFC4301-4.4.1-4] [MUST] Thus, a user or administrator MUST be able to order the entries to express a desired access control policy. (§4.4.1)" | agrees | Every entry of the operator comes before what Ze adds |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Traffic that the configuration sends through a tunnel goes through the tunnel, or Ze drops it." | agrees | The hold drops it, whatever the prefixes and the order of the peers. Known Limitations names each way that stays open as a defect |
 | `docs/architecture/core-design.md` | Design decisions | derived | "Ze always starts." | agrees | A hold that the kernel refuses is reported and tried again |
 | `docs/architecture/core-design.md` | Design decisions | derived | "The two rows of 2026-11-26 above hold for the additional services only." | agrees | No plugin is added |
 | `docs/architecture/core-design.md` | Design decisions | derived | "Each plugin registers its own implied entry in `plugin { mandatory { } }`" | agrees | No plugin is added |
@@ -144,10 +116,10 @@ On VPP there is no delivery entry. The Facts say that VPP judges what leaves the
 | `docs/architecture/core-design.md` | Design decisions | derived | "Ze never starts with a policy route" | agrees | Not touched |
 | `docs/architecture/core-design.md` | Design decisions | derived | "rows above stand with the earlier-configuration start path" | agrees | The holds come from the configuration that runs |
 | `docs/architecture/core-design.md` | Design decisions | derived | "By default a long-lived stale route" | agrees | Not touched |
-| `docs/architecture/testing/interop.md` | Design decisions | derived | "Each Docker interop suite and scenario checks only the kernel ca" | agrees | The three scenarios need what each IPsec scenario needs |
+| `docs/architecture/testing/interop.md` | Design decisions | derived | "Each Docker interop suite and scenario checks only the kernel ca" | agrees | The scenarios need what each IPsec scenario needs |
 | `docs/architecture/testing/interop.md` | Design decisions | derived | "End the historical 4.2 api-flow comparison" | agrees | Not touched |
 | `docs/architecture/testing/interop.md` | Design decisions | derived | "Repair the scoped VPN helper startup race" | agrees | Not touched |
-| `docs/architecture/plugin/plugin-system.md` | Design decisions | derived | "With no daemon running, a command that parses a config" | agrees | The commit check is a function of the configuration, so it answers without a daemon |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | derived | "With no daemon running, a command that parses a config" | agrees | The refusal is a function of the configuration, so it answers without a daemon |
 | `docs/architecture/plugin/plugin-system.md` | Design decisions | derived | "runs as one VRF-aware process serving all network instances" | agrees | Not touched |
 | `docs/architecture/api/process-protocol.md` | Design decisions | derived | "Every engine operation names the message it carries" | agrees | No operation is added |
 | `docs/architecture/api/process-protocol.md` | Design decisions | derived | "Engine-to-plugin event delivery never drops events" | agrees | Not touched |
@@ -158,10 +130,10 @@ On VPP there is no delivery entry. The Facts say that VPP judges what leaves the
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | derived | "Refresh the shared expiry of a learned address" | agrees | Not touched |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | derived | "The 2026-12-13 cross-table row above is narrowed" | agrees | Not touched |
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | derived | "Preserve learned `dynamic` group entries" | agrees | Not touched |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "A management access change that would lock out the committing session" | agrees | No hold names the router's own traffic for a tunnel for every address. A hold for a named network can cover the session of a person who sits in that network, and that session has to go through the tunnel once it is up. `unmatched discard` cuts such a session today without a check. The wider spec adds the check for both (its AC-13) |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "A management access change that would lock out the committing session" | agrees | IPsec registers a check, and such a commit needs `commit confirmed` (AC-12) |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "An IPsec peer that Ze connects to follows the source address rule" | agrees | Not touched |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Investigate chained set lookups and XFRM marks" | agrees | A hold is a flat policy for each pair, as an operator entry is |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "is Ze's one named list of addresses and prefixes" | agrees | A `traffic-selector` that names an `@group` has a hold for each pair it stands for |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "is Ze's one named list of addresses and prefixes" | agrees | A `traffic-selector` with an `@group` has a hold for each pair it stands for |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "may stand alone in any address list and means nobody" | agrees | A selector that stands for nobody has no hold |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "we should use/store the hash of the yang" | agrees | Not touched |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "A fresh download generates the built-in YANG cache" | agrees | Not touched |
@@ -184,7 +156,7 @@ On VPP there is no delivery entry. The Facts say that VPP judges what leaves the
 | `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "A list may name a defined empty group" | agrees | Not touched |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Keep `address-group` with `cidr`" | agrees | Not touched |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "A nonempty group with no address" | agrees | Not touched |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The longest matching prefix wins" | agrees | Not touched. The same thought decides between a delivery entry and a hold |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The longest matching prefix wins" | agrees | Not touched: it is about the source lists of services |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Equal-length matches on both service lists" | agrees | Not touched |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Protect the entire `policy` root" | agrees | Not touched |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "An address group has at most one membership source" | agrees | Not touched |
@@ -205,7 +177,7 @@ On VPP there is no delivery entry. The Facts say that VPP judges what leaves the
 | `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "root protection row above stands with" | agrees | Not touched |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The shared draft of the session editor" | agrees | Not touched |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Pending changes carry no numbers" | agrees | Not touched |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "When Ze cannot tell what the operator meant" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "When Ze cannot tell what the operator meant" | agrees | Ze guesses nothing: it drops what a tunnel names, and the commit says how to name a network of the hub |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "An entry renamed, saved, and renamed again" | agrees | Not touched |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "When you delete an entry in which a colleague" | agrees | Not touched |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "clears a shared draft that Ze cannot read" | agrees | Not touched |
@@ -216,248 +188,217 @@ On VPP there is no delivery entry. The Facts say that VPP judges what leaves the
 ## Data Flow
 
 ### Entry Point
-- The configuration: each `vpn ipsec site-to-site peer` with its `traffic-selector` list, its `policy-priority` and its `virtual-ip-pool`.
-
-### Which traffic has a hold
-
-A hold is one entry in OUT with the action `block`, at `if_id` 0. It needs the configuration alone.
-
-| The peer, in tunnel mode without `vti bind` | Its hold |
-|---------------------------------------------|----------|
-| A `traffic-selector` with a `remote prefix` that is not every address | The whole selector, local side to remote side, with its protocol and ports |
-| A `virtual-ip-pool` | The same, with the range of the pool as the remote side |
-| A `remote prefix` that is every address | One for the remote side of each other peer that overlaps the local side, to every address. A hold for the whole selector would also drop what the router itself sends, SSH and the name lookup of the peer among it |
-| No `traffic-selector` and no pool | None. Nothing says which traffic it is for. See Known Limitations |
-
-A hold that would be every address to every address is left out. Holds with one selector are one entry.
+- Each `vpn ipsec site-to-site peer` in tunnel mode without `vti bind`, called a *peer* below.
 
 ### The ranks
 
-Lower is tried first. P is the `policy-priority` of a peer, 2000 by default.
-
-| Entry | Rank | With every peer at 2000 |
-|-------|------|-------------------------|
-| The tunnel | P | 2000 |
-| The forwarding entry of the tunnel, and a delivery entry that can pass no traffic of a hold | P + 1, as today | 2001 |
-| The exemption for an XFRM interface | One before the hold | 2001 |
-| The hold | The highest P of all peers that could carry one of its packets, plus 2 | 2002 |
-| A delivery entry that could pass traffic of a hold | One behind the last such hold | 2003 |
-
-A delivery entry *could pass traffic of a hold* when one packet can match both, and the destination of the hold lies inside the destination of the delivery entry. Two prefixes are either nested or apart, so the more specific one decides:
-
-| The delivery entry of B goes to | The hold of A goes to | Which is tried first |
-|--------------------------------|-----------------------|----------------------|
-| `10.0.0.0/8`, the hub's side as a summary | `10.1.0.0/16`, a spoke inside it | The hold. This is the leak |
-| `10.0.0.0/24`, the hub's own LAN | `10.0.0.0/8`, a head office as a summary | The delivery entry, as today. The LAN is the hub's, and stays reachable from B |
-| The same prefix | The same prefix | The hold |
-
-When a delivery entry and a hold have one selector, the kernel can hold one of them. The hold stays, and the delivery entry is left out.
-
-### What follows for the cases that can meet it
-
-| Case | What happens |
+| Rank in OUT, lower first | Entry |
 |------|--------------|
-| B, or a third peer C, is the backup of A: its remote side covers A's, at a later `policy-priority` | The hold of A is behind C's tunnel. While A is down, C carries the traffic of all senders. Today C carries nothing that comes from B, because B's delivery entry is tried before C |
-| The backup is an XFRM interface (`vti bind`), and a route sends the packet into it | The exemption lets it pass to the interface, which encrypts or drops it |
-| The backup is WireGuard, or a clear line | The hold drops the packet. A `bypass` before A lets it through, for a clear line on purpose |
-| An operator `bypass` ranks before A | It wins, with A up and down, as today |
-| An operator `bypass` ranks behind A's hold, such as an ICMP one at 3000 | It no longer passes A's traffic while A is down. It passes other traffic as today |
-| An operator `bypass` ranks behind A and before A's hold, which needs a third peer with a higher number | It passes A's traffic while A is down, as today. The wider spec closes it |
-| An operator `discard` ranks behind every peer | The delivery entry is still tried before it, so what a tunnel delivers still arrives |
-| An operator `discard` ranks between the number of B and that of a later peer inside the hub's side | It now also drops what it names among the packets that B delivers. The delivery entry has to be behind the later peer, so no rank serves both |
-| A network of the hub lies inside spoke A, such as 10.1.5.0/24 | A packet from B to it goes into A's tunnel today while A is up, and is now dropped while A is down. A `bypass` with `direction out`, `local prefix` B's network and `remote prefix` the hub's network, ranked before A, delivers it in both states |
+| 1 to 2147483647 | The tunnels and the operator entries, as configured |
+| 4294967290 | The exemption: any address, out of an XFRM interface. Only holds, entries that pass and the final entry stand behind it, so it needs no selector of a hold |
+| 4294967291 | The holds |
+| 4294967292 | The delivery entries |
+| 4294967293 | The gates, as today |
+| 4294967295 | The final entry, as today |
+
+4294967291 and 4294967292 are also `PriorityOSPFSocket` and `PriorityIKESocket`. Those two are marks on socket policies, which the kernel reads before the SPD, so they meet no hold. Phase 2 corrects their comments, or takes two free numbers when a reader of a listing would confuse them.
+
+Under `unmatched discard` an XFRM interface also has IPv6 entries for the source of a packet. They move in front of the holds together with the exemption.
+
+### Which selector has a hold
+
+| The peer has | Its hold, from local to remote, with protocol and ports |
+|--------------|----------------------------------------------------------------|
+| A `traffic-selector` | One for each pair of prefixes |
+| A `virtual-ip-pool` and no `traffic-selector` | One from every address to each range of the pool |
+| Neither, or a `traffic-selector` with one prefix on both sides (`0.0.0.0/0` or `10.0.0.0/8` twice) | None: nothing says which hosts are behind the tunnel, and a hold would cut the router off from its own network. This is an *unnamed* tunnel |
+
+A hold drops what the tunnel takes while it is up. So a router that works with its tunnels up works with the holds. New is that what the far end narrowed away is dropped.
+
+### One selector, several entries
+
+The ledger puts the first of this list into the kernel, and the others wait. When the first goes, the next takes its place in one request: a tunnel entry, an operator entry, a hold, a delivery or forwarding entry, a gate, the final entry.
+
+When the kernel refuses a change, the kernel and the record stay as they were, and the removal is tried again. Two peers can want the same hold. It stays until the last of them goes.
+
+Phase 1 builds the list with the tunnel entries, the operator entries, the delivery and forwarding entries and the final entry. It lets a delivery or forwarding entry wait behind a tunnel entry, and every refusal about an operator entry stays. Phase 2 adds the hold and the gate to the same list, and the refusals of the next paragraph that it changes.
+
+Still refused: two tunnel entries of two peers, and an operator entry with the selector of a tunnel, a hold or a forwarding entry. No longer refused: a delivery or forwarding entry with the selector of another tunnel, and a `bypass` with the selector of a delivery entry, or whose gate has that of a tunnel.
+
+### What a commit says
+
+| # | The configuration | What the operator would see | What Ze does |
+|---|-------------------|-----------------------------|--------------|
+| 1 | A `discard` of a later order than a peer with a `traffic-selector` or a `virtual-ip-pool`, for a part of what its tunnel brings. Not one whose whole traffic a hold drops already | Packets arrive through the tunnel and are then dropped | Refuses the commit. Two ways out: a `local prefix` with the networks behind this router alone, or an `order` before the peer |
+| 1a | The same `discard` with an unnamed tunnel | The same | An `info` warning with the same two ways out |
+| 2 | The remote side of a peer, the head office, overlaps the local side of another, and the local side of the head office contains the senders. The two sides may be equal, and either may be the wider one. It counts only when the remote side of the head office also contains the senders' own network, so one selector for each pair of spokes is silent | A spoke no longer reaches the hub's own network, with the head office up or down | An `info` warning. If the network is behind this router: a `bypass` with `direction out`, from the spoke to this network, with an `order` before the head office, and `icmp-error-check false` on the head office. When the spoke ranks behind the head office it also names the `policy-priority` of the spoke, because the inbound entry of the head office drops the packet before the `bypass` counts |
+| 3 | An unnamed tunnel, and another peer whose delivery entry overlaps it. Under `unmatched bypass` also without a second peer. A `virtual-ip-pool` is a name, so a peer with one is not unnamed | What one brings for the other leaves in the clear while that is down. Under `unmatched bypass` so does what the hub and its LAN send | An `info` warning: name the networks. `ze doctor` says it too |
+| 4 | A tunnel that newly names the packets to the session of the person who commits, with no `bypass` before the peer | His session ends | Refuses a plain commit, and names `commit confirmed` and the `bypass` |
+
+On VPP, rows 1 to 3 do not apply.
+
+A `discard` with exactly the selector of a delivery entry is accepted when its `order` is before the peer, as a `bypass` is: it is the second way out of row 1.
+
+An `in` or `both` `bypass` does not pass forwarded traffic that a hold names, because its gate stands behind the holds. That takes `direction out`. The guide says so, and that its ICMP `bypass` at 3000 lets the ICMP of a tunnel that is down out in the clear.
 
 ### Transformation Path
-1. Configuration to peers, in the parser of today.
-2. Peers to holds, exemptions and the rank of each delivery entry, in one pure function. The commit check and the engine call it.
-3. An apply installs the holds after the operator entries and before the first peer starts or restarts. A hold that the new configuration does not ask for goes after its peer has stopped.
-4. The Child SA takes the rank of its delivery entries from its session, and installs and removes them with it.
-5. The ledger of the kernel backend lets a tunnel entry take the place of its hold, and puts the hold back when the tunnel goes, each in one request.
+1. Configuration to peers, in the parser of today. Peers to holds, in one pure function for the commit, the session check and the engine.
+2. An apply installs the holds after the operator entries and before it stops or starts a peer. An old hold goes after the peers that left.
+3. The ledger decides what the kernel holds.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Engine to dataplane package | `InstallPolicy` and `RemovePolicyParams` with the role `tunnel-hold` | No |
-| Dataplane package to kernel | One policy for each hold, `XFRM_MSG_UPDPOLICY` | No |
+| Engine to dataplane package | `InstallPolicy` and `RemovePolicyParams`, role `tunnel-hold` | No |
+| Engine to the commit | `InProcessConfigVerifier`, `VerifyWarning`, `RegisterCommitCheck` | No |
 
 ### Changed-Wire Census
 
-No protocol message and no key of an answer changes. One value becomes more common: the role `tunnel-hold` in `show vpn ipsec dataplane policy`, which VPP alone lists today.
+No message and no key changes. `show vpn ipsec dataplane policy` lists `tunnel-hold` on the kernel, `interface-exemption` also under `unmatched bypass`, and two other priorities.
 
-**Search evidence:** searched `PolicyRoleTunnelHold` and `tunnel-hold` in `internal` on 2027-01-01, without tests. Positive control: the name table `policyRoleNames` in `internal/component/ike/dataplane/policy_role.go` is found.
+**Search evidence:** searched `PolicyRoleTunnelHold`, `PriorityUnmatchedXFRMInterface` and `4294967294` in `internal`, `test` and `docs` on 2027-01-01. Positive control: `policyRoleNames` is found.
 
 | Wire | Role (writer / reader) | Carrier (file + producer/consumer symbol or script entry) | Source evidence | Migration or preservation disposition |
 |------|------------------------|-----------------------------------------------------------|-----------------|----------------------------------------|
-| `role` of `show vpn ipsec dataplane policy` | writer | `internal/component/ike/dataplane/policy_role.go`, `policyRoleNames` | The one list of names | The name exists. The kernel backend writes it too |
-| `role` of `show vpn ipsec dataplane policy` | reader | Operators, API clients, and the tests and lab checks that count policies, in `test/ipsec/` and `internal/le/interoplab/ipsec/` | The command answers rows, and a check that counts all of them counts more | Phase 1 lists the checks that count |
+| A row of `show vpn ipsec dataplane policy` | writer | `internal/component/ike/dataplane/policy_owner.go`, `annotate` | The names of `policyRoleNames` | The names exist. `displaced-final-entry` can say `tunnel-hold` |
+| A row of `show vpn ipsec dataplane policy` | reader | `internal/le/interoplab/ipsec/vtispd.go`, `spdExemptionPriority`, the tests in `test/ipsec/` that count policies, and API clients | The constant is there | Phase 1 lists them, phase 2 changes them |
 
 ### Integration Points
-- `finalEntry` in `policy_final.go` - a hold yields and comes back as a final entry does.
-- `childSendPolicies` - the delivery entry with its rank, for install and removal.
+- `policyPlace`, `sharesSelector`, `yield`, `takeOver`, `claim`, `deleteThenRelease` - the ledger.
 - `releaseSPD` - the holds go before the final entries.
-- `catchAllYieldsToICMPErrorCheck` - unchanged: it is about inbound entries, and a hold is outbound.
-
-### What the wider spec takes over
-
-| This piece | The wider spec |
-|------------|----------------|
-| The hold in OUT, its selector, its role and its place in the ledger | Keeps them |
-| The rank "behind the last tunnel that could carry it" | Has "as late as possible, before the first `bypass` behind the tunnel". Both satisfy the same two conditions: behind each tunnel that carries the packet, and before the first `bypass` that the tunnel beats. The rank here also leaves room for the delivery entry before a `discard` of the operator, which the late rank does not. So the wider spec should take this rank, and add that an earlier `bypass` pulls the hold before it |
-| The rank of the delivery entry | Has no rule for it. The first objection of its judge is this leak |
-| - | Adds the inbound direction, VPP, the exit, the boot, the commit, the unnamed and the route-based tunnels |
 
 ## Risks & Assumptions
 
 | ID | Assumption / Risk | Basis / Early signal | Validation / Mitigation | Status |
 |----|-------------------|----------------------|-------------------------|--------|
-| A-1 | The leak is as read | The code above and the Facts of `ipsec-8`. Not run | The three lab scenarios, before any change | unvalidated |
-| A-2 | The OUT lookup compares a narrow and a wide policy by rank alone | The order of ranks holds today between a tunnel and an operator entry of another width (scenario `spd-discard-entry`) | `TestHoldStopsWhatAnotherTunnelDelivers`, against the kernel | unvalidated |
-| A-3 | The packet of an XFRM interface passes the exemption and not the hold | The same exemption works before the final entry (scenario `vti-unmatched-discard-interface-spd`) | `TestHoldLetsARoutedTunnelTakeOver`, against the kernel | unvalidated |
-| R-1 | A hold stops its own tunnel | The tunnel is up and carries nothing | The ledger replaces the one by the other, and a narrower tunnel ranks before it (AC-2) | open |
-| R-2 | The router cuts itself off while a tunnel for every address is down | SSH or the name lookup of the peer fails | Such a hold names other peers' networks as its source, never the router's (AC-9) | open |
-| R-3 | What a tunnel delivers no longer arrives | Hosts behind the hub stop answering a spoke | The rule of the more specific prefix (AC-1, AC-6), and the control of the lab | open |
-| R-4 | A commit that adds a peer restarts another one, because its delivery rank changed | A tunnel comes up again at a commit that did not name it | Only when the rank changes. With equal priorities, a hub whose side is a summary has the same rank from its first spoke on | open |
-| R-5 | Many spokes make many policies | A slow commit on a hub with hundreds of spokes | One policy for each selector, and not one for each pair of spokes | open |
-| R-6 | The kernel refuses a hold at a start, and the delivery entry lets the packet out | The finding `doctor-ipsec-spd-install-refused` | The retry every 10 seconds, and a refused commit otherwise (AC-11) | open |
+| A-1 | Both defects are as read | The code. Not run | Phase 1 | unvalidated |
+| A-2 | The kernel compares a narrow and a wide policy by rank alone | Scenario `spd-discard-entry` | `TestHoldStopsWhatAnotherTunnelDelivers` | unvalidated |
+| A-3 | The exemption wins against a hold for its own device alone | Scenario `vti-unmatched-discard-interface-spd` | `TestHoldLetsARoutedTunnelTakeOver` | unvalidated |
+| R-1 | The ledger keeps or puts back the wrong entry | A tunnel carries nothing, or a clear packet after it went | `TestOneSelectorKeepsTheFirstEntry` | open |
+| R-2 | What a tunnel brings no longer arrives | Hosts behind the hub stop answering a spoke | Rows 1 and 2 of "What a commit says" | open |
+| R-3 | Tests expect rank 2001, a refusal that now waits, or a number of policies | Red tests, `TestPolicyOwnersOwnAChildSAForwardAllow` among them | The test judge, with this spec as the source | open |
 
 ## Wiring Test
 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| `ze start` with two site-to-site peers | → | The holds of an apply, and the rank of the delivery entry | `test/ipsec/ipsec-hold-before-delivery.ci` |
-| A decrypted packet from one spoke to another | → | The same, against strongSwan | `hub-spoke-down-no-cleartext-leak` |
+| `ze start` with two peers | → | The holds of an apply | `test/ipsec/ipsec-hold-before-delivery.ci` |
+| A commit over SSH that names its own session | → | The registered check | `test/ipsec/ipsec-hold-needs-confirm.ci` |
+| A decrypted packet from one spoke to another | → | The holds, against strongSwan | `hub-spoke-down-no-cleartext-leak` |
 
 ## Acceptance Criteria
 
-"Dropped" means that the WAN sees no packet with the two inner addresses outside ESP. In each case the hub's side is `10.0.0.0/8` unless said otherwise.
+"Dropped" means that the WAN sees no packet with the two inner addresses outside ESP. The hub and the spokes are those of the Task unless said otherwise, and B is up.
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | `unmatched discard`, both peers at 2000. A was never up, or went down. B sends to a host of A and to a host of `10.3.0.0/16`, which is the hub's own | The packet to A is dropped. The packet to `10.3.0.0/16` is delivered | The delivered packet is clear on its way to the hub's own network, which is what the delivery entry is for |
-| AC-2 | The same with A up, and A narrowed by the far end to a smaller network | The packet to A goes through A's tunnel, and one for A's network outside the narrowed tunnel is dropped. A rekey of A loses no packet | None: the configuration names the whole selector |
-| AC-3 | B at 1000 and A at 2000 | The same as AC-1 and AC-2 | As AC-1 |
-| AC-4 | AC-1 with `unmatched bypass`. The hub itself and a host of its LAN also send to A | All three are dropped while A is down, and carried while it is up | Traffic that no tunnel names passes, as `bypass` says |
-| AC-5 | A `10.1.0.0/16` at 2000, C `10.1.0.0/17` at 3000, B at 2000. A is down | C carries what B, the hub and its LAN send to `10.1.0.0/17`. The rest of A is dropped. With C down too, all of it is dropped | None: each way out is a tunnel |
-| AC-6 | A head office with the remote side `10.0.0.0/8` and the local sides `10.0.0.0/24` and `10.2.0.0/16`, at 2000 and down. B with the local side `10.0.0.0/24`, at 1000 | What B sends to `10.0.0.0/24`, the hub's LAN, is delivered | It is clear on the hub's own LAN |
-| AC-7 | An operator `bypass` for ICMP at 1000, and then at 3000, with A down | At 1000 a ping to A leaves in the clear. At 3000 it is dropped, and a ping to an address of no tunnel passes | The ping at 1000, because the operator ranked it before the tunnel |
-| AC-8 | A route-based peer whose XFRM interface has a route for A's network, and A is down. Under both values of `unmatched` | The packet goes through the route-based tunnel, and is dropped when that is down | None: the interface has no clear way out |
-| AC-9 | A has every address on both sides and is down. B is `10.2.0.0/16` with the local side every address. A `bypass` for SSH at 3000 | What B sends to any address is dropped. SSH to the router, and the name lookup of a peer that a `bypass` passes, work as before | What the `bypass` and `unmatched` pass for the router itself and its LAN, as today |
-| AC-10 | An operator entry that overlaps a hold, or a delivery entry behind it, at its rank | The commit is refused, and the `order` that the message names is then accepted. An operator `discard` at 4000 does not drop what B delivers | Entries that do not overlap may share a rank |
-| AC-11 | The kernel refuses a hold | A commit is refused, and the running entries stay. A start runs on, reports the peer and its networks, and tries again every 10 seconds | The traffic can leave until the retry succeeds: Ze cannot drop what the kernel does not let it drop |
-| AC-12 | A commit adds A, changes its selector, removes it. Ze then stops | The hold follows the configuration. After the removal the packet to A follows the other entries. After the stop the kernel holds no entry of Ze | The clear packets after a stop, which the wider spec closes |
-| AC-13 | `show vpn ipsec dataplane policy`, with A down and then up, on the kernel. And the same configuration on VPP | A down: one `tunnel-hold` for A. A up: `child-sa` with that selector, marked as standing in for the hold. VPP lists what it lists today | None |
+| AC-1 | Default settings. A was never up, or went down. B sends to A and to `10.3.0.0/16`, a network of the hub | The packet to A is dropped. The other one arrives | It is clear on its way to the hub's own network |
+| AC-2 | A is up, whole and narrowed by the far end to `10.1.0.0/17`. B and a host of A send to both halves | What the tunnel carries goes through it, also during a rekey. The rest is dropped | None: the configuration names the whole selector |
+| AC-3 | B has 1000 and A has 2000 | As AC-1 and AC-2 | As AC-1 |
+| AC-4 | `unmatched bypass`. B, the hub and a host of its LAN send to A | Dropped while A is down, carried while it is up | Traffic that no tunnel names passes |
+| AC-5 | B's local side is `10.1.5.0/24`, a part of A, and A's is `10.2.0.0/16`. B has 1000, 2000 and 3000 | Through A's tunnel, or dropped while A is down | None |
+| AC-6 | One selector for each pair of spokes. A comes up first, and then B first | Both tunnels come up, and the spokes reach each other. With either down, the packet to it is dropped | None |
+| AC-7 | A is down. C has `10.1.0.0/17`, or exactly A's selector, at 3000 | C carries it. With C down too it is dropped | None: each way out is a tunnel |
+| AC-8 | H has the remote side `10.0.0.0/8` and the local side `0.0.0.0/0`, at 2000. B has the local side `10.0.0.0/24`, the hub's LAN, at 1000 | Row 2. What B sends to the LAN goes to H, or is dropped. With the named commands the commit is silent, and the packet arrives with H up and down | The `bypass`, because the operator named the network |
+| AC-9 | A is down, and a route sends its traffic into the XFRM interface of a route-based peer. Both values of `unmatched` | Forwarded packets, IPv4 and IPv6, and IPv4 packets of the hub go through that tunnel, and are dropped when it is down | None: the interface has no clear way out |
+| AC-10 | A `discard` at 4000 from `10.0.0.0/8` to `10.0.0.0/8` | Row 1, also from `ze config validate`. Each way out is accepted, and with the first B still reaches the hub's LAN | A `discard` that no tunnel brings packets for |
+| AC-11 | A commit adds A, changes it, removes it, and adds an unnamed tunnel. Then Ze stops. And: the kernel refuses a hold | The holds follow, and B is not restarted once. After the stop no entry of Ze is left. A refused hold refuses a commit. A start reports it as `doctor-ipsec-spd-install-refused` and tries again every 10 seconds | The clear packets after a stop, and those until the retry succeeds |
+| AC-12 | A commit over a clear SSH session from 10.1.0.9 adds A | Row 4. The confirmed commit goes in, and comes back when nobody confirms. With the `bypass` a plain commit goes in | A session that a running tunnel names already is no new cut |
+| AC-13 | A is an unnamed tunnel | Row 3. While A is up its traffic goes through it, also with B at 1000. With a `traffic-selector` for A's network the commit and `ze doctor` are silent | While A is down its traffic can leave: Ze does not know it |
+| AC-14 | `show vpn ipsec dataplane policy` on the kernel, and the same configuration on VPP | A down: one `tunnel-hold` for A. A up: `child-sa`, which stands in for it. VPP lists what it lists today | None |
 
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestHoldsOfPolicyBasedPeers` (`engine`) | The table "Which traffic has a hold", one case for each row | |
-| `TestHoldRankIsBehindEveryCarrier` (`engine`) | AC-3, AC-5: one peer, different numbers, a partial overlap, protocols and ports that are apart | |
-| `TestDeliveryRankFollowsTheHolds` (`engine`) | The table of prefixes: inside, wider, equal, apart. AC-1, AC-3, AC-6 | |
-| `TestDeliveryRankChangeRestartsThePeer` (`engine`) | R-4: a changed rank restarts, an unchanged one does not | |
-| `TestOrderTieWithAHoldIsRefused` (`engine`) | AC-10, and that the named `order` is accepted | |
-| `TestHoldYieldsToItsTunnelAndComesBack` (`dataplane`) | AC-2, AC-13: each change is one request, and an operator or another peer cannot take the selector | |
-| `TestHoldRefusalFollowsTheStartRules` (`engine`) | AC-11 | |
-| `TestHoldsFollowAReload` (`engine`) | AC-12: the order in time, and the exit | |
-| `TestHoldStopsWhatAnotherTunnelDelivers` (`engine`, integration) | AC-1, AC-3, AC-7, A-2, against the kernel | |
-| `TestHoldLetsARoutedTunnelTakeOver` (`engine`, integration) | AC-8, A-3, IPv4 and IPv6 | |
-| `TestVPPGetsNoHoldFromThisConfiguration` (`engine`) | AC-13, the VPP half | |
+| `TestHoldsOfAConfiguration` (`engine`) | "Which selector has a hold", both families. VPP has none | |
+| `TestRanksDoNotFollowOtherPeers` (`engine`) | "The ranks", before and after a peer is added | |
+| `TestOneSelectorKeepsTheFirstEntry` (`dataplane`) | Each pair of the list in both orders of arrival, each removal in one request, and the refusals that stay. Also: the kernel refuses an install, a take-over and a delete, and the next try succeeds; a rekey of the entry in the kernel and of one that waits; a delete by another owner. Phase 2 adds a hold that two peers share when one of them leaves | phase 1 written, not run |
+| `TestPolicyOwnersOwnAChildSAForwardAllow` (`dataplane`, exists) | Changed in what it expects when a tunnel entry meets the forwarding entry of another peer, and in nothing else. Stays: an operator entry on a forwarding entry is refused, a foreign delete never reaches the kernel, and a forwarding entry never replaces a tunnel entry | phase 1 written, for the test judge |
+| `TestWhatACommitSaysAboutHolds` (`engine`) | Rows 1 to 3: a peer with a pool, an unnamed peer, a `discard` that a hold covers whole, a `discard` on the selector of a delivery entry, equal and wider sides and a spoke behind the head office in row 2, one selector for each pair silent, an unnamed tunnel alone under `unmatched bypass`. That the named commands are accepted and silent, and the doctor | |
+| `TestCommitThatNamesItsSession` (`engine`) | Row 4: adds, widens, unchanged, a `bypass` before and behind the peer, an unknown address | |
+| `TestHoldsFollowAReload` (`engine`) | AC-11 | |
+| `TestHoldStopsWhatAnotherTunnelDelivers` (`engine`, integration) | AC-1, AC-3, AC-5, AC-7, AC-8 | |
+| `TestHubWithASelectorForEachPair` (`engine`, integration) | AC-6: both tunnels come up in both orders, through a rekey and a teardown. Red before the repair. Phase 2 adds the drop while one is down | phase 1 written, not run |
+| `TestHoldLetsARoutedTunnelTakeOver` (`engine`, integration) | AC-9, with the IPv6 source entries of the interface in front of the holds | |
 
 ### Functional Tests (when operator-facing)
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `ipsec-hold-before-delivery` | `test/ipsec/ipsec-hold-before-delivery.ci` | A hub with two spokes starts, and its policy listing has the two holds. A commit with an `order` in the way is refused, and the named one is accepted | |
+| `ipsec-hold-before-delivery` | `test/ipsec/ipsec-hold-before-delivery.ci` | A hub starts and lists its holds. A later `discard` is refused, and the named fix is accepted | |
+| `ipsec-hold-needs-confirm` | `test/ipsec/ipsec-hold-needs-confirm.ci` | AC-12 | |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| `hub-spoke-down-no-cleartext-leak` | `test/interop-ipsec/scenarios/` | strongSwan | AC-1 and AC-2. Red before the repair: the echoes of spoke B are clear in both phases with spoke A down | written, not run |
-| `hub-spoke-unmatched-bypass-no-cleartext-leak` | `test/interop-ipsec/scenarios/` | strongSwan | AC-4. Red before the repair for all three senders | written, not run |
-| `hub-spoke-ranked-no-cleartext-leak` | `test/interop-ipsec/scenarios/` | strongSwan | AC-3. Red before the repair in all three phases, also with spoke A up | written, not run |
+| `hub-spoke-down-no-cleartext-leak` | `test/interop-ipsec/scenarios/` | strongSwan | AC-1, AC-2. Red before the repair | written, not run |
+| `hub-spoke-unmatched-bypass-no-cleartext-leak` | `test/interop-ipsec/scenarios/` | strongSwan | AC-4. Red before the repair | written, not run |
+| `hub-spoke-ranked-no-cleartext-leak` | `test/interop-ipsec/scenarios/` | strongSwan | AC-3. Red before the repair, also with A up | written, not run |
 
 ## Subsystems changed
-- `internal/component/ike/engine` - the holds and the delivery rank from the configuration, the commit check, the apply and its retry
-- `internal/component/ike/dataplane` - the hold in the ledger of the kernel backend
+- `internal/component/ike/engine` - the holds, the ranks, the apply, and what a commit and the doctor say
+- `internal/component/ike/dataplane` - the ranks, and the ledger of entries that wait
 
 ### Integration Checklist
-- [ ] YANG, CLI grammar, completion, environment variable, metrics: N-A. No setting, command or counter is added
-- [ ] Doctor: no new code. `doctor-ipsec-spd-install-refused` names a refused hold, and `config-plugin-verify` a tie that a start found
+- [ ] YANG, CLI, completion, environment variable, metrics: N-A. No setting, command or counter is added
+- [ ] Doctor: one new code, `doctor-ipsec-tunnel-unnamed`, which `ze doctor` also gives without a daemon
 
 ### Documentation Update Checklist
-- [ ] `docs/architecture/ike/ipsec-7-ikev2-engine.md`: the row on a packet that another tunnel brought, and what stays open for a peer without selectors
-- [ ] `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`: "SPD dispositions" (the producer of the hold), "Transit traffic" (the rank of the delivery entry), "Policy ownership"
+- [ ] `docs/architecture/ike/ipsec-7-ikev2-engine.md`: two rows of the table of moments
+- [ ] `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`: "SPD dispositions", "Transit traffic", "Policy ownership", and the delivery entry under Decisions
 - [ ] `docs/architecture/testing/interop.md`: the sentence that no run has reached the three scenarios
-- [ ] The comments of `appendChildDeliveryPolicies`, `PolicyRoleTunnelHold` and `finalEntry` say today what this changes
 
 ### Public Pages
 | Surface | Page, or `none: <search run>` | What the fix makes wrong or missing |
 |---------|-------------------------------|-------------------------------------|
-| Feature declaration (`features/`) | `features/ikev2-engine.md` | To be read for a sentence on a tunnel that is down |
-| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/ipsec.md` ("SPD ordering", the operator entries, the list of roles) | The traffic of a tunnel that is down is dropped, the ranks behind a peer, the `bypass` for a network of the hub inside a spoke, and the advice to name the traffic of each spoke |
-| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `website/use-cases/site-to-site-vpn/index.md` | To be read for a hub with several spokes |
-| Comparison (`docs/comparison.md`, `website/compare/`) | none: the wider spec searched the three pages for IPsec and found no row on a tunnel that is down | Nothing |
+| Feature declaration (`features/`) | `features/ikev2-engine.md` | To be read for a tunnel that is down |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/ipsec.md` | "SPD ordering", "Security Policy Database entries", "Route-based tunnels under `discard`" and the roles. The sentence of the goal, and rows 1 to 4 |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `website/use-cases/site-to-site-vpn/index.md` | To be read for a hub |
+| Comparison (`docs/comparison.md`, `website/compare/`) | none: the wider spec searched the three pages for IPsec | Nothing |
 | Wiki, updated by the wiki sync (`grep -il "<subject>" ../wiki/*.md`) | `../wiki/ipsec.md` | It follows the guide |
 
 ## Design presentation
 
 ### What changes
-- While the tunnel of a spoke is down, Ze drops the traffic for it. What another spoke sends to it no longer leaves the hub in the clear. This holds on the Linux kernel, for every spoke whose `traffic-selector` names its network.
+- A packet that a configured tunnel names goes through a tunnel or is dropped, unless a `bypass` of yours passes it. This holds on the Linux kernel while Ze runs, for each tunnel whose `traffic-selector` names its networks.
 
 ```text
 packet 10.2.0.5 -> 10.1.0.5, out of the tunnel of B       tried in this order
-  |
-  +-- your policy entries before the tunnels
-  +-- the tunnel of A          there while A is up: encrypted
-  +-- the hold of A            there while A is down: dropped    NEW
-  +-- the delivery entry of B  10.3.0.5 passes here              moved behind the hold
-  +-- your policy entries behind the tunnels
+  +-- your policy entries and the tunnels, by their numbers     A, when it is up
+  +-- the holds                    this packet stops here       NEW
+  +-- what the tunnels brought     10.3.0.5 passes here         moved behind the holds
   +-- unmatched
 ```
 
 ### Before and after
 
-The configuration does not change:
-
-```text
-vpn {
-    ipsec {
-        site-to-site {
-            peer spoke-a {
-                traffic-selector 1 {
-                    local  { prefix 10.0.0.0/8; }
-                    remote { prefix 10.1.0.0/16; }
-                }
-            }
-            peer spoke-b {
-                traffic-selector 1 {
-                    local  { prefix 10.0.0.0/8; }
-                    remote { prefix 10.2.0.0/16; }
-                }
-            }
-        }
-    }
-}
-```
-
-A host of spoke B pings 10.1.0.5. Seen on the WAN cable of the hub:
+A host of spoke B pings. Seen on the WAN cable of the hub of the Task, whose configuration does not change:
 
 | State | Before | After |
 |-------|--------|-------|
-| Spoke A is up | ESP from B, ESP to A | The same |
-| Spoke A is down | ESP from B, then `10.2.0.5 > 10.1.0.5: ICMP echo request` | ESP from B, then nothing |
-| Spoke A is up, and B has `policy-priority 1000` | ESP from B, then the clear packet | ESP from B, ESP to A |
-| The ping goes to 10.3.0.5, a network of the hub | It arrives there | The same |
+| A is down, ping to 10.1.0.5 | ESP from B, then `10.2.0.5 > 10.1.0.5: ICMP echo request` | ESP from B, then nothing |
+| A is up, and B has `policy-priority 1000` | ESP from B, then the clear packet | ESP from B, ESP to A |
+| Ping to 10.3.0.5, a network of the hub | It arrives there | The same |
 
-`ze show vpn ipsec dataplane policy` lists one more entry with the role `tunnel-hold` for each spoke that is down.
+The hub also has the tunnel `head-office` with the remote side `10.0.0.0/8`, and spoke B may reach the LAN `10.0.0.0/24`. Before, it does. After, the commit warns that this traffic belongs to `head-office`, and the spoke reaches the LAN with `icmp-error-check false` on `head-office` and this entry:
+
+```text
+policy spoke-b-to-lan {
+    action bypass;
+    direction out;
+    local  { prefix 10.2.0.0/16; }
+    remote { prefix 10.0.0.0/24; }
+    order 900;
+}
+```
 
 ### Alternatives set aside
-- **Move the delivery entry behind all operator entries, and the hold just before it.** One fixed rank, and no rule of prefixes. An operator `discard` for everything at 4000 would then drop all that a tunnel delivers, and the LAN inside a head office's summary would be lost.
-- **Leave the networks of other spokes out of the delivery entry.** Ze would have to cut `10.0.0.0/8` into the prefixes around each spoke. Each new spoke changes the entries of all others, and the number grows with the square.
-- **A drop for each pair of spokes, from B to A.** It touches nothing else. 100 spokes need 9900 entries, and the wider spec would replace them.
-- **Name the output device in the delivery entry.** It is the device of the WAN in a hub with one card, and a spoke that reaches the Internet through the hub leaves there too. So it cannot tell the two packets apart.
-- **Refuse a hub's side that contains another spoke.** It is how operators write a hub, and the tunnel between two spokes needs it.
-- **Wait for the wider spec.** It is not approved yet, and this leak is in the default configuration today.
+- **A delivery entry moves only when it overlaps another peer.** Row 1 would then reach fewer configurations. But a commit that adds a peer would restart a tunnel that it does not name, or write into a running one.
+- **Ranks computed from the peers, where the more specific prefix wins.** It leaked when B's side was a part of A's network: no prefix tells that from a network of the hub.
+- **The output device in the delivery entry.** The WAN is the way to the Internet for a spoke too.
+- **A drop for each pair of spokes, or the other spokes cut out of the delivery entry.** The number grows with the square.
+- **A refused commit for an unnamed tunnel.** The wider spec does it. Here it would refuse the simplest configuration of today without the rest of that design.
 
 ### Documents departed from
 none
@@ -467,18 +408,22 @@ none
 
 ## Implementation Steps
 
-1. **Phase: Prove.** Run the three lab scenarios before any change, and record each red. Write the unit tests and `ipsec-hold-before-delivery` red. List the tests and lab checks that count policies or expect rank 2001.
-   - Verify: the red names clear packets from `spoke-b-host`. If a scenario is green, the trace is wrong, and the design goes back to research
-2. **Phase: Fix.** The pure function for holds and ranks, the ledger, the apply with its retry, the commit check, and every page and comment named above.
-   - Verify: the lab scenarios are green, and so are `responder-two-subnets`, `spd-discard-entry` and `vti-unmatched-discard-interface-spd`, which deliver or drop beside a tunnel today
-   - Expectations on a rank of 2001 for a delivery entry, or on the number of policies, go to the test judge with this spec as the source
+1. **Phase: Ledger.** The ledger keeps one ordered list for each kernel selector, with its own commit and review. It repairs the second defect alone: both tunnels of a hub with one selector for each pair of spokes come up. It adds no hold, no rank, no refusal and no warning, so it cuts no session. While one of the two tunnels is down its packets can still leave in the clear, until phase 2.
+   - Verify: `TestHubWithASelectorForEachPair` is red before it and green after it, `TestOneSelectorKeepsTheFirstEntry`, and the tests of the final entry as they are
+2. **Phase: Prove.** Run the three lab scenarios before the holds. List the tests and lab checks that count policies or name a rank.
+   - Verify: each is red, with clear packets from `spoke-b-host`. A green one sends the design back to research
+3. **Phase: Hold and tell.** The ranks, the holds with their retry, the exemption, the refusals, rows 1 to 4, the doctor, the guide, and the pages and comments that this makes wrong. They reach `main` together, because the holds alone can cut a session. "Phase 2" in "Data Flow" and in the test plan is this phase and the one before it.
+   - Verify: AC-1 to AC-14, the lab scenarios, and `responder-two-subnets`, `spd-discard-entry`, `vti-unmatched-discard-interface-spd` and `ipsec-peer-reload-leaves-tunnel-alone`
+   - To check first: an ICMP error from behind one tunnel whose own addresses match the hold of another
 
 ## Known Limitations
-- **A peer without `traffic-selector` and without a pool has no hold.** Ze does not know which traffic it is for while it is down. What another spoke sends to it still leaves in the clear when the hub's side of that other spoke contains it, also under `unmatched discard`. The guide says to name the network of each spoke. The wider spec accepts such a peer under `unmatched discard` because "The final entry drops the traffic while IPsec runs". This leak shows that the delivery entry passes it first, so that row has to change there.
-- **A tunnel for every address.** Its hold covers what other spokes send. What the hub itself and its LAN send follows the operator entries and `unmatched`, as today, so it leaves under `unmatched bypass`. The wider spec owns this.
-- **A route-based spoke (`vti bind`) whose route is withdrawn.** The packet then takes the next route, and B's delivery entry passes it. The wider spec owns this (`vti remote-network`).
-- **An operator `bypass` between the numbers of two peers** that could both carry the packet, as in the table of cases.
+
+The wider spec owns the first four.
+- **An unnamed tunnel that is down.** What another tunnel brings for it leaves in the clear. Under `unmatched bypass` so does what the hub and its LAN send.
+- **An operator `bypass` of a later order than the tunnel,** such as the ICMP one of the guide at 3000, passes the traffic of a tunnel that is down, as today.
+- **A route-based spoke whose route is withdrawn.** A delivery entry can pass its traffic.
 - **A stop, a planned restart, a boot and a refused commit** are as today.
+- **Under `unmatched bypass`, three things now need a `bypass`:** a WireGuard backup of a tunnel, an IPv6 packet of the hub itself with a route-based backup, and the question to a name server that a down tunnel names.
 
 ## Owned journal rows
 | Class file | Date | Surface (short) |
@@ -486,11 +431,9 @@ none
 
 ## RFC Documentation (Scope: protocol)
 
-No message on the wire changes.
-
 | RFC / section | Default configuration and required behavior | Explicit options / extensions to preserve | Tests of default behavior | Tests preserving options / extensions |
 |---------------|---------------------------------------------|-------------------------------------------|---------------------------|---------------------------------------|
-| RFC 4301 Section 4.4.1 | `unmatched discard`: the operator orders the entries, and a hold follows the order of its tunnel | `unmatched bypass` passes what no tunnel names | `TestHoldRankIsBehindEveryCarrier`, `TestOrderTieWithAHoldIsRefused` | `hub-spoke-unmatched-bypass-no-cleartext-leak` |
+| RFC 4301 Section 4.4.1 | `unmatched discard`: the operator orders the entries, and what Ze adds stands behind them | `unmatched bypass` passes what no tunnel names | `TestRanksDoNotFollowOtherPeers`, `TestOneSelectorKeepsTheFirstEntry` | `hub-spoke-unmatched-bypass-no-cleartext-leak` |
 | RFC 4301 Section 5.2 | A decrypted packet that its SA covers reaches the host behind the hub | none | `TestRFC4301DecryptedTransitReachesProtectedHostUnderDiscard`, unchanged | none |
 
 ## Checklist

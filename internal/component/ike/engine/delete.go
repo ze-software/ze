@@ -419,9 +419,11 @@ func (ps *PeerSession) closeDesignatedChildSAs(del *wire.PayloadDelete, dp datap
 			// the owner loop's tunnel-down exit, and that exit's cleanupChild is what
 			// emits child-down and withdraws the tunnel routes. Detaching here would
 			// leave those routes advertised over a tunnel that no longer exists. Its
-			// second removeChildSAExcept is harmless: ChildSA.Clear touches only the
-			// keys, so the SPIs still name the right state and the repeat is two
-			// dataplane calls that find nothing and log at Debug.
+			// second removal of this pair is needed: a policy kept below for the
+			// superseded pair stays when cleanupChild removes that pair, which names this
+			// one as a survivor, and the second removal takes it. ChildSA.Clear touches
+			// only the keys, so the SPIs still name the right state. What the first
+			// removal took is not found and logs at Debug.
 			//
 			// THE POLICIES CAN BE SHARED, and this is the path a PEER triggers rather
 			// than one ze reaches on its own. Two Child SAs answer to one pair of kernel
@@ -433,7 +435,7 @@ func (ps *PeerSession) closeDesignatedChildSAs(del *wire.PayloadDelete, dp datap
 			// in the clear. cleanupChild cannot repair it: by the time the owner loop's
 			// reestablish exit runs, the policies are already gone and nothing reinstalls
 			// them.
-			removeChildSAExcept(child, firstSharingSelector(child, ps.supersededChild, ps.getPendingChild()), dp, log)
+			removeChildSAKeeping(child, dp, log, ps.supersededChild, ps.getPendingChild())
 			paired = append(paired, child.InboundSPI)
 			sessionChildDown = true
 			log.Info("child-sa: peer deleted the live Child SA", "peer", ps.peerName,

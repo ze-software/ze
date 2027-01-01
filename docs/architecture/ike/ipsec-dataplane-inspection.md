@@ -285,7 +285,7 @@ row for that direction and family. That PROTECT row then reads `catch-all` or
 `interface-catch-all`, with the disposition Ze puts back when the policy is
 removed (`PolicyInfo.Displaced`, from the XFRM ownership ledger). Every other
 row reads `none` in both.
-<!-- source: internal/component/ike/dataplane/policy_final.go -- DisplacedFinalEntry, yieldFinal, reinstateFinal -->
+<!-- source: internal/component/ike/dataplane/policy_final.go -- DisplacedFinalEntry, yield, takeOver -->
 <!-- source: internal/component/ike/engine/spd_policy.go -- spdTransitPolicies -->
 <!-- source: internal/component/ike/dataplane/xfrm_linux.go -- saOptionsFromState, saDirFromKernel, policyInfoFromKernel -->
 <!-- source: internal/component/ike/dataplane/policy_role.go -- catchAllYieldsToICMPErrorCheck -->

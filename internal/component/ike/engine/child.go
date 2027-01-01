@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/component/ike/ipsec"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 // isXFRMUnsupported reports whether an install failure names a platform that offers
@@ -266,6 +267,8 @@ type ChildSA struct {
 
 	// installPrevious is the live predecessor while a rekey is being installed.
 	// The installer consumes it on entry, so a completed attempt keeps no rekey chain.
+	// A Child SA that replaces none carries nil, and the installer asks the registry for
+	// one its peer has installed (innerSelectorGuard.installedOf).
 	installPrevious *ChildSA
 
 	// dataplaneRemoving is protected by dataplaneObservation. A published child
@@ -483,6 +486,13 @@ func installChildSA(child *ChildSA, prop ipsec.ESPProposal, dp dataplane.Datapla
 	}
 	previous := child.installPrevious
 	child.installPrevious = nil
+	if previous == nil {
+		// The first Child SA of a parallel handshake replaces none, and its policies go
+		// over those of the live tunnel of the same peer all the same.
+		if installed := child.innerGuard.installedOf(child.Owner); len(installed) != 0 {
+			previous = installed[0]
+		}
+	}
 	child.forwardPolicy = child.Mode != modeTransport && dp.RequiresForwardPolicy()
 	// RFC 3948 Section 5.1: a record a failed removal stranded is retried before it can
 	// refuse this Child SA, and before this install can upsert a selector it names
@@ -800,34 +810,26 @@ func installChildDataplane(child, previous *ChildSA, prop ipsec.ESPProposal, dp 
 // RFC 7296 Section 2.8: "To rekey a Child SA within an existing IKE SA, create a new,
 // equivalent SA (see Section 2.17 below), and when the new one is established,
 // delete the old one." A replacement refused during installation is not established.
+//
+// previous is the Child SA the failed one replaces, or another one the same peer has
+// installed, and nil when there is none. Each policy is given back to the Child SA that
+// wrote it last (rollbackSurvivors), with that Child SA's own endpoints. One that no
+// other Child SA has is removed.
 func rollbackChildPolicies(previous *ChildSA, installed []dataplane.SPParams, dp dataplane.Dataplane, log *slog.Logger) ([]dataplane.SPParams, error) {
-	var oldPolicies []dataplane.SPParams
-	if previous != nil && previous.ESPInstalled {
-		// RFC 4301 Sections 4.4.2 and 5.2.
-		oldPolicies = childInstalledPolicies(previous)
-	}
+	survivors := rollbackSurvivors(previous)
 	var left []dataplane.SPParams
 	var rollbackErr error
 	for i := len(installed) - 1; i >= 0; i-- {
 		policy := &installed[i]
-		shared := false
-		for j := range oldPolicies {
-			old := &oldPolicies[j]
-			if old.Dir != policy.Dir || old.Owner != policy.Owner || !samePolicyEntry(*old, *policy) {
-				continue
-			}
-			shared = true
+		if holder, old := survivorPolicy(survivors, policy); holder != nil {
 			if err := dp.InstallPolicy(*old); err != nil {
-				atomic.StoreUint32(&previous.policyRestoreFailed, 1)
+				atomic.StoreUint32(&holder.policyRestoreFailed, 1)
 				rollbackErr = errors.Join(rollbackErr, fmt.Errorf("%w: restore %s policy %v -> %v: %w",
 					errChildPolicyRollback, dirLabel(old.Dir), old.Src, old.Dst, err))
 				log.Warn("could not restore the existing tunnel policy; protected traffic may stop",
-					"peer", previous.Owner, "dir", dirLabel(old.Dir), "src", old.Src, "dst", old.Dst, "error", err,
-					"fix", fmt.Sprintf("clear vpn ipsec sa peer %q", previous.Owner))
+					"peer", holder.Owner, "dir", dirLabel(old.Dir), "src", old.Src, "dst", old.Dst, "error", err,
+					"fix", fixClearPeerSA(holder.Owner))
 			}
-			break
-		}
-		if shared {
 			continue
 		}
 		if err := removeZePolicy(dp, *policy); !policyGone(err) {
@@ -836,10 +838,48 @@ func rollbackChildPolicies(previous *ChildSA, installed []dataplane.SPParams, dp
 				errChildPolicyRollback, dirLabel(policy.Dir), policy.Src, policy.Dst, err))
 			log.Warn("could not remove a failed tunnel's policy; it still reserves the protected traffic",
 				"peer", policy.Owner, "dir", dirLabel(policy.Dir), "src", policy.Src, "dst", policy.Dst, "error", err,
-				"fix", fmt.Sprintf("clear vpn ipsec sa peer %q", policy.Owner))
+				"fix", fixClearPeerSA(policy.Owner))
 		}
 	}
 	return left, rollbackErr
+}
+
+// fixClearPeerSA is the command that takes a peer's tunnel down and sets it up again.
+func fixClearPeerSA(peer string) string {
+	var fix textbuf.Buffer
+	return fix.Str("clear vpn ipsec sa peer ").Quoted(peer).String()
+}
+
+// rollbackSurvivors returns the Child SAs of previous's peer that are installed, the one
+// installed last first: where two share a policy, that one wrote it. The Child SA whose
+// install failed is not among them, because the registry counts it only once it is whole.
+// previous comes last when the registry does not name it, which is a Child SA a test
+// built by hand.
+func rollbackSurvivors(previous *ChildSA) []*ChildSA {
+	// refuse-by-default: guards rollbackChildPolicies -- with no other Child SA of the peer every policy of the failed one goes
+	if previous == nil {
+		return nil
+	}
+	survivors := previous.innerGuard.installedOf(previous.Owner)
+	if previous.ESPInstalled && !slices.Contains(survivors, previous) {
+		survivors = append(survivors, previous)
+	}
+	return survivors
+}
+
+// survivorPolicy returns the first of survivors that installs policy as well, and the
+// policy as that Child SA installs it. Both are nil when none does.
+func survivorPolicy(survivors []*ChildSA, policy *dataplane.SPParams) (*ChildSA, *dataplane.SPParams) {
+	for _, survivor := range survivors {
+		// RFC 4301 Sections 4.4.2 and 5.2.
+		policies := childInstalledPolicies(survivor)
+		for i := range policies {
+			if sameInstalledPolicy(&policies[i], policy) {
+				return survivor, &policies[i]
+			}
+		}
+	}
+	return nil, nil
 }
 
 // installChildTolerant installs a Child SA, tolerating platforms without XFRM/ESP
@@ -1353,22 +1393,73 @@ func icmpSelectorFromIKE(p dataplane.PortMatch) (typ, code dataplane.PortMatch) 
 	return dataplane.ExactPortMatch(p.Port >> 8), dataplane.ExactPortMatch(p.Port & 0xff)
 }
 
-// firstSharingSelector returns the first Child SA in keep that still answers to child's
-// policies, or nil when none does.
+// firstSharingSelector returns the Child SA in keep that still answers to most of child's
+// policies, the first of those that answer to as many, or nil when none answers to any.
 //
 // It exists because a Child SA's policies can outlive it in more than one way. A
 // make-before-break REKEY leaves the retired pair and the replacement on one selector,
 // and a parallel RE-INITIATION (RFC 7296 Section 2.4) leaves the old owner's child and
-// the new handshake's pending child on one selector. A caller that considered only one
-// of the two survivors would drop the policy the other one needs, so both are offered
-// here and the first match wins.
+// the new handshake's pending child on one selector.
+//
+// It answers ONE survivor. A survivor that shares a part of the policies is answered, and
+// removeChildSAExcept keeps that part. With two survivors that each need a policy the
+// other does not, one of the two policies goes: a caller that has two MUST hand both to
+// removeChildSAKeeping instead.
 func firstSharingSelector(child *ChildSA, keep ...*ChildSA) *ChildSA {
+	policies := childInstalledPolicies(child)
+	var most *ChildSA
+	left := len(policies)
 	for _, k := range keep {
-		if samePolicySelector(child, k) {
-			return k
+		if remaining := len(policiesNotIn(policies, k)); remaining < left {
+			most, left = k, remaining
 		}
 	}
-	return nil
+	return most
+}
+
+// policiesNotIn returns the policies that no Child SA of keep installs as well. A nil
+// Child SA installs none.
+func policiesNotIn(policies []dataplane.SPParams, keep ...*ChildSA) []dataplane.SPParams {
+	var kept []dataplane.SPParams
+	for _, k := range keep {
+		if k != nil {
+			kept = append(kept, childInstalledPolicies(k)...)
+		}
+	}
+	out := make([]dataplane.SPParams, 0, len(policies))
+	for i := range policies {
+		if !installsPolicy(kept, &policies[i]) {
+			out = append(out, policies[i])
+		}
+	}
+	return out
+}
+
+// installsPolicy reports whether installs holds the policy p (sameInstalledPolicy).
+func installsPolicy(installs []dataplane.SPParams, p *dataplane.SPParams) bool {
+	for i := range installs {
+		if sameInstalledPolicy(&installs[i], p) {
+			return true
+		}
+	}
+	return false
+}
+
+// sameInstalledPolicy reports whether a and b are one entry of the dataplane: the same
+// selector and direction, the same owner, and the same job. A PROTECT policy and a
+// delivery entry can share a selector, and they are two entries there
+// (dataplane/policy_final.go).
+func sameInstalledPolicy(a, b *dataplane.SPParams) bool {
+	if a.Dir != b.Dir {
+		return false
+	}
+	if a.Owner != b.Owner {
+		return false
+	}
+	if (a.Action == dataplane.SPActionProtect) != (b.Action == dataplane.SPActionProtect) {
+		return false
+	}
+	return samePolicyEntry(*a, *b)
 }
 
 // samePolicySelector reports whether two Child SAs answer to the SAME pair of kernel
@@ -1381,9 +1472,8 @@ func firstSharingSelector(child *ChildSA, keep ...*ChildSA) *ChildSA {
 // a rekey replaces states while leaving the selector alone.
 //
 // A Child SA installs one policy per negotiated pair (childPolicies), so the two answer
-// to the same policies only when every pair matches, in order. A partial overlap is
-// not sharing: removing the retired pair's policies would then take the survivor's
-// shared ones with it, and keeping them all would leave the retired pair's own.
+// to the same policies only when every pair matches, in order. It says nothing about a
+// part of them, so a removal does not ask it: removeChildSAKeeping judges each policy.
 func samePolicySelector(a, b *ChildSA) bool {
 	if a == nil {
 		return false
@@ -1424,8 +1514,15 @@ func removeChildSA(child *ChildSA, dp dataplane.Dataplane, log *slog.Logger) {
 	removeChildSAExcept(child, nil, dp, log)
 }
 
-// removeChildSAExcept tears down a Child SA, keeping its POLICIES when keep still
-// answers to them.
+// removeChildSAExcept is removeChildSAKeeping with one survivor, or none when keep is nil.
+func removeChildSAExcept(child, keep *ChildSA, dp dataplane.Dataplane, log *slog.Logger) {
+	removeChildSAKeeping(child, dp, log, keep)
+}
+
+// removeChildSAKeeping tears down a Child SA, keeping each of its POLICIES that another
+// Child SA installs as well: one of keep, or any other that the registry records as
+// installed for the same peer (innerSelectorGuard.installedOf). So a caller that knows of
+// no parallel handshake does not take the policies of its Child SA.
 //
 // A make-before-break rekey puts two Child SAs on one pair of policies.
 // newRekeyedChild (rekey.go) inherits TSLocal, TSRemote, IfID, ReqID and Mode from
@@ -1439,12 +1536,22 @@ func removeChildSA(child *ChildSA, dp dataplane.Dataplane, log *slog.Logger) {
 // installed and healthy, because the peer's Delete for the old SPI took the
 // survivor's policy with it.
 //
+// EACH policy is judged alone. A peer may answer a rekey with more selector pairs than
+// the retired pair has, {X} with {X, Y}, and the two Child SAs then share the policies of
+// X and no others. Judged as a whole they share nothing, and the removal of X from a
+// live tunnel is worse than an outage: another peer's delivery entry can wait on that
+// selector (dataplane/policy_final.go), takes its place, and passes the tunnel's traffic
+// in the clear until the next rekey.
+//
+// RFC 7296 Section 2.8: "To rekey a Child SA within an existing IKE SA, create a new,
+// equivalent SA (see Section 2.17 below), and when the new one is established,
+// delete the old one." What is deleted is the old one, and no policy of the new one.
+//
 // The states are always removed: they are keyed by SPI and are never shared.
 //
-// keep is nil when the whole tunnel is going away, and then the policies go too. At
-// session teardown the retired pair is passed keep = the live child, so its policy
-// survives the first call and is removed by the second -- once, in total.
-func removeChildSAExcept(child, keep *ChildSA, dp dataplane.Dataplane, log *slog.Logger) {
+// When the whole tunnel is going away its Child SAs are removed one after the other, so a
+// shared policy survives the first call and is removed by the last -- once, in total.
+func removeChildSAKeeping(child *ChildSA, dp dataplane.Dataplane, log *slog.Logger, keep ...*ChildSA) {
 	beginDataplaneWrite()
 	defer endDataplaneWrite()
 
@@ -1457,9 +1564,15 @@ func removeChildSAExcept(child, keep *ChildSA, dp dataplane.Dataplane, log *slog
 		child.innerGuard.release(child)
 		return
 	}
-	dropPolicy := !samePolicySelector(child, keep)
-	left := removeChildSAOutgoing(child, dp, log, dropPolicy)
-	left = append(left, removeChildSAIncoming(child, dp, log, dropPolicy)...)
+	for _, installed := range child.innerGuard.installedOf(child.Owner) {
+		if installed != child {
+			keep = append(keep, installed)
+		}
+	}
+	outbound := policiesNotIn(childSendPolicies(child), keep...)
+	inbound := policiesNotIn(childReceivePolicies(child), keep...)
+	left := removeChildSAOutgoing(child, dp, log, outbound)
+	left = append(left, removeChildSAIncoming(child, dp, log, inbound)...)
 	// RFC 3948 Section 5.1: "Implementors MUST devise ways of preventing this from
 	// occurring." The record outlives the kernel policy, never the other way round
 	// (dataplane policyOwners.deleteThenRelease). Releasing it while a policy this Child
@@ -1470,7 +1583,7 @@ func removeChildSAExcept(child, keep *ChildSA, dp dataplane.Dataplane, log *slog
 	releaseInnerRecord(child, dp, left, log)
 	child.Clear()
 	log.Info("child-sa: removed", "in-spi", child.InboundSPI, "out-spi", child.OutboundSPI,
-		"policies-removed", dropPolicy)
+		"policies-removed", len(outbound)+len(inbound) != 0)
 }
 
 // releaseInnerRecord releases child's cross-peer record when every policy it installed
@@ -1544,6 +1657,12 @@ func policyGone(err error) bool {
 	return owned
 }
 
+// saStateGone reports whether the removal of an SA answered that the kernel holds no such
+// state.
+func saStateGone(err error) bool {
+	return errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ESRCH)
+}
+
 // removeChildSAOutgoing removes the half of a Child SA pair this node SENDS on.
 //
 // RFC 7296 Section 1.4.1 needs the two halves separable: in the crossing case a node
@@ -1551,14 +1670,13 @@ func policyGone(err error) bool {
 // processing the response". Callers that close a whole pair use removeChildSA above.
 //
 // It returns the policies it was asked to remove that are still in the dataplane (every
-// one whose removal policyGone does not accept), which removeChildSAExcept needs before
-// it releases the cross-peer record. It returns none when it removes no policy:
-// dropPolicy false, no dataplane, or no Child SA.
-func saStateGone(err error) bool {
-	return errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ESRCH)
-}
-
-func removeChildSAOutgoing(child *ChildSA, dp dataplane.Dataplane, log *slog.Logger, dropPolicy bool) []dataplane.SPParams {
+// one whose removal policyGone does not accept), which removeChildSAKeeping needs before
+// it releases the cross-peer record. It returns none when it removes no policy: outbound
+// empty, no dataplane, or no Child SA.
+//
+// outbound holds the policies to remove, in install order: those of childSendPolicies
+// that no surviving Child SA needs.
+func removeChildSAOutgoing(child *ChildSA, dp dataplane.Dataplane, log *slog.Logger, outbound []dataplane.SPParams) []dataplane.SPParams {
 	beginDataplaneWrite()
 	defer endDataplaneWrite()
 
@@ -1572,25 +1690,21 @@ func removeChildSAOutgoing(child *ChildSA, dp dataplane.Dataplane, log *slog.Log
 	}
 	setChildRemoving(child, true)
 	var left []dataplane.SPParams
-	if dropPolicy {
-		// RemovePolicyParams, not the three-argument RemovePolicy: it names the whole
-		// selector the install used, and it carries the Owner the dataplane refuses a
-		// foreign delete on (dataplane.SPParams.Owner). A refusal here means another
-		// peer owns the selector, which is a takeover the install should already have
-		// stopped, so it is logged at Warn rather than swallowed.
-		//
-		// The send path is removed in the reverse of its install order: the outbound
-		// forward entries first, so no forwarded packet is admitted once the OUT entry
-		// that would protect it is gone.
-		outbound := childSendPolicies(child)
-		slices.Reverse(outbound)
-		for i := range outbound {
-			p := &outbound[i]
-			if err := removeZePolicy(dp, *p); err != nil {
-				logPolicyRemoveFailure(log, dirLabel(p.Dir), child, err)
-				if !policyGone(err) {
-					left = append(left, *p)
-				}
+	// RemovePolicyParams, not the three-argument RemovePolicy: it names the whole
+	// selector the install used, and it carries the Owner the dataplane refuses a
+	// foreign delete on (dataplane.SPParams.Owner). A refusal here means another
+	// peer owns the selector, which is a takeover the install should already have
+	// stopped, so it is logged at Warn rather than swallowed.
+	//
+	// The send path is removed in the reverse of its install order: the outbound
+	// forward entries first, so no forwarded packet is admitted once the OUT entry
+	// that would protect it is gone.
+	for i := len(outbound) - 1; i >= 0; i-- {
+		p := &outbound[i]
+		if err := removeZePolicy(dp, *p); err != nil {
+			logPolicyRemoveFailure(log, dirLabel(p.Dir), child, err)
+			if !policyGone(err) {
+				left = append(left, *p)
 			}
 		}
 	}
@@ -1614,9 +1728,9 @@ func removeChildSAOutgoing(child *ChildSA, dp dataplane.Dataplane, log *slog.Log
 }
 
 // removeChildSAIncoming removes the half of a Child SA pair this node RECEIVES on.
-// The companion of removeChildSAOutgoing above, and it returns the policies left the
-// same way.
-func removeChildSAIncoming(child *ChildSA, dp dataplane.Dataplane, log *slog.Logger, dropPolicy bool) []dataplane.SPParams {
+// The companion of removeChildSAOutgoing above: inbound holds the policies of
+// childReceivePolicies to remove, and it returns those left the same way.
+func removeChildSAIncoming(child *ChildSA, dp dataplane.Dataplane, log *slog.Logger, inbound []dataplane.SPParams) []dataplane.SPParams {
 	beginDataplaneWrite()
 	defer endDataplaneWrite()
 
@@ -1630,15 +1744,12 @@ func removeChildSAIncoming(child *ChildSA, dp dataplane.Dataplane, log *slog.Log
 	}
 	setChildRemoving(child, true)
 	var left []dataplane.SPParams
-	if dropPolicy {
-		receive := childReceivePolicies(child)
-		for i := range receive {
-			p := &receive[i]
-			if err := removeZePolicy(dp, *p); err != nil {
-				logPolicyRemoveFailure(log, dirLabel(p.Dir), child, err)
-				if !policyGone(err) {
-					left = append(left, *p)
-				}
+	for i := range inbound {
+		p := &inbound[i]
+		if err := removeZePolicy(dp, *p); err != nil {
+			logPolicyRemoveFailure(log, dirLabel(p.Dir), child, err)
+			if !policyGone(err) {
+				left = append(left, *p)
 			}
 		}
 	}
