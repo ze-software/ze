@@ -14,6 +14,9 @@ import (
 )
 
 const (
+	// maxNeighbors bounds the neighbors of one interface. Without authentication a
+	// host on a link can send a Hello from any number of Router IDs, and the links
+	// it is not on must still take a new neighbor.
 	maxNeighbors   = 1024
 	ipv4HeaderLen  = 20
 	minOSPFPayload = packet.CommonHeaderLen

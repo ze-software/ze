@@ -47,6 +47,8 @@ drain, adjacency events and snapshots.
   <!-- source: internal/plugins/ospf/neighbor/lsreq.go -- lsReqEntryCapacity, lsUpdateBodyCapacity -->
 - **Down neighbours are reaped at admission, not deleted at once.** Snapshots
   keep recent Down state, and churn cannot permanently exhaust `maxNeighbors`.
+  That bound is for each interface, so a host that invents Router IDs on one link
+  keeps no other link from taking a new neighbor.
   <!-- source: internal/plugins/ospf/neighbor/table.go -- Table -->
 
 ## Constraints on callers

@@ -1157,3 +1157,24 @@ func TestOSPFNeighborSnapshot(t *testing.T) {
 		t.Fatalf("snapshot = %+v ok=%v", snap, ok)
 	}
 }
+
+// VALIDATES: an interface full of neighbors keeps no other interface from taking one.
+// PREVENTS: a host that invents Router IDs on one link stopping new adjacencies on
+// every link of the router.
+func TestAFullInterfaceDoesNotFillTheOthers(t *testing.T) {
+	tbl, cfg := testTable(t, types.NetworkPointToPoint)
+	for i := range maxNeighbors {
+		if got := tbl.Hello(hello(cfg, types.RouterID{10, 1, byte(i >> 8), byte(i)}, false, time.Unix(1, 0))); got != "" {
+			t.Fatalf("Hello %d: %s", i, got)
+		}
+	}
+	if got := tbl.Hello(hello(cfg, types.RouterID{10, 2, 0, 1}, false, time.Unix(1, 0))); got != "neighbor-limit" {
+		t.Errorf("a neighbor past the bound of its interface answered %q", got)
+	}
+	other := cfg
+	other.Name = cfg.Name + "-other"
+	tbl.ConfigureInterface(other)
+	if got := tbl.Hello(hello(other, types.RouterID{10, 2, 0, 1}, false, time.Unix(1, 0))); got != "" {
+		t.Errorf("another interface refuses its first neighbor: %s", got)
+	}
+}

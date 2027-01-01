@@ -5,6 +5,7 @@
 package lsdb
 
 import (
+	"bytes"
 	"net/netip"
 	"time"
 
@@ -617,6 +618,10 @@ func (d *LSDB) queueFlood(iface *InterfaceInfo, area types.AreaID, entry *Entry,
 		return interfaceFlood{}, false
 	}
 	flood := interfaceFlood{lsa: lsa}
+	// Every list shares one copy of the bytes. A list holds an LSA until its neighbor
+	// acknowledges it, and a neighbor that never does would otherwise cost a copy of
+	// each LSA of the area.
+	shared := bytes.Clone(lsa.RawBytes)
 	for _, nbr := range iface.Neighbors {
 		if !isFloodEligibleNeighborState(nbr.State) || nbr.RouterID == (types.RouterID{}) {
 			continue
@@ -636,7 +641,7 @@ func (d *LSDB) queueFlood(iface *InterfaceInfo, area types.AreaID, entry *Entry,
 			continue
 		}
 		nbrKey := NeighborKey{Interface: iface.Name, RouterID: nbr.RouterID}
-		if d.queueRetransmitLocked(area, nbrKey, lsa.Header, lsa.RawBytes) {
+		if d.queueRetransmitLocked(area, nbrKey, lsa.Header, shared) {
 			flood.queued = true
 			if isGraceLSA(key) {
 				d.recordSelfGraceQueuedLocked(nbrKey, key, lsa.Header)
@@ -717,12 +722,14 @@ func floodDestination(iface InterfaceInfo) netip.Addr {
 func (d *LSDB) queueRetransmit(area types.AreaID, nbr NeighborKey, h packet.LSAHeader, raw []byte) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.queueRetransmitLocked(area, nbr, h, raw)
+	return d.queueRetransmitLocked(area, nbr, h, bytes.Clone(raw))
 }
 
 // queueRetransmitLocked puts a copy of the LSA with header h and encoded bytes raw on the
 // retransmission list of nbr, in place of any other instance of it there. It reports false when
-// the list is full. The caller MUST hold d.mu.
+// the list is full. The list keeps raw, so the caller MUST NOT change it afterward,
+// and lists can share it: nothing writes to the bytes of an entry on a list. The
+// caller MUST hold d.mu.
 func (d *LSDB) queueRetransmitLocked(area types.AreaID, nbr NeighborKey, h packet.LSAHeader, raw []byte) bool {
 	lst := d.retransmit[nbr]
 	if lst == nil {
@@ -733,13 +740,11 @@ func (d *LSDB) queueRetransmitLocked(area types.AreaID, nbr NeighborKey, h packe
 	if lst[key] == nil && len(lst) >= MaxRetransmitPerNeighbor {
 		return false
 	}
-	owned := make([]byte, len(raw))
-	copy(owned, raw)
 	now := d.now()
 	// RFC 2328 §13.5: a flooded LSA is retransmitted every RxmtInterval until acknowledged;
 	// the FIRST retransmission waits a full interval after the initial flood. Stamp the queue
 	// time so RetransmitTick does not resend on its very next tick (last left zero would).
-	lst[key] = &retransmitEntry{area: area, key: key, lsa: h, held: newEntry(h, owned, now, false), last: now}
+	lst[key] = &retransmitEntry{area: area, key: key, lsa: h, held: newEntry(h, raw, now, false), last: now}
 	return true
 }
 

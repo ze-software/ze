@@ -178,10 +178,10 @@ func (t *Table) hello(in HelloInput) (eventEmission, string) {
 	t.recordEventLocked("hello-received")
 	n, ok := t.lookupLocked(cfg.Name, in.NeighborID)
 	if !ok {
-		if len(t.neighbors) >= maxNeighbors {
+		if t.countLocked(cfg.Name) >= maxNeighbors {
 			t.reapDownLocked()
 		}
-		if len(t.neighbors) >= maxNeighbors {
+		if t.countLocked(cfg.Name) >= maxNeighbors {
 			return eventEmission{}, "neighbor-limit"
 		}
 		n = newNeighbor(cfg, in.NeighborID)
@@ -743,6 +743,17 @@ func (t *Table) Retransmit(now time.Time) int {
 		}
 	}
 	return sent
+}
+
+// countLocked answers how many neighbors interfaceName has. The caller holds t.mu.
+func (t *Table) countLocked(interfaceName string) int {
+	count := 0
+	for key := range t.neighbors {
+		if key.iface == interfaceName {
+			count++
+		}
+	}
+	return count
 }
 
 func (t *Table) reapDownLocked() {
