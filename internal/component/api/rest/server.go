@@ -1224,6 +1224,25 @@ type configConflictResponse struct {
 	Conflicts []api.ConfigConflictItem `json:"conflicts"`
 }
 
+// refusalWithOwnFix answers text as an operator error when its last line is
+// already a fix. A config validation refusal lists each failure indented under
+// its heading, with the failure's own fix as an indented "  fix: set ..."
+// line, so the final fix line loses its indentation and becomes the refusal's
+// fix; every other byte, the earlier failures and their fixes included, is
+// kept. Text whose last line is not a fix answers false.
+func refusalWithOwnFix(text string) (*opererr.Error, bool) {
+	cut := strings.LastIndexByte(text, '\n')
+	if cut < 0 {
+		return nil, false
+	}
+	last := strings.TrimLeft(text[cut+1:], " \t")
+	if !strings.HasPrefix(last, "fix: ") {
+		return nil, false
+	}
+	refusal, incomplete := opererr.FromRendered(text[:cut+1] + last)
+	return refusal, incomplete == nil
+}
+
 // writeSessionError writes an HTTP error for config session errors.
 // ConfigConflictError becomes 409 Conflict, ErrSessionForbidden becomes 403,
 // and other errors become 400.
@@ -1241,6 +1260,10 @@ func writeSessionError(w http.ResponseWriter, err error) {
 		return
 	}
 	if errors.Is(err, api.ErrSessionForbidden) {
+		if refusal, carriesFix := refusalWithOwnFix(err.Error()); carriesFix {
+			writeError(w, http.StatusForbidden, refusal.Error())
+			return
+		}
 		writeError(w, http.StatusForbidden, opererr.New(
 			err.Error(),
 			"the caller does not own or cannot access this configuration session",
@@ -1248,7 +1271,7 @@ func writeSessionError(w http.ResponseWriter, err error) {
 		).Error())
 		return
 	}
-	if refusal, incomplete := opererr.FromRendered(err.Error()); incomplete == nil {
+	if refusal, carriesFix := refusalWithOwnFix(err.Error()); carriesFix {
 		writeError(w, http.StatusBadRequest, refusal.Error())
 		return
 	}
