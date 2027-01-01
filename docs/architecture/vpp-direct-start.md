@@ -226,7 +226,7 @@ A component tells the refusals apart with `errors.Is`:
 | `ErrBundleLacksFile` | The bundle has no such module, or lacks a library that a chosen file needs |
 
 <!-- source: internal/core/programbundle/memory.go -- MemoryRequest, MemoryProgram, memoryTable -->
-<!-- source: internal/core/programbundle/memory_load.go -- LoadMemory, store, neededLibraries -->
+<!-- source: internal/core/programbundle/memory_load.go -- LoadMemory, store, chooseLibraries, neededBy -->
 <!-- source: internal/core/programbundle/memory_linux.go -- CheckMemoryStart, Become, memoryRefusal, placeMemoryTable -->
 
 ## VPP's part of the start
