@@ -171,20 +171,46 @@ func checkAll(tree string, floor int, shippedAllow, vendorAllow []AllowEntry) (F
 	return findings, shippedMatched, vendorMatched, nil
 }
 
-// ScanShipped parses every shipped Go file under cmd/, internal/, and pkg/
-// (excluding internal/le/, internal/test/, internal/chaos/, testdata/, tests,
-// and non-shipped build-tagged files), returning unexcused findings and the set
-// of allowlist entries that suppressed at least one site.
+// ScanShipped parses every shipped Go file (EachShippedFile), returning unexcused
+// findings and the set of allowlist entries that suppressed at least one site.
 func ScanShipped(tree string, floor int, allow []AllowEntry) (Findings, map[AllowKey]bool, error) {
 	var findings Findings
-	scanned := 0
 	matched := make(map[AllowKey]bool, len(allow))
 
+	err := EachShippedFile(tree, floor, func(path, rel string, src []byte) error {
+		sites, scanErr := scanShippedFile(path, rel, src)
+		if scanErr != nil {
+			return scanErr
+		}
+		for _, site := range sites {
+			if key, exempt := matchAllowlist(allow, site.File, site.Symbol); exempt {
+				matched[key] = true
+				continue
+			}
+			findings = append(findings, site)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	sortFindings(findings)
+	return findings, matched, nil
+}
+
+// EachShippedFile calls visit with the path, the slash-separated path under
+// tree and the source of every shipped Go file under cmd/, internal/ and pkg/.
+// It leaves out internal/le/, internal/test/, internal/chaos/, testdata/, tests
+// and files whose build tag keeps them out of a shipped program. It fails when
+// it read fewer than floor files, because that tree is not the one to judge.
+func EachShippedFile(tree string, floor int, visit func(path, rel string, src []byte) error) error {
+	scanned := 0
 	for _, root := range roots {
 		dir := filepath.Join(tree, root)
 		ok, statErr := dirExists(dir)
 		if statErr != nil {
-			return nil, nil, statErr
+			return statErr
 		}
 		if !ok {
 			continue
@@ -218,33 +244,20 @@ func ScanShipped(tree string, floor int, allow []AllowEntry) (Findings, map[Allo
 				return nil
 			}
 			scanned++
-			sites, scanErr := scanShippedFile(path, rel, src)
-			if scanErr != nil {
-				return scanErr
-			}
-			for _, site := range sites {
-				if key, exempt := matchAllowlist(allow, site.File, site.Symbol); exempt {
-					matched[key] = true
-					continue
-				}
-				findings = append(findings, site)
-			}
-			return nil
+			return visit(path, rel, src)
 		})
 		if walkErr != nil {
-			return nil, nil, fmt.Errorf("scan error in %s: %w", root, walkErr)
+			return fmt.Errorf("scan error in %s: %w", root, walkErr)
 		}
 	}
 
 	if scanned < floor {
 		var tb textbuf.Buffer
-		return nil, nil, errScannedTooLittle(tb.Str("only ").Int(int64(scanned)).
+		return errScannedTooLittle(tb.Str("only ").Int(int64(scanned)).
 			Str(" shipped Go files scanned under cmd, internal and pkg (floor ").Int(int64(floor)).
 			Str("): this is not the tree the gate was asked to judge").String())
 	}
-
-	sortFindings(findings)
-	return findings, matched, nil
+	return nil
 }
 
 // ScanVendor scans only the named linked vendored packages under tree/vendor/

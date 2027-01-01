@@ -2,16 +2,16 @@
 
 | Field | Value |
 |-------|-------|
-| Status | skeleton |
+| Status | in-progress |
 | Scope | tooling |
 | Priority | P2 |
 | Subsystem | evidence |
 | Release reason | The attacks before the first release need a complete target list, and a listener added later must not escape them. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 3/3 |
 | Handoff | - |
-| Updated | 2026-12-31 |
+| Updated | 2027-01-01 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -86,12 +86,18 @@ runs on the one dispatch goroutine, so a slow step there delays every IKE peer.
 2. Compare each result with the declared entries.
 3. Refuse a reader with no entry, an entry with no reader, and an entry whose named attack does not exist.
 
+### Changed-Wire Census
+
+No wire changes. The check reads Go source and prints an answer. It opens no socket, writes no file, and changes no message, configuration or stored format. Its answer types (`Finding` and the list, `internal/le/arch/exposedsurface/report.go`) are new, and nothing in the repository decodes them.
+
+**Search evidence:** Searched `internal/`, `cmd/`, `pkg/`, `test/`, `docs/` and `plan/` for `exposedsurface`, `exposed-surface` and `EachShippedFile`. Positive controls found: the registration in `internal/le/register.go`, the stage in `internal/le/verify/engine/stages.go`, which reads the exit code, and the shared file walk in `internal/le/arch/nameresolution/nameresolution.go`.
+
 ## Risks & Assumptions
 
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-1 | Source analysis can find every socket reader | Sockets are opened through `net`, `x/net` and `x/sys/unix` | The check also compares sockets that a running lab daemon holds | Compare the list with the open sockets of a daemon with every service on | unvalidated |
+| A-1 | Source analysis can find every socket reader | Sockets are opened through `net`, `x/net` and `x/sys/unix` | The check also compares sockets that a running lab daemon holds | Compare the list with the open sockets of a daemon with every service on | partly wrong: a plain `Read` on a connection Ze dials is not found, and `docs/architecture/module-tiers.md` says so |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -118,9 +124,10 @@ runs on the one dispatch goroutine, so a slow step there delays every IKE peer.
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestExposedSurfaceRefusesUndeclaredReader` | AC-2 | |
-| `TestExposedSurfaceRefusesMissingAttack` | AC-3 | |
-| `TestExposedSurfaceMatchesLiveSockets` | AC-4, in the Linux lab | |
+| `TestExposedSurfacePassesTheTree` | AC-1 | pass |
+| `TestExposedSurfaceRefusesUndeclaredReader` | AC-2 | pass |
+| `TestExposedSurfaceRefusesMissingAttack` | AC-3 | pass |
+| `TestExposedSurfaceMatchesLiveSockets` | AC-4, in the Linux lab | open: needs the lab of child 2 |
 
 ## Subsystems changed
 - `internal/le` - the check; design chooses the package beside the existing source checks

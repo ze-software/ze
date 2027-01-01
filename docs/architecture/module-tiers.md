@@ -199,6 +199,9 @@ check has no exemption list and no baseline.
 Companion architecture gate `./le arch name-resolution` (`internal/le/arch/nameresolution`) scans every shipped Go file and every linked vendored package (`LinkedVendorPackages`) to enforce that no shipped program calls Go's default resolver or lookup functions, constructs a `net.Dialer` or `http.Transport` without Ze's shared dial function, opens a listener outside Ze's shared listener, dials syslog via stdlib `log/syslog`, or reads `/etc/resolv.conf` (except the explicit one-shot `ze config import-host-dns` allowlist entry). Every allowlist entry carries a file, symbol, and reason, and `VerifyAllowlistLive` fails when a stale entry no longer matches or when the scan reads fewer files than its floor.
 <!-- source: internal/le/arch/nameresolution/nameresolution.go -- Check, ScanShipped, ScanVendor, LinkedVendorPackages, VerifyAllowlistLive, Answer -->
 
+Companion architecture gate `./le arch exposed-surface` (`internal/le/arch/exposedsurface`) scans every shipped Go file for a listener, a raw socket or a datagram read, and refuses one that its list does not declare with its limits and its fuzz target. `./le arch exposed-surface list` prints the list. It does not find a plain `Read` on a connection that Ze dials.
+<!-- source: internal/le/arch/exposedsurface/exposedsurface.go -- Check, CheckCheckout, Answer -->
+
 ### Plugin import ownership
 
 The ownership check rejects production imports into another plugin's
