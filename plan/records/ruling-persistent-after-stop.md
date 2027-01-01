@@ -26,7 +26,8 @@ implemented and no spec exists yet.
 | The setting is named `persistent`. It is a boolean and its default is `true` | `firewall { flush-on-shutdown }`, whose default removes the rules at an orderly stop |
 | The firewall has one, and each interface has its own | Interfaces have no such setting today |
 | A port with no interface configuration is down by default, and a port goes down when its addresses go. A setting keeps it up | No such rule was found in the code on that day |
-| A port with DHCP configured counts as a port with an address, also while DHCP gives none, so it stays up. Ze reports the missing address as a fault | Not checked on that day |
+| A port with DHCP configured counts as a port with an address, also while DHCP gives none, so it stays up. No address, or an address that is lost, is a fault, and Ze reports it in Prometheus and in each other place where it reports faults | Not checked on that day |
+| A port that runs IS-IS counts as used, so it stays up with no address | Not checked on that day |
 
 Why a port with nothing on it is down (Thomas's reasons, in the words of the main session):
 
@@ -38,8 +39,7 @@ Why a port with nothing on it is down (Thomas's reasons, in the words of the mai
 ## Proposed by the main session, not answered
 
 - The setting that keeps a port up is named `stay-up`.
-- "A port goes down when nothing uses it": an address, IS-IS, DHCP, PPPoE, a VLAN, a bridge
-  or a bond each count as a use, so a port that runs IS-IS with no address stays up.
+- PPPoE, a VLAN, a bridge and a bond count as a use of a port too, as IS-IS and DHCP do.
 - On a Linux machine that Ze does not own, Ze leaves a port alone that the configuration
   does not name, because a machine reached through such a port would be cut off.
 - The routes that use a persistent interface stay with it. Static routes are withdrawn at a
