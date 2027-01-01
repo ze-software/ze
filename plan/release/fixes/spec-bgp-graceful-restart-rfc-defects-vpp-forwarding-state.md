@@ -96,7 +96,7 @@ is one.
 7. *Mixed `fib { kernel { } vpp { } }` when VPP stops (`d1-8`) and kernel runtime route loss:* Settled jointly via C-3(a) (`ForwardingStatePreserved` aligned with `PreservedFamilies` so mixed exec-VPP restores zero stale routes) and C-4(a) (debounced event-driven re-check plus `locrib.RIB.RemoveStalePrefix`, owning `plan/journal/value-computed-once-never-refreshed.md`, approved 2026-12-31).
 8. *Excluded `--plugin` FIB writer and offline backend edit:* `Server.runBeforeStart` receives `groups...` (`configPhase` + `explicitPhase` from `startupSelectedPhases`, post-`excludeDataPlaneMismatches` selection); aggregating selected FIB writers across `groups...` into `BeforeStartInput.FIBWriters` and recording stop-time writers + `vpp` identity in `ZRR2` closes both holes.
 
-`plan/release/fixes/spec-vpp-failure-lifecycle.md` covers a VPP that is lost while
+`spec-vpp-failure-lifecycle` (closed in 5e9be61317) covers a VPP that is lost while
 Ze runs, and keeps the bit clear there. It does not cover a restart of Ze.
 
 ## Required Reading
