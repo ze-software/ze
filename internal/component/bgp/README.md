@@ -1,6 +1,6 @@
 # BGP Engine (`internal/component/bgp`)
 
-The BGP protocol engine: TCP peer sessions, RFC 4271 FSM, lazy zero-copy UPDATE parsing and forwarding, policy filter chain evaluation, sharded attribute deduplication pools, YANG configuration, CLI tools, and plugin event dispatch. RIB storage, best-path selection, route server, route reflector, Graceful Restart state, RPKI, and BMP live in removable plugins under `internal/component/bgp/plugins/`, and pure wire primitives with no config lifecycle live in `internal/core/bgp/`.
+The BGP protocol engine: TCP peer sessions, RFC 4271 FSM, lazy zero-copy UPDATE parsing and forwarding, policy filter chain evaluation, the attribute tables that the route stores use, YANG configuration, CLI tools, and plugin event dispatch. RIB storage, best-path selection, route server, route reflector, Graceful Restart state, RPKI, and BMP live in removable plugins under `internal/component/bgp/plugins/`, and pure wire primitives with no config lifecycle live in `internal/core/bgp/`.
 
 ## Primary design document (read first)
 

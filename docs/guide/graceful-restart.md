@@ -1268,7 +1268,7 @@ LLGR_STALE, and the export input it kept from the first send with it: the
 community is on both views of the sent copy, so the readvertisement carries it
 whether the engine restates the sent attributes or runs export policy again
 over the input. It retains unrelated attributes, including unknown transitive ones,
-and does not edit shared pool bytes. NO_LLGR deletion, End-of-RIB purge, and
+and does not edit stored bytes that other routes share. NO_LLGR deletion, End-of-RIB purge, and
 expiry remove only advertisements owned by that received source route and send
 withdrawals to their recorded destinations. This applies to native NLRIs as
 well as CIDR routes: received labeled routes use stripped prefix keys, whereas

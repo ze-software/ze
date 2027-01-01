@@ -204,7 +204,7 @@ func (r *PeerRIB) Withdraw(fam family.Family, nlriBytes []byte) bool {
 
 // Lookup finds the RouteEntry for an NLRI.
 // Returns (entry, true) if found, (zero RouteEntry, false) otherwise.
-// The returned entry is a copy, and its pool handles are NOT retained: they
+// The returned entry is a copy, and its attribute references are NOT retained: they
 // stay live only while this RIB still holds the route. A caller that
 // dereferences them after this returns MUST use LookupRetained instead.
 func (r *PeerRIB) Lookup(fam family.Family, nlriBytes []byte) (RouteEntry, bool) {
@@ -269,7 +269,7 @@ func (r *PeerRIB) AppendKeyPathsRetained(fam family.Family, key []byte, dst []Pr
 }
 
 // LookupRetained finds the RouteEntry for an NLRI and takes a reference to its
-// pool handles before this lock is given back, so the caller MAY dereference
+// attribute references before this lock is given back, so the caller MAY dereference
 // those handles afterwards.
 //
 // The caller MUST call Release on the returned entry, exactly once, whatever it
@@ -602,7 +602,7 @@ func (r *PeerRIB) RetainFamilies(families []family.Family) {
 	}
 }
 
-// Clear removes all routes from the RIB, releasing all pool handles.
+// Clear removes all routes from the RIB, releasing all attribute references.
 func (r *PeerRIB) Clear() {
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -225,7 +225,7 @@ bytes, the sent block's non-MP attributes for an equal input, the empty string
 for an empty one. The command itself still restates the sent view, which the
 stale rail's opted-member-only run reads. A route whose sent event recorded no
 input (`Unrecorded`), or whose recorded input cannot be read back from the
-attribute pool, is left out of the replay and logged under
+table of sent blocks, is left out of the replay and logged under
 `doctor-bgp-selected-output`, and it keeps a configured refresh open: replaying
 the sent view would apply export policy a second time. Every other refresh of its
 family sends the other routes and fails without an EoRR, because the peer still
@@ -340,7 +340,7 @@ the store validates `<afi/safi>` through `family.LookupFamily`, filters to that
 family before budgeting, and walks every live entry across all other sources
 without `Since(previousSequence)` or the sequence walk's per-source early stop
 (a route stored at a lower sequence can carry a higher receive message ID and
-still be owed on a later page). A bounded max-heap (`replayTupleHeap`) keeps the
+still be owed on a later page). A bounded max-heap (`replayPageHeap`) keeps the
 lowest `(receive message ID, store sequence)` tuples strictly greater than the
 cursor that fit `ReplayPageBudget`, allowing a single oversized route to
 advance. If any eligible route of the requested family lacks a receive message
@@ -374,6 +374,6 @@ owes the client another read after the transaction.
 <!-- test: internal/component/bgp/plugins/adj_rib_in/replay_undecided_test.go TestReplayPageNamesTheUndecidedSource -->
 
 <!-- source: internal/core/bgp/ribevents/replay.go -- ReplayFamilyArgument, ReplayPage, ReplayTupleCursor, ParseReplayTupleCursor, ParseReplayResumeCursor, RelayReplayFamily -->
-<!-- source: internal/component/bgp/plugins/adj_rib_in/replay_page.go -- replayRoutesCommand, buildFamilyReplayPage, replayTupleHeap -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/replay_page.go -- replayRoutesCommand, buildFamilyReplayPage, replayPageHeap -->
 <!-- test: internal/core/bgp/ribevents/replay_test.go TestAdjRIBInReplayRoutesFamilySelector -->
 <!-- test: internal/component/bgp/plugins/adj_rib_in/replay_page_test.go TestAdjRIBInReplayRoutesFamilySelector -->

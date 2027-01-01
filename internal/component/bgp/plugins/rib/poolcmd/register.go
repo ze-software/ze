@@ -1,4 +1,4 @@
-// Design: docs/architecture/pool-architecture.md -- pool-stats, the operator view of the attribute pools
+// Design: docs/architecture/pool-architecture.md -- pool-stats, the operator view of the attribute tables
 
 package poolcmd
 

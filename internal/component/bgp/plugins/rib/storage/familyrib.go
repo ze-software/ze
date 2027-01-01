@@ -969,7 +969,7 @@ func (r *FamilyRIB) MarkStale(level uint8) {
 	r.ModifyAll(func(entry *RouteEntry) { entry.StaleLevel = level })
 }
 
-// PurgeStale deletes all routes where StaleLevel > 0, releasing pool handles.
+// PurgeStale deletes all routes where StaleLevel > 0, releasing attribute references.
 // Returns the number of routes purged.
 func (r *FamilyRIB) PurgeStale() int {
 	if !r.cidr {

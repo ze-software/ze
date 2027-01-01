@@ -456,7 +456,9 @@ Excluded routes remain visible to operators rather than disappearing silently:
   alongside `"warning"` naming the next hop and remedy, and writes one `WARN` log
   carrying `doctor-bgp-next-hop-unresolvable`. A next hop that resolves through
   itself is the exception: it is logged once, not once per inject (next-hop
-  recursion, below), and each answer still carries the `"warning"`.
+  recursion, below), and each answer still carries the `"warning"`. An inject that
+  the attribute tables have no room for answers an error and stores nothing. The older
+  route that it replaces is removed, and the prefix is elected again.
 - **Runtime doctor checks:** `bgp-rib` tracks unresolved forwarding exclusions
   in bounded per-RIB `unresolvedNextHopTracker` instances
   (`maxTrackedUnresolvedNextHops = 4096`, cleared on resolution, withdrawal, or
@@ -564,8 +566,9 @@ selected again when the aggregate goes.
 
 ### Candidate Extraction
 
-Before comparison, each route's attributes are extracted from pool handles into a
-flat `Candidate` struct: LocalPref, AIGP, HasAIGP, IGPCost, ASPathLen, FirstAS,
+Before comparison, each route's stored attributes are read under one mark, and the
+distance to its next hop is asked for when that mark has ended. Both go into a flat
+`Candidate` struct: LocalPref, AIGP, HasAIGP, IGPCost, ASPathLen, FirstAS,
 Origin, MED, PeerASN, LocalASN, OriginatorIP, ClusterListEntries, PeerIP, PeerAddr,
 StaleLevel. Router ID
 and peer address comparisons use typed `netip.Addr` fields for zero-allocation
@@ -610,7 +613,7 @@ COMMUNITY, a LOCAL_PREF) publishes a best change, and BMP's Loc-RIB follows it.
 A zero fingerprint is unknown and never compares equal. Attaching a community to
 a stored route changes its fingerprint once, so it publishes one change. A published change
 carries the winner's attribute set as an owned copy (`storedAttributes`), read
-before the candidates are released; a handle that no longer resolves publishes
+before the candidates are released; stored attributes that cannot be read publish
 the change without it and logs a warning, and a consumer that needs the set
 refuses that entry. The replay walks read the same pair through `replayPath`.
 <!-- source: internal/component/bgp/plugins/rib/rib_bestchange.go -- sameAttributeSet, storedAttributes, setEntryPath, replayPath -->

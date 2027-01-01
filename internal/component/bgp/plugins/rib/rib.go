@@ -762,7 +762,7 @@ func (r *RIBManager) runMetricsLoop(ctx context.Context) {
 }
 
 // updateMetrics refreshes RIB route count gauges from current state and polls
-// shared attribute pool counters. Used by standalone managers and unit tests;
+// shared attribute table counters. Used by standalone managers and unit tests;
 // the multi-VRF ribPlugin calls updateInstanceMetrics per instance and
 // updatePoolMetrics once per cycle.
 func (r *RIBManager) updateMetrics() {

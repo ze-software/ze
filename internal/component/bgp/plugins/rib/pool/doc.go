@@ -1,2 +1,2 @@
-// Package pool holds the per-attribute-type BGP path-attribute pools used for fine-grained RIB deduplication.
+// Package pool holds the tables in which the BGP RIB stores each path attribute once.
 package pool

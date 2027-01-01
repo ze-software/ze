@@ -168,7 +168,7 @@ func receivedFamilyAttrs(event *Event, fam family.Family, raw []byte) ([]byte, e
 		return nil, fmt.Errorf("received MP next hop: %w", err)
 	}
 	// JSON separated these fields; one family-local buffer reunites them before
-	// the existing attribute pools take ownership of their values.
+	// the existing attribute tables take ownership of their values.
 	attrs := make([]byte, len(raw)+3+mp.Len())
 	copy(attrs, raw)
 	attribute.WriteAttrTo(mp, attrs, len(raw))

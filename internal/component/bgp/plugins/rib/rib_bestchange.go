@@ -472,7 +472,7 @@ func (r bestPathRecord) resolve(interner *bestPrevInterner, action routeaction.A
 //
 // The CIDR record holds no pointer, keeping the million-prefix fringe opaque
 // to the GC mark phase. Labeled families alone retain an owned snapshot of the
-// last published label values beside those records; pool handles can be reused
+// last published label values beside those records; attribute references can be reused
 // after a withdrawal and therefore cannot identify the previous publication.
 //
 // Multipath sibling sets live in siblings / opaqueSiblings beside the winners,
@@ -523,7 +523,7 @@ type opaqueBestPrevSibling struct {
 // identity of its attribute set: a re-announcement that changes only an
 // attribute (a COMMUNITY, a LOCAL_PREF) keeps peer, path, next hop and MED,
 // and without it the same-best short circuit published nothing, so BMP's
-// Loc-RIB kept the old set. A pool handle cannot serve: handles are reused
+// Loc-RIB kept the old set. An attribute reference cannot serve: handles are reused
 // once released, and the record holds no reference. Zero is "not known"
 // (an entry rewritten in place clears it) and never compares equal.
 type bestPrevRecord struct {
@@ -1950,7 +1950,7 @@ func (r *RIBManager) checkRouteBestChangeLocked(sh *bestPrevShard, fam family.Fa
 	// blackhole, which leaves the FIB installing an ordinary route.
 	entry.RouteType = blackholeType
 	// The owned AS_PATH and attribute snapshots were made before releasing the
-	// peer admission; DOWN may already have released the original pool handles.
+	// peer admission; DOWN may already have released the original attribute references.
 	setEntryPath(&entry, asPath, attrs)
 	return entry, true, snaps
 }
@@ -1979,7 +1979,7 @@ func sameAttributeSet(recorded, current uint64) bool {
 }
 
 // storedAttributes reconstructs the attribute set a stored entry names, as an
-// owned copy: the best change outlives the entry's pool handles, and a forked
+// owned copy: the best change outlives the entry's attribute references, and a forked
 // subscriber can read bytes but not a handle. A handle that no longer resolves
 // is an error, never an empty set: a stored route always carries ORIGIN.
 //
@@ -1988,7 +1988,7 @@ func sameAttributeSet(recorded, current uint64) bool {
 func storedAttributes(entry *storage.RouteEntry) ([]byte, error) {
 	attrs, err := entry.ToWireBytes()
 	if err != nil {
-		return nil, fmt.Errorf("stored attribute set: a pool handle no longer resolves: %w", err)
+		return nil, fmt.Errorf("stored attribute set: an attribute reference no longer resolves: %w", err)
 	}
 	return attrs, nil
 }
@@ -2415,7 +2415,7 @@ func (r *RIBManager) protocolType(c *Candidate) routeaction.ProtocolType {
 // This is the ONE producer of that answer, so the winner's installed next hop
 // (checkRouteBestChange) and the Section 5.1.3 eligibility test
 // (gatherCandidatesLocked, rib_commands.go) cannot disagree about which address
-// a route names. Reads pool handles only; no lock, no allocation.
+// a route names. Reads attribute references only; no lock, no allocation.
 func entryNextHopAddr(fam family.Family, entry storage.RouteEntry) netip.Addr {
 	// RFC 8955 Section 4: neither the MP next hop nor a legacy NEXT_HOP
 	// carried for another family in the same UPDATE applies to FlowSpec.

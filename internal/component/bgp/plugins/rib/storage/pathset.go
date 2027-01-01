@@ -129,7 +129,7 @@ func (s *pathSet) lookup(pathID uint32) (RouteEntry, bool) {
 }
 
 // remove deletes the entry for pathID. Returns (entry, true) when a removal
-// happened so the caller can Release() the pool handles; (zero, false)
+// happened so the caller can Release() the attribute references; (zero, false)
 // otherwise.
 func (s *pathSet) remove(pathID uint32) (RouteEntry, bool) {
 	for i := range s.entries {

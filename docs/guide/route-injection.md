@@ -29,6 +29,10 @@ Withdraw the same candidate with the matching synthetic peer, family, and prefix
 ze cli -c "request bgp rib withdraw peer 192.0.2.10 ipv4/unicast 198.51.100.0/24"
 ```
 
+When the BGP RIB has no room for the attributes of the route, the command answers an
+error and the route is not injected. An older candidate that it replaces is removed.
+`ze show metrics pool` shows which table is full.
+
 The `bgp-rib` and `rib` plugins provide best-path and system-RIB selection.
 On Linux, the `fib-kernel` plugin programs selected routes through netlink.
 <!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- injectRoute, withdrawRoute -->
@@ -65,7 +69,10 @@ peer's link-local next hop, Ze rebuilds those direct rows through
 `request bgp rib refeed-local` before any family refresh bracket, while
 `show rib bgp | advertised` continues to display the resolved IP next hop. If the
 refeed cannot complete, Ze reports the failure under
-`doctor-bgp-next-hop-readvertise` in `ze show doctor`.
+`doctor-bgp-next-hop-readvertise` in `ze show doctor`. A route whose sent attributes
+the RIB had no room to keep is not rebuilt, and that is no failure of the refeed. The
+answer counts it as `left-out`, and the peer keeps the old next hop until the route is
+announced again.
 <!-- source: internal/component/bgp/plugins/rib/rib_replay.go -- collectDirectRefeedRowsLocked, refeedLocal, refeedLocalRow -->
 <!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- refeedLocalCommand -->
 <!-- source: internal/component/bgp/reactor/readvertise_diagnostic.go -- CodeDoctorBGPNextHopReadvertise, raiseReadvertiseWarning -->

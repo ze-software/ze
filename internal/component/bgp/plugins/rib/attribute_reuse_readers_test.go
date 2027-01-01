@@ -657,7 +657,7 @@ func TestVRFLeaksUnderAttributeReuse(t *testing.T) {
 				if med, _ := leaked.Attributes().MED(); med == names[route] {
 					olderHeld++
 					// A worker that elects the route of red again has a reference for a moment.
-					assert.Eventually(t, func() bool { return leaked.AttributeReferences() == 2 }, 5*time.Second, time.Millisecond,
+					assert.Eventually(t, func() bool { return leaked.AttributeReferencesForTest() == 2 }, 5*time.Second, time.Millisecond,
 						"only red and this test may hold the older attributes")
 				}
 				leaked.Release()

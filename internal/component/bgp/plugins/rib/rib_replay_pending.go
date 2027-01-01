@@ -265,7 +265,7 @@ func stampPrePolicyRequestMeta(meta map[string]any, route *Route) {
 
 // pendingDesiredFromRibOut builds a pendingDesiredEntry from a held ribOutEntry
 // being withdrawn by export policy. Takes its own AddRef on the pre-policy
-// pool handle (or on AttrHandle when InputKind == ribOutInputSharesSent) so
+// attribute reference (or on AttrHandle when InputKind == ribOutInputSharesSent) so
 // releasing the ribOutEntry leaves the pending entry independently owned.
 // Returns nil when entry recorded no export input, or the table refuses the
 // reference: the peer was sent the withdrawal, and no refresh offers the route.

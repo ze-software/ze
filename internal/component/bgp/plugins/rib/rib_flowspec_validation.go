@@ -51,7 +51,7 @@ type flowSpecWinner struct {
 	change          bestChangeEntry
 }
 
-// Published snapshots contain only values and owned bytes, never pool handles.
+// Published snapshots contain only values and owned bytes, never attribute references.
 // Their size is bounded by the routes currently retained in bgpPeers.
 type flowSpecState struct {
 	paths map[ribevents.ValidationRoute]flowSpecVerdict

@@ -379,7 +379,7 @@ func (r *FamilyRIB) modifyOpaque(nlriBytes []byte, fn func(entry *RouteEntry)) b
 }
 
 // purgeStaleOpaque deletes every non-CIDR path whose StaleLevel is above
-// fresh, releasing its pool handles. Returns the number of paths purged.
+// fresh, releasing its attribute references. Returns the number of paths purged.
 // Deleting during a range is defined in Go, so no victim list is needed.
 func (r *FamilyRIB) purgeStaleOpaque() int {
 	purged := 0

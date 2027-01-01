@@ -290,7 +290,7 @@ path publishes the surviving candidate's decision, or one withdrawal when no
 candidate remains. Repeating the withdrawal publishes no duplicate change.
 
 Labeled best-path records retain an owned snapshot of the last published label
-values, separate from reusable attribute-pool handles and subscriber payloads.
+values, separate from the references of the attribute tables and from subscriber payloads.
 Unchanged labels participate in normal same-best suppression; a real relabel
 still publishes a replacement. The snapshot exists only for a live labeled best
 record and is removed on withdrawal or peer purge. Ordinary CIDR records remain
@@ -394,7 +394,7 @@ owned `RouteEntry` clone holds a local reference to that lease. Equal-attribute
 refreshes replace the reference along with the original receipt; byte-only
 insertions clear it. Releasing the last reference only wakes the RIB's one lease
 worker. The worker performs the engine release and joins final writes outside
-peer, storage and attribute-pool locks. The lease registry retains current leases
+peer, storage and attribute-table locks. The lease registry retains current leases
 and pending releases only, with no withdrawn-route or source-session history.
 The same shared reference captures the original stable Peer owner and the
 original received event's nonzero physical connection ID after that successful
@@ -1242,7 +1242,7 @@ the route, so it goes on both views: the sent view takes a new blob
 (`replaceSentHandle`), a `SharesSent` input follows it there, a `Distinct`
 input takes its own new blob (`replaceInputHandle`), and an `Empty` input
 becomes a `Distinct` one holding the COMMUNITIES attribute alone. Both blobs
-are interned before either view moves, so a refused attachment leaves the
+are stored before either view moves, so a refused attachment leaves the
 entry as it was. Only LLGR_STALE raises the stale level of the route and its
 sent copy ("Stale Route Tracking (Graceful Restart)" below); any other
 community goes on both and leaves the level alone.
@@ -1269,10 +1269,10 @@ unrecorded input.
 An input the RIB cannot store is recorded as `Unrecorded` and logged at WARN
 under `doctor-bgp-selected-output`, with the peer reset as its fix: the sent
 event's pre-policy members do not decode (`Event.PrePolicyErr`, logged by
-`handleSent`), or the attribute pool cannot intern the block. A policy
+`handleSent`), or the table of sent blocks has no room for it. A policy
 metadata value whose kind is not the one its key registers is dropped from the
-input and logged the same way. An `Unrecorded` input, or a recorded input the
-pool can no longer read back, leaves its route out of the replay, under the
+input and logged the same way. An `Unrecorded` input, or a recorded input that
+can no longer be read back, leaves its route out of the replay, under the
 same code. An input the engine cannot record (the sent UPDATE or the forwarded
 received UPDATE does not parse), and a recorded two-octet input a replay cannot
 widen, are logged and raised on the report bus by the reactor under
@@ -2547,7 +2547,9 @@ reconciliation, because the operator gives the store no `send [ update ]`
 (`ribevents.RelayReplayPath`). An absent path uses `StoredRoute.Withdraw` and names
 no receipt and no `MsgID`, which the caller adds
 ([receive validation](../bgp/structural-forwarding.md#receive-validation-and-cache-changes)).
-So does a path that an import policy refuses. Every other retained path carries its
+A path that an import policy refuses uses `StoredRoute.Withdraw` too. The store still holds
+it, so the withdrawal names the receipt of its session and no `MsgID`, which the caller adds.
+The engine finds the session of a withdrawal by its receipt. Every other retained path carries its
 original `MsgID`.
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_validation.go -- applyDecision, applyToInstalled, promoteToInstalled -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_eligibility.go -- routeEligible, unlockValidation, noteValidationChange, validationNLRILocked -->
@@ -2573,9 +2575,10 @@ A commit that removes the `bgp` block of a network instance also removes the
 store of that instance, once the commit is final (`dropRemovedInstances`). When no
 other store validates, the end of validation is announced then. An instance that is
 added again gets a new, empty store. The plugin reads the root
-`network/instance/*/bgp` for this alone, and does not own it.
+`network/instance/*/bgp` for this, and for the names of the neighbors in its metrics. It
+does not own it.
 <!-- source: internal/component/bgp/plugins/adj_rib_in/host.go -- dropRemovedInstances, tellOthersGateOff -->
-<!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_config.go -- instanceRunsBGP -->
+<!-- source: internal/component/bgp/plugins/adj_rib_in/pre_policy_config.go -- instanceBGPBlock -->
 <!-- test: internal/component/bgp/plugins/adj_rib_in/instance_removal_test.go TestRemovedInstanceDoesNotKeepTheGate, TestInstanceAddedAgainStartsClean, TestRolledBackRemovalKeepsTheStore -->
 
 The announcement names the command the store
@@ -2858,8 +2861,8 @@ It selects one eligible path per native FlowSpec NLRI with the ordinary BGP
 comparison. ADD-PATH identifies received candidates but is not part of the rule
 identity. Equivalent one- and two-octet length fields share a canonical native
 key with the shortest length encoding. An immutable snapshot records each path's generation and feasibility,
-and the selected path's action communities. Pool handles are released before
-publication.
+and the selected path's action communities. References to stored attributes are
+released before publication.
 The advertised MP_REACH next-hop bytes are ignored for FlowSpec, including
 self-address and non-address values; they do not drive next-hop eligibility or
 interior-distance selection.
@@ -3146,8 +3149,8 @@ is `storage.DepreferenceThreshold` or above. An ordinary graceful restart mark
 advertised unchanged.
 An old snapshot is never restamped or mutated.
 
-Label comparison uses owned label values rather than a released pool handle:
-the production pool can reuse a numeric slot for a different label stack.
+Label comparison uses owned label values rather than a released reference:
+the table can give its position to a different label stack.
 Capture borrows the winner's already resolved values for comparison and owns
 a copy only when the selection changes. The same resolved values reach
 `recoveryCandidateWithLabels`, so wire reconstruction does not decode the
@@ -3199,7 +3202,7 @@ writer after its final best record has left the table.
 The deciding process owns its received stores and their pooled references even
 when it runs inside the daemon. SDK event delivery drains before shutdown;
 shutdown then closes new timer and intake admission, cancels and joins its
-AIGP, metric and compaction workers and every scheduled GR callback, and joins
+AIGP, metric and attribute-table workers and every scheduled GR callback, and joins
 selected and recovery writers. It releases received stores, sent inventory and
 source-policy undo references only after those readers finish. A replaced GR
 timer remains counted until its callback finishes, even though the current GR
@@ -3410,8 +3413,8 @@ identifier, and the winner's attribute fingerprint
 attribute bytes) that `bestPrevRecord` keeps beside it. Without the
 fingerprint, a re-announcement that changed only an attribute (a COMMUNITY,
 a LOCAL_PREF) under the same winner published no best change, and BMP's
-Loc-RIB kept the old set. A pool handle cannot stand in for the fingerprint:
-handles are reused once released, and the record holds no reference. A zero
+Loc-RIB kept the old set. A reference to the list cannot stand in for the fingerprint:
+its position is reused once released, and the record holds no reference. A zero
 fingerprint means "not known" and never compares equal, so the change is
 published. A community attached to a stored route in place extends its fingerprint
 (`RouteEntry.NoteAttachedCommunity`): a fresh UPDATE with the original bytes still

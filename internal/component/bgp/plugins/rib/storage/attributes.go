@@ -87,12 +87,12 @@ func (e *RouteEntry) storedList() (attributeList, error) {
 	return lists.List(e.list)
 }
 
-// AttributeReferences counts the references held on the attributes of the route,
+// AttributeReferencesForTest counts the references held on the attributes of the route,
 // apart from its AS path. Routes with equal attributes share them, so it counts
 // what those routes and their readers hold too. It is zero for a route that was
 // released. It lets a test outside this package prove that every reference taken
 // was given back.
-func (e *RouteEntry) AttributeReferences() uint32 { return lists.ReferencesForTest(e.list) }
+func (e *RouteEntry) AttributeReferencesForTest() uint32 { return lists.ReferencesForTest(e.list) }
 
 // Origin is the ORIGIN, and false when the route carries none of one octet.
 func (a Attributes) Origin() (attribute.Origin, bool) {

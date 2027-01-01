@@ -4664,7 +4664,7 @@ Usage: `set system file-descriptors <limit|max>`
 | `show log recent` | read-only | Show recent log entries from the in-memory ring. |
 | `show metrics` | read-only | Query Prometheus metrics, optionally narrowed by label or \| limit name. |
 | `show metrics list` | read-only | List all registered metric names (no values). |
-| `show metrics pool` | read-only | Show attribute pool memory usage and dedup efficiency. |
+| `show metrics pool` | read-only | Show the memory use and sharing of the BGP attribute tables. |
 | `show metrics values` | read-only | Dump all metrics in Prometheus text format. |
 | `show mpls forwarding` | read-only | Show MPLS forwarding entries installed in the data plane. |
 | `show mtu` | read-only | Measure path MTU and size IPsec and non-IPsec tunnels. |

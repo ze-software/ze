@@ -51,7 +51,7 @@ Received UPDATE → best-path change (all `file:line` in `internal/component/bgp
 | `internal/component/bgp/plugins/rib/rib_structured.go` | Hot path: `handleReceivedStructured` (Adj-RIB-In insert + Phase 3 best-path), `handleSentStructured` (Adj-RIB-Out) |
 | `internal/component/bgp/plugins/rib/rib_bestchange.go` | `checkBestPathChange`, sharded `bestPrev` store, `bestPrevInterner`, packed `bestPathRecord`, Loc-RIB mirror, EventBus publish, peer-down purge |
 | `internal/component/bgp/plugins/rib/bestpath.go` | `SelectBest`/`ComparePair` (RFC 4271 §9.1.2 steps 0–8), `SelectMultipath`, `Candidate` value type |
-| `internal/component/bgp/plugins/rib/rib_commands.go` | `gatherCandidates`/`extractCandidate` (builds Candidates from pool handles), show/clear/inject/GR command handlers |
+| `internal/component/bgp/plugins/rib/rib_commands.go` | `gatherCandidates`/`extractCandidate` (builds Candidates from the stored attributes), show/clear/inject/GR command handlers |
 | `internal/component/bgp/plugins/rib/forward_handle.go` | `ribForwardHandle`: refcounted zero-copy wrapper of UPDATE wire bytes handed to Loc-RIB |
 | `internal/component/bgp/plugins/rib/storage/peerrib.go` | `PeerRIB` = one peer's Adj-RIB-In; per-family map + own RWMutex |
 | `internal/component/bgp/plugins/rib/storage/familyrib.go` | `FamilyRIB`: per-family storage, Insert/Remove, fingerprint no-op skip, CIDR(BART)/opaque(map)/ADD-PATH backends |

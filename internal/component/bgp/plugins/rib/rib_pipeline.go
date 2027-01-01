@@ -148,7 +148,7 @@ type inboundPeerRef struct {
 // drain, and PeerRIB iteration uses PeerRIB's own lock.
 //
 // WHAT THAT LOCK DOES NOT DO. The downstream filters and terminals dereference
-// the captured InEntry pool handles, and peerMu does NOT keep those handles
+// the captured InEntry attribute references, and peerMu does NOT keep those handles
 // live. peerMu protects the peer-keyed maps only (RIBManager.peerMu, rib.go):
 // handleReceivedStructured gives it back before its phase 2 removes anything
 // (rib_structured.go), and PeerRIB.Remove releases an entry's handles under
@@ -164,7 +164,7 @@ type inboundPeerRef struct {
 // releaseBufferedItems gives back the pool references a source's buffer holds.
 //
 // A source that BUFFERS a peer's routes and then yields them one at a time is
-// holding pool handles across the yield, and PeerRIB.Remove releases an entry's
+// holding attribute references across the yield, and PeerRIB.Remove releases an entry's
 // handles under the PeerRIB lock alone. A released slot goes on its shard's free
 // list and a release build re-interns it, so a buffered row read afterwards
 // carries another route's attributes rather than an error
@@ -484,7 +484,7 @@ func (s *protocolInboundSource) release() {
 // outboundSource iterates over all adj-rib-out routes matching the peer selector.
 // Lazy per-peer buffering: materializes one peer's routes at a time.
 // Caller (showPipeline) holds r.peerMu.RLock across construction and the full
-// drain, so reconstructRoute's pool-handle deref stays mutually exclusive with
+// drain, so reconstructRoute's attribute read stays mutually exclusive with
 // handleSent, which writes r.ribOut under peerMu.Lock (rib.go).
 //
 // That is a claim about the ADJ-RIB-OUT half alone. The adj-rib-in half of the
@@ -547,7 +547,7 @@ func (s *outboundSource) Next() (RouteItem, bool) {
 		//
 		// The lock covers the MAP READ and the reconstruction, and nothing
 		// else. reconstructRoute copies every wire byte into an owned *Route,
-		// so the materialized items carry no pool handle and stay valid once
+		// so the materialized items carry no attribute reference and stay valid once
 		// the lock is gone. That is why this half needs no reference where the
 		// inbound halves do.
 		s.r.peerMu.RLock()

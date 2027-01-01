@@ -250,6 +250,10 @@ grows. `bgp-rib` and `bgp-adj-rib-in` each run one worker that shortens the queu
 it reports the kind of read that holds them. `bgp-rib` shows that as
 `doctor-bgp-rib-long-read`.
 
+`bgp-adj-rib-in` marks no read: each of its reads holds the lock of its store. A long read
+that its worker reports is therefore a defect of Ze, and is logged as one.
+<!-- source: internal/component/bgp/plugins/adj_rib_in/host.go -- startSharedWorkerLocked -->
+
 **A wrong reference.** A release build cannot always tell that a reference is used after its
 release, because its position can hold another value by then. A release of something that has no
 reference changes nothing, answers `ErrNotHeld`, and is logged once for each table. A debug

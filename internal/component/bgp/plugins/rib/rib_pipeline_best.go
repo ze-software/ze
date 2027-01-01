@@ -36,7 +36,7 @@ import (
 // pool entry is re-resolved when the item is pulled.
 //
 // The two are apart because the item travels and the reference does not. A
-// RouteItem that carried a live pool handle from construction to the row that
+// RouteItem that carried a live attribute reference from construction to the row that
 // writes it would be reading attributes nothing kept alive, since a route
 // removed in between releases its handles under the storage lock alone
 // (PeerRIB.LookupRetained).
@@ -568,7 +568,7 @@ func (r *RIBManager) bestPipeline(selector string, operations []sdk.PipeOperatio
 //
 // WHAT CROSSES THE BOUNDARY. Bytes, and nothing else. Each row is encoded into a
 // buffer this walk owns and the writer copies it into the line it is building,
-// so no pool handle, no RIB pointer and no map reference outlives the row. The
+// so no attribute reference, no RIB pointer and no map reference outlives the row. The
 // attributes those bytes are read from are covered by a reference bestSource.Next
 // takes inside the storage lock, which is what makes the dereference safe with
 // no lock held at all.

@@ -366,7 +366,7 @@ See [msg-id Cache Control](#msg-id-cache-control) for details.
 
 | Pattern | Description |
 |---------|-------------|
-| Store wire bytes | `pool.Intern(raw UPDATE sections from StructuredEvent or raw event fields)` |
+| Store wire bytes | Keep the raw UPDATE sections, from `StructuredEvent` or the raw event fields, once each in a pool of the program's own |
 | Forward by msg-id | `send bgp <selector> cached Y` (zero-copy where contexts match) |
 | Announce raw | `send bgp X raw hex <update-payload-hex> type update` |
 | Control msg-id | `bgp cache retain/release/expire N` |
@@ -464,7 +464,7 @@ Savings:           90%+ vs storing full attributes per route
 
 ### Polyglot Considerations
 
-Python/Rust API programs won't use Go pool, but can implement equivalent:
+A program cannot use the attribute tables of Ze, which are internal. It can keep its own:
 - Python: `dict` with wire bytes keys
 - Rust: `HashMap<Vec<u8>, Handle>`
 - Simple: No dedup, store wire bytes per route (~300 MB for 1M routes)
@@ -528,7 +528,7 @@ func (s *Server) handleUpdate(event *Event) {
     attrBytes := event.RawAttributes
     nlriBytes := event.RawNLRI
 
-    // Store in pool
+    // Store each once, in a pool that this program writes for itself
     attrHandle := s.pool.Intern(attrBytes)
     nlriHandle := s.pool.Intern(nlriBytes)
 

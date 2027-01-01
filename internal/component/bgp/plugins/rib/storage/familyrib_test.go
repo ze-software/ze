@@ -73,7 +73,7 @@ func TestFamilyRIB_OpaqueImplicitWithdraw(t *testing.T) {
 
 	rib.Insert(attrs1, nlri)
 	entry1, _ := rib.lookupEntry(nlri)
-	held := entry1.AttributeReferences()
+	held := entry1.AttributeReferencesForTest()
 
 	// Mark stale, then re-insert with identical attrs -- stale flag clears,
 	// references stay the same.
@@ -84,7 +84,7 @@ func TestFamilyRIB_OpaqueImplicitWithdraw(t *testing.T) {
 	assert.Equal(t, StaleLevelFresh, entry2.StaleLevel, "stale flag cleared on re-insert")
 	assert.Equal(t, entry1.list, entry2.list, "attribute list kept on identical attrs")
 	assert.Equal(t, entry1.path, entry2.path, "AS_PATH kept on identical attrs")
-	assert.Equal(t, held, entry2.AttributeReferences(), "no reference added on identical attrs")
+	assert.Equal(t, held, entry2.AttributeReferencesForTest(), "no reference added on identical attrs")
 	assert.Equal(t, 1, rib.Len())
 }
 
@@ -189,7 +189,7 @@ func TestFamilyRIB_ImplicitWithdraw(t *testing.T) {
 	require.True(t, ok)
 	// Save the list before implicit withdraw releases the entry.
 	list1 := listOf(t, &entry1)
-	require.Equal(t, uint32(1), entry1.AttributeReferences())
+	require.Equal(t, uint32(1), entry1.AttributeReferencesForTest())
 
 	// Second insert with another MED (implicit withdraw).
 	attrs2 := concat(wireOriginIGP, nextHop, []byte{0x80, 4, 4, 0xFA, 0xCE, 0, 2})
@@ -207,7 +207,7 @@ func TestFamilyRIB_ImplicitWithdraw(t *testing.T) {
 	// MED should be different (different values).
 	assert.NotEqual(t, list1.med, list2.med,
 		"MED should be different after implicit withdraw")
-	assert.Zero(t, entry1.AttributeReferences(), "the replaced route should give its attribute list back")
+	assert.Zero(t, entry1.AttributeReferencesForTest(), "the replaced route should give its attribute list back")
 
 	// Still only 1 route.
 	assert.Equal(t, 1, rib.Len())
@@ -228,12 +228,12 @@ func TestFamilyRIB_Remove(t *testing.T) {
 	assert.Equal(t, 1, rib.Len())
 	entry, ok := rib.lookupEntry(nlriBytes)
 	require.True(t, ok)
-	held := entry.AttributeReferences()
+	held := entry.AttributeReferencesForTest()
 
 	removed := rib.Remove(nlriBytes)
 	assert.True(t, removed)
 	assert.Equal(t, 0, rib.Len())
-	assert.Equal(t, held-1, entry.AttributeReferences(), "the removed route should give its attribute list back")
+	assert.Equal(t, held-1, entry.AttributeReferencesForTest(), "the removed route should give its attribute list back")
 
 	_, ok = rib.lookupEntry(nlriBytes)
 	assert.False(t, ok, "route should not exist after remove")
@@ -281,14 +281,14 @@ func TestFamilyRIB_NoOpUpdate(t *testing.T) {
 	// Insert twice with same data.
 	rib.Insert(attrs, nlriBytes)
 	entry1, _ := rib.lookupEntry(nlriBytes)
-	held := entry1.AttributeReferences()
+	held := entry1.AttributeReferencesForTest()
 
 	rib.Insert(attrs, nlriBytes)
 	entry2, _ := rib.lookupEntry(nlriBytes)
 
 	// Should be same entry, with no reference more.
 	assert.Equal(t, entry1.list, entry2.list)
-	assert.Equal(t, held, entry2.AttributeReferences())
+	assert.Equal(t, held, entry2.AttributeReferencesForTest())
 	assert.Equal(t, 1, rib.Len())
 }
 
@@ -391,7 +391,7 @@ func TestFamilyRIB_InsertEntry_NoOpFingerprint(t *testing.T) {
 
 	e1, ok := rib.lookupEntry(nlri)
 	require.True(t, ok)
-	held := e1.AttributeReferences()
+	held := e1.AttributeReferencesForTest()
 
 	// Second insert with same attrs should be a no-op.
 	entry2, fp2, al2, err := ParseRouteEntry(attrs)
@@ -402,7 +402,7 @@ func TestFamilyRIB_InsertEntry_NoOpFingerprint(t *testing.T) {
 	e2, ok := rib.lookupEntry(nlri)
 	require.True(t, ok)
 	assert.Equal(t, e1.list, e2.list, "no-op insert should preserve original entry")
-	assert.Equal(t, held, e2.AttributeReferences(), "no-op insert should keep no reference")
+	assert.Equal(t, held, e2.AttributeReferencesForTest(), "no-op insert should keep no reference")
 }
 
 // TestFamilyRIB_InsertEntry_Replace verifies that InsertEntry with different

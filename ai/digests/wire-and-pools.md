@@ -9,8 +9,8 @@ The buffer-first, zero-copy heart of Ze: raw UPDATE bytes are parsed lazily (off
 structs) and every accessor hands back a sub-slice of the original payload, so a received
 UPDATE can be inspected, stored, and forwarded without ever copying the wire bytes. Wire
 producers write into caller-owned, pooled buffers via `WriteTo(buf, off) int` (never
-`append`/`make`), and long-lived attribute values are deduplicated into refcounted,
-content-addressed pools. The compact `ContextID` (uint16) captures a peer's negotiated
+`append`/`make`), and each long-lived attribute value is stored once, in a table that
+counts its references. The compact `ContextID` (uint16) captures a peer's negotiated
 capabilities so a same-context forward stays a raw byte passthrough.
 
 ## Flow
@@ -133,7 +133,7 @@ capabilities so a same-context forward stays a raw byte passthrough.
 ## See also
 - `docs/architecture/buffer-architecture.md`, overall buffer/pool design (SessionBuffer, pools).
 - `docs/architecture/encoding-context.md`, `ContextID`, capability-dependent encoding, zero-copy forwarding.
-- `docs/architecture/pool-architecture.md`, attribute/NLRI dedup pools, sharding, compaction.
+- `docs/architecture/pool-architecture.md`, "Design decisions", why the attribute tables have their form.
 - `docs/architecture/update-building.md`, UpdateBuilder + the "Scratch Contract" aliasing invariant.
 - `docs/architecture/forward-congestion-pool.md`, two-tier per-peer forward worker pool + overflow.
 - `ai/rules/performance.md`, mechanical banned/allowed table, `encoding-alloc` hook, `/ze-find-alloc`.

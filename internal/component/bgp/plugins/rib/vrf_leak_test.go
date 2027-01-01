@@ -442,7 +442,7 @@ func TestVRFLeakZeroCopyAndLocRIBNextHopTableID(t *testing.T) {
 	assert.Equal(t, srcEntry.ASPathRef(), leakedEntry.ASPathRef(), "leaked route must share the stored AS_PATH zero-copy")
 	// Source PeerRIB (1) + red vrfLeakStore (1) + srcEntry retained above (1) + leakedEntry retained above (1) = 4.
 	require.Eventually(t, func() bool {
-		return srcEntry.AttributeReferences() == 4
+		return srcEntry.AttributeReferencesForTest() == 4
 	}, time.Second, 5*time.Millisecond, "quiescent refcount: PeerRIB + red vrfLeakStore + srcEntry + leakedEntry = 4")
 	_, readASPathErr := srcEntry.AppendASPath(nil)
 	assert.NoError(t, readASPathErr)
@@ -512,7 +512,7 @@ func TestVRFLeakZeroCopyAndLocRIBNextHopTableID(t *testing.T) {
 	}, time.Second, 5*time.Millisecond, "red Loc-RIB withdraws leaked route")
 	// Only srcEntry retained by this test remains (1).
 	require.Eventually(t, func() bool {
-		return srcEntry.AttributeReferences() == 1
+		return srcEntry.AttributeReferencesForTest() == 1
 	}, time.Second, 5*time.Millisecond, "quiescent refcount after withdraw: srcEntry hold = 1")
 	_, afterWithdrawErr := srcEntry.AppendASPath(nil)
 	assert.NoError(t, afterWithdrawErr, "source AS_PATH must remain readable while source entry holds its ref")
@@ -967,6 +967,6 @@ func TestVRFLeakLiveReloadAndTeardown(t *testing.T) {
 	assert.False(t, redExists)
 	assert.False(t, locRed.Inspect(family.IPv4Unicast, pfxB, func(locrib.PathGroup) {}))
 	require.Eventually(t, func() bool {
-		return baseEntryA.AttributeReferences() == 3
+		return baseEntryA.AttributeReferencesForTest() == 3
 	}, time.Second, 5*time.Millisecond, "quiescent refcount: PeerRIB pfxA + PeerRIB pfxB (shared attributes) + baseEntryA hold = 3")
 }

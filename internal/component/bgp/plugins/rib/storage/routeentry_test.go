@@ -63,18 +63,18 @@ func TestRouteEntry_Release(t *testing.T) {
 func TestRouteEntry_AddRef(t *testing.T) {
 	value := []byte{2, 1, 0xFA, 0xDE, 0, 2}
 	entry := storedRoute(t, []byte{0x40, 1, 1, 1}, append([]byte{0x40, 2, 6}, value...))
-	before := entry.AttributeReferences()
+	before := entry.AttributeReferencesForTest()
 
 	err := entry.AddRef()
 	require.NoError(t, err)
 	second := entry
-	assert.Equal(t, before+1, entry.AttributeReferences())
+	assert.Equal(t, before+1, entry.AttributeReferencesForTest())
 
 	// Now it has to be released twice. The second owner still has the route after
 	// the first one released it.
 	entry.Release()
 	requireNothingWaits(t)
-	assert.Equal(t, before, second.AttributeReferences())
+	assert.Equal(t, before, second.AttributeReferencesForTest())
 	path := second.path
 	require.NoError(t, paths.Retain(path), "the AS_PATH must be stored for the second owner")
 	require.NoError(t, paths.Release(path))
@@ -93,7 +93,7 @@ func TestRouteEntry_Clone(t *testing.T) {
 		wireASPath65001)
 	entry.AttrFingerprint = 0xDEADBEEF
 	entry.AttrLen = 42
-	before := entry.AttributeReferences()
+	before := entry.AttributeReferencesForTest()
 
 	clone := entry.Clone()
 	require.NotNil(t, clone, "Clone should succeed")
@@ -102,7 +102,7 @@ func TestRouteEntry_Clone(t *testing.T) {
 	assert.Equal(t, entry.path, clone.path)
 	assert.Equal(t, entry.AttrFingerprint, clone.AttrFingerprint)
 	assert.Equal(t, entry.AttrLen, clone.AttrLen)
-	assert.Equal(t, before+1, clone.AttributeReferences(), "a clone must hold a reference of its own")
+	assert.Equal(t, before+1, clone.AttributeReferencesForTest(), "a clone must hold a reference of its own")
 
 	entry.Release()
 	clone.Release()

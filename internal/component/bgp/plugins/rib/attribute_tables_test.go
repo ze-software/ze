@@ -130,11 +130,11 @@ func TestStoredMPReachKeepsOnlyItsNextHop(t *testing.T) {
 	one, err := storage.ParseAttributes(concatBytes(testWireOriginIGP, first))
 	require.NoError(t, err)
 	defer one.Release()
-	require.Equal(t, uint32(1), one.AttributeReferences())
+	require.Equal(t, uint32(1), one.AttributeReferencesForTest())
 	two, err := storage.ParseAttributes(concatBytes(testWireOriginIGP, second))
 	require.NoError(t, err)
 	defer two.Release()
-	require.Equal(t, uint32(2), one.AttributeReferences(), "both routes must share one attribute list")
+	require.Equal(t, uint32(2), one.AttributeReferencesForTest(), "both routes must share one attribute list")
 
 	want := concatBytes(testWireOriginIGP, []byte{0x80, 14, byte(len(reach))}, reach)
 	for _, entry := range []*storage.RouteEntry{&one, &two} {

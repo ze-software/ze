@@ -306,7 +306,7 @@ func (f *rpkiFilter) Next() (RouteItem, bool) {
 }
 
 // refill pulls up to ribevents.EligibilityBatchMax items from upstream, retains
-// their InEntry pool handles so they survive subsequent upstream pulls, queries
+// their InEntry attribute references so they survive subsequent upstream pulls, queries
 // ribevents.RouteValidationStateBatch once for the chunk, and keeps only items
 // matching f.want. Any error sets f.run.err and releases all buffered items.
 //

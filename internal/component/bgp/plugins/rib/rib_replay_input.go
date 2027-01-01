@@ -74,7 +74,7 @@ func (e ribOutEntry) replayInput() (input wireu.PrePolicyInput, meta map[string]
 // about to replay. It answers false, having logged under
 // codeDoctorBGPSelectedOutput, when no export input was recorded
 // (ribOutInputUnrecorded) or when a recorded input cannot be read back from
-// the attribute pool: the caller MUST leave that route out of the replay
+// the attribute tables: the caller MUST leave that route out of the replay
 // rather than send its sent view through export policy a second time.
 //
 // An input the forward rail recorded restates a received route, so the entry
@@ -104,7 +104,7 @@ func (e ribOutEntry) stampReadInput(route *Route, input wireu.PrePolicyInput, me
 		return false
 	}
 	if !readable {
-		logger().Warn("route left out of the replay: its recorded export input cannot be read back from the attribute pool, and replaying the sent attributes would apply export policy to them a second time",
+		logger().Warn("route left out of the replay: its recorded export input cannot be read back from the attribute tables, and replaying the sent attributes would apply export policy to them a second time",
 			"family", route.Family.String(), "prefix", route.Prefix, "sent-message", route.MsgID,
 			"code", codeDoctorBGPSelectedOutput, "fix", fixShowRIBStatus)
 		return false
