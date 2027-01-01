@@ -340,7 +340,8 @@ itself (`crashlog.Init`). A VPP that outlives `ze` would write into a pipe that 
 reads, which gives `EPIPE` and `SIGPIPE`. So the start command and VPP print into
 `vpp-output`, and the log of `ze` does not show it. Each start begins a new file and keeps
 the one before, which holds the last words of a VPP that crashed.
-<!-- source: internal/component/vpp/lifecycle.go -- openVPPOutput, startExecVPPInstance -->
+<!-- source: internal/component/vpp/vppoutput.go -- openVPPOutput -->
+<!-- source: internal/component/vpp/lifecycle.go -- startExecVPPInstance -->
 <!-- test: internal/component/vpp/startlock_linux_test.go TestVPPPrintsIntoAFile -->
 
 `/run` is memory, so the file has a limit. When it passes 1 MiB, Ze cuts it to its last

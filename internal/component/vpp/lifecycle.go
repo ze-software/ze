@@ -2,6 +2,7 @@
 // Related: vpp.go -- VPPManager runtime entry and DPDK custody
 // Related: conn_health.go -- alive-test and declared long-read monitoring
 // Related: process_identity.go -- D-5 peer identity verification
+// Related: vppoutput.go -- the file that takes what VPP prints without systemd
 
 package vpp
 
@@ -632,38 +633,6 @@ func stopUnusableVPP(err error, peer *processWitness) error {
 	}
 	waitPeerExited(peer, unusableVPPExitTimeout)
 	return err
-}
-
-const (
-	vppOutputFile = "vpp-output"
-	// vppOutputBeforeFile keeps the last words of a VPP that crashed while the next runs.
-	vppOutputBeforeFile = "vpp-output.before"
-)
-
-// openVPPOutput opens the file that takes what the start command and VPP print, on a host
-// without systemd. VPP outlives a ze that is killed, so it MUST NOT print into something
-// that ends with ze: os.Stderr is a pipe that goroutines of ze read (crashlog.Init), and a
-// write to a pipe without a reader gives EPIPE and SIGPIPE. It MUST be opened with O_APPEND,
-// because limitVPPOutput cuts it while VPP writes. The caller closes it once VPP has started.
-func (m *VPPManager) openVPPOutput() (*os.File, error) {
-	path := filepath.Join(m.confDir, vppOutputFile)
-	err := os.Rename(path, filepath.Join(m.confDir, vppOutputBeforeFile))
-	if errors.Is(err, os.ErrNotExist) {
-		err = nil
-	}
-	var output *os.File
-	if err == nil {
-		output, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|os.O_APPEND, 0o640) //nolint:gosec // G304: a fixed name in Ze's run folder.
-	}
-	if err != nil {
-		return nil, &bundleRefusalError{
-			Code:    codeDoctorVPPProcess,
-			Message: "VPP cannot start: Ze cannot open the file for what VPP prints",
-			Fix:     "sudo ls -la " + m.confDir,
-			Cause:   err,
-		}
-	}
-	return output, nil
 }
 
 func (m *VPPManager) startExecVPPInstance(ctx context.Context, confPath, readyEvent string) (*activeVPPInstance, error) {

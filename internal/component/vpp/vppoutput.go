@@ -1,6 +1,6 @@
-// Design: docs/architecture/vpp-direct-start.md -- the limit of what VPP prints without systemd.
-// Related: lifecycle.go -- openVPPOutput makes the file
-// Related: conn_health.go -- the worker that calls this while VPP answers
+// Design: docs/architecture/vpp-direct-start.md -- what VPP prints without systemd: its file and the limit.
+// Related: lifecycle.go -- startExecVPPInstance gives VPP the file of openVPPOutput
+// Related: conn_health.go -- the worker that calls limitVPPOutput while VPP answers
 package vpp
 
 import (
@@ -11,6 +11,10 @@ import (
 )
 
 const (
+	vppOutputFile = "vpp-output"
+	// vppOutputBeforeFile keeps the last words of a VPP that crashed while the next runs.
+	vppOutputBeforeFile = "vpp-output.before"
+
 	// vppOutputBytesMax is where Ze cuts the file that VPP prints into. The run folder is
 	// memory, which a small router has little of. With the file of the VPP before, the
 	// output takes about twice this.
@@ -19,6 +23,32 @@ const (
 	// a VPP that crashes right after a cut.
 	vppOutputBytesKept = 256 << 10
 )
+
+// openVPPOutput opens the file that takes what the start command and VPP print, on a host
+// without systemd. VPP outlives a ze that is killed, so it MUST NOT print into something
+// that ends with ze: os.Stderr is a pipe that goroutines of ze read (crashlog.Init), and a
+// write to a pipe without a reader gives EPIPE and SIGPIPE. It MUST be opened with O_APPEND,
+// because limitVPPOutput cuts it while VPP writes. The caller closes it once VPP has started.
+func (m *VPPManager) openVPPOutput() (*os.File, error) {
+	path := filepath.Join(m.confDir, vppOutputFile)
+	err := os.Rename(path, filepath.Join(m.confDir, vppOutputBeforeFile))
+	if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	var output *os.File
+	if err == nil {
+		output, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|os.O_APPEND, 0o640) //nolint:gosec // G304: a fixed name in Ze's run folder.
+	}
+	if err != nil {
+		return nil, &bundleRefusalError{
+			Code:    codeDoctorVPPProcess,
+			Message: "VPP cannot start: Ze cannot open the file for what VPP prints",
+			Fix:     "sudo ls -la " + m.confDir,
+			Cause:   err,
+		}
+	}
+	return output, nil
+}
 
 // limitVPPOutput keeps the file of openVPPOutput within vppOutputBytesMax. The health
 // worker of the connection calls it after each answer of VPP, so an adopted VPP has the
