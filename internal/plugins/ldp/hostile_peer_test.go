@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"net"
 	"net/netip"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -139,7 +140,9 @@ func TestInventedNeighborsAreBounded(t *testing.T) {
 	if !ok {
 		t.Fatal("the first neighbor was pushed out")
 	}
-	time.Sleep(time.Millisecond)
+	for !time.Now().After(before.LastSeen) { // The next Hello needs a later time.
+		runtime.Gosched()
+	}
 	hello("eth0", known)
 	if after, _ := table.Get(AdjacencyKey(known, 0)); !after.LastSeen.After(before.LastSeen) {
 		t.Error("a neighbor of a full interface is not refreshed")
