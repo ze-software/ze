@@ -108,10 +108,13 @@ type drainTracker struct {
 }
 
 // driftRegistry tracks per-process Stage 1 declared drift subsystems and prunes
-// retired generations against live process slots. Safe for concurrent use.
+// retired generations against live process slots. byPlugin holds the last
+// declaration of each configured plugin by its name, and outlives the process that
+// made it. Safe for concurrent use.
 type driftRegistry struct {
 	mu         sync.Mutex
 	subsystems map[*process.Process][]string
+	byPlugin   map[string][]string
 }
 
 // inspectTracker bounds per-process in-flight runtime-inspect requests and
@@ -628,12 +631,32 @@ func (t *removalTracker) recordHeldDown(scope *reloadAcceptance, held map[string
 	}
 }
 
-func (t *removalTracker) takeHeldDown(scope *reloadAcceptance) map[string]*heldDownPlugin {
+// dropHeldDown ends the record of scope. heldDownOf reads it first.
+func (t *removalTracker) dropHeldDown(scope *reloadAcceptance) {
 	t.mu.Lock()
-	held := t.heldDownOnReject[scope]
+	defer t.mu.Unlock()
 	delete(t.heldDownOnReject, scope)
-	t.mu.Unlock()
-	return held
+}
+
+// heldDownOf answers the record of scope, and leaves it in place.
+func (t *removalTracker) heldDownOf(scope *reloadAcceptance) map[string]*heldDownPlugin {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return maps.Clone(t.heldDownOnReject[scope])
+}
+
+// heldDownNames answers every plugin that a refused reload would put back, in a map
+// that the caller owns.
+func (t *removalTracker) heldDownNames() map[string]struct{} {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	names := make(map[string]struct{})
+	for _, held := range t.heldDownOnReject {
+		for name := range held {
+			names[name] = struct{}{}
+		}
+	}
+	return names
 }
 
 func (t *removalTracker) heldDownOrUnconfigureNames(scope *reloadAcceptance) map[string]bool {
@@ -958,7 +981,49 @@ func (r *driftRegistry) unregister(proc *process.Process) {
 func (r *driftRegistry) clear() {
 	r.mu.Lock()
 	r.subsystems = nil
+	r.byPlugin = nil
 	r.mu.Unlock()
+}
+
+// remember replaces the declaration held for the plugin name by subsystems. A
+// plugin outside configured, such as an ad-hoc session, is not held, and what was
+// held for one that left configured is dropped here, so the map has at most one
+// entry for each configured plugin after a call. Reads do not drop: a refused reload
+// can put a plugin back.
+func (r *driftRegistry) remember(name string, subsystems []string, configured map[string]struct{}) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for held := range r.byPlugin {
+		if _, ok := configured[held]; !ok {
+			delete(r.byPlugin, held)
+		}
+	}
+	delete(r.byPlugin, name)
+	if len(subsystems) == 0 {
+		return
+	}
+	if _, ok := configured[name]; !ok {
+		return
+	}
+	if r.byPlugin == nil {
+		r.byPlugin = make(map[string][]string)
+	}
+	r.byPlugin[name] = slices.Clone(subsystems)
+}
+
+// declaredBy answers the sorted unique subsystems held for the plugins in
+// configured.
+func (r *driftRegistry) declaredBy(configured map[string]struct{}) []string {
+	r.mu.Lock()
+	var names []string
+	for owner, subsystems := range r.byPlugin {
+		if _, ok := configured[owner]; ok {
+			names = append(names, subsystems...)
+		}
+	}
+	r.mu.Unlock()
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 func (r *driftRegistry) snapshotTargets(liveSet map[*process.Process]struct{}, runningProcs []*process.Process, subsystem string) []driftTarget {

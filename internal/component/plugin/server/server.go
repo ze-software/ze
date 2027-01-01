@@ -31,7 +31,6 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/clock"
-	"github.com/ze-software/ze/internal/core/drift"
 	"github.com/ze-software/ze/internal/core/family"
 	"github.com/ze-software/ze/internal/core/ipc"
 	"github.com/ze-software/ze/internal/core/metrics"
@@ -1105,12 +1104,10 @@ func (s *Server) StartWithContext(ctx context.Context) error {
 		// Config load places a compiled-in plugin's insertions only where this
 		// daemon runs that plugin.
 		registry.SetRuntimeLoadedPlugins(s.loadedPluginNames),
-		// Dataplane drift checks fan out to running internal and forked plugins
-		// over ze-plugin-callback:drift-check (drift.go).
-		drift.RegisterRemoteCollector(s.collectPluginDrift),
-		drift.RegisterRemoteLister(s.listPluginDriftSubsystems),
-		s.clearPluginDriftSubsystems,
 	}
+	// Dataplane drift checks fan out to running internal and forked plugins
+	// over ze-plugin-callback:drift-check (drift.go).
+	s.releaseRuntimeSeams = append(s.releaseRuntimeSeams, s.registerDriftSeams()...)
 	s.releaseRuntimeSeams = append(s.releaseRuntimeSeams, s.registerSupportModules()...)
 	s.watchdogUnregs = s.registerWatchdogProbes()
 

@@ -411,8 +411,8 @@ Ze collects host metrics once when the exporter starts and again every 30 second
 ### Dataplane Drift Metrics
 
 The [background drift checks](production-diagnostics.md#background-checks) publish
-three metrics for each dataplane that a running plugin checks: `firewall`, `fib-kernel`,
-`fib-vpp`, `interface` or `ipsec`. In each of them, `about` is `drift`.
+three metrics for each dataplane that a configured plugin checks: `firewall`,
+`fib-kernel`, `fib-vpp`, `interface` or `ipsec`. In each of them, `about` is `drift`.
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
@@ -433,15 +433,26 @@ ze_dataplane_checks_total{dataplane="fib-vpp",about="drift",result="drifted"} 1
 | `drifted` | The last check found differences |
 | `unreadable` | The last check failed, or the plugin did not answer or is not running |
 | `unavailable` | The dataplane cannot be checked now, for example before VPP connects. For the firewall on VPP this lasts, because Ze does not read the firewall back from VPP |
-| `not-checked` | The checks are on, and none has run yet |
+| `not-checked` | The checks are on, and none has run since Ze started or since the plugin came back |
 | `not-configured` | `system diagnostics drift-interval` is 0, so the checks are off |
 
 The series are there as soon as the plugin runs, before the first check. A check that
 cannot read the dataplane changes the state and leaves `ze_dataplane_differences` at its
 last value, so trust that number only in the states `clean` and `drifted`. With an
 interval of 0 the state stays, and the other two metrics go. They come back at 0 when you
-turn the checks on. When a plugin is removed, its series go after ten minutes or more,
-so a plugin that restarts leaves no gap. `show system drift` changes none of them.
+turn the checks on. `show system drift` changes none of them.
+
+The series stay for as long as the plugin is in the configuration:
+
+| What happens to the plugin | What you see |
+|----------------------------|--------------|
+| It stops or crashes | The state is `unreadable` at once, not at the next check. The numbers keep their values |
+| It starts again | The state is `not-checked` until the next check |
+| Ze gives up on it, or it fails while it starts | The state is `unreadable` until you fix the plugin or remove it. After a failed start it can be `not-checked` until the first check |
+| A reload removes it | Its series go at once |
+
+A plugin that fails before it told Ze which dataplane it checks has no series, because Ze
+does not know the name. `ze show doctor` names each plugin that is down.
 
 Alert on drift, and on a dataplane that nobody could read:
 
@@ -453,12 +464,19 @@ Alert on drift, and on a dataplane that nobody could read:
   for: 15m
 ```
 
-15 minutes are three checks at the default interval of 300 seconds. With
+The second alert fires 15 minutes after a plugin failed for good, and stays until the
+plugin runs again or is removed. A plugin that only restarts does not fire it. For a check
+that fails, 15 minutes are three checks at the default interval of 300 seconds. With
 `firewall backend vpp`, add `dataplane!="firewall"` to the second alert, because that
 state does not end.
+
+A scrape that falls into a change of the state can show two states that hold, or none. The
+next scrape is right, and `for` keeps such a moment out of an alert.
 <!-- source: internal/core/drift/monitor.go -- run, sweep -->
 <!-- source: internal/core/drift/monitor_metrics.go -- dataplaneStates, monitorSeries, newMonitorVectors -->
 <!-- test: internal/core/drift/monitor_series_test.go TestDriftSeriesArePresentBeforeTheFirstSweep, TestDriftSeriesFollowEachOutcome, TestDriftSeriesFollowTheInterval, TestDriftSeriesSurviveAPluginRestart -->
+<!-- test: internal/core/drift/monitor_configured_test.go TestDriftSeriesOutliveAPluginThatFailedForGood, TestDriftSeriesOfARestartingPluginHaveNoGap, TestDriftSeriesOfAPluginThatNeverAnswered -->
+<!-- test: internal/component/plugin/server/drift_configured_test.go TestDriftSeriesOutliveTheRespawnLimit, TestDriftSeriesGoWithAReload -->
 
 ### Contained Panics
 <!-- source: internal/core/taskguard/guard.go -- MetricName, Guard.SetMetricsRegistry, Guard.Task -->

@@ -19,10 +19,12 @@ import (
 
 const (
 	// absenceGrace is how long a subsystem must stay undeclared before its
-	// warning and its metrics go. A plugin that restarts is undeclared too, and the
-	// plugin manager gives up on a failing plugin after 20 respawns, at most 5
-	// a minute. Ten minutes is longer than that cycle, so a subsystem absent
-	// for this long was removed or has stopped for good.
+	// warning goes. A plugin that restarts is undeclared too, and the plugin manager
+	// gives up on a failing plugin after 20 respawns, at most 5 a minute. Ten
+	// minutes is longer than that cycle, so a subsystem absent for this long was
+	// removed or has stopped for good. The metrics of a dataplane wait as long
+	// only when no configured plugin declared it, because nothing then says
+	// whether its checker comes back (monitorSeries.follow).
 	absenceGrace = 10 * time.Minute
 
 	// notArmed marks a worker pass that must read the interval again. No
@@ -185,7 +187,7 @@ func (m *monitorState) run(ctx context.Context, done chan struct{}) {
 	for {
 		// An interval nobody set is zero, which waits for SetInterval.
 		interval, _ := m.currentInterval()
-		m.series.follow(Subsystems(), interval > 0, m.clk.Now())
+		m.series.follow(readDataplaneNames(), interval > 0, m.clk.Now())
 		if interval != armed {
 			if timer != nil {
 				timer.Stop()
@@ -200,9 +202,8 @@ func (m *monitorState) run(ctx context.Context, done chan struct{}) {
 			armed = interval
 		}
 
-		// The metrics of a removed subsystem go after absenceGrace also when no
-		// sweep comes by then. A plugin that died announces nothing, so the
-		// worker looks again in any case.
+		// The metrics that wait for absenceGrace go also when no sweep comes by
+		// then, so the worker looks again by itself.
 		if recheck != nil {
 			recheck.Stop()
 			recheck = nil
@@ -231,10 +232,10 @@ func (m *monitorState) run(ctx context.Context, done chan struct{}) {
 // sweep checks every subsystem once and publishes the outcome. A sweep that
 // Stop canceled publishes nothing: its reports describe the cancellation.
 func (m *monitorState) sweep(ctx context.Context) {
-	// Only a declared name becomes a metric label or a warning subject. A
-	// plugin writes the name in its answer itself, so any other name could grow
-	// both without a limit.
-	declared := Subsystems()
+	// Only a declared name becomes a metric label or a warning subject, so an
+	// answer under any other name cannot grow both without a limit.
+	names := readDataplaneNames()
+	declared := names.answering
 
 	reports := CheckAll(ctx)
 	if ctx.Err() != nil {
@@ -265,7 +266,7 @@ func (m *monitorState) sweep(ctx context.Context) {
 	}
 
 	// A name declared since the worker last looked has no series yet.
-	m.series.follow(declared, true, m.clk.Now())
+	m.series.follow(names, true, m.clk.Now())
 	m.series.publish(outcomes)
 	m.expireAbsent(declared)
 }

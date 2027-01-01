@@ -262,7 +262,8 @@ disconnected transport, or non-Go binary), `Server.InspectPlugin` never sends
 ### Dataplane drift (`show system drift`)
 
 `internal/core/drift` provides a core leaf registry (`drift.Register`,
-`drift.RegisterRemoteCollector`, `drift.RegisterRemoteLister`) for read-only
+`drift.RegisterRemoteCollector`, `drift.RegisterRemoteLister`,
+`drift.RegisterConfiguredLister`) for read-only
 intent-vs-actual dataplane drift checks bounded in time ("The limits of a check")
 and to `64` findings per subsystem (`MaxFindingsPerSubsystem`). On `Server.StartWithContext`,
 `plugin/server` wires `collectPluginDrift` and `listPluginDriftSubsystems` into
@@ -347,9 +348,11 @@ telemetry starts at boot, and one when BGP starts on a reload that adds
 | A subsystem is `drifted` | Raises the warning `doctor-dataplane-drift` (source `drift`, subject the subsystem), and refreshes it only when the number of findings changes |
 | A subsystem is `clean` | Clears the warning |
 | A subsystem is `unavailable` or `error` | Keeps the warning, because nothing shows that the drift ended |
-| A subsystem is no longer declared | Keeps the warning and the metrics for ten minutes, then clears them. A plugin that restarts is undeclared for a moment too, and one sweep cannot tell it from a removed plugin |
+| No process answers for a subsystem any more | Keeps the metrics, and says `unreadable` at once. Keeps the warning for ten minutes, then clears it. A plugin that restarts is away for a moment too, and one sweep cannot tell it from a removed plugin |
+| A process answers again | Says `not-checked` until the next sweep. `unreadable` would fire an alert for a plugin that only restarted, when the interval is long |
+| The plugin that declared it leaves the configuration, or declares it no more | Removes the metrics at once |
 
-The monitor publishes three metrics for each declared subsystem, in the form of
+The monitor publishes three metrics for each subsystem that exists, in the form of
 [metrics.md](../../plugin-development/metrics.md#naming-policy). `about` is `drift` in all
 of them:
 
@@ -362,28 +365,47 @@ of them:
 | State | From | Why it has a word of its own |
 |-------|------|------------------------------|
 | `not-configured` | Interval `0` | The word of the naming policy for an optional subject that is off |
-| `not-checked` | No sweep has ended yet | It is not clean, and nothing is wrong |
+| `not-checked` | No sweep has ended since the start, or since the plugin came back | It is not clean, and nothing is wrong |
 | `clean`, `drifted` | The status of the same name | The words of `show system drift` |
 | `unavailable` | The status of the same name | It can last for ever, as for the firewall on VPP. An alert on a failed read would then never end |
-| `unreadable` | The status `error`, or a sweep that ended without an answer because the plugin is away | The word of the naming policy for a failed read |
+| `unreadable` | The status `error`, or a plugin that is away | The word of the naming policy for a failed read |
 
 `not-configured` and `not-checked` are no results, so `ze_dataplane_checks_total` has the
 other four. A sweep that got no answer from a plugin that is away counts no check.
 
-A change of the declared names wakes the worker through `drift.DeclarationsChanged`, and
-the worker then reads `drift.Subsystems` itself. So no lock is held across the core and
-the plugin server. `Register` calls it for a local checker. The plugin server calls it
-when a plugin reaches the running stage, because `listPluginDriftSubsystems` lists none
-before it, and when it withdraws the declaration of a plugin. A plugin that dies
-announces nothing: the next sweep finds it, and where no sweep comes within ten minutes
-the worker looks again after ten. During a sweep the worker does nothing else, so a
-plugin that starts then has its series when the sweep ends.
+The monitor asks the plugin server two questions, and keeps them apart:
+
+| Question | Answer of the plugin server | Used for |
+|----------|-----------------------------|----------|
+| Whom can a check ask? | `listPluginDriftSubsystems`: what the running plugins declared, through `drift.Subsystems` | The sweep, the warning, `show system drift` and `show doctor` |
+| What exists? | `listConfiguredDriftSubsystems`: what each configured plugin declared in its last Stage 1, whether it runs, restarts or has failed for good | The metrics |
+
+The second answer is held by the name of the plugin, so it outlives the process. The
+metrics go when the plugin leaves the configured set of the process manager. A refused
+reload can take a plugin that was down out of that set and put it back, so a plugin in the
+record of `restoreHeldDown` counts as configured, and its numbers survive the reload. A
+plugin that fails before Stage 1 declared nothing, so it has no metrics.
+
+A change of either answer wakes the worker through `drift.DeclarationsChanged`, and the
+worker then reads both itself. So no lock is held across the core and the plugin server.
+`Register` calls it for a local checker. The plugin server calls it when
+
+- a plugin reaches the running stage, because `listPluginDriftSubsystems` lists none before it
+- the process of a plugin ends, before its failure policy acts and again after
+- the registrations of a process are released, which a restart does too
+- a plugin leaves the configured set, and when `restoreHeldDown` ends its record
+
+A local checker that is unregistered gives no reason, so its metrics stay for ten minutes.
+Where no sweep comes by then, the worker looks again by itself. During a sweep the worker
+does nothing else, so a plugin that starts or ends then is shown when the sweep ends.
 
 `monitorSeries` holds what is published apart from the metrics registry, so a registry
 that is set later, or replaced, has the whole set when `SetMetricsRegistry` returns. The
 counts of a new registry start at 0.
 
-A plugin writes the subsystem and the status of its answer itself. The monitor
+A plugin writes the subsystem and the status of its answer itself. The plugin server does
+not read that subsystem: the report carries the name it asked for, so a faulty plugin
+cannot answer for the dataplane of another one. The monitor
 publishes only the names that `drift.Subsystems` declares, and takes an unknown
 status as `error`, so a plugin cannot add metric series. A `drifted` answer that
 counts no finding is published as `1`, never as `0`.
@@ -391,6 +413,12 @@ counts no finding is published as `1`, never as `0`.
 <!-- source: internal/core/drift/monitor_metrics.go -- SetMetricsRegistry, dataplaneState, monitorSeries, newMonitorVectors -->
 <!-- source: internal/core/drift/drift.go -- DeclarationsChanged, watchDeclarations -->
 <!-- source: internal/component/plugin/server/startup.go -- engineStartupSink.onRunning -->
+<!-- source: internal/component/plugin/server/drift.go -- listConfiguredDriftSubsystems, driftConfiguredPlugins, registerDriftSeams, driftReportFromRPC -->
+<!-- source: internal/component/plugin/server/failure_policy.go -- superviseProcess -->
+<!-- source: internal/component/plugin/server/instance_record.go -- unconfigurePlugin -->
+<!-- source: internal/component/plugin/server/startup_optional.go -- restoreHeldDown -->
+<!-- test: internal/core/drift/monitor_configured_test.go TestDriftSeriesOutliveAPluginThatFailedForGood, TestDriftSeriesOfARestartingPluginHaveNoGap, TestDriftSeriesOfAPluginThatNeverAnswered -->
+<!-- test: internal/component/plugin/server/drift_configured_test.go TestDriftSeriesOutliveTheRespawnLimit, TestDriftSeriesGoWithAReload, TestDriftHeldDownPluginKeepsItsDataplane, TestDriftAnswerUnderAnotherName -->
 <!-- test: internal/core/drift/monitor_series_test.go TestDriftSeriesArePresentBeforeTheFirstSweep, TestDriftSeriesFollowEachOutcome, TestDriftSeriesFollowTheInterval, TestDriftSeriesSurviveAPluginRestart, TestDriftSeriesWithoutSweeps, TestDriftSeriesComeWithALateRegistry -->
 <!-- test: internal/component/plugin/server/drift_declared_test.go TestDriftMonitorLearnsOfAPlugin -->
 

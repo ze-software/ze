@@ -112,7 +112,7 @@ func TestReloadAndRestartUnderEncapsulatedServerLocks(t *testing.T) {
 			assert.Contains(t, finalized, "alpha")
 			assert.Contains(t, uncfg, "alpha-down")
 			assert.Empty(t, rejected)
-			_ = s.removals.takeHeldDown(acceptScope)
+			s.removals.dropHeldDown(acceptScope)
 
 			s.removals.setForTest(procB, &pluginRemoval{scope: rejectScope, stopped: true, done: make(chan struct{})})
 			s.removals.addUnconfigureOnAccept(rejectScope, "beta-down")
@@ -122,7 +122,7 @@ func TestReloadAndRestartUnderEncapsulatedServerLocks(t *testing.T) {
 			assert.Contains(t, uncfgRej, "beta-down")
 			assert.Contains(t, rejMap, procB)
 			s.removals.finishRecovery(procB, rejMap[procB], nil)
-			_ = s.removals.takeHeldDown(rejectScope)
+			s.removals.dropHeldDown(rejectScope)
 
 			_ = s.removals.bindConfigureConfig([]*process.Process{procC}, configureConfig{tree: map[string]any{"k": "v"}})
 			_, _ = s.removals.configureConfigFor(procC)

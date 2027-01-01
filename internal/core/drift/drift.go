@@ -110,7 +110,9 @@ type registryState struct {
 	local           map[string]localEntry
 	remoteCollector remoteCollectorEntry
 	remoteLister    remoteListerEntry
-	// watchers are called after the set that Subsystems answers may have changed.
+	// configuredLister answers what exists, and remoteLister whom a check can ask.
+	configuredLister remoteListerEntry
+	// watchers are called after one of the two sets may have changed.
 	watchers map[uint64]func()
 }
 
@@ -165,9 +167,9 @@ func removeLocal(subsystem string, id uint64) bool {
 }
 
 // DeclarationsChanged tells the background monitor that the set Subsystems
-// answers may have changed, so that a new dataplane has its metrics at once. It
-// carries no names: the monitor reads the set itself, later and on its own
-// goroutine. The owner of a remote lister calls it when a plugin starts or stops
+// answers, or the set of configured dataplanes, may have changed, so that the metrics
+// follow at once. It carries no names: the monitor reads both sets itself, later and
+// on its own goroutine. The owner of a lister calls it when a plugin starts or stops
 // being listed. It calls no lister and waits for no check, so a caller may hold
 // its own locks. Safe for concurrent use.
 func DeclarationsChanged() {
@@ -246,6 +248,47 @@ func RegisterRemoteLister(fn func() []string) func() {
 		}
 		global.remoteLister = remoteListerEntry{}
 	}
+}
+
+// RegisterConfiguredLister installs the lister of the dataplanes that exist because
+// the configuration holds the plugin that declared them, and returns an idempotent
+// unregister function that removes only that registration. fn lists a dataplane
+// whether its plugin runs, restarts or has failed for good. The background monitor
+// keeps the metrics of a listed dataplane, and removes them once fn lists it no more.
+// Subsystems, Check and CheckAll do not read it: they name what can be asked.
+// Panics on nil fn. Safe for concurrent use.
+func RegisterConfiguredLister(fn func() []string) func() {
+	if fn == nil {
+		panic("BUG: drift.RegisterConfiguredLister called with nil lister")
+	}
+
+	global.mu.Lock()
+	global.nextID++
+	id := global.nextID
+	global.configuredLister = remoteListerEntry{id: id, fn: fn}
+	global.mu.Unlock()
+
+	return func() {
+		global.mu.Lock()
+		defer global.mu.Unlock()
+		if global.configuredLister.id != id {
+			return
+		}
+		global.configuredLister = remoteListerEntry{}
+	}
+}
+
+// configuredSubsystems answers what the configured lister lists. It holds no lock
+// while that lister runs.
+func configuredSubsystems() []string {
+	global.mu.RLock()
+	lister := global.configuredLister.fn
+	global.mu.RUnlock()
+	// refuse-by-default: guards readDataplaneNames -- without a plugin server no plugin is configured, and the local checkers are in the other set
+	if lister == nil {
+		return nil
+	}
+	return slices.DeleteFunc(lister(), func(name string) bool { return name == "" })
 }
 
 // CheckAll runs every registered local and remote drift checker and returns

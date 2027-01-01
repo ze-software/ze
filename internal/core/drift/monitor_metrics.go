@@ -29,7 +29,8 @@ type dataplaneState string
 const (
 	// stateNotConfigured says that the background checks are off.
 	stateNotConfigured dataplaneState = "not-configured"
-	// stateNotChecked says that the checks are on and none has run yet.
+	// stateNotChecked says that the checks are on and none has run yet, since the
+	// start of Ze or since the plugin of the dataplane came back.
 	stateNotChecked dataplaneState = "not-checked"
 	// stateClean says that the last check found no difference.
 	stateClean dataplaneState = "clean"
@@ -39,7 +40,8 @@ const (
 	// where Ze has no way to read the dataplane, such as the firewall on VPP, so
 	// it is not the same as a read that failed.
 	stateUnavailable dataplaneState = "unavailable"
-	// stateUnreadable says that the last check failed, or got no answer.
+	// stateUnreadable says that the last check failed or got no answer, or that
+	// nobody runs who could answer one.
 	stateUnreadable dataplaneState = "unreadable"
 )
 
@@ -64,9 +66,26 @@ type publishedDataplane struct {
 	state dataplaneState
 	// differences is what the last check that could read found.
 	differences int
-	// absentSince is when the dataplane was first found undeclared. Zero while it
-	// is declared.
+	// answering says that a checker ran for it when the worker last looked.
+	answering bool
+	// configured says that a configured plugin declared it, now or before, so that
+	// its absence from dataplaneNames.configured is a removal.
+	configured bool
+	// absentSince is when the dataplane was first found in neither set of
+	// dataplaneNames. Zero while it is in one.
 	absentSince time.Time
+}
+
+// dataplaneNames is what the worker reads at one moment. The two sets answer two
+// questions: whom a check can ask now, and which dataplanes exist because the
+// configuration holds their plugin. A dataplane that is in one of them has series.
+type dataplaneNames struct {
+	answering  []string
+	configured []string
+}
+
+func readDataplaneNames() dataplaneNames {
+	return dataplaneNames{answering: Subsystems(), configured: configuredSubsystems()}
 }
 
 // monitorSeries holds what the monitor publishes, apart from the registry it
@@ -100,11 +119,12 @@ func (s *monitorSeries) setRegistry(reg metrics.Registry) {
 	}
 }
 
-// follow makes the set of series match the declared dataplanes. A new name gets
-// all its series. A name that is no longer declared keeps them for absenceGrace,
-// because a plugin that restarts is undeclared for a moment too. checking says
-// whether the background checks are on: the numbers exist only while they are.
-func (s *monitorSeries) follow(declared []string, checking bool, now time.Time) {
+// follow makes the set of series match names. A new name gets all its series. A
+// configured one keeps them while its plugin is down, and loses them at once when it
+// is configured no more. Any other name that is gone keeps them for absenceGrace.
+// checking says whether the background checks are on: the numbers exist only while
+// they are.
+func (s *monitorSeries) follow(names dataplaneNames, checking bool, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -112,20 +132,33 @@ func (s *monitorSeries) follow(declared []string, checking bool, now time.Time) 
 		s.checking = checking
 		for name, d := range s.dataplanes {
 			d.state, d.differences = s.initialStateLocked(), 0
+			if checking && !d.answering {
+				d.state = stateUnreadable
+			}
 			s.showLocked(name, d)
 		}
 	}
-	for _, name := range declared {
-		if d, known := s.dataplanes[name]; known {
+	for _, name := range names.answering {
+		s.addLocked(name, true)
+	}
+	// A plugin that is starting declares its dataplane before it answers, so a new
+	// name here is not-checked, and the first sweep without an answer corrects it.
+	for _, name := range names.configured {
+		s.addLocked(name, false)
+		s.dataplanes[name].configured = true
+	}
+	for name, d := range s.dataplanes {
+		s.setAnsweringLocked(name, d, slices.Contains(names.answering, name))
+		if d.answering {
 			d.absentSince = time.Time{}
 			continue
 		}
-		d := &publishedDataplane{state: s.initialStateLocked()}
-		s.dataplanes[name] = d
-		s.showLocked(name, d)
-	}
-	for name, d := range s.dataplanes {
-		if slices.Contains(declared, name) {
+		if slices.Contains(names.configured, name) {
+			d.absentSince = time.Time{}
+			continue
+		}
+		if d.configured {
+			s.removeLocked(name)
 			continue
 		}
 		if d.absentSince.IsZero() {
@@ -133,10 +166,47 @@ func (s *monitorSeries) follow(declared []string, checking bool, now time.Time) 
 			continue
 		}
 		if now.Sub(d.absentSince) >= absenceGrace {
-			delete(s.dataplanes, name)
-			s.vectors.deleteNumbers(name)
-			s.vectors.deleteState(name)
+			s.removeLocked(name)
 		}
+	}
+}
+
+// addLocked gives name all its series. It changes nothing for a name that has them.
+func (s *monitorSeries) addLocked(name string, answering bool) {
+	if _, known := s.dataplanes[name]; known {
+		return
+	}
+	d := &publishedDataplane{state: s.initialStateLocked(), answering: answering}
+	s.dataplanes[name] = d
+	s.showLocked(name, d)
+}
+
+func (s *monitorSeries) removeLocked(name string) {
+	delete(s.dataplanes, name)
+	s.vectors.deleteNumbers(name)
+	s.vectors.deleteState(name)
+}
+
+// setAnsweringLocked changes the state when the checker of d stops or comes back,
+// because the result of the last check then says nothing of the present. One that
+// comes back is not-checked and not unreadable: with a long interval an alert on a
+// failed read would otherwise fire for a plugin that only restarted.
+func (s *monitorSeries) setAnsweringLocked(name string, d *publishedDataplane, answering bool) {
+	if d.answering == answering {
+		return
+	}
+	d.answering = answering
+	if !s.checking {
+		return
+	}
+	if !answering {
+		d.state = stateUnreadable
+		s.showLocked(name, d)
+		return
+	}
+	if d.state == stateUnreadable {
+		d.state = stateNotChecked
+		s.showLocked(name, d)
 	}
 }
 
@@ -214,8 +284,10 @@ func newMonitorVectors(reg metrics.Registry) *monitorVectors {
 	}
 }
 
-// setState writes the state that holds first. A scrape in between can then see
-// two states, and never a dataplane without one.
+// setState writes the states one after the other, so a scrape during a change can
+// see two states that hold, or none: the registry collects the series first and
+// reads their values later. The next scrape is right, so an alert that waits with
+// for is safe from it.
 func (v *monitorVectors) setState(name string, holds dataplaneState) {
 	if v == nil {
 		return

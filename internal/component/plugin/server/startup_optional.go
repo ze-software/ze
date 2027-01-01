@@ -17,6 +17,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/drift"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -493,7 +494,16 @@ func (s *Server) holdDownOnReject(ctx context.Context, plugins []plugin.PluginCo
 // holds, and the running state had it down. The caller MUST NOT hold
 // removals.mu.
 func (s *Server) restoreHeldDown(scope *reloadAcceptance, accepted bool) {
-	held := s.removals.takeHeldDown(scope)
+	held := s.removals.heldDownOf(scope)
+	if len(held) == 0 {
+		return
+	}
+	// The record goes last: the drift metrics of a plugin that is out of the
+	// configured set for a moment depend on it (driftConfiguredPlugins).
+	defer func() {
+		s.removals.dropHeldDown(scope)
+		drift.DeclarationsChanged()
+	}()
 	if accepted {
 		return
 	}

@@ -39,11 +39,55 @@ func (s *Server) registerPluginDriftSubsystems(proc *process.Process, subsystems
 		}
 	}
 
-	return s.drift.register(proc, subsystems, liveSet)
+	if err := s.drift.register(proc, subsystems, liveSet); err != nil {
+		return err
+	}
+	s.drift.remember(proc.Name(), subsystems, s.driftConfiguredPlugins())
+	return nil
+}
+
+// driftConfiguredPlugins answers the names of the plugins that the configuration
+// holds, whether they run or not. A reload that is refused can take a plugin that
+// was down out of the configured set and put it back (restoreHeldDown), so a plugin
+// in that record counts too. The record is read first: a plugin goes back into the
+// configured set before it leaves the record. Safe for concurrent use.
+func (s *Server) driftConfiguredPlugins() map[string]struct{} {
+	configured := s.removals.heldDownNames()
+	if pm := s.procManager.Load(); pm != nil {
+		for _, name := range pm.ConfiguredNames() {
+			configured[name] = struct{}{}
+		}
+	}
+	return configured
+}
+
+// listConfiguredDriftSubsystems returns the sorted unique names of the dataplanes
+// that exist: each one that a configured plugin declared in its last Stage 1. Its
+// plugin may run, restart, or have failed for good, so this says nothing about whom
+// a check can ask (listPluginDriftSubsystems). Registered with
+// drift.RegisterConfiguredLister on Server.StartWithContext. Safe for concurrent use.
+func (s *Server) listConfiguredDriftSubsystems() []string {
+	if s == nil {
+		return nil
+	}
+	return s.drift.declaredBy(s.driftConfiguredPlugins())
+}
+
+// registerDriftSeams gives the drift package the plugin side of the dataplane
+// checks. The caller MUST call every function it returns when the server stops.
+func (s *Server) registerDriftSeams() []func() {
+	return []func(){
+		drift.RegisterRemoteCollector(s.collectPluginDrift),
+		drift.RegisterRemoteLister(s.listPluginDriftSubsystems),
+		drift.RegisterConfiguredLister(s.listConfiguredDriftSubsystems),
+		s.clearPluginDriftSubsystems,
+	}
 }
 
 // unregisterPluginDriftSubsystems removes proc's drift-subsystem claims on
-// startup rollback, plugin removal, or restart. Safe for concurrent use.
+// startup rollback, plugin removal, or restart, and wakes the drift monitor. The
+// dataplanes stay declared under the plugin's name for as long as it is configured
+// (listConfiguredDriftSubsystems). Safe for concurrent use.
 func (s *Server) unregisterPluginDriftSubsystems(proc *process.Process) {
 	if s == nil {
 		return
@@ -192,11 +236,10 @@ func driftErrorReport(subsystem, errMsg string) drift.Report {
 	}
 }
 
+// driftReportFromRPC answers the report of subsystem, which is the name that the
+// plugin was asked for. The name in out is not read: a faulty plugin could write
+// another one there, and its answer would then replace that of another dataplane.
 func driftReportFromRPC(subsystem string, out *rpc.DriftCheckOutput) drift.Report {
-	sub := out.Subsystem
-	if sub == "" {
-		sub = subsystem
-	}
 	status := drift.Status(out.Status)
 	errMsg := out.Error
 	if status == "" {
@@ -222,7 +265,7 @@ func driftReportFromRPC(subsystem string, out *rpc.DriftCheckOutput) drift.Repor
 		}
 	}
 	return drift.Report{
-		Subsystem: sub,
+		Subsystem: subsystem,
 		Status:    status,
 		Checked:   out.Checked,
 		Drifted:   out.Drifted,

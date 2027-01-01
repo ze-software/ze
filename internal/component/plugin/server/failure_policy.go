@@ -15,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/drift"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
@@ -57,7 +58,12 @@ func (s *Server) superviseProcess(proc *process.Process) {
 	s.handleSingleProcessCommandsRPC(proc)
 	stopDoctorWorker()
 	stopDrainCaller()
+	// The drift monitor learns now that the plugin ended, because its policy can wait
+	// for a reload that holds the transaction. It is told again after the policy: a
+	// restart that could not start a process released nothing, so nothing else did.
+	drift.DeclarationsChanged()
 	s.applyFailurePolicy(proc)
+	drift.DeclarationsChanged()
 }
 
 // pluginFailurePolicy reports what ze does when this plugin fails. It maps an

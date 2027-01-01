@@ -7,6 +7,7 @@ package server
 import (
 	"github.com/ze-software/ze/internal/component/plugin/process"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/drift"
 )
 
 // recordStop records in pm that the plugin named name is down, and why. An
@@ -16,9 +17,11 @@ func recordStop(pm *process.ProcessManager, name string, stop process.PluginStop
 }
 
 // unconfigurePlugin drops the plugin named name from the configured set of pm.
-// An empty name is refused, and the log says so.
+// An empty name is refused, and the log says so. The dataplanes that the plugin
+// declared go with it, so the drift monitor is told.
 func unconfigurePlugin(pm *process.ProcessManager, name string) {
 	logRefusedChange("drop the plugin from the configured set", name, pm.Unconfigure(name))
+	drift.DeclarationsChanged()
 }
 
 // removalPendingOf reports whether a removal attempt still owns a process
