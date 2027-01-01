@@ -9,9 +9,9 @@
 | Release reason | VPP is a data plane of the first release beside the Linux kernel (Thomas, 2026-12-31), and it terminates PPPoE subscriber sessions |
 | RFC gaps | - |
 | Depends | `spec-vpp-failure-lifecycle` (closed; OD-2 and AC-12 consume its form-1 continuation inside the timer and its declared-loss event); `spec-vpp-embedded-runtime` Phase 1 (closed; `5a61f47143` ported PPPoE patches onto VPP v26.06 in `third_party/vpp-patches-v26.06/README.md` so `firewall-links-wait-pppoe` can run on `ze-vpp-deployment`) |
-| Phase | 6/7 (IPv4, framed-route, CoA/policer, VPP restart, and `firewall-links-wait-pppoe` real-VPP acceptance proved; AC-8/IPv6 deferred to `spec-l2tp-ipv6-subscriber.md`; `spec-vpp-failure-lifecycle` closed plus Phase 7 RFC 2516 annotations/docs) |
+| Phase | 7/7 (Phase 0-7 complete; AC-8/IPv6 handed off to spec-l2tp-ipv6-subscriber) |
 | Handoff | - |
-| Updated | 2026-12-31 |
+| Updated | 2027-01-01 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -1505,6 +1505,15 @@ parallel packages.
 | 12 | Internal architecture | Yes | `ai/digests/subscriber.md`, `ai/digests/vpp-dataplane.md`, `ai/doors/access-security.md` |
 | 16 | Source anchors | Yes | Run `./le spec citation anchors spec plan/release/features/spec-pppoe-vpp-dataplane.md` at implementation |
 
+### Public Pages
+| Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
+|---------|-------------------------------|----------------------------------------|-------|
+| Feature declaration (`features/`) | `features/pppoe-access.md` | Updated to VPP data plane parity (`f13b0cf4a6`) | Phase 7 |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/pppoe.md`, `docs/guide/vpp.md`, `docs/research/vpp-deployment-reference.md`, `docs/guide/command-reference.md`, `docs/guide/monitoring.md`, `docs/guide/health-checks.md`, `docs/labs/pppoe-interop.md` | Document VPP PPPoE forwarding, LCP netns/plugin checks, `policy shaper`, `clear pppoe session`, and doctor codes (`64ede992a5`, `6f4ff12b7e`, `df873fd03d`, `f13b0cf4a6`, and closure `docs/guide/health-checks.md`) | Phase 7 / Closure |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `website/labs/vpp-dataplane/index.html`, `website/labs/pppoe-interop/index.html`, `website/use-cases/fttp-cpe/index.md` | Verified against VPP PPPoE changes and listed under fragment `checked` | Closure |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | `none: checked docs/comparison.md and all website/compare/* pages; none needed updating for VPP PPPoE session forwarding` | No stale claim contradicts VPP PPPoE forwarding; `website/compare/*` owed pages listed under fragment `checked` | Closure |
+| Wiki (external checkout) | `pppoe.md` (follows `docs/guide/pppoe.md`), `vpp.md` (follows `docs/guide/vpp.md`, `docs/research/vpp-deployment-reference.md`), `command-reference.md` (follows `docs/guide/command-reference.md`), `monitoring.md` (follows `docs/guide/monitoring.md`), `configuration.md` (follows `docs/guide/configuration.md`) | Updated by wiki sync after closure | wiki sync |
+
 ## Implementation Steps
 
 1. **Phase 0: Lab proof of mechanism (no product code).** Real VPP container (af_packet access interface, LCP pair), pppd client, Ze unmodified except a scratch harness. Prove A-1..A-5 and the upstream facts above by capture and `vppctl show pppoe session`. Apply the separately retained Ze parser hardening diff, run its real-buffer runtime test, and inject malformed frames to prove AC-18 through the receive entry points. Run the baseline and exact missing-metadata counterfactual on the same Ze-kernel Docker guest. Also prove AC-19 with divergent software/hardware indices, refused invalid/absent/mismatched map deletions, preserved unrelated bindings and successful exact-pair removal. Repair native CRC32C portability and require the strict 29-case build-time proof for AC-20. Output: the evidence recorded in this spec, run against the VPP Ze builds with the patches (OD-1 B).
@@ -1569,21 +1578,7 @@ parallel packages.
 | `invariant-enforced-by-an-absent-call-site.md` | 2026-11-22 | Retired (`fixed:` in journal, `8fc182560c`): `ClaimAccountingAssignment` and `AccountingAdmission` wired in `authradius` before Accept and proven by `TestAccountingAdmission*` |
 | `invariant-enforced-by-an-absent-call-site.md` | 2026-11-23 | Retired (`fixed:` in journal, `6f4ff12b7e`): `RetainProcessForGeneration` and `SameProcess` reconcile wired in `captureAPI`/`reconcile.go` and proven in unit runs and live `product-restart` (+ Cut B) |
 
-The earlier row this spec found (`validate-accepts-what-start-refuses.md`, 2026-10-28) is owned by `spec-pppoe-refuse-vpp-backend`.
-
-## Work Not Done
-
-### Wrong assumptions found during implementation
-
-| Assumption | Observed result | Resolution |
-|------------|-----------------|------------|
-| A-3: rely on a preserved raw VLAN header and a parent-only CP map | The scratch helper received and emitted untagged discovery on `cp0.100`; capture showed PADO leaving Linux but no access egress. VPP's Ethernet classifier had no matching CP VLAN child | Use the fallback already named in A-3: create the data subinterface's complete LCP pair, read back its actual CP child and map child to child. The unchanged native VLAN mechanism then passed. This preserves the approved backend/control-plane design |
-
-### Scope moved to another spec
-
-| Item | Where it went | Why |
-|------|---------------|-----|
-| Phase 1: refuse PPPoE under `interface backend vpp` at verify | `spec-pppoe-refuse-vpp-backend` | OD-5: a shipped-behaviour fix belongs to the release; the rest of this spec is post-release |
+The earlier row this spec found (`validate-accepts-what-start-refuses.md`, 2026-10-28) is owned by `spec-pppoe-refuse-vpp-backend` (closed in `c8fad868c6`).
 
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |
@@ -1670,3 +1665,204 @@ section reference (`ai/rules/rfc-compliance.md`, functions added from 2026-09-24
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/release/features/spec-pppoe-vpp-dataplane.md` only, in the same `./le commit create` script
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **PPPoE Session Dataplane Seam & Kernel/VPP Providers (`internal/component/l2tp/pppoe/dataplane/`, `internal/component/l2tp/plugins/pppoe-kernel/`, `internal/component/l2tp/plugins/pppoe-vpp/`):** Registered `"kernel"` (`internal/component/l2tp/plugins/pppoe-kernel/register.go`) and `"vpp"` (`internal/component/l2tp/plugins/pppoe-vpp/register.go`) session dataplanes via `dataplane.RegisterSessionDataplane`. `ppp.StartSession` carries a `FrameChannel` and `SessionDataplane` handle without raw kernel fds or `IfaceBackend`.
+- **VPP Session Control, LCP TAP Socket, Routes & Ordering (`internal/component/l2tp/pppoe/dataplane/vpp/`):** `factory.go` (`prepare.go`, `reconcile.go`, `api.go`) validates peer MAC / session ID bounds (`sessionMax = 65534`), maps access interfaces to their LCP TAP pairs (including VLAN child-to-child pairs), opens polled non-`/dev/ppp` `AF_PPPOX` control sockets in the TAP's namespace (`socket_linux.go`), creates `pppoe_sessionN` before PADS (`vpp_session_order_test.go`), disables/enables `ip4`/`ip6` input gates, installs peer `/32` and framed routes in the subscriber VRF (`session_routes.go`), retains partial cleanup/socket errors (`reconcile_doctor.go`), and deletes VPP policers/routes/sessions before sending PADT.
+- **VPP Loss Recovery, Form 1 Reconciliation & Startup Validation (`internal/component/l2tp/plugins/pppoe-vpp/startup.go`, `lifecycle.go`, `pppoe/subsystem_lifecycle.go`, `pppoe/dataplane/vpp/reconcile.go`):** Wired `subscribeVPPLifecycle` onto `vpp` events (`lost`/`adopted` Form 1 hold/adopt, `disconnected`/`withdrawn`/`connected`/`reconnected`/`recovered` Form 2 drain/recovery) with `RetainProcessForGeneration`/`SameProcess` identity proofs, `doctor-pppoe-backend-lost` / `doctor-pppoe-vpp-reconcile` / `doctor-pppoe-vpp-socket-cleanup` diagnostics, E-1 Option B full-match orphaned PADR cleanup, and `doctor-vpp-pppoe-plugin` / `doctor-vpp-pppoe-policer-plugin` startup checks.
+- **Per-Session VPP Policers, Policy Shaper & CLI Controls (`internal/component/l2tp/pppoe/dataplane/vpp/rate_owner.go`, `policer_api.go`, `pppoe/cmd/clear.go`, `pppoe/cmd/rate.go`, `plugins/authradius/coa_transaction.go`):** Wired `policy shaper <name>` (`mode policer` accepted on VPP; `tbf`/`htb` refused at validate/commit), RADIUS `Filter-Id`, `Mikrotik-Rate-Limit`, and `WISPr-Bandwidth-Max-Down`/`Up` per-session policers, live CoA `PolicerUpdate` via `Session.RateOwner`, pre-delete quarantine across all 4 input arcs (`ip4-unicast`, `ip4-multicast`, `ip6-unicast`, `ip6-multicast`), and `clear pppoe session` by `id`/`user`/`address`.
+- **VPP v26.06 Patches & Deployment Proofs (`third_party/vpp-patches-v26.06/`, `internal/le/test/deployment/vpppppoe/`):** Patched VPP v26.06 runtime with bounded frame parsing, CP binding verification, CRC32C scalar helpers, and `firewall-links-wait-pppoe` / `product` / `product-framed` / `product-rate` / `product-restart` real-VPP Docker-lab harnesses.
+
+### Bugs Found/Fixed
+- **A-3 VLAN subinterface untagged discovery:** Parent-only CP mapping sent untagged discovery on `cp0.100`; fixed via full child LCP pair creation and child-to-child CP mapping (native VLAN mechanism pass).
+- **Ordered session lifecycle / PADT / Open failure:** `TestPPPoESessionCreatedBeforePADS`, `TestPPPoESessionOpenFailureSendsNoPADS`, and `TestPPPoEPADTAfterSessionDeletedOn*` (`internal/component/l2tp/pppoe/vpp_session_order_test.go`).
+- **Gateway normalization on Framed-Route, CoA policer update, Form 2 loss reporting, and IP route installation:** Verified by Cuts A-D (`c30056031a`, `f13b0cf4a6`, `2026-12-31`) going red when broken and passing when fixed.
+- **Process lease retention & SameProcess reconcile (F-1..F-3):** `TestCaptureAPIRetainsProcessLease`, `TestReconcileSameProcessReconnectCleansRetainedSession`, `TestReconcileSameProcessRemovesOwnedControlMap`, `TestReconcileUnknownCreationFullMatchCleansUpOrphan`.
+- **VPP policer quarantine & clear command:** `TestVPPPolicerFeatureFenceCoversAllNativeArcs`, `TestVPPPolicerOwnerCloseOrdersFeaturesBindingsAndObjects`, `TestClearSessionByIDUserAndAddress`, `test/pppoe/clear-pppoe-session.ci`.
+
+### Documentation Updates
+- `docs/guide/health-checks.md` (this closure): added `doctor-vpp-pppoe-plugin`, `doctor-vpp-pppoe-policer-plugin` (`<!-- source: internal/component/l2tp/plugins/pppoe-vpp/startup.go -- registerStartup, registerPolicerStartup -->`), `doctor-pppoe-backend-lost` (`<!-- source: internal/component/l2tp/pppoe/register_doctor_codes.go -- codeDoctorPPPoEBackendLost, reportBackendLost, clearBackendLost, checkBackendLost -->`), `doctor-pppoe-vpp-reconcile` (`<!-- source: internal/component/l2tp/pppoe/dataplane/vpp/doctor_codes.go -- codeDoctorPPPoEVPPReconcile -->`, `<!-- source: internal/component/l2tp/pppoe/dataplane/vpp/reconcile_doctor.go -- reportSessionReconciliation, clearSessionReconciliation, reportMapReconciliation, clearMapReconciliation -->`), and `doctor-pppoe-vpp-socket-cleanup` (`<!-- source: internal/component/l2tp/pppoe/dataplane/vpp/doctor_codes.go -- codeDoctorPPPoEVPPSocketCleanup -->`, `<!-- source: internal/component/l2tp/pppoe/dataplane/vpp/socket_linux.go -- publishSocketCleanupWarning -->`).
+- Prior landed doc updates on this spec: `features/pppoe-access.md`, `standards/rfc/short/rfc2516.md` (`f13b0cf4a6`), `docs/guide/pppoe.md`, `docs/guide/vpp.md`, `docs/research/vpp-deployment-reference.md`, `docs/guide/command-reference.md`, `docs/guide/monitoring.md`, `docs/labs/pppoe-interop.md`, `docs/architecture/l2tp/bng-5-pppoe.md`, `docs/architecture/l2tp/bng-1-radius-attributes.md`, `docs/architecture/l2tp/subscriber-session-model.md`, `docs/research/l2tpv2-ze-integration.md`, `ai/digests/subscriber.md`, `ai/digests/vpp-dataplane.md`.
+- `./le doc check all`: ran after editing `docs/guide/health-checks.md`; reported in final Review Gate & Pre-Commit Verification.
+- Public pages answered: `pages` (`docs/guide/pppoe.md`, `docs/guide/vpp.md`, `docs/research/vpp-deployment-reference.md`, `docs/guide/command-reference.md`, `docs/guide/monitoring.md`, `docs/guide/health-checks.md`), `feature: pppoe-access`, `compare: none: checked docs/comparison.md and website/compare/*`, and all 49 unchanged `Owed` pages under `checked:` in `website/changes/fragments/pppoe-vpp-dataplane.md`.
+- Wiki pages left behind until the next wiki sync: `pppoe.md`, `vpp.md`, `command-reference.md`, `monitoring.md`, `configuration.md` (and `status.md` / `plugins.md` via `wiki=` line from earlier umbrella diffs).
+
+### Deviations from Plan
+- **VPP version & patch location (`third_party/vpp-patches-v26.06/`):** Phase 0 prototyped against VPP 25.10 (`third_party/vpp-patches/`); `spec-vpp-embedded-runtime` Phase 1 (`5a61f47143`, `af28454204`) ported all PPPoE patches onto VPP v26.06 in `third_party/vpp-patches-v26.06/`, which all 2026-12-31 Docker-lab proofs ran on.
+- **Package layout & subscriber rate config:** `internal/component/l2tp/pppoe/dataplane/{kernel,vpp}/` plus `internal/component/l2tp/plugins/pppoe-{kernel,vpp}/` implement the seam instead of `internal/plugins/pppoe/{kernel,vpp}/`. Config uses `policy shaper <name>` (`C-1` owner ruling, `plan/records/ruling-policy-shaper-subscriber-rates.md`) instead of singleton `l2tp shaper`.
+- **Closure-time doc gap (`docs/guide/health-checks.md`):** Step 4 documentation audit found `doctor-vpp-pppoe-plugin`, `doctor-vpp-pppoe-policer-plugin`, `doctor-pppoe-backend-lost`, `doctor-pppoe-vpp-reconcile`, and `doctor-pppoe-vpp-socket-cleanup` missing from `docs/guide/health-checks.md`; added with source anchors in Commit A.
+- **Prerequisites and split follow-on specs:** `spec-pppoe-refuse-vpp-backend` (`c8fad868c6`) and `spec-lifecycle-invariants` (`d79ea2800c`, RADIUS accounting Stop/counters) closed independently ahead of this spec; `AC-8` (PPPoE IPv6 subscriber traffic, `product-ipv6`, and the VPP subscriber IPv6 forwarding check from `spec-rfc4861-ze-owned-must-gaps`) handed off to `plan/post-release/features/spec-l2tp-ipv6-subscriber.md`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | A-3 assumed parent-only CP mapping preserves raw Ethernet VLAN tags to `cp0.100` | VPP Ethernet classifier required a full child LCP pair and child-to-child CP mapping | Phase 0 native capture showed untagged discovery leaving Linux | Implemented stated A-3 fallback (child LCP pair + child-to-child mapping); VLAN proof passed |
+| escalation | `/ze-close` Step 4 audit found `doctor-vpp-pppoe-plugin`, `doctor-vpp-pppoe-policer-plugin`, `doctor-pppoe-backend-lost`, `doctor-pppoe-vpp-reconcile`, and `doctor-pppoe-vpp-socket-cleanup` absent from `docs/guide/health-checks.md` | Every runtime doctor code and Report Bus warning/error code belongs in `docs/guide/health-checks.md` with `<!-- source: ... -->` anchors | Step 4 grep of `docs/guide/health-checks.md` returned 0 matches | Added all five PPPoE VPP doctor entries and anchors to `docs/guide/health-checks.md` in Commit A |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| G-1 PPPoE discovery/LCP/auth/IPCP on VPP access interfaces; IP forwarded by VPP only | Done | `internal/component/l2tp/pppoe/dataplane/vpp/factory.go`, `socket_linux.go`, `session.go`, `session_routes.go` | Proved by `product` 4/4 (`c30056031a`) + Cut A red |
+| G-2 Registered kernel/vpp backends behind one seam with no fallback | Done | `internal/component/l2tp/pppoe/dataplane/registry.go`, `plugins/pppoe-kernel/register.go`, `plugins/pppoe-vpp/register.go` | Confirmed by `rg RegisterSessionDataplane internal/` and `test/parse/pppoe-vpp-*.ci` |
+| G-3 Per-session data-plane ops (MTU, admin, routes, VRF, policers, teardown) or verify refusal | Done | `internal/component/l2tp/pppoe/dataplane/vpp/session.go`, `session_routes.go`, `rate_owner.go`, `pppoe/backend_gate.go` | `tbf`/`htb` refused under VPP; `mode policer` + CoA + clear proved by `product-rate`, `product-framed`, `test/pppoe/clear-pppoe-session.ci` |
+| G-4 Subscriber IPv6 (RA, DHCPv6 IA_NA/IA_PD) on VPP without `pppN` | Partial (owner handoff) | `internal/component/l2tp/pppoe/dataplane/vpp/ipv6_wire.go` | `AC-8` / `product-ipv6` / `ipv6-na` journal row explicitly handed off (`f13b0cf4a6`) to `plan/post-release/features/spec-l2tp-ipv6-subscriber.md` |
+| G-5 VPP loss/restart cleanup & recovery with Form 1/Form 2 | Done | `internal/component/l2tp/plugins/pppoe-vpp/lifecycle.go`, `pppoe/subsystem_lifecycle.go`, `pppoe/dataplane/vpp/reconcile.go` | Proved by `product-restart` (`1m13s`, `c1089ea07a`) + Cut B red |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `test/parse/pppoe-vpp-backend-refused.ci`, `internal/component/l2tp/pppoe/backend_gate.go` | Verified; closed baseline refusal also landed in `spec-pppoe-refuse-vpp-backend` (`c8fad868c6`) |
+| AC-2 | Done | `test/parse/pppoe-vpp-enabled-required.ci`, `test/parse/pppoe-vpp-lcp-required.ci`, `test/parse/pppoe-vpp-no-access-accepted.ci`, `internal/component/l2tp/plugins/pppoe-vpp/startup.go` | Refuses VPP PPPoE access without enabled VPP or LCP |
+| AC-3 | Done | `internal/le/test/deployment/vpppppoe/product_plan.go`, `product` 4/4 (`c30056031a`) | Discovery PADI/PADO over cp TAP |
+| AC-4 | Done | `TestPPPoESessionCreatedBeforePADS`, `TestPPPoESessionOpenFailureSendsNoPADS` (`internal/component/l2tp/pppoe/vpp_session_order_test.go`), `product` | VPP session created before PADS; no `pppN` device |
+| AC-5 | Done | `product` 4/4 (`c30056031a`), Cut A red (`session_routes.go::AddAddressP2P`) | Traffic forwarded by VPP only |
+| AC-6 | Done | `TestVPPSessionPeerRouteUsesCreatedIndexAndTable`, `internal/component/l2tp/pppoe/dataplane/vpp/session_routes.go` | VRF table ID carried into VPP FIB adds |
+| AC-7 | Done | `product-framed` (`1m24s`, `c1089ea07a`), Cut C red (`f13b0cf4a6`), `internal/component/l2tp/ppp/framed_route.go` | Framed-Route added and cleaned up on teardown |
+| AC-8 | Changed (handoff) | `plan/post-release/features/spec-l2tp-ipv6-subscriber.md`, `plan/journal/test-against-broken-path.md` (`f13b0cf4a6`) | Handed off to `spec-l2tp-ipv6-subscriber.md` (`ipv6-na` pool gap + `product-ipv6`) |
+| AC-9 | Done | `internal/component/l2tp/pppoe/backend_gate.go` (`validateRateSupportGate`), `product-rate` (`1m0s`, `c1089ea07a`) | `policer` accepted and enforced; `tbf`/`htb` refused on VPP |
+| AC-10 | Done | `test/pppoe/coa-rate-change.ci`, `product-rate` (`1m0s`), Cut D red (`1m1s`), `TestCoARoutesByDeclaredRateOwner` | In-place `PolicerUpdate` with same indices |
+| AC-11 | Done | `test/pppoe/clear-pppoe-session.ci`, `internal/component/l2tp/pppoe/cmd/clear.go`, `TestPPPoEPADTAfterSessionDeletedOn*` | Clear by id/user/address; VPP delete before PADT |
+| AC-12 | Done | `product-restart` (`1m13s`, `c1089ea07a`), Cut B red (`1m18s`), `TestPPPoEVPPReconcileOnReconnect` | OD-2 drain, `doctor-pppoe-backend-lost`, restart recovery |
+| AC-13 | Done | `internal/component/l2tp/ppp/kernel/session_test.go` (`TestKernelDataplaneParity`), `internal/component/l2tp/plugins/pppoe-kernel/register.go` | Kernel backend preserved unchanged behind seam |
+| AC-14 | Done | `internal/component/l2tp/pppoe/cmd/pppoe.go`, `internal/component/l2tp/plugins/pppoe-vpp/startup.go` (`doctor-vpp-pppoe-plugin`, `doctor-vpp-pppoe-policer-plugin`) | Shows session interface / sw_if_index; doctor checks VPP APIs |
+| AC-15 | Done | `TestVPPPolicerFeatureFenceCoversAllNativeArcs`, `TestVPPPolicerOwnerCloseOrdersFeaturesBindingsAndObjects`, `firewall-links-wait-pppoe` (`89e46efc03`) | Disables all 4 input arcs before unbind/delete |
+| AC-16 | Done | `TestVPPSessionCloseOwnsSocketAndTeardown`, `TestSessionFrameChannelClosedOnceByOwner`, `internal/component/l2tp/pppoe/dataplane/vpp/socket_linux.go` | Single-owner close after poll deregistration |
+| AC-17 | Done | `TestVPPSessionCountersRequireExactCreatedIndex`, `TestVPPSessionCounterFreshnessBounds`, `TestPPPoEOnSessionUpIdleTimerUsesControlCounters` | Counters read by created index; failed read never treated as idle |
+| AC-18 | Done | Phase 0 `test pppoe frame-bounds` (31 cases) & `test pppoe receive-bounds` (4 paths), `third_party/vpp-patches-v26.06/` | Bounded frame parsing retained in v26.06 patch set |
+| AC-19 | Done | Phase 0 `test pppoe cp-binding` (10 cases), `third_party/vpp-patches-v26.06/` | Software-to-hardware index resolution and exact-pair delete check |
+| AC-20 | Done | Phase 0 `test_crc32c_scalar` (29 cases), `third_party/vpp-patches-v26.06/` | Portable scalar CRC32C helpers |
+| AC-21 | Done | `internal/component/l2tp/pppoe/core_retention_test.go`, `realm_bridge_release_state_test.go` | Exact admission owner checked before teardown/cleanup |
+| AC-22 | Done | `internal/component/l2tp/pppoe/dataplane/vpp/session.go` | Family-independent IPv4/IPv6 enable gates |
+| AC-23 | Done | `internal/component/l2tp/pppoe/dataplane/vpp/reconcile.go`, `reconcile_doctor.go` | Retained ownership & `doctor-pppoe-vpp-reconcile` until confirmed |
+| AC-24 | Done | `internal/component/l2tp/pppoe/dataplane/kernel/` | Canonical route intent before native add; 1024 bound |
+| AC-25 | Done | `internal/component/l2tp/pppoe/subsystem.go`, `doctor_admission_test.go` | Opaque worker binding survives identifier reuse |
+| AC-26 | Done | `internal/component/l2tp/plugins/shaper/`, `70f961686f` | Independent kernel backend for L2TP/PPPoE-kernel shaping |
+| AC-27 | Done | `internal/component/vpp/govpp_stats_identity_linux_test.go`, `govpp_stats_zero_payload_linux_test.go`, `docs/architecture/linux-limitations.md` | Physical process proof on API/stats peer |
+| AC-28 | Done | `internal/component/l2tp/pppoe/subsystem_reload.go`, `core_retention_test.go` | Reload visits every registered subsystem and joins errors |
+| AC-29 | Done | `internal/component/l2tp/pppoe/backend_gate.go`, `test/parse/pppoe-vpp-backend-refused.ci` | Typed host/backend causes preserved |
+| AC-30 | Done | `test/parse/pppoe-netlink-backend-accepted.ci` (80 stress + Linux pass) | Shared `needs-linux` admission |
+| AC-31 | Done | `internal/plugins/cos/` cleanup command (`a8101579b4`, `1c2050e529`) | Bounded single-pass recovery over failed CoS owners |
+| AC-32 | Done | `internal/test/pluginengine/pluginengine.go` (`d0afd17842bd`) | Joins runtime-ready receipt on wire and bridge |
+| AC-33 | Done | `internal/component/plugin/server/shutdown_dependency_cleanup_test.go` (`bc532d7502`) | Dependency-ordered shutdown without `OnBye` |
+| AC-34 | Done | `internal/component/plugin/server/startup.go` | Stop/startup serialization and terminal custody |
+| AC-35 | Done | `internal/component/plugin/server/` | Intentional fatal plugin restart drops logical ownership only |
+| AC-36 | Done | `internal/component/command/` | Quote/pipe/boundary command recognition and catalogue sync |
+| AC-37 | Done | `internal/component/command/` | Usage renders registered route-kind values |
+| AC-38 | Done | `internal/component/l2tp/ppp/kernel/` | Guarded PPP write custody and failed close retention |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestSessionRegistrySelectsFactory`, `TestSessionRegistryRefusesRegistration`, `TestLifecycleRegistry*` | Passed | `internal/component/l2tp/pppoe/dataplane/registry_test.go`, `lifecycle_test.go` | Verified in `pppoe` unit runs |
+| `TestKernelDataplaneParity`, `TestPPPChannelSeam` | Passed | `internal/component/l2tp/ppp/kernel/session_test.go`, `ppp/channel_seam_test.go` | Kernel parity and non-fd seam |
+| `TestPPPoESessionCreatedBeforePADS`, `TestPPPoESessionOpenFailureSendsNoPADS`, `TestPPPoEPADTAfterSessionDeletedOn*` | Passed | `internal/component/l2tp/pppoe/vpp_session_order_test.go` | Ordering verified with semantic cuts |
+| `TestVPPEventsDriveLifecycle`, `TestVPPForm1HoldIgnoresFollowDataplaneRestoredUntilAdopted` | Passed | `internal/component/l2tp/plugins/pppoe-vpp/lifecycle_test.go` | All 7 VPP lifecycle events mapped |
+| `TestPPPoEVPPReconcileOnReconnect`, `TestForm1HoldAndAdoptKeepsSessionsAlive` | Passed | `internal/component/l2tp/pppoe/subsystem_lifecycle_test.go` | OD-2 drain and Form 1/2 reconciliation |
+| `TestVPPPolicerFeatureFenceCoversAllNativeArcs`, `TestVPPPolicerOwnerCloseOrdersFeaturesBindingsAndObjects`, `TestCoARoutesByDeclaredRateOwner` | Passed | `internal/component/l2tp/pppoe/dataplane/vpp/rate_features_test.go`, `rate_owner_test.go`, `authradius/coa_rate_owner_test.go` | Policer fence and CoA owner dispatch |
+| `test/parse/pppoe-vpp-*.ci`, `test/pppoe/coa-rate-change.ci`, `test/pppoe/clear-pppoe-session.ci` | Passed | `test/parse/`, `test/pppoe/` | Functional `.ci` coverage |
+| `vpp-pppoe` `product` (4/4), `product-framed`, `product-rate`, `product-restart`, `firewall-links-wait-pppoe` | Passed | `internal/le/test/deployment/vpppppoe/`, `vppevidencefirewallwait_advanced.go` | Passed 2026-12-31 on managed VPP v26.06 with Cuts A-D red |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/l2tp/pppoe/dataplane/registry.go`, `access.go`, `lifecycle.go` | Done | Seam interface, prepared access, lifecycle watch |
+| `internal/component/l2tp/plugins/pppoe-kernel/register.go`, `pppoe/dataplane/kernel/` | Done | Kernel backend registered via seam |
+| `internal/component/l2tp/plugins/pppoe-vpp/register.go`, `startup.go`, `lifecycle.go`, `pppoe/dataplane/vpp/` | Done | VPP backend, doctor checks, lifecycle, policers, routes |
+| `internal/component/l2tp/pppoe/cmd/clear.go`, `pppoe/cmd/rate.go`, `plugins/authradius/coa_transaction.go` | Done | Clear session CLI/RPC and CoA RateOwner transaction |
+| `third_party/vpp-patches-v26.06/` | Changed | Ported from Phase 0 `third_party/vpp-patches/` (`5a61f47143`) |
+| `test/pppoe/coa-rate-change.ci`, `test/pppoe/clear-pppoe-session.ci`, `test/parse/pppoe-vpp-*.ci` | Done | Functional parse, CoA rate, and clear session suites |
+
+### Audit Summary
+- **Total items:** 5 Goals, 38 ACs
+- **Done:** G-1, G-2, G-3, G-5; AC-1..AC-7, AC-9..AC-38
+- **Partial:** G-4 (IPv4/CoA/restart landed; IPv6 subscriber `AC-8` handed off with owner approval)
+- **Skipped:** 0
+- **Changed:** `AC-8` handed off to `plan/post-release/features/spec-l2tp-ipv6-subscriber.md`; VPP patches moved to `third_party/vpp-patches-v26.06/`; `internal/component/l2tp/pppoe/dataplane/{kernel,vpp}/` layout; `policy shaper` (`C-1`); `docs/guide/health-checks.md` repaired at closure
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| G-1 PPPoE discovery/LCP/auth/IPCP on VPP; IP forwarded by VPP only | Real-VPP Docker-lab + Cut | `./le test deployment vpp-pppoe product` passed 4/4 on `c30056031a` (plain `1m7s`, namespace `41s`, vlan `45s`, hundred `9m28s`, 2026-12-31); Cut A (`session_routes.go::AddAddressP2P` skip) failed red across all 4 topologies (`peer address 10.20.0.2 has no matching daemon/native FIB owner`) |
+| G-2 Kernel and VPP behind one seam, no fallback | Structural grep + `.ci` | `rg RegisterSessionDataplane internal/` shows `plugins/pppoe-kernel/register.go` and `plugins/pppoe-vpp/register.go`; `test/parse/pppoe-vpp-backend-refused.ci` verifies no fallback |
+| G-3 Per-session ops (routes, VRF, policers, CoA, teardown) or verify refusal | Real-VPP Docker-lab + `.ci` + Cuts | `product-framed` (`1m24s`, Cut C red `2m13s`), `product-rate` (`1m0s`, Cut D red `1m1s`), `firewall-links-wait-pppoe` (`89e46efc03`, 100 sessions opened=100 denied=0), `test/pppoe/clear-pppoe-session.ci` (`6.1s` live + 80/80 stress); `tbf`/`htb` refused by `validateRateSupportGate` |
+| G-4 Subscriber IPv6 without `pppN` | Handoff + unit proof | Control TAP punt validated (`ipv6_wire.go`); `AC-8` / `product-ipv6` / `ipv6-na` journal row handed off (`f13b0cf4a6`) to `plan/post-release/features/spec-l2tp-ipv6-subscriber.md` |
+| G-5 VPP loss/restart cleanup and automatic recovery | Real-VPP Docker-lab + Cut + Unit | `product-restart` passed (`1m13s` on `c1089ea07a`: SIGKILL, `doctor-pppoe-backend-lost`, drain, restart recovery); Cut B failed red (`1m18s`: `doctor-pppoe-backend-lost not observed`); `TestPPPoEVPPReconcileOnReconnect` and `TestCaptureAPIRetainsProcessLease` pass |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| AC-8 subscriber IPv6 on VPP (`product-ipv6`, RA/DHCPv6 IA_NA/IA_PD, `ipv6-na` pool field, and VPP subscriber IPv6 forwarding check from `spec-rfc4861-ze-owned-must-gaps`) | `ze-l2tp-pool-conf.yang` has no `ipv6-na` pool (`test-against-broken-path.md` 2026-11-20) and `spec-l2tp-ipv6-subscriber` owns subscriber IPv6 activation (`f13b0cf4a6`) | `plan/post-release/features/spec-l2tp-ipv6-subscriber.md` |
+| PPPoE per-session Prometheus telemetry series (`ze_subscriber_session_*` beyond AC-17's accounting octet source) | Owned separately from data-plane session forwarding to keep metric cardinality and unified subscriber polling in one spec | `plan/post-release/features/spec-pppoe-subscribers-produce-no-accounting-or-telemetry.md` |
+| VPP subscriber TBF shaping (lifting AC-9's `mode tbf` refusal on VPP access interfaces) | Requires VPP native traffic-shaping graph/policer-output replacement while keeping upload policing intact | `plan/release/features/spec-vpp-subscriber-shaping.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/pppoe-vpp-dataplane-2a37fd0d-8dd2-4f6d-9c24-aff913cc985b.md` |
+| `./le spec review check` | clean |
+| Rounds | 1 |
+| Reviewer lenses used | deliverables+spec-completeness, security+style, design-docs+citations, documentation+fragment across all 1298 SpecWorkPopulation code files (HEAD blobs and prior removals) and 12 Commit A files |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | ISSUE | `doctor-vpp-pppoe-plugin`, `doctor-vpp-pppoe-policer-plugin`, `doctor-pppoe-backend-lost`, `doctor-pppoe-vpp-reconcile`, and `doctor-pppoe-vpp-socket-cleanup` were absent from the operator health checks guide | `docs/guide/health-checks.md` | Added all 5 diagnostic codes with `<!-- source: ... -->` anchors in Commit A |
+| cit-1 | ISSUE | Active citers in `docs/architecture/linux-limitations.md`, `plan/handover/59..61`, `plan/records/ruling-*`, `spec-bng-scale-0-umbrella.md`, `spec-pppoe-subscribers-produce-no-accounting-or-telemetry.md`, and `spec-rfc4861-ze-owned-must-gaps.md` pointed to `plan/release/features/spec-pppoe-vpp-dataplane.md` | 9 claimed citer files | Cleared to bare stem `spec-pppoe-vpp-dataplane` or redirected `AC-11` forwarding check to `spec-l2tp-ipv6-subscriber.md` |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/l2tp/pppoe/dataplane/{registry,access,lifecycle}.go` | Yes | Verified via `ls -1` in session (`dataplane/registry.go`, `access.go`, `lifecycle.go` present) |
+| `internal/component/l2tp/plugins/{pppoe-kernel,pppoe-vpp}/{register,startup}.go` | Yes | Verified via `ls -1` in session (`pppoe-kernel/register.go`, `pppoe-vpp/register.go`, `pppoe-vpp/startup.go` present) |
+| `internal/component/l2tp/pppoe/dataplane/vpp/{factory,session,reconcile,rate_owner,policer_api,session_routes}.go` | Yes | Verified via `ls -1` in session (all 6 files present) |
+| `internal/component/l2tp/pppoe/cmd/{clear,rate}.go` | Yes | Verified via `ls -1` in session (both files present) |
+| `test/pppoe/{coa-rate-change,clear-pppoe-session}.ci` and `test/parse/pppoe-vpp-*.ci` | Yes | Verified via `ls -1` in session (all 6 `.ci` files present) |
+| `website/changes/fragments/pppoe-vpp-dataplane.md` | Yes | Created in Commit A and checked against `website/changes/fragments/README.md` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-2 | Backend seam & LCP prerequisites | `rg RegisterSessionDataplane internal/` shows kernel + vpp registrations; `pppoe/backend_gate.go` and `pppoe-vpp/startup.go` read; `test/parse/pppoe-vpp-*.ci` verified |
+| AC-3..AC-7 | IPv4 discovery, VPP session before PADS, routes, VRF, Framed-Route | `product` 4/4 (`c30056031a`), `product-framed` (`1m24s`, `c1089ea07a`), Cuts A & C red (`2026-12-31`); `vpp_session_order_test.go` and `session_routes.go` inspected |
+| AC-8 | IPv6 subscriber traffic on VPP | Handoff verified in `plan/post-release/features/spec-l2tp-ipv6-subscriber.md` and `plan/journal/test-against-broken-path.md` |
+| AC-9..AC-11, AC-15 | Policers, CoA `PolicerUpdate`, `clear pppoe session`, 4-arc quarantine | `product-rate` (`1m0s`), Cut D red (`1m1s`), `firewall-links-wait-pppoe` (`89e46efc03`), `clear-pppoe-session.ci`, `rate_owner.go`, `policer_api.go`, `cmd/clear.go`, `cmd/rate.go` verified |
+| AC-12, AC-23 | VPP loss drain, SameProcess reconcile, Form 1 unknown cleanup | `product-restart` (`1m13s`), Cut B red (`1m18s`), `pppoe/subsystem_lifecycle.go`, `pppoe-vpp/lifecycle.go`, `dataplane/vpp/reconcile.go`, `reconcile_doctor.go` verified |
+| AC-13..AC-14, AC-16..AC-38 | Kernel parity, counters, doctor codes, process/shutdown/CoS/guard invariants | Code and tests inspected in `pppoe/dataplane/vpp/`, `pppoe/register_doctor_codes.go`, `standards/rfc/short/rfc2516.md` (`L1 rfc2516 MUST 37 kept: Ze proven 32, OS verified 1, proof pending 0`) |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `interface backend vpp` + `pppoe interface` gate | `test/parse/pppoe-vpp-backend-refused.ci`, `pppoe-vpp-enabled-required.ci`, `pppoe-vpp-lcp-required.ci`, `pppoe-vpp-no-access-accepted.ci` | Read `.ci` files; verify `pppoe` backend/enabled/LCP checks and no-access pass |
+| `clear pppoe session` | `test/pppoe/clear-pppoe-session.ci` | Read `.ci` file; verifies `id`, `user`, `address` clear execution and teardown |
+| CoA `Filter-Id` / `policy shaper` rate change | `test/pppoe/coa-rate-change.ci` | Read `.ci` file; exercises CoA rate update path (real VPP covered by `product-rate`) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `socket_linux.go` (`AF_PPPOX` non-`/dev/ppp` read/write); Phase 0 plain/ns/VLAN + `product` 4/4 |
+| A-2 | confirmed | `third_party/vpp-patches-v26.06/` + `startup.go` `pppoe_plugin.so` and `policer_plugin.so` API checks |
+| A-3 | broken; stated fallback proven | Parent-only CP mapping untagged frames on VLAN (`cp0.100`); child LCP pair + child-to-child CP mapping passes `product` `-vlan` |
+| A-4 | confirmed | Phase 0 VPP MTU 1400/1401 boundary proof + `product` 4/4 |
+| A-5 | confirmed | `socket_linux.go` `openSocketInNamespace` + `product` `-vlan`/`-namespace` (`41s`) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Feature declaration (`features/pppoe-access.md`) | Read `features/pppoe-access.md`; updated `f13b0cf4a6` (`docs/guide/pppoe.md`) | Yes |
+| User guides & labs (`docs/guide/pppoe.md`, `vpp.md`, `vpp-deployment-reference.md`, `command-reference.md`, `monitoring.md`, `docs/labs/pppoe-interop.md`) | Verified against `pppoe/`, `plugins/pppoe-vpp/`, `vpppppoe/` | Yes |
+| Health checks (`docs/guide/health-checks.md`) | Added `doctor-vpp-pppoe-plugin`, `doctor-vpp-pppoe-policer-plugin`, `doctor-pppoe-backend-lost`, `doctor-pppoe-vpp-reconcile`, `doctor-pppoe-vpp-socket-cleanup` with source anchors in Commit A | Yes |
+| RFC 2516 dual-backend performers (`standards/rfc/short/rfc2516.md`) | Verified kernel & VPP performers table (`f13b0cf4a6`) + `./le rfc tree` (`0` proof pending) | Yes |
+| Comparison pages (`docs/comparison.md`, `website/compare/*`) | Read `docs/comparison.md`, `website/compare/nos.md`, `nos/services.md`; scanned all `website/compare/*` | Yes |
+| Checked unchanged `Owed` pages (`website/changes/fragments/pppoe-vpp-dataplane.md`) | All 49 unchanged `Owed` pages from `./le doc pages list spec pppoe-vpp-dataplane` scanned via `rg` and listed in fragment `checked:` | Yes |

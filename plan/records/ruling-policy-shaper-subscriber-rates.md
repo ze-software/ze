@@ -1,7 +1,7 @@
 # Subscriber shaping policies, direction names, and RADIUS rate attributes (C-1)
 
 Thomas Mangin, 2026-12-30, resolving **C-1** in
-`plan/release/features/spec-pppoe-vpp-dataplane.md` (shared with
+`spec-pppoe-vpp-dataplane` (closed, shared with
 `plan/release/features/spec-vpp-subscriber-shaping.md`).
 
 ## His words

@@ -4,9 +4,8 @@ Written 2026-11-22 on the server (`claude`), main checkout. Read this instead
 of handover 59: its items 1 to 5 landed and its item 6 is carried below. The
 commit tooling keeps handover 59 until the spec closes. Nothing is pushed.
 
-The owning spec is `plan/release/features/spec-pppoe-vpp-dataplane.md`
-(in-progress, phase 2/7). Claim it before editing:
-`./le spec claim spec-pppoe-vpp-dataplane.md`. Its Checkpoint table and
+The owning spec is `spec-pppoe-vpp-dataplane`
+(closed; was phase 2/7 at write time). Its Checkpoint table and
 Resume checkpoint carry today's evidence in full.
 
 ## Landed on 2026-11-22 (this session)

@@ -625,7 +625,7 @@ none
 
 | Item | Why not here | Destination |
 |------|--------------|-------------|
-| The forwarding answer of the VPP subscriber carrier (AC-11's permitted survivor): whether a PPPoE session on VPP forwards IPv6, read from VPP | Previously deferred under the 2026-11-28 ruling (`docs/research/vpp-deployment-reference.md`, Design decisions, 2026-11-28, superseded on 2026-12-30 by `3c5ba4d6da`), and the Linux sysctls do not describe it | `plan/release/features/spec-pppoe-vpp-dataplane.md` (`spec-pppoe-vpp-dataplane.md` owns VPP subscriber forwarding); that spec is outside this design pass, so the main thread owes it the amendment |
+| The forwarding answer of the VPP subscriber carrier (AC-11's permitted survivor): whether a PPPoE session on VPP forwards IPv6, read from VPP | Previously deferred under the 2026-11-28 ruling (`docs/research/vpp-deployment-reference.md`, Design decisions, 2026-11-28, superseded on 2026-12-30 by `3c5ba4d6da`), and the Linux sysctls do not describe it | `plan/post-release/features/spec-l2tp-ipv6-subscriber.md` (owns AC-8 / VPP PPPoE IPv6 subscriber forwarding, redirected from closed `spec-pppoe-vpp-dataplane`) |
 | What ze does when a plugin fails at boot, for any reason other than a VRRP group rule | Post-release (`ai/META-DECISIONS.md`, "Goal and scope") | `plan/post-release/features/spec-doctor-reports-failed-plugin-startup.md`, which already owns it |
 
 ## RFC Documentation (Scope: protocol)
