@@ -340,6 +340,11 @@ func isContribNotifierScript(path string) bool {
 	return slices.Contains(contribNotifierScripts, path)
 }
 
+// systemdPluginDir holds the shipped root-owned VPP PCI/VFIO card helper
+// script embedded into ze (`//go:embed vppcard.sh` in vppunit.go) and
+// installed alongside ze-vpp@.service by `ze install systemd`.
+const systemdPluginDir = "internal/plugins/systemd/"
+
 // releaseScriptsDir holds the POSIX maintainer scripts embedded into shipped
 // DEB and RPM packages.
 const releaseScriptsDir = "internal/le/build/release/scripts/"
@@ -359,6 +364,7 @@ var shippedReleaseScripts = []string{
 	releaseScriptsDir + "postinstall.sh",
 	releaseScriptsDir + "preremove.sh",
 	releaseScriptsDir + "postremove.sh",
+	systemdPluginDir + "vppcard.sh",
 }
 
 // isShippedReleaseScript reports whether path is exactly one of the files in
@@ -408,12 +414,13 @@ func isDisallowedScriptSource(path string) bool {
 // TestNoPythonLeRemains gives the shipped POSIX install launcher and DEB/RPM
 // maintainer scripts.
 //
-// VALIDATES: the exemption is exactly the five listed files (siblings, nested
+// VALIDATES: the exemption is exactly the six listed files (siblings, nested
 // scripts, Python files, and Makefiles in those directories are not exempt);
-// all five listed files remain tracked; and neither directory holds any other
+// all six listed files remain tracked; and those three directories hold no other
 // `.py`, `.pyc`, `.sh`, `.bash`, `.mk`, or Makefile.
-// PREVENTS: interpreted development tooling creeping into installlayout/ or
-// build/release/scripts/ or the exemption widening without editing the list.
+// PREVENTS: interpreted development tooling creeping into installlayout/,
+// build/release/scripts/, or internal/plugins/systemd/ or the exemption widening
+// without editing the list.
 func TestShippedReleaseScriptsRemainPackagedSubjects(t *testing.T) {
 	for path, want := range map[string]bool{
 		installLayoutDir + "launcher.sh":     true,
@@ -421,12 +428,18 @@ func TestShippedReleaseScriptsRemainPackagedSubjects(t *testing.T) {
 		releaseScriptsDir + "postinstall.sh": true,
 		releaseScriptsDir + "preremove.sh":   true,
 		releaseScriptsDir + "postremove.sh":  true,
+		systemdPluginDir + "vppcard.sh":      true,
 		installLayoutDir + "other.sh":        false,
 		installLayoutDir + "sub/launcher.sh": false,
 		releaseScriptsDir + "other.sh":       false,
 		releaseScriptsDir + "sub/post.sh":    false,
 		releaseScriptsDir + "helper.py":      false,
 		releaseScriptsDir + "Makefile":       false,
+		systemdPluginDir + "other.sh":        false,
+		systemdPluginDir + "sub/vppcard.sh":  false,
+		systemdPluginDir + "helper.py":       false,
+		systemdPluginDir + "Makefile":        false,
+		"internal/plugins/vppcard.sh":        false,
 		"internal/le/build/release/run.sh":   false,
 		"scripts/postinstall.sh":             false,
 	} {
@@ -447,7 +460,8 @@ func TestShippedReleaseScriptsRemainPackagedSubjects(t *testing.T) {
 		slash := filepath.ToSlash(rel)
 		inInstall := strings.HasPrefix(slash, installLayoutDir)
 		inRelease := strings.HasPrefix(slash, releaseScriptsDir)
-		if !inInstall && !inRelease {
+		inSystemd := strings.HasPrefix(slash, systemdPluginDir)
+		if !inInstall && !inRelease && !inSystemd {
 			continue
 		}
 		if isShippedReleaseScript(slash) {
