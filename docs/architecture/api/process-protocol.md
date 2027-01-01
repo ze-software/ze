@@ -925,7 +925,7 @@ section, in `configure`, `config-verify` and `config-apply`. `data` holds that o
 block, wrapped in its full path:
 
 ```
-{"root":"network/instance/*/static","data":"{\"network\":{\"instance\":{\"red\":{\"static\":{...}}}}}","network-instance":"red","table":1001,"interface":["eth1"]}
+{"root":"network/instance/*/static","data":"{\"network\":{\"instance\":{\"red\":{\"static\":{...}}}}}","network-instance":"red","table":1001,"interface":["office"]}
 ```
 
 No section carries the block of another feature. Ze refuses a path whose `*`
@@ -5921,7 +5921,7 @@ registry.
 
 ```
 {"sequence":7,
- "records":[{"origin":"dhcpv4","rank":100,"interface":"eth0","unit":"0",
+ "records":[{"origin":"dhcpv4","rank":100,"interface":"uplink","unit":"0",
              "addresses":["192.0.2.53"],"received":"2026-11-08T10:15:15Z"}],
  "router":{"path":"system dns-source","sources":["configured","received"],
            "mode":"first-usable","default":true,"used":["received"],

@@ -120,8 +120,8 @@ A commit that only moves a rule changes no rule. Two comparisons see it all the 
 
 The kernel compares the interface match with the name of its device. So an install asks
 `iface.ResolveDevice` for the device of each interface a policy names. With `ethernet wan {
-os-name eth0; }`, a policy on `wan` matches `eth0`, and one on `wan.100` matches `eth0.100`.
-`mac match` works the same way. A name with no selector is its own device.
+mac { match 00:00:5e:00:53:01; } }` and a card that Linux calls `eth0`, a policy on `wan` matches
+`eth0`, and one on `wan.100` matches `eth0.100`. `os-name` works the same way. A name with no selector is its own device.
 
 | The name in the policy | What the rule matches |
 |---|---|
@@ -147,7 +147,7 @@ look tries again. After a second refusal of the same table, the next try comes a
 pass with no policy while the interfaces are already up, and no policy would go in when the
 interface plugin fails to start. So the first install can come before the interface plugin has
 published its selectors. The name of each interface then counts as its device, and a policy on
-`wan` with `os-name eth0` matches nothing yet. The first look after that finds `eth0`. It comes
+`wan` with a `mac match` matches nothing yet. The first look after that finds its card. It comes
 at the next interface event, and at the latest when all plugins have started
 (`OnAllPluginsReady`).
 
@@ -447,7 +447,7 @@ A router with no member has none of these checks.
 <!-- source: internal/plugins/policyroute/register_doctor_codes.go -- policyState.checkMembers -->
 <!-- test: internal/plugins/policyroute/taken_member_test.go TestPolicyThatTakesAMemberIsRefusedAtTheInstall, TestPolicyLeavesOutAMemberWhoseCardComesLater, TestConfigKnowsItsMembers -->
 
-Take member `wan` of instance `red`, with `mac match` and the card `eth3`. A policy of the
+Take member `wan` of instance `red`, with `mac match` and the card that Linux calls `eth3`. A policy of the
 default instance on `eth*` or on `eth3` would take the packets of `wan`. An install and each
 look resolve the members and note such devices in `PolicyRoute.Excluded`.
 

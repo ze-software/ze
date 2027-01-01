@@ -135,10 +135,10 @@ output as "there is no BGP here".
 
 `show capture interface` reads frames from AF_PACKET and compiles a tcpdump
 filter expression to BPF. The `iface` leaf is mandatory, typed alone or after its
-keyword (`show capture interface iface eth0`). The options `duration`, `snap-len`
+keyword (`show capture interface iface uplink`). The options `duration`, `snap-len`
 and `format` follow it, each after its keyword. The `filter` leaf is last and
 takes the rest of the line (`ze:rest-of-line`), so
-`show capture interface eth0 format text tcp port 179` needs no quotes. An option
+`show capture interface uplink format text tcp port 179` needs no quotes. An option
 typed after the filter is refused with the reordered line as the fix, because
 the filter compiler drops some words it does not know.
 

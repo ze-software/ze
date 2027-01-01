@@ -405,7 +405,7 @@ give a comment on the inline line to the container.
 
 A list the printer groups into one multi-entry block (a list with one key
 leaf whose other children are at most two plain leaves, written `interface {
-ppp0 2; eth0 }`) prints its entry on the list's own line, on the screen, when
+ppp0 2; uplink }`) prints its entry on the list's own line, on the screen, when
 it holds exactly one: the row the group would hold, after the list name,
 values included, `interface ppp0 2`. A container whose only statement is that
 list folds onto the line under the one-level rule, so the screen shows a
@@ -461,7 +461,7 @@ this rule, except a list with `ze:row-codec` whose entries fold into a grouped
 block of compact rows in both views. A
 comment read inside the group's braces belongs to the entry, so the line
 prints it above. In the change view, the group keeps its full block: deleting
-the second of two interfaces shows the removed `eth0 3` row inside the
+the second of two interfaces shows the removed `uplink 3` row inside the
 `interface` block.
 <!-- source: internal/component/config/serialize.go -- CanInlineContainer, canInlineListEntry, printedChildrenLocked, writeInlineContainerChild, writeInlineLeaf, writeInlineListEntryKey, ListPrintsOneRow, ListUsesMultiBlock, entriesArePositional, WriteOneRowListEntry, writePositionalRow, Form, FormFile, FormScreen, Form.canInlineContainer, Form.writeListEntry -->
 <!-- source: internal/component/config/serialize_annotated.go -- serializeAnnotatedList -->
@@ -1069,8 +1069,9 @@ member it does not name. Only a `nop` line that names a list in brackets
 (`nop <path> [ ... ]`) deactivates the whole leaf:
 
 ```
-set interface ethernet eth0 unit 0 ipv4 address [ 192.0.2.1/24 192.0.2.3/30 ]
-nop interface ethernet eth0 unit 0 ipv4 address 192.0.2.3/30
+set interface ethernet uplink mac match 00:00:5e:00:53:01
+set interface ethernet uplink unit 0 ipv4 address [ 192.0.2.1/24 192.0.2.3/30 ]
+nop interface ethernet uplink unit 0 ipv4 address 192.0.2.3/30
 ```
 
 A wholly inactive plain leaf-list also uses the bracket form, including when
@@ -1520,7 +1521,7 @@ unit's `ipv6 router-advertisement rdnss dns-source`, and
 dns-source {
     source [ configured received ];   # classes, in fall-through order
     mode first-usable;                # or merge; required with two or more sources
-    received-interface [ eth0 ];      # narrows received only
+    received-interface [ uplink ];    # narrows received only
 }
 ```
 
@@ -1550,7 +1551,7 @@ ospf {
         area 0.0.0.0 { area-type normal; }
     }
     interfaces {
-        interface eth0 {
+        interface uplink {
             area 0.0.0.0
             network-type point-to-point
             mtu-ignore true
@@ -1657,7 +1658,7 @@ setting, the interface and its instance:
   entry, so a start refuses the whole text for it.
 - An interface or a local address in a setting that its feature registered.
   An interface is found by its configured name and by its device: with
-  `ethernet wan { os-name eth0; }` in an instance, `eth0`, `eth0*` and a
+  `ethernet wan { os-name eth0; }` in an instance, the Linux name `eth0`, the pattern `eth0*` and a
   `policy interface-group` that holds `eth0` are refused. A `mac match` selects
   its device on the running router, so no check of a config knows the device.
   Such an interface is found by its configured name alone, and a setting that
@@ -2044,7 +2045,7 @@ Peer configuration is organized into nested containers by concern.
 | `connection { ttl { max; set; min; } }` | container | GTSM max (RFC 5082), outgoing TTL, minimum incoming TTL |
 
 A local TCP address can be IPv6 link-local. Specify its interface zone, for
-example `fe80::1%eth0`. Peer admission refuses a link-local local address without
+example `fe80::1%office` on the bridge `office`. Peer admission refuses a link-local local address without
 a zone because TCP needs the interface to bind that source. Ze retains the
 configured zones of both TCP endpoints. The `auto` value lets the operating
 system select the local address.
@@ -2069,9 +2070,9 @@ before it is installed.
 Shared listeners retain the incoming peer's interface zone during address
 lookup. The same link-local address on another interface does not select that
 configured peer. A link-local `remote ip` with no zone is on the interface of
-`local ip`: `fe80::1` with the local address `fe80::2%eth1` gets the connections
-of `fe80::1` on `eth1` alone. The duplicate check of the configuration reads it the
-same way, so that peer and one at `fe80::1%eth1` are refused as a duplicate remote IP,
+`local ip`: `fe80::1` with the local address `fe80::2%office` gets the connections
+of `fe80::1` on `office` alone. The duplicate check of the configuration reads it the
+same way, so that peer and one at `fe80::1%office` are refused as a duplicate remote IP,
 whatever their remote ports. An interface name and its numeric index identify the same
 physical TCP endpoint. Ze compares those aliases without rewriting the configured
 peer key; an interface whose name is numeric takes precedence over a numeric

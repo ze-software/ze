@@ -23,7 +23,7 @@ adjacency down inside the BFD detection window instead of the
   and optional `profile` referencing `bfd-profile`) onto all twelve OSPF interface
   paths across default and named instances, matching BGP and static routes.
   The plugin owns the `bfd` config root, and config-path
-  auto-load matches top-level roots only, so `ospf { interfaces { interface eth0
+  auto-load matches top-level roots only, so `ospf { interfaces { interface uplink
   { bfd { } } } }` alone would leave the service unpublished. Such a
   configuration is refused instead: at commit, at reload and at startup, an OSPF
   interface that opts into BFD while the `bfd` section is absent or sets

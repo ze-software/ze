@@ -26,7 +26,7 @@ and all eight network sibling runtime doctor checks and diagnostic codes.
 | `gateway` | `container network` | One per prefix, a host address of it. Absent: the network address plus one. It is on the bridge and is each container's default route |
 | `mtu` | `container network` | 68 to 16000, default 1500, at least 1280 with an IPv6 prefix. Set on the bridge and on both ends of every link |
 | `masquerade` | `container network` | Default true: outbound traffic is source-translated |
-| `network NAME`, `address`, `mac-address` | `container instance` | An attachment, `ordered-by user`: the first entry is `eth0` inside the container |
+| `network NAME`, `address`, `mac-address` | `container instance` | An attachment, `ordered-by user`: the first entry has the Linux name `eth0` inside the container |
 | `host-namespace network` | `container instance` | Shares the host network namespace. Refused beside `network`, `port`, or a `net.*` `sysctl` (V-1), with or without configured networks; `name-server` remains allowed |
 | `name-server` | `container instance` | Resolver addresses written into the container's `/etc/resolv.conf`; when absent, inherits the router's selected DNS servers (configured `system name-server` or learned via DHCP/PPPoE/RA through `dnssource.Follower`), deduplicated with loopback addresses stripped; never reads the host's `/etc/resolv.conf` |
 | `enabled` | `container instance` | Default true, read as the runtime reads it. A disabled instance keeps its attachments and its addresses, and its ports are judged at verify but not translated |

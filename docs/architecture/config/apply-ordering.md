@@ -351,7 +351,7 @@ startup, so they give every plugin the one config they have.
 
 **The plan of the `interface` root makes only what the kernel does not have.** An
 address or a device can be there before Ze names it, such as the address the
-installer gave `eth0`. The kernel refuses to make it again, and no event settles
+installer gave a network card. The kernel refuses to make it again, and no event settles
 an operation that made nothing. The decomposer therefore plans no `add-address`
 and no `add-interface` for it, and `configure-interfaces` takes it over. Some
 objects are not taken over:

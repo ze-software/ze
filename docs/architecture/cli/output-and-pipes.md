@@ -375,7 +375,7 @@ The dispatcher rewrites the word into the pipe form before the handler runs.
 | `show interface eth0` | `show interface \| limit name eth0` |
 | `show firewall group web-servers` | `show firewall group \| limit name web-servers` |
 | `show l2tp session 7` | `show l2tp session \| limit id 7` |
-| `show traffic control eth0` | `show traffic control \| limit name eth0` |
+| `show traffic control lan` | `show traffic control \| limit name lan` |
 | `show log recent 50` | `show log recent \| first 50` |
 <!-- source: internal/component/bgp/plugins/cmd/peer/peer.go -- registerBgpPeerPipes -->
 <!-- source: internal/component/command/tail_judgment.go -- CanonicalLine -->
@@ -395,7 +395,7 @@ child, and a certificate named `pem` is `show pki certificate | limit name pem`.
 A peer or an interface whose name is a view's name is reached with the full
 pipe: `show interface | limit name summary`. Two words are refused with the
 `| limit` form as the fix. A command that declares no default selector
-refuses a word that names none of its views (`show l2tp listeners eth0`): the
+refuses a word that names none of its views (`show l2tp listeners lan`): the
 refusal lists the command's views, so `show host bogus` names `cpu`, `kernel`
 and the other sections, and its fix is the `| limit` form where the command
 has `| limit` keys, else its first view in pipe form. Help

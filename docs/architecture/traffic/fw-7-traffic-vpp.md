@@ -322,8 +322,8 @@ does not get the refused config. An undo that applied it clears
 
 The component never undoes a failed apply on the spot. The interface component
 applied before it, so a config name still selects the device of the refused commit:
-with an `os-name` changed from `eth0` to `eth1`, an undo there would shape `eth1`
-with the previous config and release `eth0`. A device that the commit deleted would
+with a `mac match` changed from one card to another, an undo there would shape the new card
+with the previous config and release the old one. A device that the commit deleted would
 not be back either. The transaction undoes the interface changes first, and only
 then sends its rollback to the plugins, so the undo finds the earlier names and
 devices. The apply error wraps `sdk.ErrRunningConfigLost`, which makes the SDK call

@@ -4183,7 +4183,7 @@ value are read there:
 | Value typed between two words of the path | Example | Read as |
 |--------------------------------------------|---------|---------|
 | The mandatory `selector` leaf, at any place | `clear edge1 bgp rib in` | Moved to its place |
-| A leaf the model anchors to the word in front of it: a container above the command declares it | `create interface name eth0 address 10.0.0.1/24` | The leaf, where its usage shows it |
+| A leaf the model anchors to the word in front of it: a container above the command declares it | `create interface name lan address 10.0.0.1/24` | The leaf, where its usage shows it |
 | A leaf the word in front of it names | `create interface dummy name lo1 unit 100`, `request config artifact <artifact> download begin` | The leaf, where its usage shows it |
 | Any other value | `request bgp-rib plugin restart`, `request edge1 peer ipv4/unicast refresh` | No command |
 
@@ -4213,7 +4213,7 @@ accounting and authorization (`placePathValues`):
 |-------|---------|
 | `update fleet divergence name adopt edge-01 version <v>` | `update fleet divergence name edge-01 adopt version <v>` |
 | `request config artifact set artifact <id> name <n> text <t>` | `request config artifact <id> set name <n> text <t>` |
-| `create interface name address name eth0 prefix 10.0.0.1/24` | `create interface name eth0 address prefix 10.0.0.1/24` |
+| `create interface name address name lan prefix 10.0.0.1/24` | `create interface name lan address prefix 10.0.0.1/24` |
 | `delete container volume name instance web data` | `delete container volume name data instance web` |
 
 An entry that names the value then covers every spelling, and an entry on the
@@ -4221,7 +4221,7 @@ command's words alone covers none of them, as for a selector that stands among t
 words. The handler reads the value as it reads one typed in place.
 
 Two lines stay as typed. One gives no one value for the leaf: `create interface
-name address eth0 10.0.0.1/24` holds two bare words, so the handler finds no name in the
+name address lan 10.0.0.1/24` holds two bare words, so the handler finds no name in the
 place it reads and refuses it. The other fills an optional leaf: `delete agent skill
 agent all` and `delete agent all skill` are two texts, and an entry on one does not
 match the other. The optional leaves named by a word inside their command are the
@@ -4482,7 +4482,7 @@ otherwise.
 
 A line is recognized as operational only when its command declares the form
 (`RecognizesCommand`), because the same words can be a configuration path: `delete
-network instance red interface eth0` stays the editor's.
+network instance red interface lan` stays the editor's.
 <!-- source: internal/component/command/instance_line.go -- SplitInstance, WithInstance, BareLine, InstanceLine -->
 <!-- source: internal/component/command/dispatch_line.go -- readDispatchLine -->
 <!-- source: internal/component/plugin/dispatch/instance_command.go -- deniesInstance, InstanceRefusal, InstanceTableOf -->
@@ -4732,7 +4732,7 @@ keyword, with no pipe form (`clear bgp rib out * ipv4/unicast` and
 `clear bgp rib out * family ipv4/unicast`; `keywordOnlyTaker`,
 `loneKeywordValue`). No word passes through to the validator unjudged: a command that
 declares no leaf and no default selector refuses every
-word that names none of its views (`show l2tp listeners eth0`), on a path
+word that names none of its views (`show l2tp listeners lan`), on a path
 whose model declares no definition as on any other, and
 `TestRegistryWalkStrayWord` types two stray words after every registered
 command to hold it. For a command with no default selector the refusal's why

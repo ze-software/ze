@@ -119,7 +119,7 @@ instance's VIPs without dropping every instance's.
 
 <!-- source: internal/plugins/vrrp/telemetry.go -- metric label set -->
 
-A logical interface is not unique per virtual router. `eth0` and `eth0.100` can
+A logical interface is not unique per virtual router. `uplink` and `uplink.100` can
 each host vrid 10 in one family, and `{interface,vrid,family}` collapses them
 onto one series. `device` is the unit's OS device. Kernel-facing state hangs off
 the device, never off the bare parent.

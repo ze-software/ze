@@ -340,7 +340,7 @@ key ONCE, in the interface field, which is `reconcileZone`.
 
 The second rule exists because the two sides state the link differently. The
 kernel reports an IPv6 zone on every link-local source, so a received packet
-says `fe80::1%eth0`, while the session's peer comes from a config leaf an
+says `fe80::1%eth0` with the Linux name of the link, while the session's peer comes from a config leaf an
 operator writes without one and says `fe80::1`. `netip.Addr` compares the zone,
 so a link-local session could never be selected by a packet carrying no
 discriminator. RFC 4007 §6 says the zone names the link, and RFC 5881 §2 puts a
@@ -356,7 +356,7 @@ zone, because an address alone does not say which link to send it on.
 
 The config holds the link in `interface` alone, so a pinned single-hop session
 gives the engine no second spelling to reconcile. `parseSingleHopSession`
-refuses a `peer` or `local` written with a zone (`fe80::b%eth0`), saying to
+refuses a `peer` or `local` written with a zone (`fe80::b%office`), saying to
 write the link in `interface`, and refuses an IPv6 link-local peer (fe80::/10)
 whose entry names no `interface`, in every VRF: RFC 5881 §3 binds the session to
 its interface, and a VRF device can enslave several links. An IPv4 link-local
