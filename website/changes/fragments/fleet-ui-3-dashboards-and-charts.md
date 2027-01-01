@@ -4,7 +4,7 @@ topic: Fleet
 feature: fleet-management
 pages: docs/features/fleet-management.md, docs/guide/fleet-interface.md, docs/guide/fleet-config.md, docs/guide/command-reference.md, docs/features/cli-commands.md, docs/architecture/api/commands.md
 compare: none: docs/comparison.md and website/compare/nos.md say nothing about fleet dashboards, charts or sample history
-checked: website/compare/nos/observability.md, website/labs/index.html, website/quality/quality.md, website/quality/qemu-interop-release.md, website/use-cases/fleet-management/index.md
+checked: website/compare/nos/observability.md, website/labs/index.html, website/quality/quality.md, website/quality/qemu-interop-release.md, website/use-cases/fleet-management/index.md, website/quality/browser-editor.md
 ---
 
 ## Before
