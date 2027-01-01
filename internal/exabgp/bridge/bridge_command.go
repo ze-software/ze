@@ -132,6 +132,10 @@ type Command struct {
 	// route commands written for that selector earlier in the batch and keeps
 	// every command written after it after it (bridge_batch.go).
 	WithdrawsAdjRIBOut bool
+	// RouteRefresh says Text asks a peer to send its routes again. The peer's
+	// UPDATEs answer this command, so the runner holds the script's events
+	// until the line is answered (ScriptLines.answer).
+	RouteRefresh bool
 	// Watchdog is the watchdog an announce gives its route to, or empty. The
 	// route is then the watchdog's: the runner hands Text and Withdrawal to the
 	// bgp-watchdog plugin with the script that gave it (watchdogGiveCommand),

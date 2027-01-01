@@ -2,6 +2,7 @@
 // Detail: bridge_event.go — ZeBGP to ExaBGP JSON event translation
 // Detail: bridge_command.go — ExaBGP text command translation
 // Detail: bridge_muxconn.go — MuxConn wire format parsing for post-startup I/O
+// Detail: bridge_event_hold.go — events held while a route refresh is unanswered
 //
 // Package bridge provides runtime ExaBGP plugin protocol translation.
 package bridge
@@ -435,6 +436,10 @@ type Bridge struct {
 	// sessions holds each peer's negotiated block for its UPDATE lines.
 	sessions Sessions
 
+	// events writes the script's event lines, and holds them while a route
+	// refresh is unanswered.
+	events eventHold
+
 	pluginCmd []string
 	cmd       *exec.Cmd
 	stdin     io.WriteCloser
@@ -656,7 +661,11 @@ func (b *Bridge) runIO(ctx context.Context, zeIn io.Reader, zeOutWriter, zeErr i
 // translates each from ZeBGP JSON to ExaBGP JSON, writes to the plugin, and sends
 // back a MuxConn ok response to ze. It also routes "ok"/"error" responses to pending
 // flush waiters via the pending parameter.
+//
+// When ze's stream ends, no answer can end a hold, so the events still held are
+// written before it returns.
 func (b *Bridge) zebgpToPluginWithScanner(ctx context.Context, scanner *bufio.Scanner, pluginW io.Writer, zeOut *syncWriter, pending *pendingResponses) {
+	defer b.events.Release(ctx, pluginW)
 	for scanner.Scan() {
 		if ctx.Err() != nil {
 			slog.Debug("zebgp->plugin: context canceled")
@@ -810,9 +819,7 @@ func (b *Bridge) translateAndForward(eventStr string, pluginW io.Writer) {
 	if len(line) == 0 {
 		return
 	}
-	if _, err := pluginW.Write(line); err != nil {
-		slog.Warn("zebgp->plugin: write to plugin failed", "error", err)
-	}
+	b.events.write(pluginW, line)
 }
 
 // pluginToZebgp reads ExaBGP text commands from the plugin, cuts them into
@@ -888,9 +895,10 @@ func (b *Bridge) dispatchBatch(ctx context.Context, lines []string, pluginW io.W
 			APIEndpoints:    b.APIEndpoints,
 			OwnEndpointName: b.OwnEndpointName,
 		},
-		API:   b.api,
-		Ack:   &b.ack,
-		Group: &b.group,
+		API:    b.api,
+		Ack:    &b.ack,
+		Group:  &b.group,
+		Events: &b.events,
 	}.Batch(ctx, muxRunner{b: b, zeOut: zeOut, pending: pending}, pluginW, lines)
 }
 

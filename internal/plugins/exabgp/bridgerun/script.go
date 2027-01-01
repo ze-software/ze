@@ -80,11 +80,18 @@ type script struct {
 	// queue carries BGP events bound for the child's stdin (lossy when full so
 	// a slow script cannot backpressure event delivery). control carries
 	// command acknowledgments and replies, which are prioritized over events
-	// and never dropped when the event queue fills. closing signals writeLoop
-	// to drain pending lines, emit shutdownLine (if any), and close stdin.
+	// and never dropped when the event queue fills. A nil control line ends one
+	// hold (Release). closing signals writeLoop to drain pending lines, emit
+	// shutdownLine (if any), and close stdin.
 	queue   chan []byte
 	control chan []byte
 	closing chan struct{}
+
+	// holds counts the route refreshes whose answer writeLoop has not written
+	// yet. While it is not zero, writeLoop moves each event from queue to held,
+	// so the queue keeps its room. Only writeLoop touches held.
+	holds atomic.Int32
+	held  [][]byte
 
 	// drained is closed by writeLoop once it has written its last queued line
 	// and closed the child's stdin; reaped is closed by runOnce once the child
@@ -536,6 +543,7 @@ func (s *script) batch(ctx context.Context, d Dispatcher, lines []string) {
 		API:        s.api,
 		Ack:        &s.ack,
 		Group:      &s.group,
+		Events:     s,
 	}.Batch(ctx, scriptRunner{s: s, d: d}, s.writer(ctx), lines)
 	if batchMutatesNeighbors(lines) {
 		s.invalidateRouterIDs()
@@ -643,6 +651,10 @@ func (s *script) reap() error {
 // writeLoop drains control replies (prioritized) and BGP events into the
 // child's stdin, writes any shutdown line once closing is signaled, and closes
 // drained after closing the child's stdin.
+//
+// The priority alone does not put an answer before the events its command
+// caused: an event can arrive while the answer is not queued yet. Hold covers
+// that gap for a route refresh.
 func (s *script) writeLoop(drained chan<- struct{}) {
 	defer close(drained)
 
@@ -651,16 +663,16 @@ func (s *script) writeLoop(drained chan<- struct{}) {
 		// script waiting synchronously for `done` or `error`.
 		select {
 		case line := <-s.control:
-			s.writeLine(line)
+			s.writeControl(line)
 			continue
 		default:
 		}
 
 		select {
 		case line := <-s.control:
-			s.writeLine(line)
+			s.writeControl(line)
 		case line := <-s.queue:
-			s.writeLine(line)
+			s.writeEvent(line)
 		case <-s.closing:
 			s.drainAndClose()
 			return
@@ -668,18 +680,55 @@ func (s *script) writeLoop(drained chan<- struct{}) {
 	}
 }
 
+// writeControl writes one command reply, or, for the nil line Release queues,
+// ends one hold and writes the held events once no refresh is unanswered.
+func (s *script) writeControl(line []byte) {
+	if line != nil {
+		s.writeLine(line)
+		return
+	}
+	if s.holds.Add(-1) == 0 {
+		s.writeHeld()
+	}
+}
+
+// writeEvent writes one event, or keeps it while a route refresh is unanswered.
+func (s *script) writeEvent(line []byte) {
+	if s.holds.Load() == 0 {
+		s.writeLine(line)
+		return
+	}
+	s.held = append(s.held, line)
+	if len(s.held) < bridge.HeldEventsMax {
+		return
+	}
+	s.log.Warn("exabgp-bridge: a route refresh is still unanswered and its held events reached the limit, so they are written before its answer",
+		"code", codeDoctorRefreshAnswerLate, "script", s.name, "events", len(s.held))
+	s.writeHeld()
+}
+
+// writeHeld writes the held events in the order they arrived.
+func (s *script) writeHeld() {
+	for _, line := range s.held {
+		s.writeLine(line)
+	}
+	s.held = nil
+}
+
 // drainAndClose flushes buffered replies and events, writes the ExaBGP
-// shutdown line (if any) behind them, and closes the child's stdin.
+// shutdown line (if any) behind them, and closes the child's stdin. It ends
+// every hold, because no later reply is written.
 func (s *script) drainAndClose() {
 	for {
 		select {
 		case line := <-s.control:
-			s.writeLine(line)
+			s.writeControl(line)
 		default:
 			goto drainEvents
 		}
 	}
 drainEvents:
+	s.writeHeld()
 	for {
 		select {
 		case line := <-s.queue:
@@ -750,14 +799,27 @@ func (s *script) sendOwned(line []byte) {
 func (s *script) sendControl(ctx context.Context, line []byte) {
 	held := make([]byte, len(line))
 	copy(held, line)
+	s.queueControl(ctx, held)
+}
 
+// Hold implements bridge.EventHolder. It is set at once rather than queued, so
+// it never waits for a script that does not read.
+func (s *script) Hold() { s.holds.Add(1) }
+
+// Release implements bridge.EventHolder. It travels behind the replies already
+// queued, so the held events follow them.
+func (s *script) Release(ctx context.Context, _ io.Writer) { s.queueControl(ctx, nil) }
+
+// queueControl queues one caller-owned control line for writeLoop, unless the
+// script is closing.
+func (s *script) queueControl(ctx context.Context, line []byte) {
 	select {
 	case <-s.closing:
 		return
 	default:
 	}
 	select {
-	case s.control <- held:
+	case s.control <- line:
 	case <-s.closing:
 	case <-ctx.Done():
 	}

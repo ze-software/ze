@@ -21,6 +21,10 @@ const codeDoctorExitDispositionFailed = "doctor-exabgp-exit-disposition-failed"
 // router-IDs for IPv6 neighbors.
 const codeDoctorRouterIDLookupFailed = "doctor-exabgp-router-id-lookup-failed"
 
+// codeDoctorRefreshAnswerLate reports that the ExaBGP wrapper wrote held events to
+// a script before the answer to its route refresh, because they reached the limit.
+const codeDoctorRefreshAnswerLate = "doctor-exabgp-refresh-answer-late"
+
 // Operator inspection commands listed beside every bridgerun doctor code.
 const (
 	exampleShowDoctor   = "ze show doctor"
@@ -84,6 +88,21 @@ var routerIDLookupFailedCodeMeta = diagnostic.CodeMeta{
 	},
 }
 
+var refreshAnswerLateCodeMeta = diagnostic.CodeMeta{
+	Code:  codeDoctorRefreshAnswerLate,
+	Title: "ExaBGP script got events before the answer to its route refresh",
+	Description: "A script asked for a route refresh, and 8192 events for it arrived before the " +
+		"daemon answered. The ExaBGP wrapper holds events until the answer is written, and does not " +
+		"hold more than that, so it wrote them first. No event is lost, but a script that reads one " +
+		"line after the command takes an event for its answer. If the script failed, restart its " +
+		"endpoint. To keep it from happening, ask for one address family or one peer at a time.",
+	Examples: []string{
+		exampleShowDoctor,
+		exampleShowWarnings,
+		"ze show diagnostic " + codeDoctorRefreshAnswerLate,
+	},
+}
+
 func init() {
 	if err := diagnostic.Register(invalidBase64UpdateCodeMeta); err != nil {
 		panic("BUG: bridgerun: register invalid-base64-update diagnostic code: " + err.Error())
@@ -108,5 +127,11 @@ func init() {
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorRouterIDLookupFailed}); err != nil {
 		panic("BUG: bridgerun: register router-id-lookup-failed event code: " + err.Error())
+	}
+	if err := diagnostic.Register(refreshAnswerLateCodeMeta); err != nil {
+		panic("BUG: bridgerun: register refresh-answer-late diagnostic code: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorRefreshAnswerLate}); err != nil {
+		panic("BUG: bridgerun: register refresh-answer-late event code: " + err.Error())
 	}
 }

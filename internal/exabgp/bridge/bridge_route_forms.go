@@ -91,7 +91,8 @@ func convertRouteRefresh(selector, rest string) (Translation, bool, error) {
 
 	var tb textbuf.Buffer
 	tb.Str("request peer ").Str(selector).Str(" refresh ").Str(family)
-	return Translation{Commands: textCommands(tb.String()), Selector: selector}, true, nil
+	refresh := Command{Text: tb.String(), RouteRefresh: true}
+	return Translation{Commands: []Command{refresh}, Selector: selector}, true, nil
 }
 
 // eorCommand writes one per-family End-of-RIB.

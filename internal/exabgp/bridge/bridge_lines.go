@@ -1,6 +1,7 @@
 // Design: docs/architecture/exabgp-bridge.md -- one write is one batch, and a group is applied at its end
 // Related: bridge_batch.go -- Net, AnswerBatch, BatchSelectors
 // Related: bridge_group.go -- Group, the buffer each script's lines go through
+// Related: bridge_event_hold.go -- EventHolder, the events a route refresh holds back
 
 package bridge
 
@@ -41,6 +42,11 @@ type ScriptLines struct {
 	API        *ScriptVersion
 	Ack        *AckMode
 	Group      *Group
+	// Events holds back the event lines the runner writes to this script. It
+	// is nil for a caller that writes the script no events. A runner that
+	// writes events MUST set it, or a refresh's UPDATEs can overtake its
+	// answer.
+	Events EventHolder
 }
 
 // Batch translates, nets, dispatches, flushes and answers the lines of one
@@ -130,19 +136,55 @@ func (s ScriptLines) Batch(ctx context.Context, r LineRunner, w io.Writer, lines
 }
 
 // answer dispatches, flushes and answers one run of lines.
+//
+// A route refresh cuts the run. Its peer answers with UPDATEs, and a script
+// reads its `done` before them, so the script's events are held from before the
+// refresh is dispatched until its line is answered. Net puts every command of
+// the lines before a refresh ahead of it, so once the commands ahead are
+// dispatched and flushed, every line up to the refresh can be answered as soon
+// as ze answers it. The flush runs before the hold, because a slow one must
+// not keep other events from the script.
 func (s ScriptLines) answer(ctx context.Context, r LineRunner, w io.Writer, batch []BatchLine, answers []BatchAnswer) {
 	if len(batch) == 0 {
 		return
 	}
-	s.dispatch(ctx, r, batch, answers, false)
+	netted := Net(batch)
+	dispatched, answered := 0, 0
+	for i := range netted {
+		if !netted[i].Command.RouteRefresh {
+			continue
+		}
+		s.dispatch(ctx, r, batch, netted[dispatched:i], answers, false)
+		through := netted[i].Line + 1
+		s.holdEvents()
+		s.dispatch(ctx, r, batch, netted[i:i+1], answers, false)
+		AnswerBatch(w, s.Ack, batch[answered:through], answers[answered:through])
+		s.releaseEvents(ctx, w)
+		dispatched, answered = i+1, through
+	}
+	s.dispatch(ctx, r, batch, netted[dispatched:], answers, false)
 	// The script is waiting for these. An ExaBGP API client sends one command,
 	// blocks for `done`, and gives up after two seconds, so a runner that
 	// dispatches without acking delivers exactly one command per script.
-	AnswerBatch(w, s.Ack, batch, answers)
+	AnswerBatch(w, s.Ack, batch[answered:], answers[answered:])
 }
 
-// dispatch nets one run of lines, hands ze what survives, and flushes every
-// selector the run reached. A refusal is recorded against its line.
+// holdEvents holds the script's events back, when it is written any.
+func (s ScriptLines) holdEvents() {
+	if s.Events != nil {
+		s.Events.Hold()
+	}
+}
+
+// releaseEvents lets the held events follow the answers written to w.
+func (s ScriptLines) releaseEvents(ctx context.Context, w io.Writer) {
+	if s.Events != nil {
+		s.Events.Release(ctx, w)
+	}
+}
+
+// dispatch hands ze the netted commands of one run of lines, and flushes every
+// selector they reached. A refusal is recorded against its line.
 //
 // grouped is set for a closed group's commands. Route commands that differ in
 // their one prefix alone are then sent as ONE command, so they leave in one
@@ -150,8 +192,7 @@ func (s ScriptLines) answer(ctx context.Context, r LineRunner, w io.Writer, batc
 // group's routes by their attributes. A command whose NLRI is several words (a
 // flow rule, an RD and label) is never merged, because two of them run
 // together would read as one route.
-func (s ScriptLines) dispatch(ctx context.Context, r LineRunner, batch []BatchLine, answers []BatchAnswer, grouped bool) {
-	netted := Net(batch)
+func (s ScriptLines) dispatch(ctx context.Context, r LineRunner, batch []BatchLine, netted []BatchDispatch, answers []BatchAnswer, grouped bool) {
 	sets := make([]*dispatchSet, 0, len(netted))
 	heads := make(map[string]*dispatchSet)
 	for _, dispatch := range netted {
@@ -281,7 +322,7 @@ func mergeHead(command Command) (string, bool) {
 func (s ScriptLines) applyGroup(ctx context.Context, r LineRunner, w io.Writer, text string, version APIVersion, asJSON bool, commands []groupCommand) {
 	applied := s.Translator.group(commands, version)
 	answers := make([]BatchAnswer, len(applied.lines))
-	s.dispatch(ctx, r, applied.lines, answers, true)
+	s.dispatch(ctx, r, applied.lines, Net(applied.lines), answers, true)
 	reply, failed := applied.answer(answers, asJSON)
 	line := BatchLine{Text: text, Version: version, Translation: Translation{Local: LocalGroup}, Reply: reply}
 	AnswerBatch(w, s.Ack, []BatchLine{line}, []BatchAnswer{{Failed: failed}})

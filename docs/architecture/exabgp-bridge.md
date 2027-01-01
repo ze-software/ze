@@ -1118,7 +1118,9 @@ wrote. The answers run in write order for a second reason: `disable-ack` is
 itself acked and silences what FOLLOWS it, so a batch answered in dispatch order
 would silence the wrong lines. One line whose dispatch failed is answered
 `error` on its own and the rest of the batch keeps its answers, because a script
-blocked for an answer that never comes stops there.
+blocked for an answer that never comes stops there. A route refresh cuts the
+batch: the lines up to it are answered before the rest is dispatched ("A refresh
+is answered before the routes it asked for" below).
 
 A refused line, whether ze's dispatcher refused it, the translator could not
 read it, or the script's API version does not know it, is answered with its
@@ -1134,6 +1136,35 @@ and a selector matching no peer; Ze gives the reason there too
 <!-- source: internal/exabgp/bridge/bridge_batch.go -- AnswerBatch, BatchSelectors, BatchLine.Version -->
 <!-- source: internal/exabgp/bridge/bridge_ack.go -- AckMode.WriteError -->
 <!-- source: internal/exabgp/bridge/bridge_lines.go -- ScriptLines.Batch, ScriptLines.answer -->
+
+## A refresh is answered before the routes it asked for
+
+`announce route-refresh` makes the peer send its routes again. The peer's first
+UPDATE can reach the wrapper before ze's answer to the command does, or between
+that answer and the `done` the wrapper writes for it. A script reads one line
+after the command and expects `done`, so it took that UPDATE for its answer and
+failed (`api-rr`).
+
+Both runners therefore hold the script's events from before the refresh is
+dispatched until its `done` or `error` is written. The held events follow in the
+order they arrived. Writing queued replies before events is not enough: when the
+UPDATE arrives first, no reply is queued yet.
+
+| Case | What happens |
+|------|--------------|
+| A write that holds a refresh and other lines | The commands `Net` puts ahead of the refresh are dispatched and flushed first, with no hold. The refresh is then dispatched, and every line up to it is answered. The lines after it follow. Nothing is reordered, so a slow route flush never holds an event |
+| The script does not read its stdin | The hold never waits for the script. In the bus endpoint runner the held events are in memory, and the 1000-line queue keeps its room. The standalone runner writes events from the goroutine that reads ze, so a full stdin pipe blocks that reader with or without a refresh |
+| 8192 events are held (`HeldEventsMax`) and the refresh is still unanswered | They are written before the answer, and one warning says so. No event is dropped for the hold |
+| The script is stopped, or ze's stream ends | The held events are written before the script's stdin closes |
+
+Only a refresh holds events. Any other command can still have an event it caused
+written before its answer.
+
+<!-- source: internal/exabgp/bridge/bridge_lines.go -- ScriptLines.answer -->
+<!-- source: internal/exabgp/bridge/bridge_event_hold.go -- EventHolder, eventHold, HeldEventsMax -->
+<!-- source: internal/plugins/exabgp/bridgerun/script.go -- script.Hold, script.Release, script.writeEvent, script.writeControl -->
+<!-- test: internal/plugins/exabgp/bridgerun/refresh_hold_test.go TestScriptReadsRefreshAnswerBeforeItsEvents -->
+<!-- test: internal/exabgp/bridge/bridge_event_hold_test.go TestStandaloneRefreshAnswerPrecedesItsEvents -->
 
 ## FlowSpec value lists
 
