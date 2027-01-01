@@ -18,4 +18,4 @@ Shown this on 2027-01-01, he said (typed):
 
 ## What the code does
 
-Read in the code on 2027-01-01, not run. The undo follows the reverse order. The apply never followed the dependencies: the first orchestrator sent the applies in the order of its participant list, and since `a6ea1ad0b0` (2026-09-08) the sections apply in the order of the participant names. The code is the side that changes.
+Read in the code on 2027-01-01, not run. The undo has no order: `subscribeRollback` sends it to the participants in the order of their list, and only the answers are read in the reverse order of the dependencies, when every undo has already run. The apply never followed the dependencies: the first orchestrator sent the applies in the order of its participant list, and since `a6ea1ad0b0` (2026-09-08) the sections apply in the order of the participant names. The code is the side that changes.
