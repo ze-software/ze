@@ -63,6 +63,16 @@ Neither says whether the commit warns.
   enter. He was told the cost: each router needs its own MAC addresses in its
   configuration, and a replaced card means a changed line. He answered: "Yeah, I'm fine
   with what you propose. I agree the name is bad, that's why I didn't want it."
+- A protocol that names a card which no `interface` entry declares. He was shown the two
+  forms: OSPF on `uplink`, declared with its `mac match`, and OSPF on the name that Linux
+  gives the card. He was told the cost, one line for each card, also on a server where
+  Linux manages the network. He answered on 1 January 2027: "I do not want the second way,
+  only the first one should be existing. And yes, please update documentation to not use
+  Linux names. Linux names are in one way BSD is different, other are different. I don't
+  want to have to rely on an OS nomenclature." It is a spec of its own, because it reaches
+  each part of the configuration that names an interface. That it holds beyond the routing
+  protocols (a firewall match, a server's `listen-interface`) is the main session's
+  reading.
 - Cards that share one factory MAC address. The main session had proposed to tell them apart
   by device name, then, when Thomas asked who sets that name on the appliance, by PCI
   position. He answered on 1 January 2027 (voice-transcribed): "We need something which is

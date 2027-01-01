@@ -16,6 +16,7 @@ hidden `os-name` leaf that nothing parsed.
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | The factory MAC address identifies a network card, and a name never does (planned, not yet built). Cards that share one MAC address are told apart by their position in the hardware, beside the MAC address. An entry that gives only the name of a real card is refused, with the `mac match` command to enter. Thomas agreed to these three points: "I agree the name is bad, that's why I didn't want it". The wording is the main session's | A device name that decides which real card gets a configuration, with or without a warning; a position with no MAC address as the identity of a card; guessing a card for an entry that does not identify one | plan/records/ruling-missing-network-card.md | 2027-01-01 |
+| A protocol names an interface that the configuration declares, and never a name of the operating system (planned, not yet built). He was shown both forms, `ospf { interface uplink { } }` with an `ethernet uplink` that has a `mac match`, and OSPF on the name that Linux gives the card: "I do not want the second way, only the first one should be existing." The reason: "I don't want to have to rely on an OS nomenclature", because other systems name their interfaces in other ways. The wording is the main session's | Running a protocol on an interface that no `interface` entry declares; an OS interface name accepted where the configuration names an interface | plan/records/ruling-missing-network-card.md | 2027-01-01 |
 
 ## Where the resolver lives, and what it returns
 
@@ -158,7 +159,8 @@ declared by construction. Every other leaf that names an interface, such as an
 OSPF, IS-IS, LDP or BFD interface, a server's `listen-interface`, a firewall
 match or VRRP `track interface`, may name a kernel device that no `interface`
 entry declares, because a config that runs a protocol with no `interface` tree
-is a supported mode (`iface.EnsureBackend`, below).
+is accepted today (`iface.EnsureBackend`, below). The second row under "Design
+decisions" ends that mode.
 
 A device that a lab, a container or a test fixture creates is declared as a
 bare `ethernet <name> { }` entry. With no unit the entry adds no address to
