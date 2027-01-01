@@ -1,0 +1,24 @@
+# Test: the doctor reports the IPsec rules in VPP that no IPsec of this ze uses
+#
+# Question: when ze is killed, its VPP runs on, and the operator deletes `vpn ipsec` before
+#           the next start, does that ze leave the rules in force, and does `show doctor`
+#           report them?
+# Why a unit test cannot decide it: it needs two ze processes one after the other, the
+#           adoption of a VPP process that outlived the first one, and the doctor of a ze in
+#           which no IPsec engine runs.
+#
+# VALIDATES: spec-ipsec-rules-outlive-ze-in-vpp AC-7 -- same SPD, same binding, same VPP, and
+#            the finding doctor-ipsec-old-rules-kept.
+# PREVENTS:  a router that drops traffic by rules that nobody names, and a ze that takes the
+#            rules of a wanted tunnel away.
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+option=needs-build-tag:value=ze_ike:state=present
+option=timeout:value=120s
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-ipsec-takeover-unwanted --ssh-port=$PORT:timeout=110s
+expect=exit:code=0
+expect=stderr:pattern=OK: the next ze left the IPsec rules in VPP, and its doctor reports them
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

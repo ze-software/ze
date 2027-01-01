@@ -139,6 +139,20 @@ func newVPPTakeoverRig(ctx context.Context, name string, args []string) (*vppTak
 	return rig, nil
 }
 
+// vppTakeoverRig is what both ze share: one folder and one VPP. base is the configuration
+// without `vpn ipsec`, and config the one that the next start gets.
+type vppTakeoverRig struct {
+	base     string
+	config   string
+	started  []*fixtureProcess
+	dir      string
+	stubLog  string
+	bundle   *vppStubBundle
+	cliEnv   []string
+	stubPID  int
+	killedAt int // How many lines the log of the stand-in had when ze was killed.
+}
+
 // end stops each ze, the newest first, and the stand-in, and removes the folder.
 func (rig *vppTakeoverRig) end() {
 	for _, ze := range slices.Backward(rig.started) {
@@ -182,20 +196,6 @@ func (rig *vppTakeoverRig) startAndKill(ctx context.Context) error {
 	}
 	rig.killedAt = len(atKill)
 	return rig.sameVPP()
-}
-
-// vppTakeoverRig is what both ze share: one folder and one VPP. base is the configuration
-// without `vpn ipsec`, and config the one that the next start gets.
-type vppTakeoverRig struct {
-	base     string
-	config   string
-	started  []*fixtureProcess
-	dir      string
-	stubLog  string
-	bundle   *vppStubBundle
-	cliEnv   []string
-	stubPID  int
-	killedAt int // How many lines the log of the stand-in had when ze was killed.
 }
 
 func vppTakeoverBaseConfig(sshPort int, socket string) string {

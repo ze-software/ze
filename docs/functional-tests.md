@@ -4055,10 +4055,12 @@ same number is then listed as bound while its features are off.
 
 `vpp-ipsec-takeover` kills ze alone, leaves the stub running and starts ze again. The
 next ze must show the same rules in force, and the log must show one SPD that never
-left its interface.
+left its interface. `vpp-ipsec-takeover-unwanted` does the same, and deletes `vpn ipsec`
+before the second start: the rules must stay as they are in the same stub, and
+`show doctor` must report `doctor-ipsec-old-rules-kept`.
 <!-- source: internal/test/vppstub/vppstub_ipsec.go -- ipsecSADAddDel, ipsecSPDAddDel, ipsecSPDEntryAddDel, ipsecInterfaceAddDelSPD, serveIPsecSPDInterfaceDump -->
 <!-- source: internal/test/vppstub/vppstub_traffic_nat.go -- setIPsecFeatures -->
-<!-- source: internal/test/fixture/vpp_ipsec_takeover_fixture.go -- vppIPsecTakeoverDriver, judgeVPPTakeoverLog -->
+<!-- source: internal/test/fixture/vpp_ipsec_takeover_fixture.go -- vppIPsecTakeoverDriver, vppIPsecUnwantedDriver, judgeVPPTakeoverLog -->
 <!-- test: internal/test/vppstub/vppstub_ipsec_test.go TestVPPStubIPsecSPDNumbers, TestVPPStubIPsecSAReferences, TestVPPStubIPsecBindings, TestVPPStubIPsecDeadBinding -->
 
 #### Faults on demand
