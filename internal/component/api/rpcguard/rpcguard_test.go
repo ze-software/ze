@@ -52,7 +52,9 @@ func serve(t *testing.T) (*grpc.Server, *grpc.ClientConn) {
 	go func() { served <- srv.Serve(listener) }()
 	t.Cleanup(func() {
 		srv.Stop()
-		<-served
+		if err := <-served; err != nil {
+			t.Errorf("the server ended with an error: %v", err)
+		}
 	})
 	conn, err := grpc.NewClient(listener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
