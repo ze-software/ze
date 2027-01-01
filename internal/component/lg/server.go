@@ -54,6 +54,7 @@ import (
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/authlimit"
 	"github.com/ze-software/ze/internal/core/errorfragment"
+	"github.com/ze-software/ze/internal/core/network"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/selfcert"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -393,6 +394,7 @@ func NewLGServer(cfg LGConfig) (*LGServer, error) {
 			ErrorLog: stdlog.New(io.Discard, "", 0),
 		},
 	}
+	network.CloseUnreadOnShutdown(s.server)
 
 	// routeRFC8522 intercepts every raw path under /.well-known/looking-glass
 	// ahead of the mux so non-canonical paths answer JSend 400 instead of

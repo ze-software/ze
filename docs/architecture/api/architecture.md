@@ -893,6 +893,9 @@ configuration store, including a later startup failure. REST closes its
 listeners and waits for active requests. Both transports first cancel their
 active request contexts, so monitor streams end while the plugin server is
 still available. Each request keeps its caller's metadata and cancellation.
+REST, MCP and the looking glass close a connection that has sent no request as
+soon as they stop, so a client that connects and says nothing delays no stop.
+<!-- source: internal/core/network/unread_connections.go -- CloseUnreadOnShutdown -->
 If REST's shutdown grace expires, it retains that error and continues waiting
 for those requests before returning;
 the hub then reports an unclean stop and refuses pending full-store recovery.

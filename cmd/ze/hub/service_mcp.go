@@ -411,6 +411,7 @@ func startMCPServer(addrs []string, dispatch zemcp.CommandDispatcher, commands z
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
+	network.CloseUnreadOnShutdown(srv)
 	if useTLS {
 		tlsConf, tlsErr := loadMCPTLSConfig(tlsCert, tlsKey)
 		if tlsErr != nil {
