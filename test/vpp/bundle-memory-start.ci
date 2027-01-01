@@ -1,0 +1,26 @@
+# Test: VPP starts from the bytes in ze, and nothing appears beside ze
+#
+# Question: on a host without systemd, when ze carries VPP, does VPP run from a
+# memory file, as the process that `ze vpp bundle exec` became, through its whole
+# life: when the configuration enables it, when a commit needs a new VPP, and when
+# a commit disables it? And does the release folder hold ze alone throughout?
+#
+# Why a unit test cannot decide it: the answer is spread over the daemon, the
+# start command and VPP, which are separate programs. Only the kernel can say
+# which file VPP was started from, and whether the VPP before it is gone.
+#
+# The stub VPP is one file with no loader, so it needs no interception library.
+# This test proves the path through ze and not that library.
+#
+# Validates: spec-vpp-runs-from-the-ze-binary AC-14 (its first half), and the wiring row
+# "child ze vpp bundle exec, memory load, execve".
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+option=timeout:value=90s
+
+cmd=foreground:seq=1:exec=le test fixture vpp/bundle-memory-start:timeout=80s
+expect=exit:code=0
+expect=stderr:pattern=OK: VPP started and restarted from a memory file, left with its configuration, and the release folder holds ze alone
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

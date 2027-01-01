@@ -1,0 +1,24 @@
+# Test: a start with no memory left is refused, and ze doctor learns of it afterwards
+#
+# Question: when the kernel answers ENOMEM to `ze vpp bundle exec`, does the
+# command start nothing, say how much memory VPP needs and how to need less, and
+# leave a refusal that ze doctor reports from another process?
+#
+# Why a unit test cannot decide it: the refusal happens in one process and is
+# reported by another, which meets no lack of memory itself. Only a file between
+# two real programs can carry it.
+#
+# THE STIMULUS is `le test fail-syscall` on memfd_create. It fails the create and
+# not the write: TestMemoryShortNamesNeedAndFix covers the write.
+#
+# Validates: spec-vpp-runs-from-the-ze-binary AC-18, except that ze runs on and tries again.
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+option=timeout:value=60s
+
+cmd=foreground:seq=1:exec=le test fixture vpp/bundle-memory-short:timeout=50s
+expect=exit:code=0
+expect=stderr:pattern=OK: a start with no memory left was refused and ze doctor reported it
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

@@ -1,0 +1,27 @@
+# Test: a host that forbids programs in memory gets a refusal with the command that allows them
+#
+# Question: while vm.memfd_noexec is 2, does ze doctor report it before any start,
+# does ze run without VPP, and is a commit that enables VPP refused with the
+# setting and the command? And does the next commit start VPP from memory once
+# the operator ran that command?
+#
+# Why a unit test cannot decide it: the kernel gives the refusal, and the doctor,
+# the daemon at boot and the commit each have to ask it. The last step needs the
+# same running daemon to accept what it refused before.
+#
+# The setting belongs to the pid namespace, so the fixture runs in one of its own
+# and no other test meets the value. daemon=root: only root may write the
+# setting, and a user namespace does not help, because the file belongs to the
+# root user of the host.
+#
+# Validates: spec-vpp-runs-from-the-ze-binary AC-7, user story 2.
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=needs-build-tag:value=ze_vpp:state=present
+option=timeout:value=150s
+
+cmd=foreground:seq=1:exec=le test fixture vpp/bundle-memory-forbidden:timeout=140s
+expect=exit:code=0
+expect=stderr:pattern=OK: VPP refused while vm.memfd_noexec was 2 and started from memory after the printed command
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

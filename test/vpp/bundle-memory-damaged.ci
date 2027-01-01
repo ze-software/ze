@@ -1,0 +1,19 @@
+# Test: a ze whose VPP was altered starts no VPP, and ze doctor names the file
+#
+# Question: when one byte of a plugin inside ze differs from the manifest, does ze
+# start no VPP, run on without it, and name the file in ze doctor?
+#
+# Why a unit test cannot decide it: the start command finds the change, and the
+# daemon and ze doctor are other processes, which learn of it from a file.
+#
+# Validates: spec-vpp-runs-from-the-ze-binary AC-5.
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+option=timeout:value=90s
+
+cmd=foreground:seq=1:exec=le test fixture vpp/bundle-memory-damaged:timeout=80s
+expect=exit:code=0
+expect=stderr:pattern=OK: an altered archive was refused before VPP started and ze doctor named the file
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL

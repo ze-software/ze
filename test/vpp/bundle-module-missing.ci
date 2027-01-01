@@ -1,0 +1,21 @@
+# Test: ze does not use a VPP that lacks a crypto engine ze gave it
+#
+# Question: when VPP answers its API and does not list the crypto engine native,
+# does ze name the engine in ze doctor, stop that VPP, send it nothing but the
+# questions of the check, and try again, while ze itself runs on?
+#
+# Why a unit test cannot decide it: a unit test can compare three lists. That the
+# comparison comes before anything uses VPP, and that a refused VPP is stopped
+# and started again, shows only in a real daemon with a real process.
+#
+# Validates: spec-vpp-runs-from-the-ze-binary AC-16, with the VPP stub in place of VPP.
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+option=timeout:value=120s
+
+cmd=foreground:seq=1:exec=le test fixture vpp/bundle-module-missing:timeout=110s
+expect=exit:code=0
+expect=stderr:pattern=OK: a VPP without its native crypto engine was refused, stopped and reported
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL
