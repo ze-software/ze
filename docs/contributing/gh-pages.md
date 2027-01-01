@@ -1953,12 +1953,14 @@ writes a contract fixture into a temporary tree, and the documentation drift
 gate reads that fixture and each published page with one reader, so a fixture
 the reader rejects is a reader defect and a page it rejects is a page defect.
 The fixture therefore carries the shape the site writes: the usage line after
-the summary, the command facts after the usage line, the detail page's pipe
+the summary, the command facts after the usage line, the detail page's Ze card
+as the `details` element `equivalentZeCard` writes, the detail page's pipe
 labels on both detail surfaces, the command's own pipes and aliases as the
 detail mirror lists them, and the `usage` segment on the `llms.txt` line. The
 reader reads the mirrors' stated absences (`not declared`, `none`, the bare
 `Pipes` term) as absences, and counts a command's index row once, under the
-full catalog heading, though the index lists a mapped command twice. The symbol
+full catalog heading, though the index lists a mapped command twice. It reads the
+Ze card whether the page shows it closed or open. The symbol
 was exported until 2026-08-29, and a build that called it overwrote 396 pages
 with the fixture.
 <!-- source: internal/le/doc/yangcontract/command_render.go -- renderCommandSurfaces -->

@@ -20,7 +20,7 @@ import (
 // renderCommandSurfaces writes the contract FIXTURE the drift check compares a
 // published page against. It is unexported, and stays that way.
 //
-// What it emits is a bare doctype and one definition list, not a publishable
+// What it emits is a bare doctype and one command card, not a publishable
 // page: internal/le/site publishes the real pages from its own producers, and
 // this package renders the fixture into a temporary tree to compare them
 // against. It was reachable from outside as RenderCommandSurfaces until
@@ -240,41 +240,53 @@ func renderEquivalentIndexMarkdown(commands []publishedCommand) []byte {
 	return []byte(out.String())
 }
 
+// renderEquivalentHTML writes the Ze card of one detail page as the site's
+// equivalentZeCard writes it (internal/le/site/equivalentdetail.go): the same
+// element, classes, summary, row order and sections. This package holds no
+// vendor map, so the card is open, as the site opens it for a command no vendor
+// command is mapped to. The mode and the task support level are the
+// catalog's bare words and not the site's labels for them.
 func renderEquivalentHTML(command *publishedCommand) []byte {
 	var out textbuf.Buffer
-	out.Str("<!doctype html><html><body>\n<article class=\"cmd-detail-card cmd-detail-ze\">\n<dl>")
-	fmt.Fprintf(&out, "<div><dt>Registry path</dt><dd><code>%s</code></dd></div>", html.EscapeString(command.Path))
+	out.Str("<!doctype html><html><body>\n").
+		Str(`<details class="cmd-detail-card cmd-detail-ze" open>`).
+		Str("<summary>Ze command usage, arguments and output</summary>\n").
+		Str(`<dl class="cmd-meta">`).Byte('\n')
+	if command.Usage != "" {
+		writeEquivalentRow(&out, "Usage", "<code>"+html.EscapeString(command.Usage)+"</code>")
+	}
+	writeEquivalentRow(&out, "Registry path", "<code>"+html.EscapeString(command.Path)+"</code>")
+	writeEquivalentRow(&out, "Mode", html.EscapeString(valueOr(command.Mode, "not listed")))
+	writeEquivalentRow(&out, "Wire method",
+		"<code>"+html.EscapeString(valueOr(command.WireMethod, "not listed"))+"</code>")
+	writeEquivalentRow(&out, "Backends", codeListOr(command.Backend, "any backend"))
+	writeEquivalentRow(&out, "Task support", html.EscapeString(valueOr(command.TaskSupport,
+		"optional: the MCP call is synchronous, which is the default")))
+	writeEquivalentRow(&out, "Subcommands",
+		codeListOr(command.Subcommands, "none: this command takes no subcommand"))
+	writeEquivalentPipeRows(&out, command)
 	if command.AnswerShape != "" {
-		fmt.Fprintf(&out, "<div><dt>Answer shape</dt><dd>%s</dd></div>", html.EscapeString(command.AnswerShape))
+		writeEquivalentRow(&out, "Answer shape", html.EscapeString(command.AnswerShape))
 	}
 	if len(command.AddressFields) != 0 {
-		fmt.Fprintf(&out, "<div><dt>Address fields</dt><dd>%s</dd></div>", html.EscapeString(strings.Join(command.AddressFields, ", ")))
+		writeEquivalentRow(&out, "Address fields",
+			html.EscapeString(strings.Join(command.AddressFields, ", ")))
 	}
-	for _, group := range []struct{ availability, label string }{
-		{availabilityAlways, pipesAlwaysLabel},
-		{availabilityWithRows, equivalentAvailabilityLabel(availabilityWithRows, command.AnswerShape != "")},
-		{availabilityWhenStreaming, pipesWhileStreamingLabel},
-		{availabilityLocalOnly, pipesLocalOnlyLabel},
-	} {
-		if names := commandOperatorNames(command, group.availability); len(names) != 0 {
-			fmt.Fprintf(&out, "<div><dt>%s</dt><dd>%s</dd></div>", group.label, html.EscapeString(strings.Join(names, ", ")))
+	if len(command.ColumnOrders) != 0 {
+		shapes := make([]string, 0, len(command.ColumnOrders))
+		for _, order := range command.ColumnOrders {
+			shapes = append(shapes, strings.Join(order, ", "))
 		}
+		writeEquivalentRow(&out, "Column order", html.EscapeString(strings.Join(shapes, "; ")))
 	}
-	if len(command.Pipes()) != 0 {
-		values := make([]string, 0, len(command.Pipes()))
-		for _, pipe := range command.Pipes() {
-			values = append(values, "<code>"+html.EscapeString(commandPipeDisplayName(pipe))+"</code>: "+html.EscapeString(pipe.Description))
-		}
-		fmt.Fprintf(&out, "<div><dt>Command pipes</dt><dd>%s</dd></div>", strings.Join(values, "<br>"))
+	out.Str("</dl>\n")
+	if command.Description != "" {
+		out.Str("<h3>Description</h3><p>").
+			Str(strings.ReplaceAll(html.EscapeString(command.Description), "\n", "<br>")).
+			Str("</p>\n")
 	}
-	if len(command.Aliases()) != 0 {
-		values := make([]string, 0, len(command.Aliases()))
-		for _, alias := range command.Aliases() {
-			values = append(values, "<code>"+html.EscapeString(alias.Name)+"</code>: "+html.EscapeString(alias.Description)+" (<code>"+html.EscapeString(alias.Expansion)+"</code>)")
-		}
-		fmt.Fprintf(&out, "<div><dt>Pipe aliases</dt><dd>%s</dd></div>", strings.Join(values, "<br>"))
-	}
-	out.Str("\n</dl>")
+	out.Str("<h3>Arguments</h3>\n")
+	writeEquivalentArguments(&out, command.Args)
 	if len(command.Failures) != 0 {
 		out.Str("\n<h3>Failures</h3>\n<table class=\"").Str(htmlClassEquivalentFailure).
 			Str("\"><thead><tr><th>Error</th><th>Why</th><th>Fix</th></tr></thead><tbody>\n")
@@ -294,8 +306,98 @@ func renderEquivalentHTML(command *publishedCommand) []byte {
 		}
 		out.Str("</tbody></table>")
 	}
-	out.Str("\n</article>\n</body></html>\n")
+	out.Str("\n</details>\n</body></html>\n")
 	return []byte(out.String())
+}
+
+// writeEquivalentPipeRows writes the pipe rows of one Ze card: the operators by
+// availability, or the bare term when the command reaches no pipe layer, then
+// the command's own pipes, its aliases and its protocol pipes.
+func writeEquivalentPipeRows(out *textbuf.Buffer, command *publishedCommand) {
+	for _, group := range []struct{ availability, label string }{
+		{availabilityAlways, pipesAlwaysLabel},
+		{availabilityWithRows, equivalentAvailabilityLabel(availabilityWithRows, command.AnswerShape != "")},
+		{availabilityWhenStreaming, pipesWhileStreamingLabel},
+		{availabilityLocalOnly, pipesLocalOnlyLabel},
+	} {
+		if names := commandOperatorNames(command, group.availability); len(names) != 0 {
+			writeEquivalentRow(out, group.label, html.EscapeString(strings.Join(names, ", ")))
+		}
+	}
+	if commandReachesNoPipeLayer(command) && len(command.ProviderPipes()) == 0 {
+		writeEquivalentRow(out, pipesNoneLabel, "none: this command reaches no pipe layer")
+	}
+	if len(command.Pipes()) != 0 {
+		values := make([]string, 0, len(command.Pipes()))
+		for _, pipe := range command.Pipes() {
+			values = append(values, "<code>"+html.EscapeString(commandPipeDisplayName(pipe))+"</code>: "+html.EscapeString(pipe.Description))
+		}
+		writeEquivalentRow(out, "Command pipes", strings.Join(values, "<br>"))
+	}
+	if len(command.Aliases()) != 0 {
+		values := make([]string, 0, len(command.Aliases()))
+		for _, alias := range command.Aliases() {
+			values = append(values, "<code>"+html.EscapeString(alias.Name)+"</code>: "+html.EscapeString(alias.Description)+" (<code>"+html.EscapeString(alias.Expansion)+"</code>)")
+		}
+		writeEquivalentRow(out, "Pipe aliases", strings.Join(values, "<br>"))
+	}
+	if len(command.ProviderPipes()) != 0 {
+		values := make([]string, 0, len(command.ProviderPipes()))
+		for _, pipe := range command.ProviderPipes() {
+			values = append(values, "<code>"+html.EscapeString(commandPipeDisplayName(pipe.publishedCommandPipe))+"</code> (protocol <code>"+html.EscapeString(pipe.Protocol)+"</code>): "+html.EscapeString(pipe.Description))
+		}
+		writeEquivalentRow(out, "Protocol pipes", strings.Join(values, "<br>"))
+	}
+}
+
+// writeEquivalentArguments writes the argument table of one Ze card.
+func writeEquivalentArguments(out *textbuf.Buffer, arguments []publishedCommandArg) {
+	if len(arguments) == 0 {
+		out.Str("<p>No command-specific arguments listed.</p>")
+		return
+	}
+	out.Str(`<table class="cmd-args"><thead><tr><th>Name</th><th>Type</th>`).
+		Str("<th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>\n")
+	for index := range arguments {
+		argument := &arguments[index]
+		required := "no"
+		if argument.Mandatory {
+			required = affirmativeCell
+		}
+		out.Str("<tr><td><code>").Str(html.EscapeString(argument.Name)).Str("</code></td><td>").
+			Str(html.EscapeString(argument.Type)).Str("</td><td>").Str(required).
+			Str("</td><td>").Str(codeListOr(argument.Values, "any value of this type")).
+			Str("</td><td>").Str(html.EscapeString(argument.ShortHelp)).
+			Str("</td><td>").Str(html.EscapeString(argument.Description)).Str("</td></tr>\n")
+	}
+	out.Str("</tbody></table>")
+}
+
+// writeEquivalentRow writes one term and its HTML value into the definition
+// list of a Ze card.
+func writeEquivalentRow(out *textbuf.Buffer, term, value string) {
+	out.Str("<div><dt>").Str(term).Str("</dt><dd>").Str(value).Str("</dd></div>\n")
+}
+
+// valueOr answers value, or the words that state its absence.
+func valueOr(value, absent string) string {
+	if value == "" {
+		return absent
+	}
+	return value
+}
+
+// codeListOr answers values as HTML code spans, or the words that state their
+// absence.
+func codeListOr(values []string, absent string) string {
+	if len(values) == 0 {
+		return absent
+	}
+	spans := make([]string, 0, len(values))
+	for _, value := range values {
+		spans = append(spans, "<code>"+html.EscapeString(value)+"</code>")
+	}
+	return strings.Join(spans, " ")
 }
 
 func isCommonMarkASCIIPunctuation(value byte) bool {

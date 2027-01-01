@@ -132,7 +132,26 @@ func TestRenderNativeCommandSurfacesRendersMultipleCommands(t *testing.T) {
 	}
 }
 
-// VALIDATES: equivalent HTML owns every definition term inside one article
+// VALIDATES: the contract fixture this package renders is the card the site
+// writes, which equivalentZeCardFixture holds, in the open state.
+// PREVENTS: the renderer and the accepted page drifting into two shapes, so the
+// reader follows one of them and refuses the other.
+func TestRenderEquivalentHTMLWritesTheSiteCard(t *testing.T) {
+	commands, err := parseCommandCatalog("fixture", []byte(renderedCommandCatalogFixture))
+	if err != nil {
+		t.Fatalf("parse the command fixture: %v", err)
+	}
+	card := strings.Replace(equivalentZeCardFixture, equivalentZeCardOpener,
+		strings.TrimSuffix(equivalentZeCardOpener, ">")+" open>", 1)
+	// The renderer states the catalog's word for the mode, not the site's label.
+	card = strings.Replace(card, "<dd>Read-only</dd>", "<dd>read-only</dd>", 1)
+	want := "<!doctype html><html><body>\n" + card + "</body></html>\n"
+	if got := string(renderEquivalentHTML(&commands[0])); got != want {
+		t.Fatalf("rendered card differs from the site's\ngot:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// VALIDATES: equivalent HTML owns every definition term inside one Ze card
 // definition list.
 // PREVENTS: dt/dd groups being emitted under div without a valid dl parent.
 func TestRenderEquivalentHTMLWrapsTermGroupsInDefinitionList(t *testing.T) {
@@ -148,10 +167,10 @@ func TestRenderEquivalentHTMLWrapsTermGroupsInDefinitionList(t *testing.T) {
 	document := parseRenderedHTML(string(renderEquivalentHTML(&command)))
 	node, count, closed := equivalentHTMLCommandContent(document)
 	if count != 1 || !closed {
-		t.Fatalf("rendered equivalent article is not a closed owned container")
+		t.Fatalf("rendered Ze card is not a closed owned container")
 	}
 	if !equivalentHTMLDefinitionList(document, node) {
-		t.Fatalf("rendered equivalent article does not own one valid definition list")
+		t.Fatalf("rendered Ze card does not own one valid definition list")
 	}
 }
 

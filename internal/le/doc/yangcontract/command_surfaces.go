@@ -82,6 +82,7 @@ const (
 const (
 	articleElement = "article"
 	codeElement    = "code"
+	detailsElement = "details"
 	spanElement    = "span"
 	strongElement  = "strong"
 )
@@ -3810,7 +3811,7 @@ type renderedHTMLDocument struct {
 	root       *xhtml.Node
 	rows       map[string][]renderedHTMLContainer
 	htmlRows   []renderedHTMLContainer
-	zeArticles []renderedHTMLContainer
+	zeCards    []renderedHTMLContainer
 	nodeClosed map[*xhtml.Node]bool
 	err        error
 }
@@ -3856,8 +3857,8 @@ func parseRenderedHTML(content string) renderedHTMLDocument {
 				if strings.HasPrefix(id, "cmd-") {
 					document.rows[id] = append(document.rows[id], container)
 				}
-			case articleElement:
-				document.zeArticles = append(document.zeArticles, container)
+			case detailsElement:
+				document.zeCards = append(document.zeCards, container)
 			}
 		}
 		return document
@@ -3892,11 +3893,13 @@ func parseRenderedHTML(content string) renderedHTMLDocument {
 				captures = append(captures, renderedHTMLCapture{
 					kind: "tr", closable: closable, root: node,
 				})
-			case articleElement:
-				classValid, candidate := zeArticleClass(tokenAttribute(token, "class"))
+			case detailsElement:
+				// The Ze card of a detail page is a details element
+				// (internal/le/site/equivalentdetail.go, equivalentZeCard).
+				classValid, candidate := zeCardClass(tokenAttribute(token, "class"))
 				if candidate {
 					captures = append(captures, renderedHTMLCapture{
-						kind:       articleElement,
+						kind:       detailsElement,
 						classValid: classValid,
 						closable:   closable,
 						root:       node,
@@ -3998,7 +4001,7 @@ func htmlAttribute(node *xhtml.Node, name string) string {
 	return ""
 }
 
-func zeArticleClass(class string) (bool, bool) {
+func zeCardClass(class string) (bool, bool) {
 	const zeClass = "cmd-detail-ze"
 	hasCard := false
 	hasZe := false
@@ -5247,9 +5250,9 @@ func equivalentHTMLCommandContent(
 		return nil, 1, false
 	}
 	var matches []renderedHTMLContainer
-	for _, article := range document.zeArticles {
-		if !htmlNestedCommandContainer(article.root) {
-			matches = append(matches, article)
+	for _, card := range document.zeCards {
+		if !htmlNestedCommandContainer(card.root) {
+			matches = append(matches, card)
 		}
 	}
 	if len(matches) != 1 {
@@ -5285,7 +5288,13 @@ func htmlCommandContainerRoot(node *xhtml.Node) bool {
 	if node.Data == "tr" && strings.HasPrefix(htmlAttribute(node, "id"), "cmd-") {
 		return true
 	}
-	return node.Data == articleElement && htmlHasClass(node, "cmd-detail-card")
+	// The Ze and intent cards are details elements, the vendor cards articles.
+	switch node.Data {
+	case articleElement, detailsElement:
+		return htmlHasClass(node, "cmd-detail-card")
+	default:
+		return false
+	}
 }
 
 func htmlNestedCommandContainer(node *xhtml.Node) bool {
@@ -5700,29 +5709,29 @@ func validateEquivalentCommandContract(
 	command *publishedCommand,
 ) []Issue {
 	var issues []Issue
-	for _, article := range document.zeArticles {
-		if !htmlNestedCommandContainer(article.root) {
+	for _, card := range document.zeCards {
+		if !htmlNestedCommandContainer(card.root) {
 			continue
 		}
 		identity, present, valid := htmlDefinitionCodeValue(
-			document, article.root, "Registry path",
+			document, card.root, "Registry path",
 		)
 		if !present || !valid {
 			issues = append(issues, generatedCommandExtraIssue(
 				path, malformedIdentity,
-				"command-equivalent Ze HTML article identity absent from the live command catalog",
+				"command-equivalent Ze HTML card identity absent from the live command catalog",
 			))
 			continue
 		}
 		if identity != command.Path {
 			issues = append(issues, generatedCommandExtraIssue(
 				path, identity,
-				"command-equivalent Ze HTML article identity absent from the live command catalog",
+				"command-equivalent Ze HTML card identity absent from the live command catalog",
 			))
 			continue
 		}
 		issues = append(issues, generatedCommandExtraIssue(
-			path, identity, "nested command-equivalent Ze HTML article",
+			path, identity, "nested command-equivalent Ze HTML card",
 		))
 	}
 	commandNode, containerCount, containerClosed := equivalentHTMLCommandContent(
@@ -5731,12 +5740,12 @@ func validateEquivalentCommandContract(
 	switch {
 	case containerCount != 1:
 		issues = append(issues, commandContainerCountIssue(
-			path, command.Path, "command-equivalent Ze HTML article", containerCount,
+			path, command.Path, "command-equivalent Ze HTML card", containerCount,
 		))
 		return issues
 	case !containerClosed:
 		issues = append(issues, malformedCommandContainerIssue(
-			path, command.Path, "command-equivalent Ze HTML article",
+			path, command.Path, "command-equivalent Ze HTML card",
 		))
 		return issues
 	}

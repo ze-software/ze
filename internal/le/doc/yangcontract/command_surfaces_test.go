@@ -40,6 +40,59 @@ const renderedCommandCatalogFixture = `[{
   "usage": "show test <family>"
 }]`
 
+// equivalentZeCardOpener opens the Ze card of a command a vendor command is
+// mapped to. The site adds the open attribute for a command with no mapping.
+const equivalentZeCardOpener = `<details class="cmd-detail-card cmd-detail-ze">`
+
+// absentZeCardIdentity is what the reader says of a Ze card whose Registry path
+// is not the page's command.
+const absentZeCardIdentity = "command-equivalent Ze HTML card identity absent from the live command catalog"
+
+// equivalentZeCardFixture is the card equivalentZeCard writes for the fixture
+// command (internal/le/site/equivalentdetail.go).
+const equivalentZeCardFixture = equivalentZeCardOpener + `<summary>Ze command usage, arguments and output</summary>
+<dl class="cmd-meta">
+<div><dt>Usage</dt><dd><code>show test &lt;family&gt;</code></dd></div>
+<div><dt>Registry path</dt><dd><code>show test</code></dd></div>
+<div><dt>Mode</dt><dd>Read-only</dd></div>
+<div><dt>Wire method</dt><dd><code>ze-show:test</code></dd></div>
+<div><dt>Backends</dt><dd>any backend</dd></div>
+<div><dt>Task support</dt><dd>optional: the MCP call is synchronous, which is the default</dd></div>
+<div><dt>Subcommands</dt><dd>none: this command takes no subcommand</dd></div>
+<div><dt>Pipes, always</dt><dd>json, save</dd></div>
+<div><dt>Pipes, on its rows</dt><dd>match</dd></div>
+<div><dt>Pipes, while streaming</dt><dd>log</dd></div>
+<div><dt>Pipes, local process only</dt><dd>save</dd></div>
+<div><dt>Command pipes</dt><dd><code>family &lt;value&gt;</code>: Filter by family</dd></div>
+<div><dt>Pipe aliases</dt><dd><code>brief</code>: Show a summary (<code>select address</code>)</dd></div>
+<div><dt>Answer shape</dt><dd>tab</dd></div>
+<div><dt>Address fields</dt><dd>address</dd></div>
+</dl>
+<h3>Arguments</h3>
+<table class="cmd-args"><thead><tr><th>Name</th><th>Type</th><th>Required</th><th>Values</th><th>Summary</th><th>Description</th></tr></thead><tbody>
+<tr><td><code>family</code></td><td>enum</td><td>yes</td><td><code>ipv4</code></td><td></td><td></td></tr>
+</tbody></table>
+</details>
+`
+
+// The cards the site writes after the Ze card: the mapping intents, or the
+// mapping status of a command with no mapping (equivalentIntentCard), then one
+// card for each vendor (equivalentVendorCard).
+const (
+	equivalentIntentsCardFixture = `<details class="cmd-detail-card cmd-detail-intents"><summary>Mapping intents and notes</summary>
+<section class="cmd-intent"><h3>Show the test rows</h3>
+<p><strong>Category:</strong> Test</p>
+</section>
+</details>
+`
+	equivalentStatusCardFixture = `<article class="cmd-detail-card"><h2>Mapping status</h2><p>No vendor equivalent has been curated yet for this Ze command.</p></article>
+`
+	equivalentVendorCardFixture = `<article class="cmd-detail-card cmd-vendor-detail"><h2>Junos</h2>
+<p class="cmd-no-equivalent">No equivalent is listed for this vendor yet.</p>
+</article>
+`
+)
+
 func runRenderedCommandDriftFixture(t *testing.T, root, livePath string) (string, error) {
 	t.Helper()
 	entries := renderedWikiCatalogEntries(t)
@@ -156,22 +209,7 @@ func writePublishedCommandSurfaceFixture(t *testing.T, root string, dropAddress 
 		`<html data-site-postprocessed="true"><body>
 <aside><dt>Pipes, always</dt><dd>catalog-absent</dd></aside>
 <article class="site-publication-note"><dl><div><dt>Registry path</dt><dd><code>show test extra</code></dd></div><div><dt>Pipes, always</dt><dd>catalog-absent</dd></div></dl></article>
-<article class="cmd-detail-card cmd-detail-ze">
-<dl>
-<div><dt>Registry path</dt><dd><code>show test</code></dd></div>
-<div><dt>Usage</dt><dd><code>show test &lt;family&gt;</code></dd></div>
-<div><dt>Mode</dt><dd>Read-only</dd></div>
-<div><dt>Pipes, always</dt><dd>json, save</dd></div>
-<div><dt>Pipes, on its rows</dt><dd>match</dd></div>
-<div><dt>Pipes, while streaming</dt><dd>log</dd></div>
-<div><dt>Pipes, local process only</dt><dd>save</dd></div>
-<div><dt>Command pipes</dt><dd><code>family &lt;value&gt;</code>: Filter by family</dd></div>
-<div><dt>Pipe aliases</dt><dd><code>brief</code>: Show a summary (<code>select address</code>)</dd></div>
-<div><dt>Answer shape</dt><dd>tab</dd></div>
-<div><dt>Address fields</dt><dd>address</dd></div>
-</dl>
-</article>
-</body></html>
+`+equivalentZeCardFixture+equivalentIntentsCardFixture+equivalentVendorCardFixture+`</body></html>
 `)
 	writeDoc(t, root,
 		"website/release/master/reference/command-equivalents/show-test/index.md",
@@ -291,6 +329,44 @@ func TestDocDriftAcceptsPublishedHTMLPostprocessing(t *testing.T) {
 	out, err := runRenderedCommandDriftFixture(t, root, livePath)
 	if err != nil {
 		t.Fatalf("doc drift rejected benign published HTML postprocessing:\n%s", out)
+	}
+}
+
+// VALIDATES: the Ze card is read whether the page shows it closed, for a command
+// a vendor command is mapped to, or open, for a command with no mapping.
+// PREVENTS: a card state the site publishes being reported as a missing
+// container, or being accepted without its contract being compared.
+func TestDocDriftReadsTheZeCardClosedAndOpen(t *testing.T) {
+	const path = "reference/command-equivalents/show-test/index.html"
+	for _, tc := range []struct {
+		name string
+		open bool
+	}{
+		{name: "closed"},
+		{name: "open", open: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			livePath := writeRenderedCommandCatalogFixture(t, root)
+			writePublishedCommandSurfaceFixture(t, root, false)
+			if tc.open {
+				mutatePublishedCommandSurface(t, root, path, equivalentZeCardOpener,
+					strings.TrimSuffix(equivalentZeCardOpener, ">")+" open>")
+				mutatePublishedCommandSurface(t, root, path,
+					equivalentIntentsCardFixture, equivalentStatusCardFixture)
+			}
+			if out, err := runRenderedCommandDriftFixture(t, root, livePath); err != nil {
+				t.Fatalf("doc drift rejected the %s Ze card:\n%s", tc.name, out)
+			}
+
+			mutatePublishedCommandSurface(t, root, path,
+				"<dd>json, save</dd>", "<dd>json, save, catalog-absent</dd>")
+			out, err := runRenderedCommandDriftFixture(t, root, livePath)
+			if err == nil || !strings.Contains(out, "catalog-absent operator") ||
+				!strings.Contains(out, path) {
+				t.Fatalf("doc drift did not compare the %s Ze card:\n%s", tc.name, out)
+			}
+		})
 	}
 }
 
@@ -1118,7 +1194,7 @@ func TestDocDriftAllowsEquivalentHTMLNonPipeTerm(t *testing.T) {
 // VALIDATES: every command is parsed from exactly one command-owned container
 // before any operator groups are inspected.
 // PREVENTS: a valid first container hiding a catalog-absent operator in a
-// duplicate row, article, section, or metadata line.
+// duplicate row, card, section, or metadata line.
 func TestDocDriftRejectsDuplicateCommandContainersOnEverySurface(t *testing.T) {
 	tests := []struct {
 		name string
@@ -1142,11 +1218,11 @@ func TestDocDriftRejectsDuplicateCommandContainersOnEverySurface(t *testing.T) {
 				"| `show test <family>` | Read-only | Show test rows<br>Arguments: `family` enum, required: yes, one of `ipv4` |",
 		},
 		{
-			name: "command-equivalent HTML article",
+			name: "command-equivalent HTML card",
 			path: "reference/command-equivalents/show-test/index.html",
 			old:  "</article>\n</body>",
 			new: "</article>\n" +
-				`<article class="cmd-detail-card cmd-detail-ze"><dt>Registry path</dt><dd><code>show test</code></dd><dt>Pipes, always</dt><dd>catalog-absent</dd></article>` +
+				equivalentZeCardOpener + `<dt>Registry path</dt><dd><code>show test</code></dd><dt>Pipes, always</dt><dd>catalog-absent</dd></details>` +
 				"\n</body>",
 		},
 		{
@@ -1225,9 +1301,9 @@ func TestDocDriftRejectsMalformedTrailingHTMLOperatorGroups(t *testing.T) {
 			name: "command-equivalent HTML",
 			path: "reference/command-equivalents/show-test/index.html",
 			old: "<div><dt>Address fields</dt><dd>address</dd></div>\n" +
-				"</dl>\n</article>",
+				"</dl>\n",
 			new: "<div><dt>Address fields</dt><dd>address</dd></div>\n" +
-				"<div><dt>Pipes, always</dt><dd>catalog-absent\n</dl>\n</article>",
+				"<div><dt>Pipes, always</dt><dd>catalog-absent\n</dl>\n",
 		},
 	}
 	for _, tc := range tests {
@@ -1383,7 +1459,7 @@ func TestDocDriftRejectsTrailingPrimaryOperatorSegmentContent(t *testing.T) {
 	}
 }
 
-// VALIDATES: every equivalent article's term groups are owned by one dl.
+// VALIDATES: every Ze card's term groups are owned by one dl.
 // PREVENTS: valid-looking dt/dd siblings reverting to invalid standalone terms.
 func TestDocDriftRejectsEquivalentTermsWithoutDefinitionList(t *testing.T) {
 	root := t.TempDir()
@@ -1391,13 +1467,13 @@ func TestDocDriftRejectsEquivalentTermsWithoutDefinitionList(t *testing.T) {
 	writePublishedCommandSurfaceFixture(t, root, false)
 	mutatePublishedCommandSurface(
 		t, root, "reference/command-equivalents/show-test/index.html",
-		"<article class=\"cmd-detail-card cmd-detail-ze\">\n<dl>\n",
-		"<article class=\"cmd-detail-card cmd-detail-ze\">\n",
+		"</summary>\n<dl class=\"cmd-meta\">\n",
+		"</summary>\n",
 	)
 	mutatePublishedCommandSurface(
 		t, root, "reference/command-equivalents/show-test/index.html",
-		"\n</dl>\n</article>",
-		"\n</article>",
+		"\n</dl>\n<h3>Arguments</h3>",
+		"\n<h3>Arguments</h3>",
 	)
 
 	out, err := runRenderedCommandDriftFixture(t, root, livePath)
@@ -1439,14 +1515,17 @@ func TestDocDriftRejectsStaleRenderedOperatorMetadata(t *testing.T) {
 }
 
 // VALIDATES: HTML containers are tokenizer-built trees bound by exact row id or
-// Ze article class plus exact Registry path, and close before the next peer.
-// PREVENTS: a later row/article close repairing the expected command's opener.
+// Ze card class plus exact Registry path, and close before the next peer.
+// PREVENTS: a later row or card close repairing the expected command's opener.
 func TestDocDriftRejectsMalformedStructuredHTMLContainers(t *testing.T) {
+	const unclosedZeCard = "command-equivalent Ze HTML card is missing its closing delimiter"
 	tests := []struct {
 		name string
 		path string
 		old  string
 		new  string
+		// want is the detail a Ze card case must be refused for.
+		want string
 	}{
 		{
 			name: "primary row missing close before next row",
@@ -1456,12 +1535,18 @@ func TestDocDriftRejectsMalformedStructuredHTMLContainers(t *testing.T) {
 				`<tr id="cmd-next"><td>next</td></tr>` + "\n<footer>",
 		},
 		{
-			name: "Ze article missing close before next article",
+			name: "Ze card missing close before the intents card",
 			path: "reference/command-equivalents/show-test/index.html",
-			old: "<div><dt>Address fields</dt><dd>address</dd></div>\n" +
-				"</dl>\n</article>",
-			new: "<div><dt>Address fields</dt><dd>address</dd></div>\n</dl>\n" +
-				`<article class="cmd-detail-card"><p>next</p></article>`,
+			old:  "\n</details>\n" + equivalentIntentsCardFixture,
+			new:  "\n" + equivalentIntentsCardFixture,
+			want: unclosedZeCard,
+		},
+		{
+			name: "Ze card missing close before the mapping status card",
+			path: "reference/command-equivalents/show-test/index.html",
+			old:  "\n</details>\n" + equivalentIntentsCardFixture,
+			new:  "\n" + equivalentStatusCardFixture,
+			want: unclosedZeCard,
 		},
 		{
 			name: "partial primary row opener",
@@ -1470,18 +1555,18 @@ func TestDocDriftRejectsMalformedStructuredHTMLContainers(t *testing.T) {
 			new:  `<tr id="cmd-show-test"<td><code>show test &lt;family&gt;</code>`,
 		},
 		{
-			name: "partial Ze article opener",
+			name: "partial Ze card opener",
 			path: "reference/command-equivalents/show-test/index.html",
-			old: "<article class=\"cmd-detail-card cmd-detail-ze\">\n<dl>\n" +
-				"<div><dt>Registry path</dt><dd><code>show test</code></dd></div>",
-			new: "<article class=\"cmd-detail-card cmd-detail-ze\"\n<dl>\n" +
-				"<div><dt>Registry path</dt><dd><code>show test</code></dd></div>",
+			old:  equivalentZeCardOpener + "<summary>",
+			new:  strings.TrimSuffix(equivalentZeCardOpener, ">") + "<summary>",
+			want: unclosedZeCard,
 		},
 		{
 			name: "wrong Registry path",
 			path: "reference/command-equivalents/show-test/index.html",
 			old:  "<dt>Registry path</dt><dd><code>show test</code></dd>",
 			new:  "<dt>Registry path</dt><dd><code>show test wrong</code></dd>",
+			want: `registry path is "show test wrong"; expected "show test"`,
 		},
 	}
 	for _, tc := range tests {
@@ -1499,13 +1584,16 @@ func TestDocDriftRejectsMalformedStructuredHTMLContainers(t *testing.T) {
 				!strings.Contains(out, `command "show test"`) {
 				t.Fatalf("doc drift did not bind malformed %s to show test:\n%s", tc.name, out)
 			}
+			if !strings.Contains(out, tc.want) {
+				t.Fatalf("doc drift refused %s for another reason than %q:\n%s", tc.name, tc.want, out)
+			}
 		})
 	}
 }
 
-// VALIDATES: an article's visible Registry path is recovered independently
+// VALIDATES: a card's visible Registry path is recovered independently
 // from whether its definition markup is canonical.
-// PREVENTS: malformed same-command articles escaping duplicate detection by
+// PREVENTS: malformed same-command cards escaping duplicate detection by
 // inserting elements between the term and definition or around the code.
 func TestDocDriftRejectsMalformedSamePathHTMLIdentity(t *testing.T) {
 	root := t.TempDir()
@@ -1517,19 +1605,19 @@ func TestDocDriftRejectsMalformedSamePathHTMLIdentity(t *testing.T) {
 		"reference/command-equivalents/show-test/index.html",
 		"</article>\n</body>",
 		"</article>\n"+
-			`<article class="cmd-detail-card cmd-detail-ze">`+
+			equivalentZeCardOpener+
 			`<dt>Registry path</dt><span>intervening</span>`+
-			`<dd><span><code>show test</code></span></dd></article>`+
+			`<dd><span><code>show test</code></span></dd></details>`+
 			"\n</body>",
 	)
 
 	out, err := runRenderedCommandDriftFixture(t, root, livePath)
 	if err == nil {
-		t.Fatalf("doc drift accepted a malformed same-path article:\n%s", out)
+		t.Fatalf("doc drift accepted a malformed same-path card:\n%s", out)
 	}
 	if !strings.Contains(out, "does not have exactly one command container") ||
 		!strings.Contains(out, `command "show test"`) {
-		t.Fatalf("doc drift did not attribute the malformed article to show test:\n%s", out)
+		t.Fatalf("doc drift did not attribute the malformed card to show test:\n%s", out)
 	}
 }
 
@@ -1569,7 +1657,7 @@ func TestDocDriftRejectsVisibleNoncanonicalZeHeadings(t *testing.T) {
 	}
 }
 
-// VALIDATES: command-like row and article elements nested directly inside a
+// VALIDATES: command-like row and card elements nested directly inside a
 // captured container are also independent identity candidates.
 // PREVENTS: nesting a catalog-absent or malformed command root inside a live
 // command container to hide it from identity validation.
@@ -1587,13 +1675,11 @@ func TestDocDriftRejectsDirectChildHTMLContainers(t *testing.T) {
 			new:  `</td><tr id="cmd-nested"><td>nested</td></tr></tr>` + "\n<footer>",
 		},
 		{
-			name: "command-like article",
+			name: "command-like card",
 			path: "reference/command-equivalents/show-test/index.html",
-			old: "<div><dt>Address fields</dt><dd>address</dd></div>\n" +
-				"</dl>\n</article>",
-			new: "<div><dt>Address fields</dt><dd>address</dd></div>\n</dl>\n" +
-				`<article class="cmd-detail-card cmd-detail-ze"><p>nested</p></article>` +
-				"\n</article>",
+			old:  "\n</details>\n" + equivalentIntentsCardFixture,
+			new: "\n" + equivalentZeCardOpener + `<p>nested</p></details>` +
+				"\n</details>\n" + equivalentIntentsCardFixture,
 		},
 	}
 	for _, tc := range tests {
@@ -1604,7 +1690,8 @@ func TestDocDriftRejectsDirectChildHTMLContainers(t *testing.T) {
 			mutatePublishedCommandSurface(t, root, tc.path, tc.old, tc.new)
 
 			out, err := runRenderedCommandDriftFixture(t, root, livePath)
-			if err == nil || !strings.Contains(out, "absent from the live command catalog") {
+			if err == nil || !strings.Contains(out, "absent from the live command catalog") ||
+				!strings.Contains(out, tc.path) {
 				t.Fatalf("doc drift accepted a direct child %s:\n%s", tc.name, out)
 			}
 		})
@@ -1613,39 +1700,42 @@ func TestDocDriftRejectsDirectChildHTMLContainers(t *testing.T) {
 
 // VALIDATES: closing a captured container's ancestor exposes the missing close
 // before a later candidate starts at the captured container's parent level.
-// PREVENTS: a true peer's close repairing a malformed command article.
+// PREVENTS: a true peer's close repairing a malformed command card. The intents
+// card is the same element as the Ze card, so its close is the one that could.
 func TestDocDriftRejectsMissingCloseBeforeTruePeer(t *testing.T) {
-	root := t.TempDir()
-	livePath := writeRenderedCommandCatalogFixture(t, root)
-	writePublishedCommandSurfaceFixture(t, root, false)
 	const path = "reference/command-equivalents/show-test/index.html"
-	mutatePublishedCommandSurface(
-		t,
-		root,
-		path,
-		"<article class=\"cmd-detail-card cmd-detail-ze\">\n<dl>\n"+
-			"<div><dt>Registry path</dt><dd><code>show test</code></dd></div>",
-		"<section><article class=\"cmd-detail-card cmd-detail-ze\">\n<dl>\n"+
-			"<div><dt>Registry path</dt><dd><code>show test</code></dd></div>",
-	)
-	mutatePublishedCommandSurface(
-		t,
-		root,
-		path,
-		"<div><dt>Address fields</dt><dd>address</dd></div>\n</dl>\n</article>\n</body>",
-		"<div><dt>Address fields</dt><dd>address</dd></div>\n</dl>\n</section>\n"+
-			`<article class="cmd-detail-card cmd-detail-ze">`+
-			`<dt>Registry path</dt><dd><code>show test extra</code></dd>`+
-			"</article>\n</body>",
-	)
+	for _, tc := range []struct {
+		name, peer, want string
+	}{
+		{
+			name: "intents card",
+			want: `command "show test" command-equivalent Ze HTML card is missing its closing delimiter`,
+		},
+		{
+			name: "another command's Ze card",
+			peer: equivalentZeCardOpener +
+				"<dt>Registry path</dt><dd><code>show test extra</code></dd></details>\n",
+			want: `command "show test" has 2 command-equivalent Ze HTML card containers; expected exactly one`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			livePath := writeRenderedCommandCatalogFixture(t, root)
+			writePublishedCommandSurfaceFixture(t, root, false)
+			mutatePublishedCommandSurface(t, root, path,
+				equivalentZeCardOpener, "<section>"+equivalentZeCardOpener)
+			mutatePublishedCommandSurface(t, root, path,
+				"\n</details>\n"+equivalentIntentsCardFixture,
+				"\n</section>\n"+tc.peer+equivalentIntentsCardFixture)
 
-	out, err := runRenderedCommandDriftFixture(t, root, livePath)
-	if err == nil {
-		t.Fatalf("doc drift accepted a missing close before a true peer:\n%s", out)
-	}
-	if !strings.Contains(out, filepath.ToSlash(path)) ||
-		!strings.Contains(out, `command "show test"`) {
-		t.Fatalf("doc drift did not bind the missing close to show test:\n%s", out)
+			out, err := runRenderedCommandDriftFixture(t, root, livePath)
+			if err == nil {
+				t.Fatalf("doc drift accepted a missing close before a true peer:\n%s", out)
+			}
+			if !strings.Contains(out, path) || !strings.Contains(out, tc.want) {
+				t.Fatalf("doc drift did not bind the missing close to show test:\n%s", out)
+			}
+		})
 	}
 }
 
@@ -1894,8 +1984,8 @@ func TestDocDriftWikiHeadingGrammarIsExactAndFenceAware(t *testing.T) {
 }
 
 // VALIDATES: a malformed Registry path definition which still renders the
-// expected identity is counted as a same-command article.
-// PREVENTS: one valid article hiding a malformed duplicate with the same path.
+// expected identity is counted as a same-command card.
+// PREVENTS: one valid card hiding a malformed duplicate with the same path.
 func TestCommandSurfacesRejectMalformedSamePathRegistryIdentity(t *testing.T) {
 	root := t.TempDir()
 	livePath := writeRenderedCommandCatalogFixture(t, root)
@@ -1904,7 +1994,7 @@ func TestCommandSurfacesRejectMalformedSamePathRegistryIdentity(t *testing.T) {
 		"reference/command-equivalents/show-test/index.html",
 		"</article>\n</body>",
 		"</article>\n"+
-			`<article class="cmd-detail-card cmd-detail-ze"><dt>Registry path</dt><dd><code>other command</code></dd><dt>Registry path</dt><dd><code>show test</code></dd></article>`+
+			equivalentZeCardOpener+`<dt>Registry path</dt><dd><code>other command</code></dd><dt>Registry path</dt><dd><code>show test</code></dd></details>`+
 			"\n</body>",
 	)
 
@@ -2168,7 +2258,7 @@ func TestCommandSurfacesUseASCIIFenceCloserSuffix(t *testing.T) {
 
 // VALIDATES: Registry identity sees normalized visible labels and every code
 // descendant while still requiring a single canonical definition.
-// PREVENTS: a malformed same-path article hiding behind label whitespace or a
+// PREVENTS: a malformed same-path card hiding behind label whitespace or a
 // preceding unrelated code element.
 func TestCommandSurfacesInspectEveryRegistryIdentityCode(t *testing.T) {
 	root := t.TempDir()
@@ -2178,9 +2268,9 @@ func TestCommandSurfacesInspectEveryRegistryIdentityCode(t *testing.T) {
 		"reference/command-equivalents/show-test/index.html",
 		"</article>\n</body>",
 		"</article>\n"+
-			`<article class="cmd-detail-card cmd-detail-ze">`+
+			equivalentZeCardOpener+
 			"<dt> Registry\n path </dt><dd><code>other</code>"+
-			"<span><code>show test</code></span></dd></article>\n</body>")
+			"<span><code>show test</code></span></dd></details>\n</body>")
 
 	out, err := runRenderedCommandDriftFixture(t, root, livePath)
 	if err == nil || !strings.Contains(out, "does not have exactly one command container") {
@@ -2217,7 +2307,7 @@ func TestCommandSurfacesAcceptPostprocessedLabeledValues(t *testing.T) {
 
 // VALIDATES: truncated, suffixed, and prefixed Ze class variants remain
 // malformed command-card candidates.
-// PREVENTS: a duplicate command article escaping by one class-token mutation.
+// PREVENTS: a duplicate command card escaping by one class-token mutation.
 func TestCommandSurfacesRejectZeClassVariants(t *testing.T) {
 	for _, class := range []string{
 		"cmd-detail-z",
@@ -2232,8 +2322,8 @@ func TestCommandSurfacesRejectZeClassVariants(t *testing.T) {
 			mutatePublishedCommandSurface(t, root,
 				"reference/command-equivalents/show-test/index.html",
 				"</article>\n</body>",
-				"</article>\n<article class=\"cmd-detail-card "+class+
-					"\"><dt>Registry path</dt><dd><code>show test</code></dd></article>\n</body>")
+				"</article>\n<details class=\"cmd-detail-card "+class+
+					"\"><dt>Registry path</dt><dd><code>show test</code></dd></details>\n</body>")
 			out, err := runRenderedCommandDriftFixture(t, root, livePath)
 			if err == nil || !strings.Contains(out, "does not have exactly one command container") {
 				t.Fatalf("Ze class variant %q escaped the gate:\n%s", class, out)
@@ -2253,9 +2343,9 @@ func TestCommandSurfacesRejectNestedCommandCards(t *testing.T) {
 	mutatePublishedCommandSurface(t, root,
 		"reference/command-equivalents/show-test/index.html",
 		"<div><dt>Pipes, always</dt><dd>json, save</dd></div>",
-		`<article class="cmd-detail-card cmd-detail-ze">`+
+		equivalentZeCardOpener+
 			`<dt>Registry path</dt><dd><code>show nested</code></dd>`+
-			`<dt>Pipes, always</dt><dd>nosuchop</dd></article>`+
+			`<dt>Pipes, always</dt><dd>nosuchop</dd></details>`+
 			"<div><dt>Pipes, always</dt><dd>json, save</dd></div>")
 	mutatePublishedCommandSurface(t, root, "reference/cli/index.html",
 		"<p><span>Always</span><code>json · save</code></p>",
@@ -2266,6 +2356,9 @@ func TestCommandSurfacesRejectNestedCommandCards(t *testing.T) {
 	out, err := runRenderedCommandDriftFixture(t, root, livePath)
 	if err == nil || !strings.Contains(out, "absent from the live command catalog") {
 		t.Fatalf("nested command containers escaped identity validation:\n%s", out)
+	}
+	if !strings.Contains(out, absentZeCardIdentity) {
+		t.Fatalf("the nested Ze card escaped identity validation:\n%s", out)
 	}
 }
 
@@ -2341,6 +2434,8 @@ func TestCommandSurfacesRejectCommonMarkRenderedZeHeadings(t *testing.T) {
 func TestCommandSurfacesRejectUnclosedRegistryAndValueNodes(t *testing.T) {
 	tests := []struct {
 		name, relative, old, replacement string
+		// want is the dimension a Ze card case must be refused for.
+		want string
 	}{
 		{
 			name:        "primary value",
@@ -2353,6 +2448,7 @@ func TestCommandSurfacesRejectUnclosedRegistryAndValueNodes(t *testing.T) {
 			relative:    "reference/command-equivalents/show-test/index.html",
 			old:         "<dt>Registry path</dt><dd><code>show test</code></dd>",
 			replacement: "<dt>Registry path</dt><dd><code>show test</dd>",
+			want:        "registry path structure",
 		},
 		{
 			name:        "primary description descendant",
@@ -2365,18 +2461,21 @@ func TestCommandSurfacesRejectUnclosedRegistryAndValueNodes(t *testing.T) {
 			relative:    "reference/command-equivalents/show-test/index.html",
 			old:         "<dt>Answer shape</dt><dd>tab</dd>",
 			replacement: "<dt>Answer shape</dt><dd><span>tab</dd>",
+			want:        `answer shape is "<malformed>"`,
 		},
 		{
 			name:        "equivalent filter descendant",
 			relative:    "reference/command-equivalents/show-test/index.html",
 			old:         "Filter by family</dd>",
 			replacement: "<em>Filter by family</dd>",
+			want:        "command filters structure",
 		},
 		{
 			name:        "equivalent alias descendant",
 			relative:    "reference/command-equivalents/show-test/index.html",
 			old:         "<code>select address</code>",
 			replacement: "<code><b>select address</code>",
+			want:        "pipe aliases structure",
 		},
 		{
 			name:        "equivalent index descendant",
@@ -2393,8 +2492,12 @@ func TestCommandSurfacesRejectUnclosedRegistryAndValueNodes(t *testing.T) {
 			mutatePublishedCommandSurface(
 				t, root, tc.relative, tc.old, tc.replacement,
 			)
-			if out, err := runRenderedCommandDriftFixture(t, root, livePath); err == nil {
+			out, err := runRenderedCommandDriftFixture(t, root, livePath)
+			if err == nil {
 				t.Fatalf("unclosed %s escaped the gate:\n%s", tc.name, out)
+			}
+			if !strings.Contains(out, tc.relative) || !strings.Contains(out, tc.want) {
+				t.Fatalf("unclosed %s was refused for another reason than %q:\n%s", tc.name, tc.want, out)
 			}
 		})
 	}
@@ -2779,8 +2882,16 @@ func TestCommandSurfacesRejectEquivalentDetailMutations(t *testing.T) {
 			mutatePublishedCommandSurface(
 				t, root, tc.relative, tc.old, tc.replacement,
 			)
-			if out, err := runRenderedCommandDriftFixture(t, root, livePath); err == nil {
+			out, err := runRenderedCommandDriftFixture(t, root, livePath)
+			if err == nil {
 				t.Fatalf("equivalent-detail mutation escaped the gate:\n%s", out)
+			}
+			want := "command filters"
+			if strings.Contains(tc.name, "alias") {
+				want = "pipe aliases"
+			}
+			if !strings.Contains(out, tc.relative) || !strings.Contains(out, want) {
+				t.Fatalf("equivalent-detail mutation was not refused for its %s:\n%s", want, out)
 			}
 		})
 	}
@@ -3052,13 +3163,13 @@ func TestHTMLValidatorRejectsNestedAbsentIdentity(t *testing.T) {
 		t,
 		root,
 		"reference/command-equivalents/show-test/index.html",
-		"\n</article>",
-		`<article class="cmd-detail-card cmd-detail-ze">`+
+		"\n</details>\n"+equivalentIntentsCardFixture,
+		"\n"+equivalentZeCardOpener+
 			`<div><dt>Registry path</dt><dd><code>show absent</code></dd></div>`+
-			`</article>`+"\n</article>",
+			`</details>`+"\n</details>\n"+equivalentIntentsCardFixture,
 	)
 	out, err := runRenderedCommandDriftFixture(t, root, livePath)
-	if err == nil || !strings.Contains(out, "absent from the live command catalog") {
+	if err == nil || !strings.Contains(out, absentZeCardIdentity) {
 		t.Fatalf("nested absent identity passed validation:\n%s", out)
 	}
 }
