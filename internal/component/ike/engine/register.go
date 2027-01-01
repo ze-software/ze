@@ -1025,7 +1025,7 @@ func (l *inboundRateLimiter) allow() bool {
 // dispatches IKE packets after stripping the non-ESP marker.
 // RFC 3948 Section 2.2: 4 zero bytes prefix distinguishes IKE from ESP.
 func dispatchNATTInbound(tr *transport.UDPTransport, table *SATable, log *slog.Logger) {
-	limiter := newInboundRateLimiter(100, 200)
+	admission := newInboundAdmission()
 	// RFC 7296 Section 2.21.4 rate-limits SENDING in answer to unprotected messages.
 	// It is a separate budget from the inbound processing limiter above.
 	// A flood of forged out-of-SA datagrams therefore cannot spend the allowance that
@@ -1048,15 +1048,15 @@ func dispatchNATTInbound(tr *transport.UDPTransport, table *SATable, log *slog.L
 		if ikeData[17]>>4 != 2 {
 			continue
 		}
-		if !limiter.allow() {
-			continue
-		}
 
 		var iSPI, rSPI [8]byte
 		copy(iSPI[:], ikeData[0:8])
 		copy(rSPI[:], ikeData[8:16])
 
 		if iSPI == [8]byte{} {
+			continue
+		}
+		if !admission.admits(table, iSPI, rSPI) {
 			continue
 		}
 
@@ -1297,7 +1297,7 @@ func tryResponderSAInit(pkt transport.Packet, iSPI, rSPI [8]byte, table *SATable
 // dispatchInbound reads packets from the transport and dispatches to the
 // correct SA by SPI pair.
 func dispatchInbound(tr *transport.UDPTransport, table *SATable, log *slog.Logger) {
-	limiter := newInboundRateLimiter(100, 200)
+	admission := newInboundAdmission()
 	// A separate SEND budget, for the reason given in dispatchNATTInbound.
 	notifyLimiter := newOutboundNotifyLimiter(unprotectedNotifyRate, unprotectedNotifyBurst)
 
@@ -1309,9 +1309,6 @@ func dispatchInbound(tr *transport.UDPTransport, table *SATable, log *slog.Logge
 		if pkt.Data[17]>>4 != 2 {
 			continue
 		}
-		if !limiter.allow() {
-			continue
-		}
 
 		var iSPI, rSPI [8]byte
 		copy(iSPI[:], pkt.Data[0:8])
@@ -1319,6 +1316,9 @@ func dispatchInbound(tr *transport.UDPTransport, table *SATable, log *slog.Logge
 
 		// RFC 7296 Section 2.6: initiator SPI MUST NOT be zero.
 		if iSPI == [8]byte{} {
+			continue
+		}
+		if !admission.admits(table, iSPI, rSPI) {
 			continue
 		}
 

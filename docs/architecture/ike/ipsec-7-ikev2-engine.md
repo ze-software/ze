@@ -619,8 +619,12 @@ threshold rather than the path (`plan/post-release/features/spec-ike-fragmentati
 
 - RFC 7296 Section 2.6 defines the COOKIE mechanism. The responder issues a
   cookie challenge under load and the initiator retries the IKE_SA_INIT with the
-  cookie. The inbound rate limiter, 100 packets per second with a burst of 200,
-  is a floor under that, not a replacement for it.
+  cookie. The inbound rate limiter of each socket, 100 packets per second with a
+  burst of 200, is a floor under that, not a replacement for it. It counts only the
+  packets that name no IKE SA Ze holds. A packet whose SPIs name one has a budget of
+  its own (2000 per second, burst 4000), so a flood from strangers cannot stop the
+  liveness checks and rekeys of the tunnels that are up.
+  <!-- source: internal/component/ike/engine/inbound_admission.go -- inboundAdmission.admits -->
 - One connection attempt makes at most three IKE_SA_INIT retries
   (`maxSAInitRetries`), and COOKIE and INVALID_KE_PAYLOAD share them. A notify that
   asks for what the outstanding request already carries, the same cookie or the group
