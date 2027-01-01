@@ -231,7 +231,7 @@ counts reconstruction attempts, and `ze_rib_view_pending_prefixes` shows
 prefixes held for snapshot or forwarding reconciliation.
 <!-- source: internal/component/sysrib/doctor_route_view.go -- findings, newRouteViewHealth -->
 
-The `netdata` block only controls Netdata-compatible OS collector metrics. It does not rename Ze-native metrics such as `ze_bgp_*`, `ze_bfd_*`, or `ze_l2tp_*`.
+The `netdata` block only controls Netdata-compatible OS collector metrics. It does not rename Ze-native metrics such as `ze_bgp_*`, `ze_bfd_*`, or `ze_l2tp_*`. The Netdata-compatible names and labels do not change, so dashboards built for Netdata keep working. How Ze's own metrics are designed is in [Plugin Metrics](../plugin-development/metrics.md#naming-policy).
 
 PPP cleanup failures remain visible in `show doctor` as `doctor-ppp-cleanup`
 and in the `ppp-cleanup` health row. Resource failures name the created interface,

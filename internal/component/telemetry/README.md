@@ -14,7 +14,7 @@ Owns Ze's Netdata-compatible Linux OS metric collectors (reading `/proc` and `/s
 | `docs/architecture/plugin/feature-gates.md` | Compile-out rules for the `ze_telemetry` feature gate |
 | `docs/architecture/doctor-and-health-checks.md` | Procfs doctor check and diagnostic code registration |
 | `docs/guide/monitoring.md` | Operator Prometheus exporter configuration and exported metric catalog |
-| `docs/plugin-development/metrics.md` | Metric naming policy and `metrics.Registry` usage patterns |
+| `docs/plugin-development/metrics.md` | The design decisions on every metric: always present, one form, and the Netdata names that never change |
 | `features/netdata-compatible-os-telemetry.md` | Feature contract for Netdata-compatible OS metric families |
 | `ai/digests/observation-telemetry.md` | Telemetry pipeline and exporter startup flow |
 | `ai/rules/platform-linux.md` | Linux-only `/proc` collectors and build-tag pairing rules |

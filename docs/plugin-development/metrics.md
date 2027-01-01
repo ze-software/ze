@@ -29,6 +29,8 @@ Each plugin follows the same three-step pattern used by bgp-rib and bgp-gr:
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
 | An object that exists has every metric of its kind, always. The value changes, and never the set of series. Each situation has a value of its own, "not configured", "missing" and "could not be read" among them. A series goes only when its object leaves the configuration or the system. The wording is the main session's | A series that appears or goes with the state of its object or with a feature that the object does not use; an absent series that stands for a situation; one value for two situations; a label whose value changes while the object exists | plan/records/ruling-metric-series-always-present.md | 2027-01-01 |
+| Every metric of Ze's own has one form: `ze_<target>_<type>{<target>="<which one>", about="<subject>", <detail>="<option>"}`. What a target has in common is told apart inside the brackets, and not by another name. He approved the form and its rules as "Naming Policy" states them. The wording is the main session's | A name for each state, direction or subject of one target; a number code for a state; two units under one name; a word in the brackets that the configuration calls something else | plan/records/ruling-metric-series-always-present.md | 2027-01-01 |
+| The Netdata-compatible metrics keep the names and the labels of Netdata as they are, because products that read Netdata's data read Ze's too. The form is for the data of Ze's own | Renaming or relabelling a Netdata-compatible metric to fit the form, or adding a label to one | plan/records/ruling-metric-series-always-present.md | 2027-01-01 |
 
 ## A Series Is Always Present
 
@@ -40,13 +42,6 @@ has the DHCP metrics too, and they say that DHCP is not configured.
 Show a state as one series for each state that is possible. All of them are
 present: 1 for the one that holds, 0 for the others.
 
-```
-ze_example_address_state{interface="wan0",state="not-configured"} 0
-ze_example_address_state{interface="wan0",state="present"} 0
-ze_example_address_state{interface="wan0",state="missing"} 1
-ze_example_address_state{interface="wan0",state="unreadable"} 0
-```
-
 Never put the state in a label of a single series. When the state changes, that
 series stops and another one starts, and an alert on the first one never fires.
 Never write 0 for something that could not be read.
@@ -55,18 +50,67 @@ Metrics written before 1 January 2027 do not all follow this.
 
 ## Naming Policy
 
-Every metric name is built from four parts in fixed order:
+Every metric of Ze's own answers five questions, in one form:
 
 ```
-ze_{scope}_{subject}_{detail}
+ze_<target>_<type>{<target>="<which one>", about="<subject>", <detail>="<option>"}  <value>
 ```
 
-| Part | Rule | Examples |
-|------|------|---------|
-| `ze` | Always. Global prefix for all ze metrics. | |
-| scope | Plugin name, hyphens stripped, lowercase. Reactor uses functional area. | `rib`, `gr`, `fibkernel`, `systemrib`, `rpki`, `persist`, `watchdog` |
-| subject | Singular noun: the type of thing being measured. | `route`, `peer`, `timer`, `session`, `vrp` |
-| detail | What aspect. Depends on metric type (see below). | `inserts`, `active`, `expired` |
+| Part | Question | Examples |
+|------|----------|----------|
+| target | What kind of thing is it? Name what an operator knows, and not the plugin that holds the code | `interface`, `peer`, `tunnel`, `plugin` |
+| type | What kind of data is it? `state`, or the unit of a number | `state`, `bytes_total`, `routes`, `seconds` |
+| which one | Which of them? | `interface="wan0"` |
+| about | Which subject of the target? | `about="address-ipv4"`, `about="session"` |
+| detail | Which state, direction or other option? | `state="missing"`, `direction="in"` |
+
+There are two kinds. A **state** has one series for each possible state, and exactly one of
+them is 1:
+
+```
+ze_interface_state{interface="wan0",about="address-ipv4",state="not-configured"} 0
+ze_interface_state{interface="wan0",about="address-ipv4",state="present"} 0
+ze_interface_state{interface="wan0",about="address-ipv4",state="missing"} 1
+ze_interface_state{interface="wan0",about="address-ipv4",state="unreadable"} 0
+```
+
+A **number** has one unit for each name:
+
+```
+ze_interface_bytes_total{interface="wan0",about="traffic",direction="in"} 812345
+ze_interface_bytes_total{interface="wan0",about="traffic",direction="out"} 99120
+```
+
+The rules:
+
+1. Everything is there from the start. All the series of a target appear with it and go with
+   it ("A Series Is Always Present").
+2. The brackets hold names, and never something that changes. What changes is the value.
+3. Every set of states has `unreadable`, and `not-configured` where the subject is optional.
+4. A state says whether a number can be trusted. Both have the same word in `about`: when
+   `about="traffic"` is `unreadable` in `ze_interface_state`, the bytes of that interface are
+   not to be trusted. A number of something that is not configured is 0, and its state says why.
+5. One name has one unit, because Prometheus adds up what stands under a name. A number that
+   only rises ends in `_total`.
+6. The words are those of the configuration. `network instance red` is `network_instance="red"`.
+7. The brackets hold no free text. The reason for a fault belongs in `ze show doctor`: each new
+   text would be a new series.
+
+Prometheus sorts the brackets by name when it shows them, so their order here is for the reader
+of this page.
+
+Two kinds of data cannot follow all of it:
+
+- The Netdata-compatible OS metrics keep Netdata's names and labels, always (below). Whether Ze
+  could read a group of them belongs in a metric of Ze's own beside them.
+- A list that nobody can know in advance, such as the traffic of each client address, gets its
+  series as the clients appear.
+
+### Names From Before the Form
+
+Metrics from before 1 January 2027 are named `ze_{scope}_{subject}_{detail}`, where the scope is
+the plugin or the area. They take the form when they are brought in line with "A Series Is Always
+Present". Do not add one. The tables below are for reading them.
 
 <!-- source: internal/component/bgp/plugins/rib/rib.go -- ze_rib_* metric names -->
 <!-- source: internal/component/bgp/plugins/gr/gr.go -- ze_gr_* metric names -->
@@ -75,15 +119,7 @@ ze_{scope}_{subject}_{detail}
 <!-- source: internal/component/bgp/policychain/metrics.go -- SetMetricsRegistry, countSetRefusal -->
 <!-- source: internal/component/bgp/filterapi/metrics.go -- ze_bgp_attr_mod_* metric names -->
 
-### Type-Specific Rules
-
-| Type | Pattern | Suffix | Examples |
-|------|---------|--------|---------|
-| Counter | `ze_{scope}_{subject}_{event}_total` | Always `_total` | `ze_rib_route_inserts_total`, `ze_gr_timer_expired_total` |
-| Gauge | `ze_{scope}_{subject}_{qualifier}` | Never `_total` | `ze_gr_active_peers`, `ze_fibkernel_routes_installed` |
-| Histogram | `ze_{scope}_{subject}_{action}_seconds` | Always unit suffix | `ze_peer_dial_seconds` |
-| CounterVec | Same as Counter, labels for dimensions | `_total` | `ze_rpki_validation_outcomes_total` with `{result}` label |
-| GaugeVec | Same as Gauge, labels for dimensions | No `_total` (exception: raw cumulative OS/kernel counters below) | `ze_rib_routes_in` with `{peer}` label |
+### Raw Counters and Netdata Names
 
 **Raw cumulative OS/kernel and dataplane counters (`GaugeVec` with `_total`):**
 Counters read from the OS kernel (`ze_interface_*_total`,

@@ -604,8 +604,14 @@ implied config, or CLI pipe operators.
   value, so monitoring can tell "not configured", "missing" and "could not be
   read" apart: decisions rest on this data, and one value for two situations
   misleads them. A label never holds what changes while the object exists, since
-  another label value is another series. A metric goes only when its object does
-  (`docs/plugin-development/metrics.md`, "Design decisions").
+  another label value is another series. A metric goes only when its object does.
+  Every metric of Ze's own has one form, with the data inside the brackets, so
+  one question shows all there is about one target:
+  `ze_<target>_<type>{<target>="<which one>", about="<subject>", <detail>="<option>"}`.
+  The Netdata-compatible metrics never change their names or labels, because
+  other products read them. Read `docs/plugin-development/metrics.md`, "Design
+  decisions" and "Naming Policy", before you design, add, change or review a
+  metric, an alert or a dashboard.
 
 - Every operator command runs through the daemon on every command surface (MCP,
   REST, gRPC, SSH, web) with the same output as the local `ze` command,

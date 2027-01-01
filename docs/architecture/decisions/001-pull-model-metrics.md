@@ -142,7 +142,7 @@ New Ze Prometheus metrics should follow the registry-backed push model unless th
 
 <!-- source: docs/plugin-development/metrics.md - Implementation Pattern -->
 
-Metric names remain local to the owning component or plugin for now. New names should follow the existing `ze_<subsystem>_<thing>_<unit>` convention and the plugin metrics naming policy.
+Metric names remain local to the owning component or plugin for now. New names take the one form of the naming policy of `docs/plugin-development/metrics.md`, and a series is present for as long as its object.
 
 <!-- source: docs/plugin-development/metrics.md - Naming Policy -->
 

@@ -156,6 +156,8 @@ func SetLogger(l *slog.Logger) { if l != nil { loggerPtr.Store(l) } }
 
 ## Metrics Pattern (When Needed)
 
+Read `docs/plugin-development/metrics.md` first ("Design decisions", "A Series Is Always Present", "Naming Policy"): every metric has one form, and is there for as long as its object.
+
 Same atomic pattern for metrics:
 
 ```go

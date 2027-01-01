@@ -1,4 +1,5 @@
 // Design: docs/architecture/core-design.md — metric collection interfaces
+// Design: docs/plugin-development/metrics.md — the form of every metric, and when its series exist
 // Detail: prometheus.go — Prometheus backend implementing Registry
 // Detail: nop.go — no-op backend for tests and disabled state
 // Detail: server.go — HTTP server for metrics endpoint

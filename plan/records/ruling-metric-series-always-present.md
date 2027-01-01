@@ -30,6 +30,30 @@ the state.
   with 1 for the one that holds and 0 for the others.
 - "Could not be read" is a state of its own, never 0 and never an absent metric.
 
+## The form of a metric
+
+Settled the same day, after the main session showed three ways to represent a state (one
+series for each state, a number code, several yes and no values) with what speaks for and
+against each. Thomas chose to have the data inside the brackets, asked for the pattern in
+general terms, and approved it:
+
+`ze_<target>_<type>{<target>="<which one>", about="<subject>", <detail>="<option>"}  <value>`
+
+The rules of the form are in `docs/plugin-development/metrics.md`, "Naming Policy". Number
+codes for a state, such as `ze_peer_state`, go.
+
+## Netdata
+
+The Netdata-compatible metrics stay exactly as they are, names and labels. They were written
+so that products which read Netdata's data go on working, and many use them. The rule and the
+form are for the data of Ze's own.
+
+## It is read before any work on a metric
+
+Thomas asked that nobody designs a metric without this rule. The design page, the patterns for
+a plugin and for a registration, the decision on the metrics model, the package of the metrics
+registry, its README, the index and the operator's monitoring guide all lead to it.
+
 ## It changes
 
 - `ze_iface_dhcp_address_held` (72a11db089), which an interface without DHCP does not have.

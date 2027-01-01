@@ -330,7 +330,7 @@ No central metric registry. Each component creates metrics via a `metrics.Regist
 (Counter, Gauge, Histogram factories). The interface is injected via `ConfigureMetrics` callback.
 
 **Location:** `internal/core/metrics/`
-**Convention:** metric names follow `ze_<subsystem>_<metric>`
+**Convention:** every metric has the one form of `docs/plugin-development/metrics.md`, "Naming Policy": `ze_<target>_<type>{<target>, about, <detail>}`, always present while its object exists. Read its "Design decisions" first
 **Consumers:** `/metrics` HTTP endpoint, `show metrics` CLI
 
 ### Show Enricher Registry

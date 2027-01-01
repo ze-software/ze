@@ -89,7 +89,7 @@ Major core subsystems under `internal/core/` have their own local indexes: `bgp`
 - `linkstateevents` — Native routing-database snapshot events shared with consumers.
 - `locatororigin` — Leaf EventBus contract and index mapping SRv6 locator prefixes to originating IGP routers.
 - `memguard` — Build-tagged buffer poisoning primitive shared by buffer-lifetime contracts.
-- `metrics` — Push-model metric collection interfaces, Prometheus/no-op backends, and gated exporter seam.
+- `metrics` — Push-model metric collection interfaces, Prometheus/no-op backends, and gated exporter seam. Every metric follows `docs/plugin-development/metrics.md` ("Design decisions").
 - `mplsfib` — Event channel carrying MPLS forwarding entries from label sources to the active data plane.
 - `naming` — Validates configuration node names against the shared node-name pattern.
 - `ndp` — IPv6 Neighbor Discovery (RFC 4861) and RDNSS option (RFC 8106) encoders.
