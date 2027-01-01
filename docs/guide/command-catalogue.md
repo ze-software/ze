@@ -7169,12 +7169,12 @@ Command-specific:
 
 ### `show fleet sample storage`
 
-Show hub-wide metric history storage usage, configured and effective retention, budget caps, capacity pressure, checkpoint health, and caller-scoped per-device byte usage.
+Show metric history storage usage, configured and effective retention, budget caps, capacity pressure, checkpoint health, and per-device byte usage. The whole-hub field says whether the totals are of the whole hub or only of the devices the caller may read; the hub budget, capacity pressure and checkpoint health are given only for the whole hub.
 
 Mode: read-only | Wire: `ze-managed:show-fleet-sample-storage`
 Usage: `show fleet sample storage`
 Answer shape: `doc`
-Column orders: `interval-seconds`, `configured-retention-days`, `effective-retention-seconds`, `used-bytes`, `hub-budget-bytes`, `device-budget-bytes`, `capacity-pressure`, `oldest-sample`, `device-count`, `last-checkpoint-at`, `last-checkpoint-age-seconds`, `checkpoint-failed`, `last-checkpoint-error`, `corrupt-shards`, `rejected-reports`, `rate-limited-reports`, `devices`; `device`, `used-bytes`, `latest-bytes`, `shard-bytes`, `oldest-sample`, `newest-sample`, `capacity-pressure`, `effective-retention-seconds`
+Column orders: `whole-hub`, `interval-seconds`, `configured-retention-days`, `effective-retention-seconds`, `used-bytes`, `hub-budget-bytes`, `device-budget-bytes`, `capacity-pressure`, `oldest-sample`, `device-count`, `last-checkpoint-at`, `last-checkpoint-age-seconds`, `checkpoint-failed`, `last-checkpoint-error`, `corrupt-shards`, `rejected-reports`, `rate-limited-reports`, `devices`; `device`, `used-bytes`, `latest-bytes`, `shard-bytes`, `oldest-sample`, `newest-sample`, `capacity-pressure`, `effective-retention-seconds`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 
@@ -9801,7 +9801,7 @@ Returns one row per installed Ze release with whether it is the latest, whether 
 Mode: read-only, offline | Wire: `ze-cmd:show-version-list`
 Usage: `show version list`
 Answer shape: `tab`
-Column orders: `release`, `latest`, `selected`, `daemon-running`, `owner`, `path`, `vpp-bundle`, `vpp-on-disk`
+Column orders: `release`, `latest`, `selected`, `daemon-running`, `owner`, `path`, `vpp-bundle`
 
 **Pipes:** always: `json`, `ndjson`, `table`, `text`, `yaml`, `raw`, `transpose`, `vertical`, `wide`, `no-more`, `save`, `status`, `summary`, `get`, `depth`, `recursive`, `where`, `match`, `exclude`, `sort`, `count`, `first`, `last`, `select`, `hide`, `fill`; when-streaming: `log`; local-only: `save` ([Pipe operators](#pipe-operators))
 

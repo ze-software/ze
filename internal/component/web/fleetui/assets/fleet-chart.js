@@ -19,7 +19,8 @@
  *         "missing": [0, 0, 1]            optional, missing device count per bucket
  *       }
  *     ],
- *     "empty": false,                     true when the history holds no sample
+ *     "empty": false,                     true when there is nothing to draw
+ *     "failed": false,                    true when the data could not be read: the card offers its retry
  *     "message": "No samples have been reported yet",
  *     "expected": "The first is expected at 14:05",
  *     "refresh": 60,                      seconds until the data is asked again; 0 or absent: never
@@ -66,6 +67,17 @@
     if (!element) return;
     element.textContent = text;
     element.hidden = text === '';
+  }
+
+  // offersRetry says whether asking again can change an answer with nothing to
+  // draw: it failed, or the hub was busy.
+  function offersRetry(data) {
+    return data.failed === true || data.retry > 0;
+  }
+
+  function showRetry(root, on) {
+    var control = root.querySelector('[data-chart-retry]');
+    if (control) control.hidden = !on;
   }
 
   function legendItems(root) {
@@ -407,12 +419,14 @@
       } else {
         note(root, message);
       }
+      showRetry(root, offersRetry(data));
       showLatest(root, drawn, data.unit, timestamps, ends);
       return;
     }
 
     holder.hidden = false;
     note(root, '');
+    showRetry(root, false);
 
     var axis = cssValue('--text-secondary');
     var grid = cssValue('--border');
@@ -583,10 +597,25 @@
           drainQueue();
           return;
         }
-        destroy(entry.root);
-        note(entry.root, 'The samples could not be loaded (' + reason + '). Reload the page to ask again.');
+        // Kept as the answer, so a live update that replaces the card shows
+        // the failure and its retry again, and asks the hub nothing.
+        entry.data = { empty: true, failed: true, message: 'The samples could not be loaded (' + reason + ').' };
+        draw(entry.root);
         drainQueue();
       });
+  }
+
+  // onRetry asks again for the chart whose retry was pressed. The control stays
+  // until an answer draws the plot, so it keeps the focus, and a press while the
+  // chart is being asked for does nothing.
+  function onRetry(event) {
+    var control = event.target.closest ? event.target.closest('[data-chart-retry]') : null;
+    if (!control) return;
+    var entry = charts.get(control.closest('.fleet-chart'));
+    if (!entry || entry.loading || entry.queued) return;
+    scheduleRefresh(entry, 0, false);
+    note(entry.root, 'Loading the samples');
+    enqueueLoad(entry, false);
   }
 
   // scan forgets uPlot instances removed from the DOM and attaches existing
@@ -659,6 +688,7 @@
     });
   }
 
+  document.addEventListener('click', onRetry);
   document.addEventListener('fleet:theme', redraw);
   document.addEventListener('htmx:after:swap', scan);
   window.addEventListener('resize', onResize);

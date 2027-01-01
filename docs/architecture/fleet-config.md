@@ -1364,9 +1364,17 @@ denied device still cannot be told from an absent one. A value of `| limit
 figure`, `| limit rank`, `| limit label`, `| limit from` or `| limit until` is
 judged by the key's value kind before the command runs, and
 `show fleet sample latest edge-01` runs as its `| limit device edge-01` form.
-`show fleet sample storage` additionally requires authorization on that exact
-command path before exposing hub-wide totals while still filtering its
-per-device rows through the same local scope.
+`show fleet sample storage` gives totals of the whole hub only to a caller with
+hub scope (`AllowsHubScope`): one authorized for that exact command path that may
+also read every device. For any other caller `used-bytes` and `oldest-sample`
+cover the devices it may read, and the hub budget, the pressure, the checkpoint
+state, the corrupt shards and the refused reports are withheld and read as zero,
+false or absent. `whole-hub` says which of the two an answer is, so a reader never
+takes a withheld 0 for a measured one. `device-count` is the number of devices
+with history on the hub for every caller, and the per-device rows are always
+filtered through the same local scope.
+<!-- source: internal/component/managed/hub/managed_history.go -- HistoryStorageStatus, QueryStorage -->
+<!-- test: internal/component/managed/hub/managed_history_test.go TestQueryStorageSaysWhetherItCoversTheWholeHub, TestQueryStorageScopesAndScrubsUnauthorizedHubFields -->
 <!-- source: internal/component/managed/cmd_devices.go -- unheldDeviceRefusal, unknownDeviceRefusal -->
 <!-- source: internal/component/managed/register_value_kinds.go -- sample-figure, fleet-label, sample-time -->
 <!-- source: internal/component/aaa/command_args.go -- LocalScopeAuthorizer, AuthorizeLocalScope, FleetDeviceReadTokens -->

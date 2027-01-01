@@ -148,10 +148,13 @@ from a fixed estate, so the interface can be judged with every part filled. The
 estate package, `internal/component/web/fleetui/estate`, answers the estate part
 of a real hub ("The estate of a hub"), its inventory-health and latest-sample
 parts ("The reports and the samples of a hub"), its views part ("The tree views
-of a hub") and its label edit part ("The label edits of a hub"). No other package
-registers a part. The
-specs of the Owner column build the other real parts over the command
-dispatcher.
+of a hub") and its label edit part ("The label edits of a hub"). Beside it, the
+`history` package answers the history part, the `activity` package the activity
+part and the `settings` package the settings part. The specs of the Owner column
+build the other real parts over the command dispatcher.
+<!-- source: internal/component/web/fleetui/history/register.go -- init, fleetui.MustRegisterHistoryPart -->
+<!-- source: internal/component/web/fleetui/activity/register.go -- init, fleetui.MustRegisterActivityPart -->
+<!-- source: internal/component/web/fleetui/settings/register.go -- init, fleetui.MustRegisterSettingsPart -->
 <!-- source: internal/component/web/fleetui/source.go -- Parts -->
 <!-- source: internal/component/web/fleetui/source_parts.go -- partSlots, mustRegisterPart, MustRegisterEstatePart -->
 <!-- source: internal/component/web/fleetui/source_parts_test.go -- TestEstatePartRequiredToMount, TestSecondPartRegistrationPanics -->
@@ -682,12 +685,18 @@ to a bound, so the source stays the same size however long the build runs.
 ### A source answers facts, the package derives
 
 A source answers facts only: devices with their labels, connection,
-configuration state, health components, inventory and last sample; samples;
-alarms; tasks; rollouts; audit entries; configuration text; what a device
-answers. Everything a page shows beyond a fact is computed in the fleet
-package by pure functions, so the real source has only facts to supply, and a
-device is in the same state in the tree, in every table, on every card and in
-its own header.
+configuration state, health components, inventory and last sample; alarms;
+tasks; rollouts; audit entries; configuration text; what a device answers.
+Everything a page shows beyond a fact is computed in the fleet package by pure
+functions, so the real source has only facts to supply, and a device is in the
+same state in the tree, in every table, on every card and in its own header.
+
+The history part (`HistoryPart`) is the one exception. `DeviceSeries` and
+`SetSeries` answer a `Series` of periods (`Bucket`), each with its average and,
+where there is one, its maximum. A period of a set also counts the devices that
+reported for the whole period, for a part of it, and not at all. A week of
+samples of a large estate is too much to send to a page, so the hub's store
+reduces it before the part answers. Only the sample source calls `Reduce`.
 
 | Derived | Function | From |
 |---------|----------|------|
@@ -696,7 +705,7 @@ its own header.
 | The tree | `BuildTree`, `Tree.Find`, `GroupDevices`, `FilterTree` | The views and a tree view |
 | A page of the devices table | `QueryDevices` | The views, a filter, a sort and a page. It is the one function a handler calls, so a hub that filters, sorts and pages on its side replaces it alone |
 | Counts and lines of a dashboard | `CountByState`, `CountByConfig`, `CountByVersion`, `Figures`, `NeedsAttention`, `Busiest`, `TopAlarms` | The views, the alarms, the rollouts |
-| A series as wide as its chart | `Reduce` | A series, a period and a point budget. A period with no sample stays a gap, and each point keeps the average and the maximum |
+| A series of the sample source, as wide as its chart | `Reduce` | The generated points, a period and a point budget. A period with no sample stays a gap, and each point keeps the average and the maximum. The sample source then counts the devices of each period itself |
 
 No function reads the wall clock. The source answers the hub's clock (`Now`),
 and every age and chart period is computed against it.
@@ -708,6 +717,8 @@ attention card is counted by applying the filter its link carries.
 <!-- source: internal/component/web/fleetui/derive.go -- DeriveDevices, DeviceView -->
 <!-- source: internal/component/web/fleetui/table.go -- QueryDevices, Paginate, ColumnSet.Sort -->
 <!-- source: internal/component/web/fleetui/summary.go -- NeedsAttention, Reduce, CountByVersion -->
+<!-- source: internal/component/web/fleetui/history/history.go -- Part.DeviceSeries, Part.SetSeries -->
+<!-- source: internal/component/web/fleetui/sample/history.go -- deviceSeries, setSeries -->
 
 ### Live events
 
@@ -1038,11 +1049,13 @@ for that card alone, and every other card renders.
 |------|--------|
 | Live cards | A card marked live shows what a device reports now. On the dashboard of an offline device a live card shows the offline state in its place and asks the device nothing. That state is the `dashboard-card` fragment `offline`, answered while the device is offline |
 | Range | The range selector writes `range` (`hour`, `day`, `week`) into the address, and every chart card reads it |
-| Charts | A chart card names the `dashboard-chart` fragment, which answers JSON: the already-reduced series of at most `dashboardChartBudget` (300) points, each the average, optional maximum, and set coverage (`whole`, `part`, `missing`), `null` for a period with no sample, which the script draws as a gap. Set chart cards carry an information mark explaining set limits (and non-Linux `uptime` behavior on **Devices reporting**, which initializes its legend with `of N declared`). Group nodes under a `state`, `group`, or missing-`version` level (or a level whose part is absent) show why the hub cannot chart them and send no query. A busy hub refusal (`ErrHistoryBusy`) answers an empty chart with `retry` set to `SampleHistoryBusyRetrySeconds` (`10`) so the script asks again; a series with no sample answers `"No samples have been reported yet"` and when one is expected; without the history part, the card draws the not-available state and asks for no JSON |
+| Charts | A chart card names the `dashboard-chart` fragment, which answers JSON: the already-reduced series of at most `dashboardChartBudget` (300) points, each the average, optional maximum, and set coverage (`whole`, `part`, `missing`), `null` for a period with no sample, which the script draws as a gap. Set chart cards carry an information mark explaining set limits (and non-Linux `uptime` behavior on **Devices reporting**, which initializes its legend with `of N declared`). Group nodes under a `state`, `group`, or missing-`version` level (or a level whose part is absent) show why the hub cannot chart them and send no query. A busy hub refusal (`ErrHistoryBusy`) answers an empty chart with `retry` set to `SampleHistoryBusyRetrySeconds` (`10`) so the script asks again; a part that fails answers an empty chart with `failed` set. While a chart with no plot holds either answer, or its request failed, the card shows its message and **Retry this card** (`data-chart-retry`), which asks for the same JSON again and counts in `data-chart-loads`. The script asks again by itself for a busy hub only. It keeps a failure as the chart's answer, so a live update that replaces the card shows it again without asking the hub, and the next answer with samples clears it; a series with no sample answers `"No samples have been reported yet"` and when one is expected; without the history part, the card draws the not-available state and asks for no JSON |
 | Busiest devices | The metric the card ranks by is the `sort` parameter of the dashboard's address, `cpu` by default. An offline device is not ranked, nor is one whose last sample does not carry the figure, and a ranking with no device reads "Not reported", or shows the state of the latest-sample part when that gave no answer, and no metric is then a link. The bar of a metric that is not a percentage is the device's share of the busiest one's, and 0% when the busiest measured 0. A metric that is no figure of a sample is refused with the list of those that are |
 | Links | A count on a card links to the table that lists exactly those rows, with the filter that selects them: the devices table, a device's peers by `state:`, its interfaces by `state:` and `has:physical`, because a sample counts physical interfaces only, the alarms by `device:`, the rollouts by `state:paused` |
 <!-- source: internal/component/web/fleetui/handler_dashboard.go -- dashboardCard, mustRegisterDashboardCard, dashboardContent, dashboardView, renderDashboardCard, dashboardOfflineSlot, dashboardCardFragment -->
-<!-- source: internal/component/web/fleetui/handler_chart.go -- dashboardCharts, dashboardChartBudget, chartAnswer -->
+<!-- source: internal/component/web/fleetui/handler_chart.go -- dashboardCharts, dashboardChartBudget, chartAnswer, chartFailed, chartBusy -->
+<!-- source: internal/component/web/fleetui/assets/fleet-chart.js -- offersRetry, showRetry, onRetry, runLoad -->
+<!-- source: internal/component/web/fleetui/dashboard_test.go -- TestChartAnswerSaysThatItFailed -->
 <!-- source: internal/component/web/fleetui/handler_dashboard_cards.go -- busiestCardView, alarmsCardView -->
 <!-- source: internal/component/web/fleetui/links_test.go -- TestDashboardPeerLinksCountTheirRows, TestDashboardInterfaceLinksCountTheirRows, TestDashboardAlarmLinksCountTheirRows, TestDashboardPausedRolloutLinkCountsItsRows -->
 
@@ -1162,6 +1175,19 @@ shown by its name. A full-width block of facts is a quick info card
 (`QuickInfo`: the history page's figures, a rollout's facts); a narrow card,
 such as a device's System cards or the dashboard's Configuration card, keeps
 its label-left, value-right list.
+
+The History page says what its figures cover. `HistoryUsage.WholeHub` is the
+hub's own word for it, the `whole-hub` field of `show fleet sample storage`, and
+the page never infers it from a cap of 0. For an account that sees the whole hub
+the page shows the size against the cap, the share of the cap as a bar, and the
+words "of the whole hub". For any other account the size and the oldest sample
+are of the devices it can read: the size stands alone, with no cap and no bar,
+and the page says so. An answer with no oldest sample reads "No sample yet".
+<!-- source: internal/component/web/fleetui/source_history.go -- HistoryUsage -->
+<!-- source: internal/component/web/fleetui/handler_admin.go -- adminHistoryContent, historySizeText, historyOldestText, historyCoverText -->
+<!-- source: internal/component/web/fleetui/history/history.go -- historyUsageFor -->
+<!-- source: internal/component/web/fleetui/manage_test.go -- TestManageHistoryWithoutASample, TestManageHistoryOfSomeDevices, TestManageHistoryOfTheWholeHub -->
+
 <!-- source: internal/component/web/fleetui/component_view.go -- RolloutResultStatus, ConfigVersionResultStatus, AuditResultStatus, AdjacencyStatus -->
 <!-- source: internal/component/web/fleetui/handler_tasks.go -- taskKindLabel -->
 <!-- source: internal/component/web/fleetui/handler_admin.go -- secretStatus, defaultFilterCell -->
@@ -1393,7 +1419,9 @@ its checked page set and the open list of later child specs so every new page
 is accounted for, verifies `900px` narrow-viewport stacking, fixed-overlay
 sidebar toggling, and full-width side-panel presentation without horizontal
 overflow, and exercises `1280px` keyboard focus outlines, tree arrow keys,
-column-menu toggling, and side-panel opening in a real browser.
+column-menu toggling, and side-panel opening in a real browser. Its
+`chart-retry` steps fail the first load of one chart, by the history part and by
+the request, and retry it from the keyboard.
 <!-- source: internal/le/test/functional/fleetweb.go -- runFleetWeb, fleetWebInScope, fleetWebReport -->
 <!-- source: internal/le/verify/engine/stages.go -- fullStages, changedStages -->
 <!-- source: internal/component/web/fleetui/pages.go -- RegisteredPageKey, RegisteredPageKeys -->

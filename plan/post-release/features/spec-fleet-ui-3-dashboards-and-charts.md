@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | web, fleet |
 | Priority | P3 |
 | Subsystem | fleet |
@@ -11,7 +11,7 @@
 | Depends | spec-fleet-ui-2-estate-tree-and-device-tables (closed 2026-12-29; documented in `docs/architecture/fleet-interface.md` and `docs/guide/fleet-interface.md`), spec-fleet-ui-9-tasks-notifications-and-alarm-pages (closed 2027-01-01; documented in `docs/architecture/fleet-interface.md`, package 10 only: live updates and the activity part), spec-fleet-4-inventory-health (closed 2026-11-26; documented in `docs/architecture/fleet-config.md`, "Inventory and health reporting"), spec-fleet-8-metric-history (closed 2026-11-27; documented in `docs/architecture/fleet-config.md`, "Device metric sampling and hub-side history") |
 | Phase | 3/9 of plan/post-release/features/spec-fleet-ui-0-umbrella.md |
 | Handoff | - |
-| Updated | 2026-12-27 |
+| Updated | 2027-01-01 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -651,13 +651,21 @@ for a filter of an absent part hold for it.
 | A card replaced by a live update | The new chart element takes the data and the timer of the element with the same address. It asks the hub nothing |
 | What the script writes for a test | Five attributes. `data-chart-partial`, on the chart element, is how many periods the plot marks because a device is missing or there for only a part. `data-chart-parallel`, on the page's body, is the most chart requests that the page had open at one time. The other three are on the chart element, because a browser test reads the page, not the canvas or the network. `data-chart-loads` is how often this address asked for a reason other than its timer. The script keeps the count by address, so a replaced element that asks again reads 2. `data-chart-dots` is how many single samples the plot draws as a dot. `data-chart-gaps` is how many breaks the first line has between its first and its last sample |
 | Account | Each query runs as the viewer of its request (`fleet-ui-2` package 1e). The part keeps no account and no answer. A request with no viewer is refused as unauthorized, and no command is sent |
-| Another account's devices | `ResolveFleetDeviceScope` limits every device row, every chart and every count of a dashboard, "of N" included. The one exception is the totals of `show fleet sample storage`, below |
+| Another account's devices | `ResolveFleetDeviceScope` limits every device row, every chart and every count of a dashboard, "of N" included. `show fleet sample storage` limits its totals too, but for the number of devices, as below |
 
 `show fleet sample storage` has its own right, and the history administration
-page shows the refusal of an account without it, never empty figures. Its totals
-are of the whole hub: the bytes used, the number of devices, the oldest sample
-and the refused reports. Only its device rows are limited to the devices the
-account may read. The page says "of the whole hub" beside the totals.
+page shows the refusal of an account without it, never empty figures.
+
+| Account | What the answer holds | What the page shows |
+|---------|-----------------------|---------------------|
+| Has the right, and may read every device | `whole-hub` is true. The bytes used and the oldest sample are of the whole hub. The hub's cap, its pressure, its checkpoint state and its refused reports are given | The size against the cap, in words and as a bar, and "of the whole hub" beside the totals |
+| Has the right, and may read only some devices | `whole-hub` is false. The bytes used and the oldest sample are of the devices it may read. The hub's own figures are withheld | The size without a cap or a bar, and that the figures are of the devices this account can read |
+
+The device rows are limited to the devices the account may read, and the number of
+devices is of the whole hub, for both. A hub with no sample reads "No sample yet".
+The page takes the case from `whole-hub` and never from a cap of 0. Before
+2026-12-29 this section gave the totals of the whole hub to every account. Commit
+`952b8fed47` limited them on purpose, and the section follows it.
 
 ## Acceptance Criteria
 
@@ -759,9 +767,9 @@ one AC-8 compares.
 | `docs/architecture/testing/runner-architecture.md` | Web test format (`.wb`) | the two browser tests | "Web tests live in `test/web/*.wb`" | agrees | Both browser tests live there and use the same driver as the existing cases. |
 | `docs/architecture/fleet-interface.md` | Design decisions | decision of 2026-12-07 | "Do not build the fleet interface in ze by default" | agrees | The history part and its hub file stay behind `ze_fleet_ui`, which only `zem` and `zem-demo` set. The change to the always-on command holds no fleet page code (AC-18). |
 | `docs/architecture/fleet-interface.md` | Components | the part's absent figures | "An unknown value is not zero" | agrees | An absent average is a gap, and an absent maximum is not drawn. A total holds nothing for the time that a device was not heard, and never passes that off as a measured zero: the row counts the devices of the whole period, of a part of it and missing, the plot marks the period, and the legend, the cursor and one sentence say what is unknown (AC-23). |
-| `docs/architecture/fleet-config.md` | Device metric sampling and hub-side history | the page of `managed_history.go` | "derive exact estate peaks from aligned minutes observed together" | agrees | A peak is given only when every minute of the period that any device reported in holds every contributor, so it is exact and never below the average. In every other period it is absent. Today's code also takes a peak over a part of the set, which is not exact. Package 3 ends that, and the page gains the absent case. |
-| `docs/architecture/fleet-config.md` | Device metric sampling and hub-side history | the page of `managed_history.go` | "align on a 15-minute UTC boundary so each period is" | departs | Over a set, a period is a whole number of sampling slots and is folded from minutes, so it does not have to start at a multiple of 15 minutes. It is still counted once. With `points`, periods have equal length across the seam. |
-| `docs/architecture/fleet-config.md` | Device metric sampling and hub-side history | the page of `managed_history.go` | "and empty intervals stay explicit gaps" | departs | A period with no sample stays an explicit gap. But for one device with `points`, a period too short to hold the start of any slot is left out, because its samples are in the row of the slot around it. A gap there would say that a sample is missing. |
+| `docs/architecture/fleet-config.md` | Device metric sampling and hub-side history | the page of `managed_history.go` | "derive exact estate sums and peaks from minutes" | agrees | A peak is given only when every minute of the period that any device reported in holds every contributor, so it is exact and never below the average. In every other period it is absent. The code before this spec also took a peak over a part of the set, which is not exact. Package 3 ended that, and the page states the absent case. |
+| `docs/architecture/fleet-config.md` | Device metric sampling and hub-side history | the page of `managed_history.go` | "a period is a whole number of UTC sampling slots folded" | agrees | The design departed from the earlier text, which aligned periods on a 15-minute boundary, and this spec corrected the page. Over a set, a period is a whole number of sampling slots and is folded from minutes, so it does not have to start at a multiple of 15 minutes. It is still counted once. With `points`, periods have equal length across the seam. |
+| `docs/architecture/fleet-config.md` | Device metric sampling and hub-side history | the page of `managed_history.go` | "and a period with no sample stays an explicit gap" | agrees | The design departed from the earlier text, which had no exception, and this spec corrected the page. A period with no sample stays an explicit gap. But for one device with `points`, a period too short to hold the start of any slot is left out, because its samples are in the row of the slot around it. A gap there would say that a sample is missing. |
 | `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-23 | "installs it on the running listener at that reload" | agrees | No listener or certificate changes. |
 | `docs/architecture/fleet-config.md` | Design decisions | decision of 2026-11-25 | "Allow first provisioning and later edits" | agrees | A dashboard reads only. It writes no configuration. |
 | `docs/architecture/plugin/feature-gates.md` | Design decisions | decision of 2026-12-21 | "Every shipped optional feature is default-on and compile-out-able" | agrees | The row lets a feature stay opt-in under an explicit ruling, and the 2026-12-07 ruling on `fleet-interface.md` is that ruling. No gate is added. |
@@ -856,14 +864,15 @@ one AC-8 compares.
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-22 | "Ze accepts by default a second BGP session" | agrees | No BGP session rule changes. |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-23 | "Ze never starts with a policy route" | agrees | No policy route is involved. |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-24 | "a service that fails a post-parse check (other than a policy route) is still left out alone" | agrees | No configuration check is added. |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-27 | "By default a long-lived stale route is to be withheld from every BGP neighbor that did not advertise LLGR" | agrees | No BGP route advertisement or LLGR setting is touched. |
 | `docs/architecture/fleet-interface.md` | Design decisions | the // Design: page of internal/component/web/fleetui/handler_chart.go | "The proposed alarm defaults apply together. A missing relay grant stays visible while the device is offline. A measured alarm uses its existing threshold duration after reconnect. Causes match within one device. Thomas selected “Use all three defaults”." | agrees | A relay grant is independent of connectivity. Use the hub’s cause result for one device and its configured resource duration. |
 | `docs/architecture/fleet-interface.md` | Design decisions | the // Design: page of internal/component/web/fleetui/handler_chart.go | "Thomas chose the following rule for Resource high at reconnect. “End the old occurrence. Show a new alarm only if fresh samples qualify.”" | agrees | A reconnect ends the old resource occurrence. Its historical opening and clearing survive, and any new qualifying interval has its own identity. |
 | `docs/architecture/fleet-interface.md` | Design decisions | the // Design: page of internal/component/web/fleetui/handler_chart.go | "When a critical alarm becomes visible again after its cause clears, show its toast to an authorized viewer of the affected device. Thomas selected “Show the critical toast”." | agrees | The post-release notification provider checks visibility before delivering the critical recovery toast. |
 | `docs/architecture/fleet-interface.md` | Design decisions | the // Design: page of internal/component/web/fleetui/handler_chart.go | "For Force complete on a staged rollout, Thomas chose “Leave unstarted devices on their prior version”." | agrees | The rollout result distinguishes devices admitted to the change from devices that keep their prior version. |
 | `docs/architecture/fleet-interface.md` | Design decisions | the // Design: page of internal/component/web/fleetui/handler_chart.go | "Thomas chose “Add the device Alarms tab”. The post-release device page offers the same authorized alarm rows as the device filter on the estate or group Alarms tab." | agrees | The shared device navigation includes its Alarms tab and uses the same authorized device filter as the estate view. |
-| `docs/architecture/fleet-interface.md` | The data source seam | the contract of `HistorySource` | "summed over named devices" | departs | The page names no device. It gives a `DeviceSet`, and the hub selects the devices itself, because the names of a large node cannot be sent in one command. |
-| `docs/architecture/fleet-interface.md` | Dashboards | Live fleet interface | "the series reduced by `Reduce`" | departs | The sample may supply raw points; the live store supplies reduced, aligned buckets. Preserve the limit and rendering for both. |
-| `docs/architecture/fleet-interface.md` | A source answers facts, the package derives | Live fleet interface | "A source answers facts only" | departs | The history producer supplies bucket coverage and extrema as part of its query answer; cards still derive their presentation from source facts. |
+| `docs/architecture/fleet-interface.md` | The data source seam | the contract of `HistoryPart` | "The samples of one metric for a device or a `DeviceSet`" | agrees | The design departed from the earlier text, which summed over named devices, and this spec corrected the page. The page names no device. It gives a `DeviceSet`, and the hub selects the devices itself, because the names of a large node cannot be sent in one command. |
+| `docs/architecture/fleet-interface.md` | Dashboards | Live fleet interface | "the already-reduced series of at most `dashboardChartBudget` (300) points" | agrees | The design departed from the earlier text, in which the page reduced every series with `Reduce`, and this spec corrected the page. The sample reduces its raw points itself, and the live store supplies reduced, aligned buckets. The limit and the rendering are the same for both. |
+| `docs/architecture/fleet-interface.md` | A source answers facts, the package derives | Live fleet interface | "The history part (`HistoryPart`) is the one exception" | agrees | The design departed from the earlier text, which had no exception, and this spec corrected the page. The history part answers reduced periods with their device counts. The cards still derive their presentation from facts. |
 | `ai/doors/system.md` | The core knows nothing, and everything registers | the door every change reads | "Always-on code MUST NOT import a gated package." | agrees | The optional history provider is linked by its build-tagged hub registration file. The hub build without the web component has no import or dashboard route. |
 
 ## Data Flow (MANDATORY)
@@ -914,8 +923,8 @@ one AC-8 compares.
 | A-5 | Devices do not sample in the same minute | Reading `sessionSampler.run` in `internal/component/managed/sample.go`: the first sample is sent when the session starts, and a ticker counts from there. Nothing aligns it to the clock | Confirmed by reading. Devices that connect together do sample together, and their sum is right today too |
 | A-6 | A session cannot be superseded while one of its samples is handled | Reading `serve`, `admitOnListener` and `disconnectDevice` in `managed_serve.go` | Confirmed: `serve` is serial, and a second session is refused while the first is there |
 | A-7 | The store keeps the values of each minute for its whole retention | Reading `buildReducedBucketsLocked`, which reads them from the 15-minute ring (`minuteAt`) | Confirmed |
-| R-1 | A set query over 4,096 devices holds the store's lock, which sample reports need | It holds it in slices. Package 5 measures the holds and the wait of a sample; "Bounds and identity" sets the limits | Open until measured |
-| R-2 | The arrays of the fold and the copy of the device facts may pass 8 MiB, or the copy may take more than 20 milliseconds | Package 5 measures both | Open until measured |
+| R-1 | A set query over 4,096 devices holds the store's lock, which sample reports need | It holds it in slices. Package 5 measures the holds and the wait of a sample; "Bounds and identity" sets the limits | Mitigated. `./le test integration stress-fleet` and five more runs of its history test, quiet Mac, 2027-01-01, all passed: `single_total_hold` 308 to 316 ms (limit 1 s), `single_max_hold` 0.70 to 0.75 ms (10 ms), `sample_store_max_wait` 2.6 to 14.8 ms (50 ms), `server_lock_max_wait` 4.2 ms (50 ms). With queries running together a single hold read up to 25.9 ms, on which the test sets no limit. On a loaded Mac the time limits are missed |
+| R-2 | The arrays of the fold and the copy of the device facts may pass 8 MiB, or the copy may take more than 20 milliseconds | Package 5 measures both | Mitigated. The same runs as R-1: `meta_copy_max_hold` 0.98 ms (limit 20 ms), `alloc_per_query` 1.78 MiB (8 MiB), 184.8 to 192.7 queries a minute (at least 50) |
 | A-8 | The hub keeps the interval at which each device sent its last sample, also over a restart | Reading `Ingest`, `encodeHistoryLatest` and `decodeHistoryLatest` | Confirmed: `lastIntervalSec` and `last-interval-sec`. It keeps no earlier interval, so package 3b adds the longest one |
 | R-3 | A page asks for the points of a device chart from the hub's interval of now. After the interval is lowered or set to 0, an older period of a device chart may show gaps where no sample was missed. A set has no such gap, because its periods are widened | None: it follows from how the page asks | Accepted, and stated on the operator page |
 | R-5 | More open dashboards than the store can serve get refused refreshes | Package 5 measures how many it serves, at least 50 set queries a minute | Accepted: a refused chart keeps its drawing with its time, and samples do not wait longer |
@@ -992,6 +1001,10 @@ operator's own command meets this wait.
 | `TestDashboardCardsFollowADeviceEvent` | same | AC-2 for the Needs attention card: a device diverges, its event makes the content and tree regions stale on the stream of the estate page, and the two fragments then answer the new counts of the Devices card, the Needs attention card and the tree | |
 | `TestDashboardChartHonoursTheRange`, `TestDashboardRangeSelectorMarksTheCurrentRange` (exist) | same | AC-4 at the data | |
 | `TestDashboardFailingCardKeepsThePage` (exists) | same | AC-5 | |
+| `TestChartAnswerSaysThatItFailed` | same | AC-5 for a chart: the JSON of a part that failed says so; a busy hub, a missing part, no sample and an unknown chart do not. The card holds its retry | |
+| `TestManageHistoryWithoutASample`, `TestManageHistoryOfSomeDevices`, `TestManageHistoryOfTheWholeHub` | `internal/component/web/fleetui/manage_test.go` | AC-9 on the history page: no sample, an account that reads some devices, and the whole hub | |
+| `TestHistoryUsageSaysWhatItCovers` | `internal/component/web/fleetui/history/history_test.go` | AC-9: the cover comes from `whole-hub`, a cap comes only with it, and an answer without it is refused | |
+| `TestQueryStorageSaysWhetherItCoversTheWholeHub` | `internal/component/managed/hub/managed_history_test.go` | AC-9: `whole-hub` for each kind of account, with and without samples | |
 | `TestDashboardOfflineDeviceShowsTheOfflineState` (exists) | same | AC-6. It gains the end of the series: the last bucket with a value holds the last sample, and every later one is a gap | |
 | `TestDevicesCardCountsDegraded` | same | AC-8: the segment, its link, Quick info of a connected device, the line "Last reported health" in Quick info of an offline and of a diverged one, and the line that carries the command's count when an offline device last reported degraded | |
 | `TestDevicesCardAgreesWithFleetHealth` | `cmd/ze/hub/fleet_ui_health_test.go`, under the build constraint of `register_fleet_ui_estate.go` | AC-8 on a real build: a managed server holds the reports of one connected and one offline degraded device, and the card's figures are compared with the answer of `show fleet health` | |
@@ -1038,14 +1051,18 @@ operator's own command meets this wait.
 | `test/web/fleet-dashboard-history.wb` | On the `fleet-hub` server of `fleet-ui-2` package 4: AC-1 for the Devices card and its linked table; AC-9, by the latest value and the coverage in the legend of a device chart and of an estate chart; AC-4, by the address and the subtitle after a click on the week |
 | `test/web/fleet-dashboard-charts.wb` | On the sample build: AC-15, `data-chart-loads` stays 1 after a script step replaced the cards; AC-16, `data-chart-dots` is 1 for a device whose generated history holds one lone sample; AC-4, each chart names the new range and has loaded once for it; AC-23, the estate's traffic chart of a week has `data-chart-partial` above 0, because generated devices were away, and shows the legend entry and its sentence; AC-26, `data-chart-parallel` is 1 on the estate page, and on the page of the version node 1.3.9, whose first set query the sample refuses as busy, the first chart shows the busy words and is then drawn without a reload |
 | `test/web/fleet-dashboard-offline.wb` | On the sample build, which holds devices that are away. AC-6, with `core-par-02`, offline for 22 minutes: Quick info, the offline state with its last-seen time, no Peers card, and the CPU chart with a latest value and its time in the legend. AC-7, with `edge-par-02`, connected again after five hours away: its CPU chart of the week has `data-chart-gaps` of 1. Five hours are several periods of that chart, so the gap does not depend on where a period starts |
-| `test/web/fleet-dashboard-live.wb` | On `fleet-hub`: AC-2 and AC-15. The browser commits another secret for `edge-01` on the hub, on the same server kind on which `fleet-labels-commit.wb` of `fleet-ui-2` commits a label. The hub ends that session, as `internal/component/managed/hub/managed_apply.go` does for a changed secret, and the client cannot log in again. Without a reload the Devices card counts one Offline, the tree shows it, and `data-chart-loads` stays 1 |
+| `test/web/fleet-dashboard-live.wb` | On `fleet-hub`: AC-2 and AC-15. The browser commits another secret for `edge-01` on the hub, on the same server kind on which `fleet-labels-commit.wb` of `fleet-ui-2` commits a label. The hub ends that session, as `internal/component/managed/hub/managed_apply.go` does for a changed secret, and the client cannot log in again. Without a reload the Devices card counts one Offline, the tree shows it, `data-chart-loads` stays 1 and each chart keeps its plot. Before that, a configuration `edge-01` rejects adds its line to the Needs attention card |
+| `test/web/fleet-history-usage.wb` | On `fleet-hub`: AC-9 for the history administration page. The page reads `whole-hub` of the real command and says "of the whole hub", with the size against the cap |
+| `chart-retry-part-fails`, `chart-retry-request-fails` of `TestFleetPagesNarrowAndKeyboard` | AC-5 for a chart, in a browser: the first load fails, the other charts draw, the failed one asks for nothing by itself, a retry that fails keeps the error, and a retry that is answered draws the plot and clears it |
 | `test/managed/fleet-history-selection.ci` | AC-11, the `whole-period` and `part-period` keys of a set row, and the three keys as an operator types them, with a refusal for each malformed value and for each key after `reduce` |
 | `TestFleetHistorySetQueryCost` in `internal/component/managed/hub/managed_history_perf_test.go`, behind the `fleetperf` tag | AC-14: 4,096 devices, four labels each, with one week of samples. Samples of all devices arrive, through `recordSampleReport`, while two estate queries of a week, of two accounts, run again and again. It measures the longest hold and the total hold of the store's lock for one query, the longest wait of a sample for the store, the longest wait for the server's lock, the memory of one query, and the set queries answered in a minute. It asserts every limit of "Bounds and identity" and the 50 queries a minute, and logs the figures |
 
 `fleet-hub` has one device, which is connected while its history is read, so
-AC-6 and AC-7 have their browser case on the sample build. AC-5 is proved by its
-unit test, over the handlers the browser reaches, because no build has a source
-that fails on demand. The one busy answer of the sample for AC-26 is no such
+AC-6 and AC-7 have their browser case on the sample build. No build has a source
+that fails on demand, so no `.wb` file can show AC-5. Its unit test proves it over
+the handlers the browser reaches. The retry of a chart is the script's, so
+`TestFleetPagesNarrowAndKeyboard` proves it in a browser, over a sample estate
+whose history the test makes fail. The one busy answer of the sample for AC-26 is no such
 failure: it comes once, on one node, and gives a wait of 3 seconds in place of
 10, so the words can be read and the chart is drawn within the 15 seconds that a
 browser step waits.
@@ -1156,15 +1173,15 @@ An offline device shows Quick info, its offline state and its charts. An unautho
 
 ### Documents departed from
 
-Three sentences of `docs/architecture/fleet-interface.md` and one of `docs/architecture/fleet-config.md` change. None is a row of a "Design decisions" table. The last two rows below are the two halves of the one sentence of `fleet-config.md`, in "Device metric sampling and hub-side history", "Coarse ring". Packages 3 and 3b edit that page.
+This spec departed from three sentences of `docs/architecture/fleet-interface.md` and one of `docs/architecture/fleet-config.md`, and corrected both pages, so no departure remains. None is a row of a "Design decisions" table. The last two rows below are the two halves of the one sentence of `fleet-config.md`, in "Device metric sampling and hub-side history", "Coarse ring". Packages 3 and 3b edited that page.
 
-| Section | Today | After |
+| Section | Before this spec | After, as the page now says |
 |---------|-------|-------|
 | The data source seam | `HistorySource` answers the samples of one metric for a device, "or summed over named devices": the page sends the names | The history part answers one device, or a `DeviceSet`: label values, missing labels and a version. The hub selects the devices, because an estate has up to 4,096 names and TACACS+ authorization takes at most 255 arguments |
 | Dashboards | The view reduces a series with `Reduce` | The part answers a reduced series. The sample calls `Reduce`, and a real hub has reduced already |
 | A source answers facts, the package derives | A source answers facts only | The history part is the exception: its facts are averages and maxima of periods, because a week of samples of an estate is too much to send to a page |
 | Coarse ring, first half | "Queries crossing the 1-day seam align on a 15-minute UTC boundary so each period is counted once" | A set period is a whole number of sampling slots, folded from minutes, and `points` gives periods of equal length across the seam. A period can start at any slot. Each minute is still counted once. Without `points` and with an interval of up to 1 minute, the rows start and end as today |
-| Coarse ring, second half | "empty intervals stay explicit gaps" | A period with no sample is still an explicit gap. But for one device with `points`, a period that is too short to hold the start of a slot is left out, because the row of the slot around it holds its samples. Today the grouping by index has no such period |
+| Coarse ring, second half | "empty intervals stay explicit gaps" | A period with no sample is still an explicit gap. But for one device with `points`, a period that is too short to hold the start of a slot is left out, because the row of the slot around it holds its samples. Before this spec, the grouping by index had no such period |
 
 ### Choices for Thomas
 
@@ -1184,7 +1201,7 @@ He delegated the choices on 2026-12-27. These were taken:
 | Set queries at once | 2 in the whole hub, 10 waiting, a wait of 5 seconds, and a refusal that says 10 seconds. One account has at most 1 that runs and 3 that wait |
 | A set query that asks for every figure | Once it has run its first figure, it is never refused as busy. It waits its turn between two figures, outside the counts of 10 and 3 |
 | How a page asks for its charts | One after another. A first drawing that meets a busy hub is asked again every 10 seconds, until it is drawn |
-| Limits of one set query at 4,096 devices | Holds of 10 milliseconds, a wait of 50 milliseconds for a sample, 20 milliseconds for the server's lock and 8 MiB allocated, beside the 1 second of AC-14. By estimate the copied facts, whose label maps are shared, and the arrays of the fold take less than 2 MiB. Nothing is measured yet |
+| Limits of one set query at 4,096 devices | Holds of 10 milliseconds, a wait of 50 milliseconds for a sample, 20 milliseconds for the server's lock and 8 MiB allocated, beside the 1 second of AC-14. By estimate the copied facts, whose label maps are shared, and the arrays of the fold take less than 2 MiB. Nothing was measured when this was chosen |
 | What a browser test reads of a chart | Five attributes the chart script writes, because the test sees neither the canvas nor the requests |
 | The state change of the live test | Another secret for the device, committed on the hub, which ends its session |
 
@@ -1217,6 +1234,58 @@ other, because they change the same files, and can run beside the web side.
 change of a golden file or of an existing test gets the verdict of
 `ze-test-judge`.
 
+## Deliverables Checklist
+
+| Deliverable | Verification method |
+|-------------|---------------------|
+| Live `HistoryPart` wired in `cmd/ze/hub/register_fleet_ui_history.go`, gated behind `ze_web && ze_fleet_ui && !ze_fleet_ui_sample` | `ls cmd/ze/hub/register_fleet_ui_history.go internal/component/web/fleetui/history/{history,register}.go`; `TestShippedZeLinksNoFleetSample`, `TestFleetUITagLinksFleetUIWithoutSample`, `TestZemLinksOnlyItsOwnGates`, `TestZemDemoLinksOnlyItsOwnGates` |
+| Set-query selection (`declared`, `label-absent`, `version`), whole/part counts, held slot intervals, lock-sliced folds, fair set-query limiter, and 4,096-device benchmark | `ls pkg/fleet/sample.go internal/component/managed/{cmd_history.go,yang/ze-managed-cmd.yang} internal/component/managed/hub/{managed_history,managed_history_perf_test}.go test/managed/fleet-history-selection.ci`; `stress-fleet` passed on a quiet Mac, 2027-01-01 |
+| Estate, group, and device dashboard cards, `health` filter/notes, chart JSON (`dashboard-chart` `FragmentData`), `fleet-chart.js` queue/busy retry/dots/gaps/partial bands | `ls internal/component/web/fleetui/{source_history,handler_chart,handler_dashboard,handler_dashboard_cards,handler_dashboard_device,summary,register_devices,pages,handler_fragment}.go internal/component/web/fleetui/assets/fleet-chart.js`; `fleetui` + `fleetui/history` unit tests + `fleet-web` (7 children) |
+| Browser end-to-end tests (`fleet-dashboard-{history,charts,offline,live}.wb`), narrow/keyboard coverage, and `real-hub-go` CI stage | `ls test/web/fleet-dashboard-*.wb internal/le/test/functional/fleetweb{,_test}.go cmd/ze/hub/fleet_ui_health_test.go internal/component/web/testing/fleet_pages_integration_test.go`; `./le test functional fleet-web`: passed, 2027-01-01 |
+
+## Security Review Checklist
+
+| Check | What to look for |
+|-------|-----------------|
+| Viewer identity & device authorization (`AC-17`, `AC-8`) | Every method of `history.Part` asks `fleetui.ViewerOf` first, so a request with no viewer sends no command, and `runCommand` dispatches as that viewer. `QuerySeries` and `QueryLatest` select through `matchingAuthorizedDevices`, which asks `AllowsDevice` before a row is built. `QueryStorage` builds rows for allowed devices only. For an account without the hub right it leaves out the hub's budget, pressure and errors, and still answers the number of all devices, which "Bounds and identity" allows. Tested by `TestHistoryPartRefusesARequestWithoutAViewer`, `TestHistoryPartRunsAsItsViewer`, `TestDevicesCardAgreesWithFleetHealth`, `TestQueryStorageScopesAndScrubsUnauthorizedHubFields` |
+| Command & shell/pipe injection on label/version selection | `formatSetSeriesCommand` and `formatDeviceSeriesCommand` pass every name, label and version through `quoteSelectionValue`, which refuses line breaks and NUL and quotes the rest with `configtext.QuoteCommandWord`, the pipe included (`TestHistoryPartQuotesSelections`). The new keys have the value kinds `ValueKindBoolean` (`declared`) and `ValueKindName` (`label-absent`, `version`), and `validateSeriesQueryInputs` rejects out-of-range `Points` (`<0` or `>2112`) |
+| Set-query DoS, unbounded memory/locks, & retry storms (`AC-14`, `AC-21`, `AC-25`, `AC-26`) | Verified `[from, until)` clips to retained horizon before slot allocation; outputs bounded at `HistoryQueryMaxRows=4096` and `HistoryQueryMaxBytes=4MiB` (`HistoryLatestMaxBytes=16MiB`); `historySetQueryLimiter` bounds hub concurrency (`2` running, `10` waiting, `1` running / `3` waiting per account, `5s` wait timeout, `stopCh`/`ctx.Done()` exit); browser `fleet-chart.js` serializes requests (`inFlight < 1`), enforces `REFRESH_SECONDS_MIN=60` and `RETRY_SECONDS_MIN=1`, and cleans timers/plots in `scan()` |
+| Browser DOM / XSS safety (`fleet-chart.js`, `.templ`) | Verified `fleet-chart.js` renders all text via `.textContent` and `document.createElement` (`note`, `updatePartialLegend`, `showLatest`, `showCursor`), uses `credentials: 'same-origin'`, and uses zero `innerHTML`/`eval` |
+| Test fixture credentials & zero-value/fail-closed guards | Verified live browser test secret update in `test/web/fleet-dashboard-live.wb` isolates to temporary `ze test` scratch dirs (`labconfig.FleetHub`), and closed enums (`FragmentKindUnspecified`, `VersionBucketUnspecified`, `DisplayStateUnspecified`, `HealthStateUnspecified`, `FailureUnspecified`, `SampleAggUnspecified`) reject zero values |
+
+## Documentation Update Checklist
+
+| Category | Needed | Evidence |
+|----------|--------|----------|
+| Feature list (`features/*.md`) | No | `features/fleet-management.md` names `Page`/`Docs: docs/features/fleet-management.md` (already updated in `c7cd57a018` and `b9588a29e1`); `features/web-interface.md` and `features/cli-commands.md` checked (`git grep -n "fleet" features/`) with no dashboard/history claim contradicted |
+| User guide | Yes | `docs/guide/fleet-interface.md` ("Dashboards and charts", lines 211-266, updated in `693536b3d0`, `307dfd6c20`, `5c23161f0b`, `b7760d0b8e`, `83e84d56b9`, `4447d4a262`) and `docs/guide/fleet-config.md` (`declared`/`label-absent`/`version`, L-1..L-6, measured 4,096-device throughput, updated in `c7cd57a018`, `b9588a29e1`) |
+| Config syntax | No | No config syntax added (`git diff 62af85c467^..cd3cf4d38f -- '**/*conf*.yang'` empty) |
+| CLI reference | Yes | `docs/guide/command-reference.md` and `docs/guide/command-catalogue.md` updated in `c7cd57a018` with `declared`, `label-absent`, `version`, `whole-period`, `part-period`, and L-1..L-6 |
+| API/RPC docs | Yes | `docs/architecture/api/commands.md` updated in `c7cd57a018` for `show fleet sample series` selection keys and partial-period columns |
+| Plugin SDK | No | `git diff 62af85c467^..cd3cf4d38f -- pkg/plugin/ pkg/ze/` empty |
+| Wire format | No | No BGP/managed wire verb format changed (`pkg/fleet/sample.go` adds only `SampleHistoryBusyProblem` and `SampleHistoryBusyRetrySeconds` constants in `728a5b274a`) |
+| RFC compliance | No | No RFC protocol behavior touched (`git grep -n "RFC" internal/component/web/fleetui/` empty) |
+| Comparison table | No | Checked `docs/comparison.md`, `website/compare/nos.md`, `website/compare/bgp.md`, and `website/compare/nos/observability.md` — no fleet dashboard/chart row exists; `observability.md` only anchors `internal/le/test/integration/gates.go` (`stress-fleet`) which kept its action name |
+| Test infrastructure | Yes | `docs/functional-tests.md` updated in `b9588a29e1` (`stress-fleet` adding `TestFleetHistorySetQueryCost`) and `4bcc7d7f20` (`fleet-web` adding `real-hub-go`) |
+| Architecture design | Yes | `docs/architecture/fleet-config.md` (`e19cd0ea05`, `4f5bc36b40`, `728a5b274a`, `c7cd57a018`, `b9588a29e1`) and `docs/architecture/fleet-interface.md` (`693536b3d0` + WP 10 Part 2 uncommitted lines 684-716) updated for all departed/changed behaviors |
+
+### Public Pages
+
+| Source | Tie | Outcome | Link |
+|--------|-----|---------|------|
+| `docs/features/fleet-management.md` | `features/fleet-management.md` (`Page`/`Docs`) + changed | updated in `c7cd57a018`, `b9588a29e1` | `pages` in fragment |
+| `docs/guide/fleet-interface.md` | changed guide page in `docsmanifest.go` | updated in `693536b3d0`..`4447d4a262` | `pages` in fragment |
+| `docs/guide/fleet-config.md` | changed guide page in `docsmanifest.go` | updated in `c7cd57a018`, `b9588a29e1` | `pages` in fragment |
+| `docs/guide/command-reference.md` | changed guide page in `docsmanifest.go` | updated in `c7cd57a018` | `pages` in fragment |
+| `docs/features/cli-commands.md` | changed feature page in `docsmanifest.go` | updated in `c7cd57a018` | `pages` in fragment |
+| `docs/architecture/api/commands.md` | changed architecture page in `docsmanifest.go` | updated in `c7cd57a018` | `pages` in fragment |
+| `website/compare/nos/observability.md` | `<!-- source: internal/le/test/integration/gates.go ... -->` | read against diff: still right (`stress-fleet` action kept) | `checked` in fragment |
+| `website/labs/index.html` | `<!-- source: internal/le/test/integration/gates.go ... -->` | read against diff: still right | `checked` in fragment |
+| `website/quality/quality.md` | `<!-- source: internal/le/test/integration/gates.go ... -->` | read against diff: still right | `checked` in fragment |
+| `website/quality/qemu-interop-release.md` | `<!-- source: internal/le/test/integration/gates.go ... -->` | read against diff: still right | `checked` in fragment |
+| `website/use-cases/fleet-management/index.md` | `<!-- source: internal/component/managed/hub/managed_serve.go ... -->` | read against diff: still right | `checked` in fragment |
+| `../wiki/*` | the wiki checkout beside this one | one is behind: `command-catalog.md` calls `show fleet sample storage` hub-wide and lacks `whole-hub`, and the next wiki sync from `docs/` carries it. The sync of 2026-12-31 (`527db05846`) holds the 16 earlier commits. Read: the metric history section of `fleet.md`, the series entries of `command-catalog.md` and `show-commands.md`, and the `zem` lines of `building.md`, `install.md`, `comparison.md` and `status.md` | `fleet.md` links the guide for the web pages and does not describe the dashboards |
+
 ## Checklist
 
 ### Goal Gates (MUST pass)
@@ -1227,3 +1296,198 @@ change of a golden file or of an existing test gets the verdict of
 - [ ] Tests written
 - [ ] Tests FAIL (paste output)
 - [ ] Tests PASS (paste output)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Live hub `HistoryPart` (`internal/component/web/fleetui/history/history.go`, `register.go`) wired through `cmd/ze/hub/register_fleet_ui_history.go` behind `ze_web && ze_fleet_ui && !ze_fleet_ui_sample` (`fleet-ui-3` AC-9, AC-17, AC-18).
+- Hub metric history query & concurrency engine (`internal/component/managed/hub/managed_history.go`, `managed_serve.go`, `managed_apply.go`, `managed_record_store.go`, `managed_alarms.go`, `cmd_history.go`, `ze-managed-cmd.yang`, `pkg/fleet/sample.go`): one-pass set fold from UTC minute slots, held earlier-interval widening across reloads/sampling-off, `whole-period` / `part-period` counts, `declared` / `label-absent` / `version` selection keys with L-1..L-6 help/guides, lock-sliced queries (slice size 8), generation-fenced sample ingest off `ManagedServer.mu`, fair per-account set-query limiter (`2` running / `10` waiting / `1` running + `3` waiting per account, multi-figure yielding), and 4,096-device `TestFleetHistorySetQueryCost` (`stress-fleet`).
+- Fleet dashboard UI & chart script (`internal/component/web/fleetui/` + `assets/fleet-chart.js`): `DeviceSet`, `devices-reporting` title/metric, `FragmentKind` enforcement (`FragmentData` + `walkDataFragmentProofs`), estate/group/device chart builders, `health:` filter & `Devices` / `Quick info` last-reported health agreement with `show fleet health`, sample-age marks, sampling-off text, sequential chart load queue, busy-hub retry, lone-sample dots, partial-period bands/notes, live-event card/tree updates without re-querying charts, and end-to-end tests (`test/web/fleet-dashboard-{history,charts,offline,live}.wb`, `test/managed/fleet-history-selection.ci`, `cmd/ze/hub/fleet_ui_health_test.go`, `TestFleetPagesNarrowAndKeyboard`, `internal/le/test/functional/fleetweb.go`).
+
+### Bugs Found/Fixed
+- Lock contention & memory/interval accuracy defects uncovered during WP 3..5 (`managed_history.go`, `managed_serve.go`, `managed_apply.go`, `managed_alarms.go`) were fixed with regression tests (`TestSetSumWithDevicesInDifferentMinutes`, `TestSetSlotFollowsHeldIntervals`, `TestSetRowsCountWholeAndPart`, `TestQueriesFoldInSlices`, `TestSampleReportReleasesServerLock`, `TestSampleReportDuringDeletion`, `TestApplyReadsHistoryNamesBeforeTheServerLock`, `TestSetQueriesShareOneLimit`, `TestAdmittedSetQueryAlwaysFinishes`, `TestSetQueriesAreFairToAccounts`).
+- `TestManageActionQuotesAtMostAnEcho` (`manage_test.go`, commit `cd3cf4d38f`) updated to iterate deterministically over every key in `manageActions`.
+- The real-hub Go stage of `fleet-web` could never start, because it ran `go test -race` with `CGO_ENABLED=0` (package 11, `4bcc7d7f20`). Fixed in `fleetweb.go` and asserted by `TestRunFleetWebBuildsSampleAndRealAndRunsBoth`.
+- `retryCommand` of the browser harness hid the last real failure behind "signal: killed". Fixed in `expect.go`, with `TestRetryReportsTheLastCompletedFailure`.
+- `TestEveryAbsentPartRendersNotAvailable` caught a row of the history page, "Share of the cap", that vanished with its part. Fixed in `adminHistoryContent`.
+
+### Documentation Updates
+- Published pages (`docs/features/fleet-management.md`, `docs/guide/fleet-interface.md`, `docs/guide/fleet-config.md`, `docs/guide/command-reference.md`, `docs/features/cli-commands.md`, `docs/architecture/api/commands.md`) and unpublished docs (`docs/architecture/fleet-config.md`, `docs/architecture/fleet-interface.md`, `docs/guide/command-catalogue.md`, `docs/functional-tests.md`) updated in commits `e19cd0ea05`..`4447d4a262` plus uncommitted `docs/architecture/fleet-interface.md` (lines 684-716) with verified `<!-- source: ... -->` and `<!-- test: ... -->` anchors.
+- Light doc/repo checks in closure Run 1: `./le repo check` had 0 fleet findings (25 pre-existing foreign issues); `./le spec citation` exited 0; `./le doc consistency check` had 0 new fleet errors (6 pre-existing `## Design decisions` Source-cell issues on `docs/architecture/fleet-*.md` excluded from touch).
+- Public pages (`### Public Pages`): 6 changed published `docs/` pages listed in `website/changes/fragments/fleet-ui-3-dashboards-and-charts.md` `pages:`; all 5 website/comparison pages matching `<!-- source: ... -->` anchors (`website/compare/nos/observability.md`, `website/labs/index.html`, `website/quality/quality.md`, `website/quality/qemu-interop-release.md`, `website/use-cases/fleet-management/index.md`) read against the diff and placed in `checked:`.
+- Wiki pages: `command-catalog.md` waits for the next wiki sync (`### Public Pages`).
+- The uncommitted edit of `docs/architecture/fleet-interface.md` said that `Reduce` counts devices and that a period holds `contributors`, and "The data source seam" still said that no package beside `estate` registers a part. All three are corrected.
+
+### Deviations from Plan
+- WP 10 was split across `4447d4a262` (Part 1: `TestDashboardCardsFollowADeviceEvent`, `TestFleetPagesNarrowAndKeyboard`, `docs/guide/fleet-interface.md`) and Part 2 after `spec-fleet-ui-9` closed (`test/web/fleet-dashboard-live.wb` + `docs/architecture/fleet-interface.md` lines 684-716), completing WP 10 in full before closure.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| Missed deliverable | "Files to Modify" names the administration handler for three changes, and no package owned them | No commit of this spec touched the file | Listing the planned files that no spec commit changed | Finding 1 of the Review Gate |
+| Missed deliverable | The Task gives a failed chart card a retry | The card was built with a text and no control | Reading the chart card and its script against AC-5 | Finding 2 of the Review Gate |
+| Stale page | "The data source seam" said that only the estate package registers a part | Package 2 added the history part | Reading the page at closure | Corrected |
+| Test that never ran | Package 11 (`4bcc7d7f20`) added a real-hub Go stage to `fleet-web` | The stage ran `go test -race` with `CGO_ENABLED=0`, so it could never start | Running `fleet-web` at closure | Fixed in `fleetweb.go`, and its unit test asserts the setting |
+| Wrong Assumption | R-1 and AC-14 held figures of a run whose log was not kept | Nobody could check them | Filling the evidence at closure | Replaced with the runs of 2027-01-01 |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Estate, group, device dashboards show live hub cards, links, and charts | Done | `internal/component/web/fleetui/register_dashboard_pages.go`, `handler_dashboard*.go`, `handler_chart.go` | All registered cards & fragments wired |
+| `Devices`, `Needs attention`, and `Quick info` health counts match `show fleet health` and link to `health:` rows | Done | `handler_dashboard_cards.go:devicesHealthNotes`, `handler_dashboard_device.go:quickInfoView`, `register_devices.go:fieldHealth`, `summary.go:LastHealthCount` | `TestDevicesCardCountsDegraded`, `TestDevicesCardAgreesWithFleetHealth` |
+| Hub `HistoryPart` wired on opt-in `ze_web && ze_fleet_ui && !ze_fleet_ui_sample` (`zem`) and absent from shipped `ze` / `zem-demo` | Done | `cmd/ze/hub/register_fleet_ui_history.go`, `fleetui/history/history.go`, `fleetui/history/register.go` | `TestShippedZeLinksNoFleetSample`, `TestZemLinksOnlyItsOwnGates`, `TestZemDemoLinksOnlyItsOwnGates` |
+| Set selection (`declared`, `label-absent`, `version`), one-pass slot fold, held earlier intervals, whole/part counts, and fair concurrency limit | Done | `internal/component/managed/hub/managed_history.go`, `managed_serve.go`, `cmd_history.go`, `yang/ze-managed-cmd.yang`, `pkg/fleet/sample.go` | Verified by `managed_history_test.go`, `cmd_history_test.go`, `TestFleetHistorySetQueryCost`, `fleet-history-selection.ci` |
+| Browser chart script preserves held state on live swaps, serializes fetches, retries busy hubs, draws dots/peaks/gaps/partial bands | Done | `internal/component/web/fleetui/assets/fleet-chart.js`, `component_card.templ` | Covered by `fleet-dashboard-{history,charts,offline,live}.wb` and `TestFleetPagesNarrowAndKeyboard` |
+
+### Acceptance Criteria
+"Done" means that the code and the named tests were read, and that each `.wb`
+file, `fleet-history-selection.ci`, `TestDevicesCardAgreesWithFleetHealth` and
+`stress-fleet` passed on 2027-01-01 ("Goal Validation"). For the other named Go
+tests: Unit tests and lint ran on 2027-01-01, as "AC Verified" records.
+
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestDashboardPeerLinksCountTheirRows`, `TestDashboardInterfaceLinksCountTheirRows`, `TestDashboardAlarmLinksCountTheirRows`, `TestDashboardPausedRolloutLinkCountsItsRows`, `TestDashboardDonutCountsEqualTheirRows`, `TestDashboardAttentionCountsEqualTheirRows`, `TestDashboardEstateFiguresLinkTheirRows`, `test/web/fleet-dashboard-history.wb` | Every dashboard count links to its table rows |
+| AC-2 | Done | `TestDashboardCardsFollowADeviceEvent`; `test/web/fleet-dashboard-live.wb` for the Devices card, the Needs attention card and the tree | Live state change refreshes Devices/Attention/Tree without chart re-query |
+| AC-3 | Done | `TestLatestFigureShowsItsAge`, `TestDashboardEstatePageRendersEveryCard` | A reading older than 3 intervals is marked with its age. It is not left out of a total or of the ranking |
+| AC-4 | Done | `TestDashboardChartHonoursTheRange`, `TestDashboardRangeSelectorMarksTheCurrentRange`, `test/web/fleet-dashboard-{history,charts}.wb` | Range switching & subtitle/URL verified |
+| AC-5 | Done | `TestDashboardFailingCardKeepsThePage`, which fails the rollouts part only; for a chart card `TestChartAnswerSaysThatItFailed`, and `chart-retry-part-fails` and `chart-retry-request-fails` of `TestFleetPagesNarrowAndKeyboard` | A chart whose first load failed shows the error and its retry, and the other charts draw (finding 2, fixed and reviewed) |
+| AC-6 | Done | `TestDashboardOfflineDeviceShowsTheOfflineState`, `test/web/fleet-dashboard-offline.wb` | Offline `core-par-02` Quick info, no live Peers card, CPU chart tail gap |
+| AC-7 | Done | `TestDashboardChartAnswersBuckets`, `test/web/fleet-dashboard-offline.wb` | 5h outage produces `data-chart-gaps="1"` |
+| AC-8 | Done | `TestDevicesCardCountsDegraded`, `TestDevicesCardAgreesWithFleetHealth` (`cmd/ze/hub/fleet_ui_health_test.go`) | Agrees with `show fleet health` across connected/offline degraded devices |
+| AC-9 | Done | `TestHistoryPartDrawsFleet8Series`, `TestHistoryUsageFromStorageAnswer`, `TestHistoryUsageSaysWhatItCovers`, `TestQueryStorageSaysWhetherItCoversTheWholeHub`, `TestManageHistoryWithoutASample`, `TestManageHistoryOfSomeDevices`, `TestManageHistoryOfTheWholeHub`, `test/web/fleet-dashboard-history.wb`, `test/web/fleet-history-usage.wb` | The charts hold. The history page says that there is no sample, shows a cap only with the totals of the whole hub, and says what its figures cover (finding 1, fixed and reviewed) |
+| AC-10 | Done | `TestDashboardChartAnswersBuckets`, `test/web/fleet-dashboard-history.wb` | Set totals & legend coverage rendered |
+| AC-11 | Done | `TestHistoryPartSelectsASet`, `TestSampleSeriesDeclaredOnly`, `TestSampleSeriesSelectsMissingLabelAndVersion`, `test/managed/fleet-history-selection.ci` | `declared`, `label-absent`, `version` pre-reduce selection + refusals |
+| AC-12 | Done | `TestSetSumWithDevicesInDifferentMinutes` | Exact slot weighting & aligned maxima across 1m/15m/34m |
+| AC-13 | Done | `TestDashboardChartsOfAGroupNode` | Label/version set charts; state/group/no-version nodes refuse cleanly |
+| AC-14 | Done | `TestSetQueriesShareOneLimit`, `TestHistoryPartShowsABusyHub`, `TestFleetHistorySetQueryCost` | 2027-01-01, quiet Mac, 4,096 devices: every limit the test sets is met. One query alone holds the store's lock for 308 to 316 ms in all, in holds of at most 0.75 ms. With queries running together a single hold read up to 25.9 ms, above the 10 ms set for one query; the test reports it and sets no limit on it, and samples still waited at most 14.8 ms (50 ms). All figures are in "Goal Validation" |
+| AC-15 | Done | `test/web/fleet-dashboard-charts.wb`, `test/web/fleet-dashboard-live.wb` | `data-chart-loads` stays 1 across live updates |
+| AC-16 | Done | `test/web/fleet-dashboard-charts.wb` (`cpe-fra-02`), `fleetui/assets/fleet-chart.js` | Lone sample between gaps draws dot (`data-chart-dots="1"`) |
+| AC-17 | Done | `TestHistoryPartRefusesARequestWithoutAViewer`, `TestHistoryPartRunsAsItsViewer` | Missing viewer refused; per-viewer command scope enforced |
+| AC-18 | Done | `TestShippedZeLinksNoFleetSample`, `TestFleetUITagLinksFleetUIWithoutSample`, `TestZemLinksOnlyItsOwnGates`, `TestZemDemoLinksOnlyItsOwnGates` | Shipped `ze`/`zem-demo` omit `fleetui/history`; `zem`/tag build includes it |
+| AC-19 | Done | `TestChartWithoutSamplesNamesTheSetting`, `TestSetSlotFollowsHeldIntervals` | Names setting when off and preserves held totals |
+| AC-20 | Done | `TestSetSumWithDevicesInDifferentMinutes`, `TestSetRowsCountWholeAndPart` | Failover sum 838, omitted unsafe max, 1 whole + 1 part |
+| AC-21 | Done | `TestQueriesFoldInSlices`, `TestSampleReportReleasesServerLock`, `TestSampleReportDuringDeletion`, `TestSampleReportUndeclaredMeanwhile`, `TestApplyReadsHistoryNamesBeforeTheServerLock` | Ingest off server lock; 8-device slices; deletion fenced |
+| AC-22 | Done | `TestDataFragmentsDeclareTheirKind`, `TestChartAnswerNamesTheMissingPart`, `TestEveryAbsentPartRendersNotAvailable` | `FragmentData` + `walkDataFragmentProofs` enforced |
+| AC-23 | Done | `TestDashboardChartAnswersBuckets`, `TestSetRowsCountWholeAndPart`, `test/web/fleet-dashboard-charts.wb`, `test/managed/fleet-history-selection.ci` | `whole-period`/`part-period` counts + partial band & legend note |
+| AC-24 | Done | `TestSetSlotFollowsHeldIntervals` | Held earlier intervals widen slot periods over restarts & reloads (L-1..L-6 tested) |
+| AC-25 | Done | `TestSetQueriesAreFairToAccounts`, `TestAdmittedSetQueryAlwaysFinishes` | Account fairness + multi-figure admission preservation |
+| AC-26 | Done | `TestHistoryPartShowsABusyHub`, `test/web/fleet-dashboard-charts.wb` (`version=1.3.9`) | Serialized page queue (`data-chart-parallel="1"`) + automatic busy retry |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| All 52 Go unit/integration/perf tests in TDD Test Plan | Verified present (`52/52` via `git grep`) | `fleetui/`, `fleetui/history/`, `managed/`, `managed/hub/`, `cmd/ze/`, `cmd/ze/hub/`, `internal/component/web/testing/` | The two fixes added 6 more. `stress-fleet` and the `real-hub-go` part of `fleet-web` passed on 2027-01-01. Unit tests and lint ran on 2027-01-01, as "AC Verified" records |
+| All 6 functional tests (`fleet-dashboard-{history,charts,offline,live}.wb`, `fleet-history-usage.wb`, `fleet-history-selection.ci`) | Verified present on disk & wired | `test/web/`, `test/managed/`, `internal/le/test/functional/fleetweb.go` | `fleet-web` (Mac, exit 0) and `fleet-history` (Linux server, 3 of 3) passed on 2027-01-01 |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| All 98 files across 16 landed `Spec-work: fleet-ui-3-dashboards-and-charts` commits (`62af85c467`..`cd3cf4d38f`) | Landed | Verified via `git log --grep` |
+| Uncommitted WP 10 Part 2 files (`test/web/fleet-dashboard-live.wb`, `docs/architecture/fleet-interface.md`) + closure files (`spec`, `website/changes/fragments/fleet-ui-3-dashboards-and-charts.md`, umbrella citer updates) | Present in working tree | Included in Commit A list |
+| Finding 1: `internal/component/managed/cmd_history.go`, `internal/component/managed/yang/ze-managed-cmd.yang`, `internal/component/managed/hub/managed_history{,_test}.go`, and in `internal/component/web/fleetui/`: `source_history.go`, `handler_admin.go`, `manage_test.go`, `history/history{,_test}.go`, `sample/history.go`, `testdata/golden/AdminPage--history.html`; `test/web/fleet-history-usage.wb` | Present in working tree | The `whole-hub` field and the history page |
+| Finding 2, in `internal/component/web/fleetui/`: `handler_chart.go`, `dashboard_test.go`, `component_card.templ`, `page_dashboard.templ` and their `_templ.go`, `assets/fleet-chart.js`, `assets/fleet-dashboard.css`, and the eight golden files that draw a chart card | Present in working tree | The retry of a chart card |
+| `internal/component/web/testing/{expect,deadline_paths_test,fleet_pages_integration_test}.go`, `internal/le/test/functional/fleetweb{,_test}.go`, `test/web/fleet-alarm-pages.wb` | Present in working tree | The browser proof of the retry, and repairs of the harness and of `fleet-web` |
+| `docs/architecture/{fleet-config,fleet-interface}.md`, `docs/architecture/api/commands.md`, `docs/guide/{fleet-config,fleet-interface,command-reference,command-catalogue}.md`, `internal/component/web/README.md` | Written | The pages of the two fixes |
+
+### Audit Summary
+- **Total items:** 26 ACs, 52 planned Go tests and 6 that the two fixes added, 6 functional `.wb`/`.ci` tests, 11 WPs (including WP 10 Part 2)
+- **Done:** 26 ACs. Unit tests and lint ran on 2027-01-01, as "AC Verified" records
+- **Skipped:** 0
+- **Changed:** WP 10 executed in Part 1 (`4447d4a262`) + Part 2 (`test/web/fleet-dashboard-live.wb` + `docs/architecture/fleet-interface.md`)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| Replace sample data on `zem` dashboards with live hub `HistoryPart` and chart API while keeping sample out of shipped builds | Unit + build-tag gate + real browser test | `TestShippedZeLinksNoFleetSample`, `TestZemLinksOnlyItsOwnGates`, `TestHistoryPartDrawsFleet8Series`; `test/web/fleet-dashboard-history.wb` in `./le test functional fleet-web`, Mac, 2027-01-01, exit 0. Unit tests and lint ran on 2027-01-01, as "AC Verified" records |
+| Accurate set sums, coverage (`whole-period`/`part-period`), held earlier intervals, and L-1..L-6 limits across hub CLI & UI | Unit + CLI functional test | `TestSetSumWithDevicesInDifferentMinutes`, `TestSetRowsCountWholeAndPart`, `TestSetSlotFollowsHeldIntervals`, `TestShowFleetSampleSeriesNewSelectionKeys`; `./le test managed -v --pattern fleet-history`, Linux server, 2027-01-01, 3 of 3. Unit tests and lint ran on 2027-01-01, as "AC Verified" records |
+| 4,096-device estate query cost, lock-slicing, and sample-wait bounds | Benchmark (`fleetperf` / `stress-fleet`) | `./le test integration stress-fleet`, quiet Mac, 2027-01-01, exit 0. Then `TestFleetHistorySetQueryCost` five times more, with 73 to 83% of the CPU idle, 5 of 5: `single_total_hold` 308 to 316 ms (limit 1 s), `single_max_hold` 0.70 to 0.75 ms (10 ms), `sample_store_max_wait` 2.6 to 14.8 ms (50 ms), 184.8 to 192.7 queries a minute (at least 50). From the first run: `alloc_per_query` 1.78 MiB (8 MiB), `meta_copy_max_hold` 0.98 ms (20 ms), `server_lock_max_wait` 4.2 ms (50 ms). With queries running together a single hold read up to 25.9 ms: the test reports that figure and sets no limit on it. On a Mac at load 15 to 46 the same test missed its time limits, so it is run on a quiet machine |
+| Live SSE dashboard updates without chart reloads, health card agreement, narrow/keyboard checks | Unit + integration + browser test | `TestDevicesCardAgreesWithFleetHealth`, `TestDashboardCardsFollowADeviceEvent`, `TestFleetPagesNarrowAndKeyboard`; `test/web/fleet-dashboard-live.wb`. `TestDashboardCardsFollowADeviceEvent` passed in the unit run, and all the others in `./le test functional fleet-web`, Mac, 2027-01-01, exit 0 |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| None | - | - |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | Recorded by the main thread before commit A |
+| `./le spec review check` | Recorded by the main thread before commit A |
+| Rounds | 2, verdict CLEAN. Run 1: NOT CLEAN, 0 BLOCKER, 2 ISSUE, 4 NOTE. Run 2, by a fresh reviewer: CLEAN, 0 BLOCKER, 0 ISSUE, 7 NOTE. A CLEAN verdict written here before Run 1 came from the agent that wrote the live test and the page edit, so it is not counted |
+| Reviewer lenses used | wiring+top-down, design-documents, security+concurrency+edge-cases, allocation+performance, style+7-questions, documentation+spec-completeness |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| 1 | ISSUE | The history page writes absent figures as real ones | `internal/component/managed/hub/managed_history.go` `HistoryStorageStatus`, `QueryStorage`; `internal/component/web/fleetui/history/history.go` `historyUsageFor`; `internal/component/web/fleetui/handler_admin.go` `adminHistoryContent` | Uncommitted. `show fleet sample storage` says in `whole-hub` what its totals cover, and the page reads that. Tests: `TestQueryStorageSaysWhetherItCoversTheWholeHub`, `TestHistoryUsageSaysWhatItCovers`, `TestManageHistoryWithoutASample`, `TestManageHistoryOfSomeDevices`, `TestManageHistoryOfTheWholeHub`, `test/web/fleet-history-usage.wb`. `fleet-web` passed on 2027-01-01, and Run 2 resolved the finding. Unit tests and lint ran on 2027-01-01, as "AC Verified" records |
+| 2 | ISSUE | A chart card whose first load failed has no retry | `internal/component/web/fleetui/handler_chart.go` `chartAnswer`; `internal/component/web/fleetui/component_card.templ` `ChartCard`; `internal/component/web/fleetui/assets/fleet-chart.js` `onRetry`, `runLoad` | Uncommitted. The chart JSON says `failed`, and the card shows **Retry this card** for it, for a failed request and for a busy hub. Tests: `TestChartAnswerSaysThatItFailed`, and `chart-retry-part-fails` and `chart-retry-request-fails` of `TestFleetPagesNarrowAndKeyboard`. `fleet-web` passed on 2027-01-01, and Run 2 resolved the finding. Unit tests and lint ran on 2027-01-01, as "AC Verified" records |
+
+### Run 1 findings
+| # | Severity | Finding | Location | State |
+|---|----------|---------|----------|-------|
+| 1 | ISSUE | The history page writes absent figures as real ones. On a hub that holds no sample, "Oldest sample" is an age counted from year 1. An account that reads only some devices sees its own bytes "of 0.0 B", because the hub leaves out the budget for it. The words "of the whole hub", and a test of either case, are missing. "Bounds and identity" also says that the totals are of the whole hub for every account, and the command gives such an account its own | `internal/component/web/fleetui/handler_admin.go` `adminHistoryContent`; `internal/component/managed/hub/managed_history.go` `QueryStorage` | Fixed, and resolved in Run 2 |
+| 2 | ISSUE | When the history query of a chart fails before its first drawing, the card shows the error and no retry, and the script does not ask again. AC-5 and "What a card shows without its part" promise a retry, and the operator guide says that each failing card has one | `internal/component/web/fleetui/component_card.templ` `ChartCard`; `internal/component/web/fleetui/assets/fleet-chart.js` `runLoad` | Fixed, and resolved in Run 2 |
+
+### Run 1 NOTEs
+- `note-3`: the title of `test/web/fleet-dashboard-live.wb` names the Needs attention card, and no step asserts it. `TestDashboardCardsFollowADeviceEvent` does. Since then the test has a step for the card: a configuration that `edge-01` rejects adds its line. A device that has just gone offline adds none, because that line needs a day.
+- `note-4`: after the swap the same test reads `data-chart-loads` and does not assert that the plot is still drawn. Since then it asserts that each chart card still holds the canvas of its plot.
+- `note-1`: `docs/architecture/fleet-*.md` `## Design decisions` tables contain 6 pre-existing `doc consistency check` row-shape warnings/errors not introduced by `fleet-ui-3` and intentionally left untouched to keep design decision rows stable.
+- `note-2`: `docs/guide/fleet-interface.md:264-266` lists `fleet-dashboard-{history,charts,offline}.wb` in `<!-- test: ... -->` comments; `test/web/fleet-dashboard-live.wb` (WP 10 Part 2) covers the live-event prose at lines 239-243 and runs under `fleet-web`.
+
+### Run 2
+A fresh `ze-read` reviewer read the whole uncommitted diff: CLEAN by reading, 0 BLOCKER, 0 ISSUE, 7 NOTE.
+
+| # | Result |
+|---|--------|
+| 1 | Resolved. `QueryStorage` sets `WholeHub` from the check that also selects the hub totals. That check needs the right over every device with history, so the oldest sample covers every device too. `historyUsageFor` refuses an answer without the field |
+| 2 | Resolved. `failed` is set for a part that failed, and not for a missing part or for no sample. The retry uses the page's one queue, and a live update asks the hub nothing |
+
+The same reviewer then read the edits made after Run 2. The code was clean. One sentence of the news fragment, about the Devices card, was false (`code-12`), and it is corrected with the reviewer's wording.
+
+### Run 2 NOTEs
+- `note-5`: the storage description in the YANG module and in the command catalogue did not say what the totals cover. Applied.
+- `note-6`: the wiki page `command-catalog.md` calls the storage command hub-wide and lacks `whole-hub`. The next wiki sync from `docs/` carries it (`### Public Pages`).
+- `note-7`: the retention that the command answers is lowered by devices the caller cannot read. This is older than this spec.
+- `note-8`: a longer deadline in `TestRetryReportsTheLastCompletedFailure`. Applied.
+- `note-9`: wording of the news fragment. Applied.
+- `note-10`: this spec names six functional tests, `fleet-history-usage.wb` included, and `internal/component/web/README.md` lists every package. Applied.
+- `note-11`: nine golden files changed. Each has a `ze-test-judge` APPROVE.
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `cmd/ze/hub/register_fleet_ui_history.go`, `cmd/ze/hub/fleet_ui_health_test.go`, `internal/component/web/fleetui/history/{history,history_test,register}.go`, `internal/component/managed/hub/managed_history_perf_test.go`, `internal/le/test/functional/fleetweb{,_test}.go`, `test/managed/fleet-history-selection.ci`, `test/web/fleet-dashboard-{charts,history,live,offline}.wb` | Yes | Observed via `ls -1` in Run 1 closure check (all 13 listed files present, exit 0) |
+| `test/web/fleet-history-usage.wb` | Yes | Seen in `git status` and run by `fleet-web` on 2027-01-01 |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-26 | The 52 Go tests first planned exist verbatim (`Checked 52 tests; missing count: 0` via `git grep -n "^func Test"`), and so do the 6 that the two fixes added | 2027-01-01: `fleet-web` exit 0, `fleet-history` 3 of 3, `stress-fleet` exit 0. Unit tests and lint ran on the Linux server over commit 15f90a71fe plus this change: lint 0 issues, `-race` unit tests green in `fleetui`, `fleetui/history`, `fleetui/sample`, `managed`, `web/testing`, `le/test/functional` and `cmd/ze`. In `managed/hub` one test, `TestStaleSessionPingCannotMutateChainState`, met its fixed 3-second limit for a call on the loaded server. It passes alone on the Mac, and no file of this change is on its path |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Real `fleet-hub` dashboard history (`AC-1, AC-4, AC-9, AC-10, AC-11`) & live updates (`AC-2, AC-15`) | `test/web/fleet-dashboard-history.wb`, `test/web/fleet-dashboard-live.wb` | Yes: `./le test functional fleet-web`, Mac, 2027-01-01, exit 0, real-web 13 of 13 |
+| History administration page over `show fleet sample storage` (`AC-9`) | `test/web/fleet-history-usage.wb` | Yes: the same run |
+| `show fleet sample series` selection (`AC-11, AC-23`) | `test/managed/fleet-history-selection.ci` | Yes: `./le test managed -v --pattern fleet-history`, Linux server, 2027-01-01, commit `44ba19f82b` plus this change, 3 of 3 (selection, reconnect, cap) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1..A-8 | Confirmed | Every A-N row in `## Risks & Assumptions` verified against current source (`HistorySeriesRow`/`accumToSeriesRow`, `HealthReport.Validate`, `historyDeviceMetaFromLocked`, `DefaultHubHistoryConfig`, `managed_serve.go`, `coarseRing`/`minuteAt`); R-1 and R-2 hold the numbers of the `stress-fleet` runs of 2027-01-01 on a quiet Mac |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| Published docs (`docs/features/fleet-management.md`, `docs/guide/fleet-interface.md`, `docs/guide/fleet-config.md`, `docs/guide/command-reference.md`, `docs/features/cli-commands.md`, `docs/architecture/api/commands.md`) + `docs/architecture/{fleet-config,fleet-interface}.md` + `docs/functional-tests.md` | Verified `<!-- source: ... -->` and `<!-- test: ... -->` anchors against current symbols (`git grep -n "source: "`), checked all 5 website/comparison pages against diff (`python3` anchor scan + file reads), ran `./le repo check` (0 fleet findings) and `./le test weakened check` (0 fleet findings) | Yes |

@@ -6,8 +6,12 @@
 // devices (4 labels each) with one full week of 1-minute metric history, measures
 // single-query lock holds, snapshot copy hold, and heap allocation per query,
 // then runs two estate queries continuously alongside sample reports across all
-// 4,096 devices through ManagedServer.recordSampleReport and asserts every limit
-// in "Bounds and identity" and the 50 queries/minute throughput floor. Run:
+// 4,096 devices through ManagedServer.recordSampleReport and asserts the limits
+// of "Bounds and identity" and the 50 queries/minute throughput floor. The 10 ms
+// limit on one hold is for a query that runs alone. The longest hold with two
+// running is logged and has no limit of its own: the wait of an arriving sample
+// bounds that case. The figures are wall-clock time, so a busy machine misses
+// them: run it on a quiet one. Run:
 //
 //	go test -tags 'ze_core fleetperf' ./internal/component/managed/hub/ -run TestFleetHistorySetQueryCost -v
 //	./le test integration stress-fleet

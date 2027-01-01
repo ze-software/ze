@@ -1518,6 +1518,53 @@ func TestQueryStorageScopesAndScrubsUnauthorizedHubFields(t *testing.T) {
 	require.Equal(t, uint64(4), admin.RateLimitedReports)
 }
 
+// VALIDATES: the storage answer states, in whole-hub, whether its totals are of
+// the whole hub or of the devices the caller may read, an empty history and an
+// account that may read every device but lacks the storage right included.
+// PREVENTS: a reader taking the withheld budget of 0 for a measured figure, or
+// the bytes of a few devices for the bytes of the hub.
+func TestQueryStorageSaysWhetherItCoversTheWholeHub(t *testing.T) {
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	scopeOf := func(auth *storageScopeAuth) FleetDeviceScope {
+		return FleetDeviceScope{mode: fleetScopeEvaluate, username: "operator", scopeAuth: auth}
+	}
+	scopes := []struct {
+		name  string
+		scope FleetDeviceScope
+		want  string
+	}{
+		{"hub right and every device", scopeOf(&storageScopeAuth{allowHubCmd: true, allowAllDev: true}), `"whole-hub":true`},
+		{"hub right and one device", scopeOf(&storageScopeAuth{allowHubCmd: true, allowed: map[string]bool{"edge-01": true}}), `"whole-hub":false`},
+		{"every device and no hub right", scopeOf(&storageScopeAuth{allowAllDev: true}), `"whole-hub":false`},
+	}
+
+	newStore := func() *ManagedHistoryStore {
+		return NewManagedHistoryStore(ManagedHistoryStoreConfig{
+			Config: plugin.DefaultHubHistoryConfig(),
+			Now:    func() time.Time { return now },
+		})
+	}
+	empty, sampled := newStore(), newStore()
+	for _, device := range []string{"core-01", "edge-01"} {
+		require.NoError(t, sampled.Ingest(device, &fleet.SampleReport{
+			SchemaVersion: fleet.SampleSchemaVersion,
+			Samples:       []fleet.SampleReading{{Figure: fleet.FigureCPUUsed, Value: 50}},
+		}, now))
+	}
+
+	for _, test := range scopes {
+		for store, history := range map[string]*ManagedHistoryStore{"empty": empty, "sampled": sampled} {
+			t.Run(test.name+"/"+store, func(t *testing.T) {
+				status, err := history.QueryStorage(test.scope, nil, now)
+				require.NoError(t, err)
+				answer, err := json.Marshal(status)
+				require.NoError(t, err)
+				require.Contains(t, string(answer), test.want)
+			})
+		}
+	}
+}
+
 // VALIDATES: QueryLatest handles 4,096 declared devices with all 15 figures and
 // 12 labels (> 4 MiB serialized JSON) under HistoryLatestMaxBytes (16 MiB),
 // while checkSerializedQuerySize enforces both the 4 MiB series bound and the

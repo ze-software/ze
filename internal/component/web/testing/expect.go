@@ -59,17 +59,26 @@ func (b *Browser) retryPositive(check func() error) error {
 // Retrying a click cannot double-submit the failure mode this exists for: an
 // element that is not there was not clicked. A command that acted and THEN
 // reported an error would be re-run, which is the accepted residual.
+//
+// The deadline usually kills an attempt in progress, whose error says only
+// that it was killed. The failure of the last attempt that ran to its end is
+// reported before it, because that one names what the page lacked.
 func (b *Browser) retryCommand(run func() error) error {
 	restore := b.bounded(expectDeadline)
 	defer restore()
+	var completed error
 	for {
 		if err := context.Cause(b.ctx); err != nil {
-			return err
+			return errors.Join(completed, err)
 		}
 		err := run()
 		if err == nil {
 			return context.Cause(b.ctx)
 		}
+		if context.Cause(b.ctx) != nil {
+			return errors.Join(completed, err, context.Cause(b.ctx))
+		}
+		completed = err
 		if waitErr := waitContext(b.ctx, expectPoll); waitErr != nil {
 			return errors.Join(err, waitErr)
 		}

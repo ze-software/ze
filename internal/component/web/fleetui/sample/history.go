@@ -609,6 +609,7 @@ func historyUsage(snap *snapshot) fleetui.HistoryUsage {
 	usage := fleetui.HistoryUsage{
 		Retention: historyRetention,
 		CapBytes:  historyCapBytes,
+		WholeHub:  true,
 		Oldest:    snap.now.Add(-historyRetention),
 		Largest:   make([]fleetui.HistoryDeviceUsage, 0, len(deviceRows)),
 	}

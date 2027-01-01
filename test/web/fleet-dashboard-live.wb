@@ -1,0 +1,54 @@
+# Test: live managed hub updates Devices and Needs attention cards without reloading charts
+# VALIDATES: spec-fleet-ui-3 AC-2, AC-15 (WP 10 Part 2) -- a configuration that
+#            edge-01 rejects adds its line to the Needs attention card, and
+#            committing a changed secret for edge-01 on the hub closes its session,
+#            updating the estate tree and Devices card to Offline. Neither reloads
+#            /fleet/, and every chart card keeps data-chart-loads="1" and its plot.
+# PREVENTS: live device state changes failing to refresh dashboard cards/tree
+#           via SSE, or SSE card replacement resetting loaded charts or leaving
+#           them blank.
+
+option=needs-build-tag:value=ze_fleet_ui:state=present
+option=needs-build-tag:value=ze_fleet_ui_sample:state=absent
+option=server:kind=fleet-hub
+option=timeout:value=120s
+option=viewport:width=1600:height=1000
+
+action=open:path=/fleet/
+action=fill:id=fleet-tree-filter:value=edge-01
+action=wait-html:contains=edge-01
+expect=attribute:selector=html:name=data-fleet-stream:value=open
+expect=html:id=fleet-tree:contains=edge-01
+expect=html:id=fleet-tree:contains=Healthy
+expect=html:id=fleet-tree:not-contains=Offline
+expect=html:id=fleet-card-devices:contains=<span class="fleet-legend-word">Healthy</span> <span class="fleet-legend-count">1</span>
+expect=html:id=fleet-card-devices:contains=<span class="fleet-legend-word">Offline</span> <span class="fleet-legend-count">0</span>
+expect=html:id=fleet-card-alarms:not-contains=Not available on this hub yet.
+expect=html:id=fleet-card-chart-devices-reporting:not-contains=Loading the samples
+expect=html:id=fleet-card-chart-devices-reporting:not-contains=The samples could not be loaded
+expect=html:id=fleet-card-chart-traffic:not-contains=Loading the samples
+expect=html:id=fleet-card-chart-traffic:not-contains=The samples could not be loaded
+expect=attribute:selector=#fleet-card-chart-devices-reporting .fleet-chart:name=data-chart-loads:value=1
+expect=attribute:selector=#fleet-card-chart-traffic .fleet-chart:name=data-chart-loads:value=1
+# uPlot adds the canvas when it draws, so the card holds one only with a plot.
+expect=html:id=fleet-card-chart-devices-reporting:contains=<canvas
+expect=html:id=fleet-card-chart-traffic:contains=<canvas
+expect=html:id=fleet-card-attention:not-contains=configuration rejected
+
+# A configuration edge-01 rejects waits for an operator. A device that has just
+# gone offline does not: that line of the card needs a day.
+action=push-rejected-config
+expect=html:id=fleet-card-attention:contains=configuration rejected
+
+# Commit a new client secret for edge-01 via the hub config editor without
+# reloading /fleet/: the hub disconnects edge-01 and refuses reconnects.
+action=post:path=/config/set/bus/hub/server/remote-fleet/client/edge-01/:body=leaf=secret&value=fleet-hub-browser-test-device-secret-99
+action=post:path=/config/commit/:body=
+
+expect=html:id=fleet-card-devices:contains=<span class="fleet-legend-word">Offline</span> <span class="fleet-legend-count">1</span>
+expect=html:id=fleet-card-devices:contains=<span class="fleet-legend-word">Healthy</span> <span class="fleet-legend-count">0</span>
+expect=html:id=fleet-tree:contains=Offline
+expect=attribute:selector=#fleet-card-chart-devices-reporting .fleet-chart:name=data-chart-loads:value=1
+expect=attribute:selector=#fleet-card-chart-traffic .fleet-chart:name=data-chart-loads:value=1
+expect=html:id=fleet-card-chart-devices-reporting:contains=<canvas
+expect=html:id=fleet-card-chart-traffic:contains=<canvas

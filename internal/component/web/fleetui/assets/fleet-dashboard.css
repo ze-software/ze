@@ -209,3 +209,14 @@
   margin: var(--space-2) 0 0;
   color: var(--accent);
 }
+
+/* The retry of a chart card is a button: no address answers the card drawn. */
+button.fleet-dashboard-retry {
+  align-self: center;
+  padding: 0;
+  font: inherit;
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}

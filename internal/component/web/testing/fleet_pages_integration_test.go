@@ -13,12 +13,14 @@ import (
 	"net/http/httptest"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/ze-software/ze/internal/component/web"
 	"github.com/ze-software/ze/internal/component/web/fleetui"
 	"github.com/ze-software/ze/internal/component/web/fleetui/sample"
+	"github.com/ze-software/ze/internal/core/opererr"
 )
 
 // specFleetUI2CheckedPages are the registered fleet pages checked by this spec.
@@ -116,6 +118,13 @@ func checkFleetPageRegistryCoverage(
 
 func newSampleFleetServer(t *testing.T) *httptest.Server {
 	t.Helper()
+	return newChangedFleetServer(t, func(*fleetui.Parts) {}, func(next http.Handler) http.Handler { return next })
+}
+
+// newChangedFleetServer serves the sample estate after change replaced some of
+// its parts, with wrap around the fleet routes.
+func newChangedFleetServer(t *testing.T, change func(*fleetui.Parts), wrap func(http.Handler) http.Handler) *httptest.Server {
+	t.Helper()
 	renderer, err := web.NewRenderer()
 	if err != nil {
 		t.Fatalf("create web renderer: %v", err)
@@ -124,7 +133,9 @@ func newSampleFleetServer(t *testing.T) *httptest.Server {
 	t.Cleanup(source.Close)
 	source.Hold()
 
-	fleetRoutes := fleetui.NewRoutes(source.Parts(), "insecure")
+	parts := source.Parts()
+	change(parts)
+	fleetRoutes := wrap(fleetui.NewRoutes(parts, "insecure"))
 	mux := http.NewServeMux()
 	mux.Handle("/assets/", http.StripPrefix("/assets/", renderer.AssetHandler()))
 	mux.Handle("/fleet/", web.InsecureMiddleware(fleetRoutes))
@@ -303,9 +314,116 @@ func checkTabControlsShowOutline(b *Browser, steps int) error {
 	return nil
 }
 
+// failingCPUHistory is the sample history, but for the CPU of a device, which
+// it refuses while failing is set.
+type failingCPUHistory struct {
+	fleetui.HistoryPart
+	failing *atomic.Bool
+}
+
+func (part failingCPUHistory) DeviceSeries(ctx context.Context, device string, metric fleetui.Metric, span fleetui.TimeSpan, maxPoints int) (fleetui.Series, error) {
+	if metric == fleetui.MetricCPU && part.failing.Load() {
+		return fleetui.Series{}, opererr.New("The CPU history could not be read.", "The test refuses it.", "ze show fleet sample storage")
+	}
+
+	return part.HistoryPart.DeviceSeries(ctx, device, metric, span, maxPoints)
+}
+
+// chartCardReport is what one chart card of a device dashboard shows.
+type chartCardReport struct {
+	Loads string `json:"loads"`
+	Note  string `json:"note"`
+	Retry bool   `json:"retry"`
+	Drawn bool   `json:"drawn"`
+}
+
+// awaitChartCard reads the chart card of key until it shows want. The note of
+// want is a text the card's own note holds, and an empty one means no note.
+func awaitChartCard(b *Browser, key string, want chartCardReport) error {
+	expr := `(() => {
+		const chart = document.querySelector('#fleet-card-chart-` + key + ` .fleet-chart');
+		const note = chart.querySelector('[data-chart-note]');
+		const retry = chart.querySelector('[data-chart-retry]');
+		return {
+			loads: chart.getAttribute('data-chart-loads') || '',
+			note: note.checkVisibility() ? note.textContent : '',
+			retry: Boolean(retry && retry.checkVisibility() && retry.textContent.includes('Retry this card')),
+			drawn: Array.from(chart.querySelectorAll('canvas')).some(plot => plot.checkVisibility())
+		};
+	})()`
+
+	return b.retryCommand(func() error {
+		got, err := evalJSON[chartCardReport](b, expr)
+		if err != nil {
+			return err
+		}
+		noted := got.Note == ""
+		if want.Note != "" {
+			noted = strings.Contains(got.Note, want.Note)
+		}
+		if !noted {
+			return fmt.Errorf("chart %s = %+v, want the note %q", key, got, want.Note)
+		}
+		got.Note = want.Note
+		if got != want {
+			return fmt.Errorf("chart %s = %+v, want %+v", key, got, want)
+		}
+		return nil
+	})
+}
+
+// checkChartRetry opens a device dashboard whose CPU chart fails on its first
+// load, and retries it from the keyboard, once while it still fails and once
+// when it answers again.
+func checkChartRetry(t *testing.T, srv *httptest.Server, failing *atomic.Bool, failure string) {
+	t.Helper()
+	browser := newFleetIntegrationBrowser(t, srv.URL)
+	if err := browser.setViewport(1280, 900); err != nil {
+		t.Fatal(err)
+	}
+	pressRetry := func() {
+		t.Helper()
+		if _, err := browser.runAgentOutput("eval", `document.querySelector('#fleet-card-chart-cpu [data-chart-retry]').focus();true`); err != nil {
+			t.Fatalf("focus the retry of the CPU chart: %v", err)
+		}
+		if err := browser.runAgent("press", "Enter"); err != nil {
+			t.Fatalf("press the retry of the CPU chart: %v", err)
+		}
+	}
+
+	failing.Store(true)
+	if err := browser.Open("/fleet/device/edge-lon-01/dashboard/"); err != nil {
+		t.Fatal(err)
+	}
+	if err := awaitChartCard(browser, "cpu", chartCardReport{Loads: "1", Note: failure, Retry: true}); err != nil {
+		t.Fatalf("a chart whose first load failed: %v", err)
+	}
+	// The load chart is asked for last, so the failed one had its time to ask
+	// again by itself, which it must not do.
+	if err := awaitChartCard(browser, "load", chartCardReport{Loads: "1", Drawn: true}); err != nil {
+		t.Fatalf("a chart beside the failed one: %v", err)
+	}
+	if err := awaitChartCard(browser, "cpu", chartCardReport{Loads: "1", Note: failure, Retry: true}); err != nil {
+		t.Fatalf("the failed chart after the others drew: %v", err)
+	}
+
+	pressRetry()
+	if err := awaitChartCard(browser, "cpu", chartCardReport{Loads: "2", Note: failure, Retry: true}); err != nil {
+		t.Fatalf("a retry that fails again: %v", err)
+	}
+
+	failing.Store(false)
+	pressRetry()
+	if err := awaitChartCard(browser, "cpu", chartCardReport{Loads: "3", Drawn: true}); err != nil {
+		t.Fatalf("a retry that is answered: %v", err)
+	}
+}
+
 // TestFleetPagesNarrowAndKeyboard verifies registered-page coverage, negative
 // fixture detection, 900px responsive layout/scroll containment, and 1,280px
 // keyboard navigation and visible focus indicators across spec-fleet-ui-2 pages.
+// Its chart-retry steps verify AC-5 of spec-fleet-ui-3: a chart whose first load
+// failed offers a retry, which asks again and clears the error once answered.
 func TestFleetPagesNarrowAndKeyboard(t *testing.T) {
 	t.Run("registry-completeness", func(t *testing.T) {
 		registered := fleetui.RegisteredPageKeys()
@@ -438,6 +556,28 @@ func TestFleetPagesNarrowAndKeyboard(t *testing.T) {
 		if err := browser.runAgent("press", "Escape"); err != nil {
 			t.Fatalf("close Run diagnostic dialog at 900px: %v", err)
 		}
+	})
+
+	t.Run("chart-retry-part-fails", func(t *testing.T) {
+		var failing atomic.Bool
+		server := newChangedFleetServer(t, func(parts *fleetui.Parts) {
+			parts.HistoryPart = failingCPUHistory{HistoryPart: parts.HistoryPart, failing: &failing}
+		}, func(next http.Handler) http.Handler { return next })
+		checkChartRetry(t, server, &failing, "The CPU history could not be read.")
+	})
+
+	t.Run("chart-retry-request-fails", func(t *testing.T) {
+		var failing atomic.Bool
+		server := newChangedFleetServer(t, func(*fleetui.Parts) {}, func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if failing.Load() && strings.Contains(r.URL.Path, "/fragment/dashboard-chart/") && r.URL.Query().Get("item") == "cpu" {
+					http.Error(w, "refused by the test", http.StatusInternalServerError)
+					return
+				}
+				next.ServeHTTP(w, r)
+			})
+		})
+		checkChartRetry(t, server, &failing, "The samples could not be loaded (status 500).")
 	})
 
 	t.Run("keyboard-1280px", func(t *testing.T) {
@@ -596,7 +736,17 @@ func TestFleetPagesNarrowAndKeyboard(t *testing.T) {
 		}
 		activeID, err := browser.runAgentOutput("eval", `document.activeElement ? document.activeElement.id : ''`)
 		if err != nil || !strings.Contains(activeID, "fleet-confirm-tool") {
-			t.Fatalf("Run diagnostic focused element = %q, want fleet-confirm-tool (err=%v)", activeID, err)
+			// Whether the dialog opened tells a click that missed its control
+			// from a dialog that lost the focus.
+			page, pageErr := browser.runAgentOutput("eval", `JSON.stringify({
+				dialogOpen: document.getElementById('fleet-confirm').open,
+				inputMode: document.getElementById('fleet-confirm').dataset.confirmInputMode || '',
+				active: document.activeElement ? document.activeElement.outerHTML.slice(0, 200) : '',
+				rowsTicked: document.querySelectorAll('[data-fleet-select-row]:checked').length,
+				stream: document.documentElement.getAttribute('data-fleet-stream') || '',
+				staleBanner: !document.getElementById('fleet-stale').hidden
+			})`)
+			t.Fatalf("Run diagnostic focused element = %q, want fleet-confirm-tool (err=%v); page=%s (err=%v)", activeID, err, page, pageErr)
 		}
 		if err := browser.selectID("fleet-confirm-tool", "system-health"); err != nil {
 			t.Fatalf("select system-health in Run diagnostic dialog: %v", err)

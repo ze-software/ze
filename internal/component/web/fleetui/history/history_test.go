@@ -345,7 +345,9 @@ func TestHistoryPartQuotesSelections(t *testing.T) {
 // refusals.
 func TestHistoryUsageFromStorageAnswer(t *testing.T) {
 	t.Run("full usage capped and sorted", func(t *testing.T) {
+		wholeHub := true
 		doc := storageDoc{
+			WholeHub:                  &wholeHub,
 			EffectiveRetentionSeconds: 7 * 24 * 3600,
 			UsedBytes:                 4096,
 			HubBudgetBytes:            1 << 20,
@@ -390,7 +392,7 @@ func TestHistoryUsageFromStorageAnswer(t *testing.T) {
 	t.Run("no oldest sample", func(t *testing.T) {
 		viewer := fakeViewer{
 			dispatch: func(context.Context, string) (*plugin.Response, error) {
-				return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"configured-retention-days":7,"hub-budget-bytes":1024,"devices":[]}`)), nil
+				return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(`{"whole-hub":true,"configured-retention-days":7,"hub-budget-bytes":1024,"devices":[]}`)), nil
 			},
 		}
 		usage, err := historyUsageFor(t.Context(), viewer)
@@ -410,6 +412,40 @@ func TestHistoryUsageFromStorageAnswer(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "Storage usage denied.")
 	})
+}
+
+// TestHistoryUsageSaysWhatItCovers reads the storage answers of an account that
+// sees the whole hub and of one that reads some devices, and an answer that does
+// not say what it covers.
+//
+// VALIDATES: AC-9 -- the usage carries what the hub says its totals cover, and a
+// cap only with the totals of the whole hub.
+// PREVENTS: the page inferring the cover from a cap of 0, and an answer that says
+// nothing of its cover being read as either.
+func TestHistoryUsageSaysWhatItCovers(t *testing.T) {
+	usageOf := func(t *testing.T, text string) (fleetui.HistoryUsage, error) {
+		t.Helper()
+		return historyUsageFor(t.Context(), fakeViewer{
+			dispatch: func(context.Context, string) (*plugin.Response, error) {
+				return plugin.NewResponse(plugin.StatusDone, plugin.RawJSON(text)), nil
+			},
+		})
+	}
+
+	whole, err := usageOf(t, `{"whole-hub":true,"configured-retention-days":7,"used-bytes":512,"hub-budget-bytes":1024,"devices":[]}`)
+	require.NoError(t, err)
+	assert.True(t, whole.WholeHub)
+	assert.Equal(t, uint64(1024), whole.CapBytes)
+
+	some, err := usageOf(t, `{"whole-hub":false,"configured-retention-days":7,"used-bytes":512,"hub-budget-bytes":0,"devices":[{"device":"edge-01","used-bytes":512}]}`)
+	require.NoError(t, err)
+	assert.False(t, some.WholeHub)
+	assert.Equal(t, uint64(512), some.SizeBytes)
+	assert.Zero(t, some.CapBytes)
+
+	_, err = usageOf(t, `{"configured-retention-days":7,"used-bytes":512,"hub-budget-bytes":1024,"devices":[]}`)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "whole-hub")
 }
 
 // TestHistoryPartSelectsASet verifies AC-9, AC-10, AC-11, and AC-23 for

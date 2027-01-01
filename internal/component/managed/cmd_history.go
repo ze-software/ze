@@ -135,7 +135,7 @@ func registerHistoryCommands() {
 	})
 	command.RegisterColumns([]string{fleetSampleStoragePath},
 		command.ColumnOrder{
-			"interval-seconds", "configured-retention-days", "effective-retention-seconds",
+			"whole-hub", "interval-seconds", "configured-retention-days", "effective-retention-seconds",
 			"used-bytes", "hub-budget-bytes", "device-budget-bytes", "capacity-pressure",
 			"oldest-sample", "device-count", "last-checkpoint-at", "last-checkpoint-age-seconds",
 			"checkpoint-failed", "last-checkpoint-error", "corrupt-shards",

@@ -213,9 +213,14 @@ type HistoryStorageDeviceUsage struct {
 	EffectiveRetentionSeconds int64     `json:"effective-retention-seconds"`
 }
 
-// HistoryStorageStatus reports hub-wide metric history storage capacity,
-// retention, checkpoint health, and caller-scoped per-device usage.
+// HistoryStorageStatus reports metric history storage capacity, retention,
+// checkpoint health, and caller-scoped per-device usage. WholeHub says what the
+// totals cover. When it is true, they are of the whole hub. When it is false,
+// UsedBytes and OldestSample cover only the devices the caller may read, and
+// the hub's budget, pressure, checkpoint, corruption and refusal fields are
+// withheld: they hold their zero value, which is no measured figure.
 type HistoryStorageStatus struct {
+	WholeHub                  bool                        `json:"whole-hub"`
 	IntervalSeconds           int                         `json:"interval-seconds"`
 	ConfiguredRetentionDays   int                         `json:"configured-retention-days"`
 	EffectiveRetentionSeconds int64                       `json:"effective-retention-seconds"`
@@ -2254,9 +2259,10 @@ func (h *ManagedHistoryStore) QuerySeries(scope FleetDeviceScope, meta map[strin
 	return rows, nil
 }
 
-// QueryStorage returns hub-wide history capacity and checkpoint status plus
-// per-device usage rows filtered strictly through scope. Safe for concurrent
-// use.
+// QueryStorage returns history capacity and checkpoint status plus per-device
+// usage rows filtered strictly through scope. The totals are of the whole hub
+// only for a scope that holds hub scope, and WholeHub says so. Safe for
+// concurrent use.
 func (h *ManagedHistoryStore) QueryStorage(scope FleetDeviceScope, meta map[string]HistoryDeviceMeta, now time.Time) (HistoryStorageStatus, error) {
 	nowUTC := now.UTC()
 	h.mu.Lock()
@@ -2312,6 +2318,7 @@ func (h *ManagedHistoryStore) QueryStorage(scope FleetDeviceScope, meta map[stri
 	}
 
 	status := HistoryStorageStatus{
+		WholeHub:                  hubAllowed,
 		IntervalSeconds:           intervalSec,
 		ConfiguredRetentionDays:   retentionDays,
 		EffectiveRetentionSeconds: int64(minEff.Seconds()),

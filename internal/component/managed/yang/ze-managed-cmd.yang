@@ -406,7 +406,7 @@ module ze-managed-cmd {
                 container storage {
                     config false;
                     ze:command "ze-managed:show-fleet-sample-storage";
-                    description "Show hub-wide metric history storage usage, configured and effective retention, budget caps, capacity pressure, checkpoint health, and caller-scoped per-device byte usage.";
+                    description "Show metric history storage usage, configured and effective retention, budget caps, capacity pressure, checkpoint health, and per-device byte usage. The whole-hub field says whether the totals are of the whole hub or only of the devices the caller may read; the hub budget, capacity pressure and checkpoint health are given only for the whole hub.";
                     ze:help "Show hub metric history storage usage and retention.";
                 }
             }

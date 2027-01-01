@@ -591,6 +591,9 @@ func fleetWebCommands(tc gotoolchain.Toolchain, sampleSet, realSet BinarySet) (b
 
 	sampleRunEnv, sampleReportEnv := webSuiteEnv(sampleZeOut)
 	realRunEnv, realReportEnv := webSuiteEnv(realZeOut)
+	narrowOpts := gotoolchain.EnvOptions{Test: true}
+	// The race detector cannot run without cgo.
+	hubGoOpts := gotoolchain.EnvOptions{Test: true, CGO: true}
 
 	runs = []exaBGPCommand{
 		{
@@ -606,8 +609,8 @@ func fleetWebCommands(tc gotoolchain.Toolchain, sampleSet, realSet BinarySet) (b
 				"go", testWord, "-v", goTagsFlag, fleetNarrowTags, fleetNarrowPkg, goTestRunFlag, fleetNarrowTest,
 			},
 			Directory:         tc.Root,
-			Environment:       append([]string(nil), buildEnv...),
-			ReportEnvironment: append([]string(nil), buildReportEnv...),
+			Environment:       tc.Environment(narrowOpts),
+			ReportEnvironment: tc.Overrides(narrowOpts),
 		},
 		{
 			Stage:             fleetWebStageReal,
@@ -622,8 +625,8 @@ func fleetWebCommands(tc gotoolchain.Toolchain, sampleSet, realSet BinarySet) (b
 				"go", testWord, "-race", "-v", goTagsFlag, fleetHubGoTagString(tc), fleetHubGoPkg, goTestRunFlag, fleetHubGoRun,
 			},
 			Directory:         tc.Root,
-			Environment:       append([]string(nil), buildEnv...),
-			ReportEnvironment: append([]string(nil), buildReportEnv...),
+			Environment:       tc.Environment(hubGoOpts),
+			ReportEnvironment: tc.Overrides(hubGoOpts),
 		},
 	}
 	return builds, runs

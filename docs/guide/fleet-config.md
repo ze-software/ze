@@ -922,6 +922,14 @@ list with the row of that device, so a script reads the row under `data` in the
 JSON answer. `show fleet device` needs a name.
 <!-- source: internal/component/managed/cmd_reports.go -- handleFleetDeviceInventory, handleFleetDeviceHealth -->
 
+`show fleet sample storage` starts with `whole-hub`. When it is `true`, the
+totals are of the whole hub. When it is `false`, your account may not read every
+device: `used-bytes` and `oldest-sample` are then of the devices you may read,
+and the hub's budget, pressure, checkpoint state and refused reports are left at
+zero or `false` because your account may not see them, not because they were
+measured.
+<!-- source: internal/component/managed/hub/managed_history.go -- HistoryStorageStatus, QueryStorage -->
+
 `show doctor` and `show errors` report on the whole hub, so they can name
 devices that an account limited to some devices may not read. Allow them only to
 an account that may know the name of every device.
@@ -1047,16 +1055,15 @@ admitted.
 
 Measured on a 16-core Mac (`./le test integration stress-fleet`,
 `TestFleetHistorySetQueryCost`, 4,096 devices with 4 labels each and 1 full week
-of 1-minute history): one reduced week-long estate query holds
-`ManagedHistoryStore.mu` for `305.8 ms` in total in slices of at most
-`1.18 ms`, holds `ManagedServer.mu` for `0.62 ms` to copy device metadata, and
-allocates `1.70 MiB` (`1,787,664 B`). With two estate-query streams running
-concurrently against `5,205` arriving sample reports over `6.26 s`, arriving
-samples waited at most `8.02 ms` for the store lock, server-lock probes waited
-at most `0.57 ms`, and the hub answered `191.8` set queries per minute. At three
-set queries per estate or group dashboard refreshing no faster than every
-60 seconds, that throughput sustains up to `63` concurrently open estate/group
-dashboards (above the 50 queries/minute / 16-dashboard design floor).
+of 1-minute history), five runs on a quiet machine on 2027-01-01: one reduced
+week-long estate query holds `ManagedHistoryStore.mu` for `308` to `316 ms` in
+total, in slices of at most `0.75 ms`, and allocates about `1.8 MiB`. With two
+estate-query streams running against the sample reports of all 4,096 devices,
+arriving samples waited at most `14.8 ms` for the store lock, and the hub
+answered `185` to `193` set queries per minute. At three set queries per estate
+or group dashboard refreshing no faster than every 60 seconds, that throughput
+sustains about `60` concurrently open estate/group dashboards (above the
+50 queries/minute / 16-dashboard design floor). A busy hub machine answers fewer.
 <!-- source: internal/component/managed/hub/managed_history.go -- ManagedHistorySeries, historySetQueryMaxRunning, historySetQueryWaitTimeout -->
 <!-- source: internal/component/managed/hub/managed_history_perf_test.go -- TestFleetHistorySetQueryCost -->
 

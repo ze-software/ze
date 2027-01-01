@@ -610,20 +610,77 @@ func adminAccessContent(ctx context.Context, request *PageRequest) (templ.Compon
 	}), nil
 }
 
-// adminHistoryContent builds the History page: retention, size against the
-// cap, the oldest sample, and the devices using most. When the usage is missing,
-// each figure and the table hold its state.
+// historyShareLabel is the label of the share of the cap the history uses.
+const historyShareLabel = "Share of the cap"
+
+// What the totals of the History page cover, beside them.
+const (
+	historyCoversHub     = "The size and the oldest sample are of the whole hub"
+	historyCoversDevices = "The size and the oldest sample are of the devices this account can read"
+)
+
+// historySizeText answers the size of the history, with the cap only when the
+// size is of the whole hub, because the cap is.
+func historySizeText(usage HistoryUsage) string {
+	if !usage.WholeHub {
+		return bytesText(usage.SizeBytes)
+	}
+
+	return textbuf.New().Str(bytesText(usage.SizeBytes)).Str(" of ").Str(bytesText(usage.CapBytes)).String()
+}
+
+// historyOldestText answers the age of the oldest sample, or that there is none.
+func historyOldestText(request *PageRequest, usage HistoryUsage) string {
+	if usage.Oldest.IsZero() {
+		return "No sample yet"
+	}
+
+	return whenText(request, usage.Oldest)
+}
+
+// historyCoverText answers what the size and the oldest sample cover.
+func historyCoverText(usage HistoryUsage) string {
+	if usage.WholeHub {
+		return historyCoversHub
+	}
+
+	return historyCoversDevices
+}
+
+// historyEmptyText answers why the table of the devices using most has no row.
+func historyEmptyText(usage HistoryUsage) string {
+	if usage.WholeHub {
+		return "The history holds no sample yet."
+	}
+
+	return "The history holds no sample of a device this account can read."
+}
+
+// adminHistoryContent builds the History page: retention, the size and, for the
+// whole hub, its share of the cap, the oldest sample, what those cover, and the
+// devices using most. When the usage is missing, each figure and the table hold
+// its state.
 func adminHistoryContent(ctx context.Context, request *PageRequest) (templ.Component, error) {
 	held := partFact(ctx, request.Source.HistoryPart, partHistory, HistoryPart.HistoryUsage)
 	usage, given := held.Value()
 
-	size := ValueView{Label: "Size", Text: held.Shown(func(answer HistoryUsage) string {
-		return textbuf.New().Str(bytesText(answer.SizeBytes)).Str(" of ").Str(bytesText(answer.CapBytes)).String()
-	})}
-	if given {
-		percent, known := Percent(float64(usage.SizeBytes), float64(usage.CapBytes))
-		size.Usage = &UsageBarView{Name: "History size against its cap", Percent: usagePercent(percent, known), Scale: true}
+	facts := []ValueView{
+		{Label: "Retention", Text: held.Shown(func(answer HistoryUsage) string { return durationText(answer.Retention) })},
+		{Label: "Size", Text: held.Shown(historySizeText)},
 	}
+	if usage.WholeHub {
+		percent, known := Percent(float64(usage.SizeBytes), float64(usage.CapBytes))
+		facts = append(facts, ValueView{Label: historyShareLabel, Usage: &UsageBarView{
+			Name: "History size against its cap", Percent: usagePercent(percent, known), Scale: true,
+		}})
+	} else if !given {
+		// A missing part says so in every place it fills for the whole hub.
+		facts = append(facts, ValueView{Label: historyShareLabel, Text: held.Shown(nil)})
+	}
+	facts = append(facts,
+		ValueView{Label: "Oldest sample", Text: held.Shown(func(answer HistoryUsage) string { return historyOldestText(request, answer) })},
+		ValueView{Label: "Covers", Text: held.Shown(historyCoverText)},
+	)
 
 	rows := make([]RowView, 0, len(usage.Largest))
 	for _, device := range usage.Largest {
@@ -639,12 +696,8 @@ func adminHistoryContent(ctx context.Context, request *PageRequest) (templ.Compo
 	retention := changeAction("change-history", wordChange+" retention", "the metric history", "The retention and the cap are changed in the hub's configuration.")
 
 	return AdminPage(AdminPageView{
-		Note: pendingNote(),
-		Facts: &QuickInfoView{Card: CardView{Title: "Metric history", Span: 12}, Items: []ValueView{
-			{Label: "Retention", Text: held.Shown(func(answer HistoryUsage) string { return durationText(answer.Retention) })},
-			size,
-			{Label: "Oldest sample", Text: held.Shown(func(answer HistoryUsage) string { return whenText(request, answer.Oldest) })},
-		}},
+		Note:        pendingNote(),
+		Facts:       &QuickInfoView{Card: CardView{Title: "Metric history", Span: 12}, Items: facts},
 		FactsAction: &retention,
 		Table: TableSectionView{Title: "Devices using most", Table: TableView{
 			Name: "Devices using most",
@@ -652,7 +705,7 @@ func adminHistoryContent(ctx context.Context, request *PageRequest) (templ.Compo
 				{Label: devicesWordDevice, Kind: ColumnKindText}, {Label: "Size", Kind: ColumnKindNumber, Numeric: true},
 			},
 			Rows: rows, Missing: held.missing(),
-			Empty: &StateHeroView{Kind: HeroNoData, Sentence: "The history holds no sample yet."},
+			Empty: &StateHeroView{Kind: HeroNoData, Sentence: historyEmptyText(usage)},
 		}},
 		Form: manageForm(request),
 	}), nil

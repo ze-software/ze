@@ -129,3 +129,30 @@ func TestBrowserWaitLoadCommandFailure(t *testing.T) {
 		t.Fatal("a canceled wait installed request observation")
 	}
 }
+
+// TestRetryReportsTheLastCompletedFailure checks that a deadline which kills an
+// attempt in progress does not hide why the completed attempts failed.
+// VALIDATES: the failure names what the page lacked, then the deadline.
+// PREVENTS: a missing element being reported as a killed browser command.
+func TestRetryReportsTheLastCompletedFailure(t *testing.T) {
+	missing := errors.New("no element with text containing \"absent\"")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*expectPoll)
+	defer cancel()
+	browser := newBrowser("")
+	browser.ctx = ctx
+	attempts := 0
+	err := browser.retryCommand(func() error {
+		attempts++
+		if attempts == 1 {
+			return missing
+		}
+		<-browser.ctx.Done()
+		return errors.New("signal: killed")
+	})
+	if attempts != 2 {
+		t.Fatalf("ran %d attempts, want 2", attempts)
+	}
+	if !errors.Is(err, missing) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("retry hid a cause: %v", err)
+	}
+}

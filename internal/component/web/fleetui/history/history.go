@@ -72,8 +72,9 @@ func (Part) SetSeries(ctx context.Context, set fleetui.DeviceSet, metric fleetui
 	return setSeriesFor(ctx, viewer, set, metric, span, maxPoints)
 }
 
-// HistoryUsage answers hub-wide storage usage and the top consumer devices
-// visible to the viewer.
+// HistoryUsage answers the storage usage the viewer may see, of the whole hub
+// or of the viewer's devices, and the top consumer devices visible to the
+// viewer.
 func (Part) HistoryUsage(ctx context.Context) (fleetui.HistoryUsage, error) {
 	viewer, err := fleetui.ViewerOf(ctx)
 	if err != nil {
@@ -465,7 +466,10 @@ type storageDeviceDoc struct {
 	UsedBytes int64  `json:"used-bytes"`
 }
 
+// storageDoc is the answer of the storage command. WholeHub is nil when the
+// answer does not say what its totals cover.
 type storageDoc struct {
+	WholeHub                  *bool              `json:"whole-hub"`
 	ConfiguredRetentionDays   int                `json:"configured-retention-days"`
 	EffectiveRetentionSeconds int64              `json:"effective-retention-seconds"`
 	UsedBytes                 int64              `json:"used-bytes"`
@@ -485,6 +489,10 @@ func historyUsageFor(ctx context.Context, viewer historyViewer) (fleetui.History
 		return fleetui.HistoryUsage{}, answerUnreadable(storageCommand, err)
 	}
 
+	if doc.WholeHub == nil {
+		return fleetui.HistoryUsage{}, answerUnreadable(storageCommand, errors.New(`the answer has no "whole-hub", so nothing says what its totals cover`))
+	}
+
 	retention := time.Duration(doc.EffectiveRetentionSeconds) * time.Second
 	if retention <= 0 && doc.ConfiguredRetentionDays > 0 {
 		retention = time.Duration(doc.ConfiguredRetentionDays) * 24 * time.Hour
@@ -493,7 +501,10 @@ func historyUsageFor(ctx context.Context, viewer historyViewer) (fleetui.History
 	usage := fleetui.HistoryUsage{
 		Retention: retention,
 		SizeBytes: uint64(max(doc.UsedBytes, 0)),
-		CapBytes:  uint64(max(doc.HubBudgetBytes, 0)),
+		WholeHub:  *doc.WholeHub,
+	}
+	if usage.WholeHub {
+		usage.CapBytes = uint64(max(doc.HubBudgetBytes, 0))
 	}
 	if doc.OldestSample != "" {
 		oldest, parseErr := time.Parse(time.RFC3339Nano, doc.OldestSample)

@@ -45,7 +45,8 @@ type HistoryPart interface {
 	// Answered by: fleet-ui-3.
 	SetSeries(ctx context.Context, set DeviceSet, metric Metric, span TimeSpan, maxPoints int) (Series, error)
 
-	// HistoryUsage answers how much the history holds against its cap.
+	// HistoryUsage answers how much the history holds, and whether that is of
+	// the whole hub or of the devices the viewer may read.
 	// Asked by: the history administration page. Answered by: fleet-ui-3.
 	HistoryUsage(ctx context.Context) (HistoryUsage, error)
 }
@@ -137,9 +138,15 @@ type HistoryUsage struct {
 	// Retention is how long a sample is kept.
 	Retention time.Duration
 	SizeBytes uint64
-	CapBytes  uint64
-	// Oldest is when the oldest sample held was taken.
+	// CapBytes is the cap of the whole hub. It is given only with WholeHub:
+	// the hub tells it to no other viewer.
+	CapBytes uint64
+	// Oldest is when the oldest sample held was taken. The zero time means
+	// that there is no sample.
 	Oldest time.Time
+	// WholeHub says that SizeBytes and Oldest are of the whole hub. When it
+	// is false, they are of the devices the viewer may read.
+	WholeHub bool
 	// Largest names the devices using most, at most HistoryDevicesMax,
 	// largest first.
 	Largest []HistoryDeviceUsage

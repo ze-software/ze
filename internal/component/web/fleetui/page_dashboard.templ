@@ -95,7 +95,7 @@ templ dashboardFailedCard(v DashboardFailedView) {
 		@StateHero(v.Hero)
 		<a class="fleet-dashboard-retry" href={ templ.URL(v.RetryHref) } hx-get={ v.Fragment } hx-target={ v.Target } hx-swap="outerHTML">
 			@Icon("retry")
-			<span>Retry this card</span>
+			<span>{ retryCardLabel }</span>
 		</a>
 	}
 }

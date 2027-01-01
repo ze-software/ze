@@ -223,7 +223,17 @@ configuration `group`, or missing `version` (or by a level whose backing part
 gave no answer) display why the hub cannot chart them without sending a history
 query. When the hub answers that it is busy with other history queries, the card
 states that it is asking again in the hub's retry delay (`10` seconds on a live
-hub) and retries automatically until drawn.
+hub) and retries automatically until drawn. A chart whose samples could not be
+loaded says why and offers **Retry this card**, and so does a chart that waits
+for a busy hub. Press it to ask again. The message goes when the chart is drawn.
+
+**Administration -> History** shows how much the hub's history holds. To an
+account that sees the whole hub it shows the size against the cap and says that
+the figures are of the whole hub. To an account that can read only some devices
+it shows the size and the oldest sample of those devices, without the cap, and
+says so. A history with no sample reads **No sample yet**.
+<!-- source: internal/component/web/fleetui/handler_admin.go -- adminHistoryContent -->
+<!-- test: test/web/fleet-history-usage.wb -->
 
 On the estate and group **Devices** card, every display-state count (`Healthy`,
 `Degraded`, `Down`, `Offline`, `Diverged`, `Unknown`) links to `state:<value>`.
@@ -254,7 +264,7 @@ charts.
 <!-- source: internal/component/web/fleetui/page_dashboard.templ -- dashboardBusiest, DashboardBusyView -->
 <!-- source: internal/component/web/fleetui/component_card.templ -- ChartCard, ChartCardView -->
 <!-- source: internal/component/web/fleetui/component_gallery.go -- galleryCharts -->
-<!-- source: internal/component/web/fleetui/assets/fleet-chart.js -- partialPeriodIndices, updatePartialLegend, drawPartialBands, enqueueLoad, drainQueue, runLoad, formatCoverage, showLatest, showCursor, loneSampleIndices, countGaps, scan -->
+<!-- source: internal/component/web/fleetui/assets/fleet-chart.js -- partialPeriodIndices, updatePartialLegend, drawPartialBands, offersRetry, onRetry, enqueueLoad, drainQueue, runLoad, formatCoverage, showLatest, showCursor, loneSampleIndices, countGaps, scan -->
 <!-- source: internal/component/web/fleetui/sample/source.go -- estate.SetSeries -->
 <!-- source: internal/component/web/fleetui/sample/history.go -- reported, sampleHistoryBusyError -->
 <!-- test: internal/component/web/fleetui/history/history_test.go TestHistoryPartSelectsASet, TestHistoryPartEndsASetAtAWholeSlot, TestHistoryPartShowsABusyHub -->

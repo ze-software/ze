@@ -172,7 +172,7 @@ func (source *manageSource) Settings(context.Context) (Settings, error) {
 
 func (source *manageSource) HistoryUsage(context.Context) (HistoryUsage, error) {
 	return HistoryUsage{
-		Retention: 30 * 24 * time.Hour, SizeBytes: 512 << 20, CapBytes: 2 << 30, Oldest: testNow.Add(-30 * 24 * time.Hour),
+		Retention: 30 * 24 * time.Hour, SizeBytes: 512 << 20, CapBytes: 2 << 30, WholeHub: true, Oldest: testNow.Add(-30 * 24 * time.Hour),
 		Largest: []HistoryDeviceUsage{{Device: edgeLon01, SizeBytes: 64 << 20}},
 	}, nil
 }
@@ -403,6 +403,81 @@ func TestManageAdminPagesAnswer(t *testing.T) {
 			assert.Contains(t, manageBody(t, "/fleet/admin/"+tab+"/"), content)
 		})
 	}
+}
+
+// usageHistory is a history part that answers one usage.
+type usageHistory struct {
+	HistoryPart
+	usage HistoryUsage
+}
+
+func (part usageHistory) HistoryUsage(context.Context) (HistoryUsage, error) {
+	return part.usage, nil
+}
+
+// historyPageBody answers the History page over a part that answers usage.
+func historyPageBody(t *testing.T, usage HistoryUsage) string {
+	t.Helper()
+
+	parts := partsOf(newManageSource())
+	parts.HistoryPart = usageHistory{usage: usage}
+	recorder := getFleet(t, &fleetHandler{source: parts, pages: &registeredPages}, "/fleet/admin/history/")
+	require.Equal(t, http.StatusOK, recorder.Code)
+
+	return recorder.Body.String()
+}
+
+// TestManageHistoryWithoutASample asks for the History page of a hub that holds
+// no sample.
+//
+// VALIDATES: AC-9 -- the page says that there is no sample, beside the size
+// against the cap of the whole hub.
+// PREVENTS: "Oldest sample" as an age counted from year 1.
+func TestManageHistoryWithoutASample(t *testing.T) {
+	body := historyPageBody(t, HistoryUsage{Retention: 7 * 24 * time.Hour, CapBytes: 2 << 30, WholeHub: true})
+
+	assert.Contains(t, body, ">No sample yet<")
+	assert.Contains(t, body, ">0.0 B of 2.0 GiB<")
+	assert.NotContains(t, body, "0001-01-01")
+}
+
+// TestManageHistoryOfSomeDevices asks for the History page as an account that
+// reads some devices only.
+//
+// VALIDATES: AC-9 -- the page shows the size alone, with no cap and no bar, and
+// says that the figures are of the account's devices.
+// PREVENTS: the account's own bytes against a cap of 0, and a partial total
+// called the total of the hub.
+func TestManageHistoryOfSomeDevices(t *testing.T) {
+	body := historyPageBody(t, HistoryUsage{
+		Retention: 7 * 24 * time.Hour, SizeBytes: 96 << 20, Oldest: testNow.Add(-time.Hour),
+		Largest: []HistoryDeviceUsage{{Device: edgeLon01, SizeBytes: 64 << 20}},
+	})
+
+	assert.Contains(t, body, ">96.0 MiB<")
+	assert.Contains(t, body, historyCoversDevices)
+	assert.NotContains(t, body, "of 0.0 B")
+	assert.NotContains(t, body, "History size against its cap")
+	assert.NotContains(t, body, "of the whole hub")
+
+	body = historyPageBody(t, HistoryUsage{Retention: 7 * 24 * time.Hour})
+	assert.Contains(t, body, "The history holds no sample of a device this account can read.")
+}
+
+// TestManageHistoryOfTheWholeHub asks for the History page as an account that
+// sees the whole hub.
+//
+// VALIDATES: AC-9 -- the page shows the size against the cap, in words and as a
+// bar, and says that the figures are of the whole hub.
+// PREVENTS: a total with nothing that says what it covers, and a size hidden
+// behind its own bar.
+func TestManageHistoryOfTheWholeHub(t *testing.T) {
+	body := manageBody(t, "/fleet/admin/history/")
+
+	assert.Contains(t, body, ">512.0 MiB of 2.0 GiB<")
+	assert.Contains(t, body, "History size against its cap 25%")
+	assert.Contains(t, body, historyCoversHub)
+	assert.NotContains(t, body, historyCoversDevices)
 }
 
 // TestManageDeviceJoinHidesTheSecret asks for the panel of a device being

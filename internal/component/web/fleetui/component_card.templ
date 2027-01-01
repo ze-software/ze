@@ -229,10 +229,14 @@ func chartSeriesShown(series []ChartSeriesView) []ChartSeriesView {
 	return series[:min(len(series), chartSeriesMax)]
 }
 
+// retryCardLabel is the label of the retry of a card whose source failed.
+const retryCardLabel = "Retry this card"
+
 // ChartCard draws the frame of a line chart: the title, the period, the plot
 // region and the legend centred under it. The chart script fetches the JSON
 // the plot names and draws it; until then, and without the script, the plot
-// region says so.
+// region says so. The retry is hidden until the script shows it, for an answer
+// that failed or a busy hub, and a press asks for the same JSON again.
 templ ChartCard(v ChartCardView) {
 	@Card(v.Card) {
 		<p class="fleet-chart-period">{ v.Period }</p>
@@ -244,6 +248,10 @@ templ ChartCard(v ChartCardView) {
 			<div class="fleet-chart" data-chart-url={ v.URL } data-chart-unit={ v.Unit } data-chart-title={ v.Card.Title } data-chart-total?={ v.Total }>
 				<div class="fleet-chart-plot" data-chart-plot="true"></div>
 				<p class="fleet-chart-note" data-chart-note="true" role="status">Loading the samples</p>
+				<button type="button" class="fleet-dashboard-retry" data-chart-retry="true" hidden>
+					@Icon("retry")
+					<span>{ retryCardLabel }</span>
+				</button>
 				<p class="fleet-chart-cursor" data-chart-cursor="true" aria-hidden="true"></p>
 				<ul class="fleet-chart-legend">
 					for _, series := range chartSeriesShown(v.Series) {

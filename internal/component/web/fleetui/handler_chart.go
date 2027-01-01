@@ -8,8 +8,9 @@
 // The fragment answers JSON, already reduced on the hub, so the browser never
 // receives more points than a chart can draw. A period with no sample is a
 // null, which the script draws as a gap. The answer never fails as markup: a
-// history part that cannot answer is an answer with no line and the refusal as
-// its message, which the card shows in place of the plot. On a hub without that
+// history part that cannot answer is an answer with no line, the refusal as its
+// message and failed set, which the card shows in place of the plot, with its
+// retry. On a hub without that
 // part the card holds the state itself and asks for nothing.
 
 package fleetui
@@ -211,10 +212,13 @@ type chartData struct {
 	Ends       []int64           `json:"ends,omitempty"`
 	Series     []chartDataSeries `json:"series"`
 	Empty      bool              `json:"empty"`
-	Message    string            `json:"message,omitempty"`
-	Expected   string            `json:"expected,omitempty"`
-	Refresh    int               `json:"refresh,omitempty"`
-	Retry      int               `json:"retry,omitempty"`
+	// Failed says that the data could not be read, so asking again can answer.
+	// An empty answer without it is a state that a retry does not change.
+	Failed   bool   `json:"failed,omitempty"`
+	Message  string `json:"message,omitempty"`
+	Expected string `json:"expected,omitempty"`
+	Refresh  int    `json:"refresh,omitempty"`
+	Retry    int    `json:"retry,omitempty"`
 }
 
 // chartDataSeries is one line of a chart. A nil value is a period with no
@@ -245,7 +249,7 @@ func dashboardChartFragment(ctx context.Context, request *PageRequest, item stri
 func chartAnswer(ctx context.Context, request *PageRequest, key string) chartData {
 	chart, held := lookupChart(key)
 	if !held {
-		return chartFailed(chartUnknown(key))
+		return chartRefused(activityRefusalText(chartUnknown(key)))
 	}
 
 	scope, err := dashboardScopeOf(request)
@@ -269,7 +273,9 @@ func chartAnswer(ctx context.Context, request *PageRequest, key string) chartDat
 			if errors.Is(answer.failed(), ErrHistoryBusy) {
 				return chartBusy(answer.missing().Words(), chartBusyRetrySeconds(answer.failed()))
 			}
-			return chartRefused(answer.missing().Words())
+			refused := chartRefused(answer.missing().Words())
+			refused.Failed = answer.failed() != nil
+			return refused
 		}
 		answers = append(answers, series)
 		interval = max(interval, series.Interval)
@@ -422,9 +428,13 @@ func chartUnknown(key string) error {
 }
 
 // chartFailed answers a chart whose data could not be read: no line, and the
-// refusal's own words, its problem, why and fix, as the message.
+// refusal's own words, its problem, why and fix, as the message. The card offers
+// its retry.
 func chartFailed(err error) chartData {
-	return chartRefused(activityRefusalText(err))
+	failed := chartRefused(activityRefusalText(err))
+	failed.Failed = true
+
+	return failed
 }
 
 // chartRefused answers a chart with no line and message in its place.
@@ -433,7 +443,8 @@ func chartRefused(message string) chartData {
 }
 
 // chartBusy answers a chart with no line, the hub's busy message, and its
-// retry delay in seconds.
+// retry delay in seconds. The card offers its retry, and the script asks again
+// by itself after the delay.
 func chartBusy(message string, retrySeconds int) chartData {
 	if retrySeconds <= 0 {
 		retrySeconds = fleet.SampleHistoryBusyRetrySeconds

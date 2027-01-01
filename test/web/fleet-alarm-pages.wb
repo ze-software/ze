@@ -34,5 +34,8 @@ expect=html:id=fleet-side-panel:contains=config-rejected
 expect=html:id=fleet-side-panel:contains=Examine on the Config tab
 
 # Pushing a valid configuration clears config-rejected live on the device Alarms tab.
+# The side panel keeps the alarm's text, so the wait names the control of its row,
+# which only the table draws, and the table is judged after it is gone.
 action=push-config
+action=wait-html:not-contains=Show the details of Device rejected the hub configuration
 expect=html:id=fleet-content:not-contains=Device rejected the hub configuration

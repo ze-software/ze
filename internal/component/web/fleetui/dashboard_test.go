@@ -809,6 +809,45 @@ func TestChartAnswerNamesTheMissingPart(t *testing.T) {
 	})
 }
 
+// TestChartAnswerSaysThatItFailed asks for a chart while its part fails, is
+// busy, is missing and holds no sample.
+//
+// VALIDATES: AC-5: the answer of a part that failed is marked failed, which is
+// what makes the card offer its retry, and the card carries that retry, hidden
+// until the script shows it.
+// PREVENTS: a failed chart that reads as one with no sample and offers nothing,
+// and a retry on a state that asking again does not change.
+func TestChartAnswerSaysThatItFailed(t *testing.T) {
+	answer := func(t *testing.T, part HistoryPart, item string) chartData {
+		t.Helper()
+		parts := partsOf(newDashboardSource())
+		parts.HistoryPart = part
+		recorder := getFleet(t, NewRoutes(parts, "insecure"), pathChartEstate+"?item="+item)
+		require.Equal(t, http.StatusOK, recorder.Code)
+
+		var data chartData
+		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &data))
+		require.True(t, data.Empty)
+
+		return data
+	}
+
+	assert.True(t, answer(t, failingHistoryPart{err: ErrDeadline}, chartTraffic).Failed)
+
+	busy := answer(t, failingHistoryPart{err: ErrHistoryBusy}, chartTraffic)
+	assert.False(t, busy.Failed)
+	assert.Positive(t, busy.Retry, "a busy hub names its own retry")
+
+	assert.False(t, answer(t, nil, chartTraffic).Failed, "a part this hub does not have")
+	assert.False(t, answer(t, &recordingSetHistory{}, chartTraffic).Failed, "no sample yet")
+	assert.False(t, answer(t, &recordingSetHistory{}, "no-such-chart").Failed, "a chart nobody draws")
+
+	var card bytes.Buffer
+	require.NoError(t, ChartCard(ChartCardView{Card: CardView{Title: "CPU"}, URL: "/chart"}).Render(t.Context(), &card))
+	assert.Contains(t, card.String(), `data-chart-retry="true" hidden`)
+	assert.Contains(t, card.String(), retryCardLabel)
+}
+
 type recordedSetCall struct {
 	set    DeviceSet
 	metric Metric
