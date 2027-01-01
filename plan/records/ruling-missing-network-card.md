@@ -58,5 +58,15 @@ Neither says whether the commit warns.
   configuration. What Ze does with an entry that gives only the name of a real card (refuse
   the commit, and name the `mac match` to set) is the proposal of the spec, which he has not
   answered yet.
+- Cards that share one factory MAC address. The main session had proposed to tell them apart
+  by device name, then, when Thomas asked who sets that name on the appliance, by PCI
+  position. He answered on 1 January 2027 (voice-transcribed): "We need something which is
+  going to be deterministic like the PCI bus number or something like that to make sure that
+  whatever order the card are initialized and is there the resting condition? We don't have
+  them any different number."
+  "Resting condition" and the last sentence look garbled by the transcription. The main
+  session reads it so: a hardware position that is the same after a restart, whatever the
+  order in which the cards are found, tells such cards apart, and a device name never does.
+  That the MAC address still has to match first comes from his earlier answer above.
 - A cable that is unplugged is not a missing card. The proposal is that its configuration
   stays.
