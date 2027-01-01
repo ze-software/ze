@@ -9,6 +9,8 @@ func currentPidfdInode() (uint64, error) {
 	return 0, nil
 }
 
-func pidfdInode(int) (uint64, error) {
-	return 0, errors.New("vpp: only Linux identifies a process by its pidfd")
-}
+var errNoPidfd = errors.New("vpp: only Linux identifies a process by its pidfd")
+
+func pidfdInode(int) (uint64, error) { return 0, errNoPidfd }
+
+func openProcess(int) (*processWitness, error) { return nil, errNoPidfd }

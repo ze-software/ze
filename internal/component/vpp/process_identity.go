@@ -24,6 +24,9 @@ const (
 	peerIdentityOutsideUnit
 	peerIdentityOtherRelease
 	peerIdentityNotOurs
+	// peerIdentityUnrecorded is Ze's own VPP by the start lock, with a start record that
+	// cannot be read. Ze does not use it, and does not end it.
+	peerIdentityUnrecorded
 )
 
 type peerIdentityClassification struct {
@@ -86,11 +89,11 @@ func classifyPeerIdentity(peer *processWitness, startRecordPath, expectedManifes
 	peerCG, _ := peerCgroupFn(peer)
 	rec, err := readStartRecord(startRecordPath)
 	if err != nil {
-		return peerIdentityClassification{
+		return classifyWithoutRecord(peer, startRecordPath, peerIdentityClassification{
 			verdict: peerIdentityNotOurs,
 			pid:     peerPID,
 			cgroup:  peerCG,
-		}, err
+		}, err)
 	}
 	if peerPID <= 0 {
 		peerPID = rec.PID
@@ -120,16 +123,24 @@ func classifyPeerIdentity(peer *processWitness, startRecordPath, expectedManifes
 		}, errors.New("start record bundle manifest digest does not match this Ze build")
 	}
 	if rec.ManifestSHA256 != expectedManifestSHA256 {
-		if expectedUnit != "" {
-			if otherUnit, isOther, otherErr := peerOtherReleaseUnitFn(peer, rec, expectedUnit); otherErr == nil && isOther {
-				return peerIdentityClassification{
-					verdict:   peerIdentityOtherRelease,
-					record:    rec,
-					otherUnit: otherUnit,
-					pid:       peerPID,
-					cgroup:    peerCG,
-				}, nil
-			}
+		if expectedUnit == "" {
+			// Without systemd the record alone proves it: only `ze vpp bundle exec` writes
+			// the identity of its own process there.
+			return peerIdentityClassification{
+				verdict: peerIdentityOtherRelease,
+				record:  rec,
+				pid:     peerPID,
+				cgroup:  peerCG,
+			}, nil
+		}
+		if otherUnit, isOther, otherErr := peerOtherReleaseUnitFn(peer, rec, expectedUnit); otherErr == nil && isOther {
+			return peerIdentityClassification{
+				verdict:   peerIdentityOtherRelease,
+				record:    rec,
+				otherUnit: otherUnit,
+				pid:       peerPID,
+				cgroup:    peerCG,
+			}, nil
 		}
 		return peerIdentityClassification{
 			verdict: peerIdentityNotOurs,
@@ -169,6 +180,27 @@ func classifyPeerIdentity(peer *processWitness, startRecordPath, expectedManifes
 		pid:     peerPID,
 		cgroup:  cgroup,
 	}, nil
+}
+
+// classifyWithoutRecord answers found, which is not Ze's, unless peer holds the start lock:
+// only a start command of Ze takes it. unreadable says why there is no start record, and is
+// a part of every answer.
+func classifyWithoutRecord(peer *processWitness, startRecordPath string, found peerIdentityClassification,
+	unreadable error) (peerIdentityClassification, error) {
+	holder, pid, err := lockedVPP(startRecordPath)
+	if err != nil {
+		return found, fmt.Errorf("%w, and Ze cannot tell who holds the start lock: %w", unreadable, err)
+	}
+	if holder == nil {
+		return found, unreadable
+	}
+	if holder.identity == peer.identity {
+		found.verdict, found.pid = peerIdentityUnrecorded, pid
+	}
+	if err := holder.release(); err != nil {
+		return found, errors.Join(unreadable, err)
+	}
+	return found, unreadable
 }
 
 func defaultStartVPPUnit(ctx context.Context, unitName string) error {
@@ -223,7 +255,7 @@ func formatOutsideUnitDiagnostic(c peerIdentityClassification, unitName, apiSock
 		Str("; its running configuration may be out of date, and Ze uses it while healthy and will terminate it via retained pidfd on failure to start ").
 		Str(unitName)
 
-	fix = "sudo systemctl restart " + unitName
+	fix = moveIntoUnitCommand(c.pid, c.cgroup, unitName)
 	errDetail := ""
 	if cause != nil {
 		errDetail = cause.Error()
@@ -364,6 +396,11 @@ func (m *VPPManager) runOnceSystemdUnit(ctx context.Context) error {
 			Fix:     fix,
 			Cause:   classifyErr,
 		}
+	case peerIdentityUnrecorded:
+		m.connector.Close()
+		refusal := m.unrecordedVPP(classification, classifyErr)
+		raiseBundleRefusalReport(refusal)
+		return refusal
 	case peerIdentityOutsideUnit:
 		msg, fix, detail := formatOutsideUnitDiagnostic(classification, m.unitName, m.settings.APISocket, classifyErr)
 		report.RaiseWarningFix(processReportSource, doctorVPPOutsideUnitCode, componentVPP, msg, fix, detail)

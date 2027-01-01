@@ -6,62 +6,99 @@ package vpp
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/ze-software/ze/internal/core/opererr"
-	"github.com/ze-software/ze/internal/core/systemdunit"
 )
 
 // vppStop ends the VPP of the configuration that a commit leaves, and answers once
 // it is gone.
 type vppStop func(ctx context.Context) error
 
+// vppReadsAtStart is why a commit has to end the VPP that runs.
+const vppReadsAtStart = "VPP reads its settings only when it starts, so this one would go on with the settings before the commit."
+
 func nothingToStop(context.Context) error { return nil }
 
-// prepareVPPStopForCommit answers how to stop the VPP that runs now. The manager of
-// a host with systemd leaves VPP running when it ends, because a VPP that forwards
-// MUST survive a stop and a restart of Ze. So only a commit may call this.
+// prepareVPPStopForCommit answers how to stop the VPP that runs now, or refuses the
+// commit when that VPP is in no unit of Ze on a host with systemd. The manager of such a
+// host leaves VPP running when it ends, because a VPP that forwards MUST survive a stop
+// and a restart of Ze. So only a commit may call this.
 //
-// It MUST be called before the manager ends. Only the manager's connection tells in
-// which unit VPP runs: after an upgrade that kept VPP, that is the unit of the
-// release before. A VPP that Ze uses outside every unit of its own stays, and
-// doctor-vpp-outside-unit reports it.
-func prepareVPPStopForCommit() vppStop {
+// It MUST be called before the manager ends: after an upgrade that kept VPP, the process
+// tells in which unit it is, the one of the release before.
+func prepareVPPStopForCommit() (vppStop, error) {
 	if !vppUsesSystemdUnit() {
-		return nothingToStop // VPP is a child of the manager, and ended with it.
+		return endRecordedVPP, nil // The VPP that the manager used ends with it.
 	}
-	unit, connected := connectedVPPUnit()
-	if !connected {
-		own, err := resolveVPPUnitName()
-		if err != nil {
-			return nothingToStop // Without a name for its unit, this ze started none.
-		}
-		unit = own
+	own, ownErr := resolveVPPUnitName()
+	process, pid, release, err := runningVPP()
+	if err != nil {
+		return nil, opererr.Wrap(err, "VPP cannot take this commit: Ze cannot tell whether its VPP runs", vppReadsAtStart, processReportFix)
 	}
+	if process == nil {
+		return stopOwnUnit(own, ownErr), nil
+	}
+	defer release()
+	unit, cgroupErr := zeVPPUnitOf(process)
+	if unit != "" {
+		return stopUnit(unit), nil
+	}
+	if processGone(process) {
+		// The manager can start the next one with the settings before the commit, until
+		// the commit ends that manager.
+		return stopOwnUnit(own, ownErr), nil
+	}
+	if cgroupErr != nil {
+		return nil, opererr.Wrap(cgroupErr, "VPP cannot take this commit: Ze cannot tell which unit holds its VPP (process "+strconv.Itoa(pid)+")",
+			vppReadsAtStart, processReportFix)
+	}
+	if ownErr != nil {
+		own = "ze-vpp@*.service"
+	}
+	return nil, opererr.New("VPP cannot take this commit: it runs outside "+own,
+		"VPP reads these settings only when it starts, and Ze does not end a VPP that no unit holds (process "+strconv.Itoa(pid)+
+			"). Nothing was changed. Run the command, which stops the traffic until VPP is back, and commit again",
+		moveIntoUnitCommand(pid, "", own))
+}
+
+// stopOwnUnit stops the unit of this release. Without a name for it, which nameErr says,
+// this ze started none.
+func stopOwnUnit(unit string, nameErr error) vppStop {
+	if nameErr != nil {
+		return nothingToStop
+	}
+	return stopUnit(unit)
+}
+
+func stopUnit(unit string) vppStop {
 	return func(ctx context.Context) error { return stopVPPUnitForCommit(ctx, unit) }
 }
 
-// connectedVPPUnit answers the unit of the VPP that the manager is connected to, and
-// false when there is no connection or VPP is in no unit of Ze.
-func connectedVPPUnit() (string, bool) {
-	connector := GetActiveConnector()
-	if connector == nil {
-		return "", false
+// runningVPP answers the process of Ze's VPP and its PID, and nil when none runs. The
+// start record and the start lock find one that has no connection at this moment. The
+// caller MUST call release.
+func runningVPP() (process *processWitness, pid int, release func(), failure error) {
+	if connector := GetActiveConnector(); connector != nil {
+		if peer, err := connector.currentPeerWitness(); err == nil {
+			pid, err := peer.pid()
+			if err != nil {
+				record, _ := readStartRecord(vppStartFiles{dir: vppRunDir()}.path(vppStartRecordFile)) //nolint:errcheck // Without a PID the message names 0.
+				pid = record.PID
+			}
+			return peer, pid, func() {}, nil
+		}
 	}
-	peer, err := connector.currentPeerWitness()
+	process, record, err := runningOwnVPP(vppStartFiles{dir: vppRunDir()}.path(vppStartRecordFile))
 	if err != nil {
-		return "", false
+		return nil, 0, func() {}, err
 	}
-	cgroup, err := peerCgroupFn(peer)
-	if err != nil {
-		return "", false
+	if process == nil {
+		return nil, 0, func() {}, nil
 	}
-	unit, ok := systemdunit.UnitFromCgroupPath(cgroup)
-	if !ok {
-		return "", false
-	}
-	return unit, strings.HasPrefix(unit, "ze-vpp@")
+	return process, record.PID, func() { _ = process.release() }, nil
 }
 
 // stopVPPUnitForCommit stops unit and waits until systemd reports it as ended, which
@@ -73,18 +110,31 @@ func stopVPPUnitForCommit(ctx context.Context, unit string) error {
 	if err == nil && !ended {
 		err = stopVPPUnitFn(bounded, unit)
 	}
-	for err == nil && !ended {
-		ended, err = vppUnitEnded(bounded, unit)
-		if err == nil && !ended {
-			err = realWaitDuration(bounded, max(unitPollInterval, time.Millisecond))
-		}
+	if err == nil && !ended {
+		err = awaitVPPUnitEnd(bounded, unit)
 	}
 	if err == nil {
 		return nil
 	}
-	return opererr.Wrap(err, "Ze cannot stop the VPP in "+unit,
-		"VPP reads its settings only when it starts, so this one would go on with the settings before the commit.",
-		"systemctl status "+unit)
+	return opererr.Wrap(err, "Ze cannot stop the VPP in "+unit, vppReadsAtStart, "systemctl status "+unit)
+}
+
+// awaitVPPUnitEnd waits until systemd reports unit as ended.
+func awaitVPPUnitEnd(ctx context.Context, unit string) error {
+	bounded, cancel := context.WithTimeout(ctx, unitPrepareTimeout)
+	defer cancel()
+	for {
+		ended, err := vppUnitEnded(bounded, unit)
+		if err != nil {
+			return err
+		}
+		if ended {
+			return nil
+		}
+		if err := realWaitDuration(bounded, max(unitPollInterval, time.Millisecond)); err != nil {
+			return err
+		}
+	}
 }
 
 // vppUnitEnded says whether unit runs nothing. A unit that systemd does not know

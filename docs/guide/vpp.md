@@ -396,7 +396,7 @@ Then look at two settings:
 **After the upgrade,** VPP must start again once. It keeps the place of Ze's routes
 behind those of Linux until then, and the Linux devices stay where they are. Where Ze
 starts VPP as its own child process, VPP stops and starts with Ze. When `ze` died and left
-its VPP running there, the next `ze` ends that VPP before it starts its own. On a systemd host
+its VPP running there, the next `ze` uses that VPP, and replaces it only when it belongs to another Ze release. On a systemd host
 `ze-vpp@<release>.service` keeps VPP running while Ze restarts, and Ze replaces it only
 when the new release ships another VPP. If an earlier VPP process remained running,
 [restart it](#restarting-vpp-by-hand) so it forwards with Ze's route priority. While the restart is owed,
@@ -470,7 +470,49 @@ systemd and ze is PID 1 for the data plane.
 
 ### When Ze restarts and VPP does not
 
-A VPP in its systemd unit forwards by the routes it has while Ze restarts. Ze then
+With systemd, VPP runs on while Ze stops or restarts. Without systemd, a normal stop of Ze
+ends VPP, and a Ze that was killed leaves it running. On both, the next Ze finds that VPP
+and uses it again, with the same process, so packets keep flowing. It ends that VPP and
+starts another one in these cases alone:
+
+| Ze ends the VPP that it finds | Why |
+|-------------------------------|-----|
+| It belongs to another Ze release | It is replaced once, after an upgrade |
+| It lacks a plugin that the firewall needs | Ze does not run VPP without its firewall. This happens when the firewall was configured while no Ze ran |
+| It gives no answer for `vpp.recovery.alive-time` and then `verify-time`, 30 seconds by default | Ze treats a running VPP that stops answering in the same way |
+| An earlier check found that a file of it was missing | See [the check after each start](#how-vpp-runs-from-memory) |
+
+Each of them stops the traffic through VPP until the new one is ready, and the log says
+why. When Ze cannot end that VPP, it starts no second one. `ze doctor` then reports
+`doctor-vpp-process` with the command that ends it.
+
+For any other plugin that this VPP lacks, VPP stays in use without it. `ze doctor` warns
+under `doctor-vpp-module-missing`, and the plugin is there after the next restart of VPP.
+
+**If you raise `alive-time` and `verify-time`:** Ze waits that long for a VPP that does not
+answer, also at boot. When the two add up to about 60 seconds or more, Ze stops waiting
+after 60 seconds, starts without VPP, and logs a warning. Interfaces and routes of VPP
+come when that VPP answers, or when Ze has ended it and started another one.
+
+**`vpp.startup-cli-file` runs once in each VPP process.** A new Ze that uses a VPP which
+runs does not run it again. When you changed the file in between, the change takes effect
+after the next [restart of VPP](#restarting-vpp-by-hand), and the log says so. When a command
+of the file fails and that VPP goes on running, as it does in its systemd unit, Ze does not
+run the file again either. It uses that VPP and logs a warning, because VPP may lack some of
+the commands. Correct the file, then restart VPP with the command that the warning gives.
+
+**If the start record of a running VPP cannot be read,** Ze neither uses nor ends that VPP,
+and packets keep flowing by the routes it has. `ze doctor` reports `doctor-vpp-process`.
+Restart VPP with the command that the message gives, at a quiet time.
+<!-- source: internal/component/vpp/runningvpp.go -- settleOldVPP, reachOldVPP, replaceForPlugins, cannotEnd -->
+<!-- source: internal/component/vpp/startup_lifecycle.go -- oldVPPWaitMax -->
+<!-- source: internal/component/vpp/startupclionce.go -- runStartupCLIOnce -->
+<!-- source: internal/component/vpp/runningvpp.go -- unrecordedVPP -->
+<!-- test: internal/component/vpp/startupclionce_test.go TestStartupCLIRunsOnceInAVPP, TestStartupCLIThatFailedRunsNoMoreInThatVPP -->
+<!-- test: internal/component/vpp/runningvpp_test.go TestVPPWithoutAReadableRecordIsStillOurs -->
+<!-- test: internal/component/vpp/runningvpp_test.go TestOwnerlessVPPIsAdopted, TestSilentVPPIsEndedAfterTheLimits, TestOldVPPTakesNoTimeFromTheStart -->
+
+VPP forwards by the routes it has until Ze is back. Ze then
 announces its routes again and removes the old ones that nobody announced, for each
 network instance on its own:
 
@@ -556,7 +598,7 @@ fix to correct the configuration and commit before Ze restarts).
 | `doctor-vpp-stats` | VPP statistics socket or connection failure, degraded `vpp-stats` health probe, telemetry poll failure (single-group read failure or `ze_vpp_stats_up == 0`), or all stat groups disabled (silent before the first poll or while VPP is stopped or unreachable; fix `show warnings` or `set vpp stats groups interfaces`) |
 | `doctor-vpp-start-method` | detected start-method prerequisites (`CAP_NET_ADMIN`/`CAP_NET_RAW` or `RLIMIT_MEMLOCK < 256 MiB` without `CAP_IPC_LOCK` under `exec`; `ze-vpp@<release>.service` `User=` mismatch or signal-0 pidfd failure, `RestartUSec > deadline`, or `ze.service` coupling under `systemd`) |
 | `doctor-vpp-port-absent` | configured Ethernet port (by `os-name` or `match mac`) absent in VPP and since when; Ze binds it automatically when it appears |
-| `doctor-vpp-outside-unit` | Ze's own VPP (matching `/run/ze-vpp/start-record` and manifest digest) running outside `ze-vpp@<release>.service`, with PID, cgroup/unit, and restart fix |
+| `doctor-vpp-outside-unit` | Ze's own VPP (matching `/run/ze-vpp/start-record` and manifest digest) running outside `ze-vpp@<release>.service`, with PID, cgroup/unit, and the command that ends it and then starts the unit. Until then, a commit that disables VPP or changes a setting that VPP reads at its start is refused with the same command, and changes nothing |
 | `doctor-vpp-not-ours` | foreign VPP answering on `/run/ze-vpp/api.sock` without matching `/run/ze-vpp/start-record` or digest, with PID, cgroup/unit, and stop fix (never programmed or signaled) |
 | `doctor-iface-vpp-restore` | the interfaces Ze made, a config committed before VPP connected, the Linux device of a dummy or a bond, or the earlier interfaces after a refused commit ([When VPP does not answer](#when-vpp-does-not-answer)) |
 | `doctor-iface-vpp-name-map-empty` | connected VPP whose interface name map (`sw_interface_dump`) failed to populate or stayed empty while interfaces are configured (silent while VPP is stopped or unreachable; fix `ze request plugin restart interface`) |
@@ -712,7 +754,10 @@ statistics that you configure:
 | With `vpp plugins dpdk false` | about 54 MB | about 47 MB |
 
 The start command prints the real figure, such as `vpp: 23 files in memory, 78 MB`. With
-systemd, `journalctl -u 'ze-vpp@*'` shows it.
+systemd, `journalctl -u 'ze-vpp@*'` shows it. Without systemd it is in `/run/ze-vpp/vpp-output`,
+with everything else that VPP prints. `vpp-output.before` beside it holds what the VPP
+before this one printed.
+<!-- source: internal/component/vpp/lifecycle.go -- openVPPOutput -->
 <!-- source: internal/component/vpp/register_doctor_codes.go -- doctorVPPMemoryShortCode -->
 <!-- source: internal/component/vpp/startcommand.go -- startVPPCommand.loadVPP -->
 
@@ -741,8 +786,8 @@ and uses VPP without that engine.
 
 **Upgrades.** There is no VPP folder to fill, to clean up or to wait for. A running VPP
 does not need the `ze` file that it came from, so it goes on when an upgrade deletes
-that file. With systemd the new Ze then keeps that VPP, or replaces it once when the new release
-carries another VPP.
+that file. The new Ze then keeps that VPP, or replaces it once when the new release carries
+another VPP ([When Ze restarts and VPP does not](#when-ze-restarts-and-vpp-does-not)).
 <!-- source: internal/component/vpp/lifecycle.go -- startSystemdVPPInstance, probeExistingVPPSocket -->
 
 **Security tools.** Some tools raise an alert for a program that runs from memory, or
@@ -777,12 +822,13 @@ cause and the fix, and `ze show diagnostic <code>` explains it:
 |------|---------------|------------|
 | `doctor-vpp-memory-refused` | The host does not let programs run from memory: `vm.memfd_noexec` is 2, a security policy such as one of SELinux or AppArmor forbids it, or the kernel is too old. The message says which | See below |
 | `doctor-vpp-memory-short` | The host has no memory left for the files of VPP | Free memory. When no DPDK card is configured, `set vpp plugins dpdk false` saves about 25 MB on amd64. With systemd, `MemoryMax` of `ze-vpp@<release>.service` can be the limit |
-| `doctor-vpp-module-missing` | VPP did not load a file that Ze gave it, so Ze does not use this VPP | This is a defect of the Ze release. Go back to [the previous one](self-update.md#rollback) and report the names in the message |
-| `doctor-vpp-not-checked` | A warning. Ze restarted, found VPP running, and cannot tell what that VPP was given. VPP stays in use, because it may be forwarding | `sudo systemctl restart ze-vpp@<release>.service` at a quiet time. It checks VPP, and stops its traffic until VPP is back |
+| `doctor-vpp-module-missing`, "VPP is not used" | VPP did not load a file that Ze gave it, so Ze does not use this VPP | This is a defect of the Ze release. Go back to [the previous one](self-update.md#rollback) and report the names in the message |
+| `doctor-vpp-module-missing`, "VPP runs without" | A warning. VPP was started before the configuration enabled this plugin. VPP stays in use without it | Run the command that the message gives, at a quiet time. It restarts VPP, and stops its traffic until VPP is back |
+| `doctor-vpp-not-checked` | A warning. Ze restarted, found VPP running, and cannot tell what that VPP was given. VPP stays in use, because it may be forwarding | `sudo systemctl restart ze-vpp@<release>.service`, or `ze request restart` without systemd, at a quiet time. It checks VPP, and stops its traffic until VPP is back |
 | `doctor-vpp-bundle-damaged` | A file of VPP is not the one Ze was built with. For the VPP inside `ze`, the `ze` file itself is damaged or was changed | For the VPP inside `ze`, run the command that the message gives: it installs the same release again. For a folder, put the matching bundle there again, or build the appliance image again |
 | `doctor-vpp-bundle-mismatch` | The bundle in a folder belongs to another build of Ze, or the VPP inside `ze` lacks a plugin or a library | For a folder, install the matching bundle. For the VPP inside `ze`, remove the feature that needs the plugin or go back to the previous release |
 | `doctor-vpp-bundle-missing` | This `ze` carries no VPP, or `ZE_FOLDER` names a folder without one | Install a Ze that carries VPP |
-| `doctor-vpp-process` | Ze cannot read or store its records in `/run/ze-vpp`, or the kernel is older than Linux 6.9 | `df -h /run` shows if it is full. For the kernel, see [System prerequisites](#system-prerequisites) |
+| `doctor-vpp-process` | Ze cannot read or store its records in `/run/ze-vpp`, the kernel is older than Linux 6.9, Ze cannot tell the state of the VPP that an earlier Ze left running, Ze cannot read the start record of its own VPP, or Ze cannot end that VPP, for example because another user started it. Also when the user of Ze may not write `/run/ze-vpp/start.lock`, for example after somebody ran `sudo ze vpp bundle exec` | `df -h /run` shows if it is full. For the kernel, see [System prerequisites](#system-prerequisites). In the other cases, run the command that the message gives, and Ze goes on by itself. Do not delete `start.lock` while a VPP runs: it keeps Ze from starting a second one |
 <!-- source: internal/component/vpp/register_doctor_codes.go -- doctorDiagnosticCodes -->
 <!-- source: internal/component/vpp/memorystart.go -- memoryStartRefusal, memoryShortRefusal, reinstallZeCommand -->
 <!-- source: internal/component/vpp/modulecheck.go -- notCheckedNotice -->
@@ -1525,7 +1571,7 @@ Before enabling a DPDK profile with hugepages:
 | Hugepages (approximately 6 GB for production 10G, 2 GB for lab) | Appliance: `image.hugepages { page-size, count }` (or `nodes` per NUMA node, which also sets `numa_balancing=disable`) in `appliance.json`. Non-appliance host: `echo 3072 > /sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages` or via `/etc/sysctl.d/`. <!-- source: internal/appliance/kernelargs.go -- hugepageKernelArgs --> |
 | IOMMU enabled | BIOS: enable VT-d / AMD-Vi. Kernel cmdline: `intel_iommu=on iommu=pt` |
 | CPU isolation & NUMA alignment | Appliance: `image.isolated-cpus` in `appliance.json`, which writes `isolcpus`, `nohz_full` and `rcu_nocbs` for those cores. Non-appliance host: the same three kernel cmdline arguments. On multi-socket hosts, Ze also claims `kernel.numa_balancing=0` while managed VPP runs and flags worker/NIC NUMA or SMT sibling mismatches in `ze doctor`. <!-- source: internal/appliance/kernelargs.go -- isolatedCPUKernelArgs --> <!-- source: internal/component/vpp/vpp.go -- VPPManager.ensureNUMABalancingClaim --> |
-| Netlink socket buffer for route injection | Managed VPP with LCP automatically raises `net.core.rmem_max` to at least `67108864` via sysctl floor precedence (never lowering a higher host value, refusing lower `sysctl setting net.core.rmem_max` values at commit, and restoring on stop/disable); optionally also set `sysctl net.core.rmem_default=67108864`. <!-- source: internal/component/vpp/vpp.go -- VPPManager.ensureSysctlFloor, VPPManager.releaseVPPSysctlClaims --> |
+| Netlink socket buffer for route injection | Managed VPP with LCP automatically raises `net.core.rmem_max` to at least `67108864` via sysctl floor precedence (never lowering a higher host value, refusing lower `sysctl setting net.core.rmem_max` values at commit, and restoring on stop/disable); optionally also set `sysctl net.core.rmem_default=67108864`. In a container the value belongs to the host: run `sudo sysctl -w net.core.rmem_max=67108864` on the host first, or VPP does not start. <!-- source: internal/component/vpp/vpp.go -- VPPManager.ensureSysctlFloor, VPPManager.releaseVPPSysctlClaims --> |
 | Minimum hardware | 4 CPU cores, 8 GB RAM, a DPDK-compatible NIC <!-- source: docs/research/vpp-deployment-reference.md -- system prerequisites table --> |
 
 Supported NICs through DPDK include Intel i210/i350, X520/X540, X710/XL710

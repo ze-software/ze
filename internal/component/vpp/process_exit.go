@@ -49,6 +49,8 @@ func (c *Connector) Identity() uint64 { return c.identity }
 type managedConnection struct {
 	connector, generation uint64
 	physical              processIdentity
+	// spawned says that this manager started the process as its child just now.
+	spawned bool
 }
 
 // bindManagedProcess MUST precede readiness. The caller retains child until its
@@ -81,7 +83,7 @@ func (c *Connector) bindManagedProcess(ctx context.Context, child *processWitnes
 	if err := ctx.Err(); err != nil {
 		return managedConnection{}, err
 	}
-	return managedConnection{connector: c.identity, generation: c.generation, physical: child.identity}, nil
+	return managedConnection{connector: c.identity, generation: c.generation, physical: child.identity, spawned: true}, nil
 }
 
 // retireManagedConnection follows the completed original child wait and closes

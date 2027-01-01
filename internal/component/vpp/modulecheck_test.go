@@ -535,6 +535,7 @@ func TestFailedCheckWriteIsAFailedStart(t *testing.T) {
 func TestStartedVPPWithoutListIsNotUsed(t *testing.T) {
 	rig := newCheckRig(t, realAnswers(t))
 	rig.manager.unitName = ""
+	rig.owned.spawned = true // As bindManagedProcess answers for the child of this manager.
 	err := rig.settle(t)
 	if _, unusable := errors.AsType[*unusableVPPError](err); !unusable {
 		t.Fatalf("the start answers %v, want a VPP that is not used", err)

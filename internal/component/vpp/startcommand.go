@@ -4,6 +4,7 @@
 // Related: memorystart.go -- the load into memory, and what each refusal says
 // Related: startupchoice.go -- what the command reads from startup.conf
 // Related: startfiles.go -- the files that the daemon and ze doctor read afterwards
+// Related: startlock.go -- the lock that this command takes before the load
 package vpp
 
 import (
@@ -16,11 +17,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/user"
 	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/opererr"
@@ -162,6 +165,12 @@ func (c startVPPCommand) run() error {
 	if typedDir == "" && choice.pluginDir == "" && c.readsZeConf() {
 		return c.confWithoutPath()
 	}
+	lock, err := takeStartLock(startLockBeside(c.startRecordPath))
+	if err != nil {
+		return c.lockRefusal(err)
+	}
+	// Only a refusal gets here. A start that succeeds takes the lock along.
+	defer func() { _ = lock.release() }()
 	bundle, err := startCommandBundle(typedDir, c.confPath, choice)
 	if err != nil {
 		return err
@@ -189,6 +198,53 @@ func (c startVPPCommand) run() error {
 	}
 	err = program.Become(os.Environ(), "-c", c.confPath)
 	return errors.Join(memoryStartRefusal(err, bundle, choice), program.Close())
+}
+
+// lockRefusal says why this start command starts nothing: another VPP of Ze loads or runs,
+// or the lock that would tell cannot be taken.
+func (c startVPPCommand) lockRefusal(cause error) *bundleRefusalError {
+	if held, ok := errors.AsType[*startLockHeldError](cause); ok {
+		return &bundleRefusalError{
+			Code:    codeDoctorVPPProcess,
+			Message: "VPP is not started: another VPP of Ze loads or runs already (process " + strconv.Itoa(held.pid) + ")",
+			Why:     "Two VPPs cannot share the sockets and the network cards. Ze finds that VPP by itself, and uses it or ends it",
+			Fix:     followVPPCommand,
+			Cause:   cause,
+		}
+	}
+	target := startLockBeside(c.startRecordPath)
+	refusal := &bundleRefusalError{
+		Code:    codeDoctorVPPProcess,
+		Message: "VPP cannot start: Ze cannot lock " + target,
+		Why:     "The lock keeps Ze from starting a second VPP beside one that loads or runs (" + cause.Error() + ")",
+		Fix:     "sudo ls -la " + c.startFiles().dir,
+		Cause:   cause,
+	}
+	// takeStartLock also makes the run folder. A folder above it that refuses that is not to
+	// be given away, so only the file itself gets this fix.
+	denied, ok := errors.AsType[*os.PathError](cause)
+	if ok && denied.Path == target && errors.Is(denied.Err, syscall.EACCES) {
+		if _, err := os.Lstat(target); err != nil {
+			target = filepath.Dir(target) // This user may not make the file there, or not look.
+		}
+		refusal.Why += ". This user may not write " + target +
+			", as after a start of VPP by hand with sudo. The command gives it to this user. A VPP that runs keeps its lock"
+		refusal.Fix = "sudo chown " + processOwner() + " " + target
+	}
+	return refusal
+}
+
+// processOwner answers the user and the group of this process as chown takes them. One
+// without a name on this host stays a number, which chown takes too.
+func processOwner() string {
+	owner, group := strconv.Itoa(os.Geteuid()), strconv.Itoa(os.Getegid())
+	if account, err := user.LookupId(owner); err == nil {
+		owner = account.Username
+	}
+	if named, err := user.LookupGroupId(group); err == nil {
+		group = named.Name
+	}
+	return owner + ":" + group
 }
 
 // readChoice answers the text of startup.conf and what it says.

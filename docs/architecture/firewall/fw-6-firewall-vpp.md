@@ -230,6 +230,20 @@ VPP loads plugins only when it starts, so the commit that first needs one
 restarts a VPP that Ze started, and forwarding stops until it is ready
 ([VPP guide](../../guide/vpp.md#plugins-loaded-for-the-firewall-and-tunnels)).
 
+**Ze does not run VPP without these plugins.** The apply programs its rules whole or not
+at all, so without any one of the three no term that drops or translates works. That holds
+for the policer too, although it only limits a rate. Each of the three features therefore
+sets `NeededBy`. When a `ze` comes back to a VPP that was started before the configuration
+needed one of them, it ends that VPP and starts one that has the plugin. It programs
+nothing in the old one. Until then the old VPP forwards as it did while no `ze` ran, and
+the links of the new one [wait for their ACLs](#links-wait-for-their-acls). A commit that
+makes the firewall need a plugin that the running VPP lacks replaces VPP in the same way
+([starting VPP](../vpp-direct-start.md#an-adopted-vpp-that-lacks-a-plugin)).
+<!-- source: internal/plugins/firewall/vpp/register_startup.go -- firewallNeeds, init -->
+<!-- source: internal/component/vpp/runningvpp.go -- replaceForPlugins -->
+<!-- test: internal/plugins/firewall/vpp/startup_test.go TestFirewallNeedsItsPlugins -->
+<!-- test: internal/component/vpp/absentplugins_test.go TestAdoptedVPPWithoutTheFirewallPluginIsReplaced -->
+
 A commit that removes the firewall restarts VPP without the ACL plugin. The
 flush that follows then finds no ACL messages, which means no ACL is left to
 remove, and it succeeds. With any table to program, the same answer fails the

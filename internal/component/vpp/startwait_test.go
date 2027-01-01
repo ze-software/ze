@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"go.fd.io/govpp/api"
@@ -19,8 +20,9 @@ import (
 	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
 )
 
-// VALIDATES: without systemd, a VPP that the start record proves to be Ze's and that
-// runs before Ze started one is ended through its pidfd, and VPP is started after that.
+// VALIDATES: without systemd, a VPP that the start record proves to be of another Ze
+// release and that runs before Ze started one is ended through its pidfd, and VPP is
+// started after that.
 // PREVENTS: a second VPP that fails on the sockets of the first, and a plugin that
 // stays down for good after ze died once.
 func TestOwnerlessVPPIsEndedBeforeTheStart(t *testing.T) {
@@ -28,7 +30,7 @@ func TestOwnerlessVPPIsEndedBeforeTheStart(t *testing.T) {
 	m := newLifecycleTestManager(t, testRecoverySettings())
 	m.manifestSHA256 = strings.Repeat("a", 64)
 	m.startRecordPath = filepath.Join(m.confDir, vppStartRecordFile)
-	if err := writeStartRecordAtomic(m.startRecordPath, StartRecord{PID: 42, PidfdInode: checkTestInode, ManifestSHA256: m.manifestSHA256}); err != nil {
+	if err := writeStartRecordAtomic(m.startRecordPath, StartRecord{PID: 42, PidfdInode: checkTestInode, ManifestSHA256: strings.Repeat("b", 64)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(m.settings.APISocket, nil, 0o600); err != nil {
@@ -39,11 +41,12 @@ func TestOwnerlessVPPIsEndedBeforeTheStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	connect := connectVPPOnceFn
+	connect, open := connectVPPOnceFn, openProcessFn
 	t.Cleanup(func() {
-		connectVPPOnceFn = connect
+		connectVPPOnceFn, openProcessFn = connect, open
 		_ = peer.release()
 	})
+	openProcessFn = func(int) (*processWitness, error) { return newProcessWitness(left) }
 	connectVPPOnceFn = func(context.Context, string) (connectorConnection, error) {
 		if left.isDead() {
 			return nil, errors.New("nobody listens")
@@ -55,7 +58,10 @@ func TestOwnerlessVPPIsEndedBeforeTheStart(t *testing.T) {
 	defer cancel()
 	ops := m.defaultLifecycleOps()
 	endedFirst := false
-	ops.startVPP = func(_ context.Context, _, readyEvent string) (*activeVPPInstance, error) {
+	ops.startVPP = func(ctx context.Context, _, readyEvent string) (*activeVPPInstance, error) {
+		if _, err := m.settleOldVPP(ctx); err != nil {
+			return nil, err
+		}
 		endedFirst = left.isDead()
 		m.emitEvent(readyEvent)
 		lease, _ := newSignalTestLease(t, checkTestInode+1)
@@ -75,17 +81,54 @@ func TestOwnerlessVPPIsEndedBeforeTheStart(t *testing.T) {
 	}
 }
 
-// VALIDATES: a VPP that cannot be ended is a failed start that Ze reports and tries
-// again, and no second VPP is started beside it.
-// PREVENTS: a start error that ends the VPP plugin.
+// VALIDATES: AC-26: a VPP that Ze cannot end, of another release or silent, is a failed
+// start that Ze reports with the text of the spec's example 13 and tries again. No second
+// VPP is started beside it.
+// PREVENTS: a start error that ends the VPP plugin, and two VPPs on one set of sockets
+// and network cards.
 func TestOwnerlessVPPThatStaysStopsTheStart(t *testing.T) {
-	m := newLifecycleTestManager(t, testRecoverySettings())
-	lease, left := newSignalTestLease(t, checkTestInode)
-	left.killErr = errors.New("operation not permitted")
-	probe := &socketPeerProbe{classification: peerIdentityClassification{verdict: peerIdentityInUnit}, lease: lease}
-	err := m.settleOwnVPPProbe(t.Context(), m.defaultLifecycleOps(), probe, time.Millisecond)
-	if refusal, ok := errors.AsType[*bundleRefusalError](err); !ok || refusal.Code != codeDoctorVPPProcess {
-		t.Fatalf("got %v, want a refusal with %s", err, codeDoctorVPPProcess)
+	refused := errors.New("operation not permitted")
+	for name, prepare := range map[string]func(*testing.T, *oldVPPRig) string{
+		"another release, signal refused": func(t *testing.T, rig *oldVPPRig) string {
+			rig.record(t, strings.Repeat("b", 64))
+			rig.old.killErr = refused
+			return "Linux refused the signal: operation not permitted"
+		},
+		"silent, signal refused": func(_ *testing.T, rig *oldVPPRig) string {
+			rig.silentUntil = time.Now().Add(time.Hour)
+			rig.old.killErr = refused
+			return "Linux refused the signal: operation not permitted"
+		},
+		"silent, signal without effect": func(_ *testing.T, rig *oldVPPRig) string {
+			rig.silentUntil = time.Now().Add(time.Hour)
+			rig.process = stubbornDescriptor{rig.old}
+			return "The process did not end within 5s"
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newOldVPPRig(t)
+				why := prepare(t, rig)
+				_, err := rig.start(t)
+				refusal, ok := errors.AsType[*bundleRefusalError](err)
+				if !ok || refusal.Code != codeDoctorVPPProcess {
+					t.Fatalf("got %v, want a refusal with %s", err, codeDoctorVPPProcess)
+				}
+				want := bundleRefusalError{
+					Code:    codeDoctorVPPProcess,
+					Message: "VPP cannot start: Ze cannot end the VPP that an earlier ze left running (process 4711)",
+					Why:     why + ". Ze starts no second VPP beside it, and goes on trying",
+					Fix:     "sudo kill -KILL 4711",
+					Cause:   refusal.Cause,
+				}
+				if *refusal != want {
+					t.Errorf("the refusal is %+v\nwant %+v", *refusal, want)
+				}
+				if got := rig.starts.Load(); got != 0 {
+					t.Errorf("Ze started %d VPPs beside the one that stays", got)
+				}
+			})
+		})
 	}
 }
 

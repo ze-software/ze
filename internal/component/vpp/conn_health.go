@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"sync"
 	"time"
 
@@ -21,6 +22,10 @@ import (
 
 const connectionProbeInterval = time.Second
 const connectionProbeTimeout = 5 * time.Second
+
+// connectAttemptTimeout bounds one try of Connector.Connect, the answer of VPP to the
+// handshake included.
+const connectAttemptTimeout = time.Second
 
 type longReadEntry struct {
 	id           uint64
@@ -80,16 +85,22 @@ type connectorHealth struct {
 	lost   chan error
 }
 
+// connectVPPOnce makes one try. It lasts until the deadline of ctx, and
+// connectAttemptTimeout without one.
 func connectVPPOnce(ctx context.Context, socket string) (connectorConnection, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	timeout := time.Second
+	timeout := connectAttemptTimeout
 	if deadline, ok := ctx.Deadline(); ok {
-		timeout = min(timeout, time.Until(deadline))
+		timeout = time.Until(deadline)
 	}
 	if timeout <= 0 {
 		return nil, context.DeadlineExceeded
+	}
+	// GoVPP answers an absent socket with a text alone. The caller has to tell it apart.
+	if _, err := os.Stat(socket); err != nil {
+		return nil, err
 	}
 	client := socketclient.NewVppClient(socket)
 	client.SetConnectTimeout(timeout)

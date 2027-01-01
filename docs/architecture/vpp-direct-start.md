@@ -269,9 +269,11 @@ A folder typed as `--bundle-dir` wins over the line.
 1. The daemon writes `startup.conf`. Just before a start, and not when it adopts a VPP
    that runs, it calls `CheckMemoryStart`. A commit that enables VPP calls it too, so a
    host that refuses programs in memory refuses the commit.
-2. The start command loads the plugins that `startup.conf` enables, and every crypto
-   engine and driver of the bundle. It writes the number of files and their size to
-   standard error, which is the journal in the unit.
+2. The start command takes the start lock ("The start lock", below), and starts nothing
+   when another process holds it. Then it loads the plugins that `startup.conf` enables,
+   and every crypto engine and driver of the bundle. It writes the number of files and
+   their size to standard error, which is the journal in the unit, and the file
+   `vpp-output` without systemd.
 3. It stores what it gives VPP, then the start record, and calls `Become`.
 4. The daemon connects, checks what VPP loaded, stores the result, and only then programs
    anything in VPP.
@@ -295,18 +297,50 @@ was never tried.
 ### The files in `/run/ze-vpp`
 
 The daemon, the start command and `ze doctor` are three processes, so they tell each
-other through files. Each is written by an atomic rename:
+other through files. The first four are written by an atomic rename:
 
 | File | Writer | Content |
 |------|--------|---------|
 | `start-modules` | The start command | The plugins, engines and drivers it gives VPP |
 | `start-record` | The start command, after `start-modules` | The identity of the process: its pidfd inode and the digest of the manifest |
-| `start-check` | The daemon | The result of the check: VPP may be used, was refused, or was not checked |
+| `start-check` | The daemon | The result of the check: VPP may be used, was refused, or was not checked. Also that Ze began to run the `startup-cli-file` in this VPP, and the SHA-256 of the file once it ran to its end |
 | `start-refusal` | The start command and the daemon | Why the last start was refused: code, problem, why, fix. The daemon deletes it once a VPP is in use, and when VPP is disabled |
+| `start.lock` | The start command makes it, and nobody deletes it | Nothing. Who holds its lock is what counts |
+| `vpp-output`, `vpp-output.before` | The start command and VPP, without systemd alone | What they print, of this start and of the one before |
 
 `start-modules` and `start-check` hold the pidfd inode of their VPP. A file with another
 inode counts as absent.
 <!-- source: internal/component/vpp/startfiles.go -- vppStartFiles, startModules, startCheck, startRefusal -->
+
+**The start lock.** VPP needs seconds to load, and has no start record until then. So the
+start command takes a POSIX record lock (`F_SETLK`, for writing) on `start.lock` before it
+loads anything. The lock belongs to the process and not to the program, so it lives across
+`execve` and ends with VPP. `F_GETLK` names the PID of the holder. Ze opens a pidfd for
+that PID and asks again: the same answer, while that process still runs, proves it.
+
+- Linux drops such a lock when its process closes any descriptor of the file. So the
+  start command opens the file once, keeps that descriptor without close-on-exec, and
+  never opens the file again. Neither the loader nor the library of this page opens it.
+- The descriptor gets the lowest free number, far below 1000, because it is opened before
+  the memory files. The library reads only the numbers in its table.
+- Linux keeps the lock over the `execve` of a program with threads since version 5.11.
+- A start by hand as root can leave a lock file that the user of Ze may not write. The
+  refusal then gives the `chown` command for it, which a running VPP does not notice. It
+  never advises to delete the file: a lock on a new file would not meet the one that a
+  running VPP holds.
+<!-- source: internal/component/vpp/startlock_unix.go -- takeStartLock, startLockHolder -->
+<!-- source: internal/component/vpp/startlock.go -- lockedVPP -->
+<!-- source: internal/component/vpp/startcommand.go -- startVPPCommand.run, lockRefusal -->
+<!-- test: internal/component/vpp/startlock_linux_test.go TestStartLockLivesAcrossExec -->
+<!-- test: internal/component/vpp/startlock_owner_test.go TestStartLockOfAnotherUserNamesItsFix, TestStartCommandMayNotWriteTheLock -->
+
+**What VPP prints, without systemd.** Standard error of `ze` is a pipe that `ze` reads
+itself (`crashlog.Init`). A VPP that outlives `ze` would write into a pipe that nobody
+reads, which gives `EPIPE` and `SIGPIPE`. So the start command and VPP print into
+`vpp-output`, and the log of `ze` does not show it. Each start begins a new file and keeps
+the one before, which holds the last words of a VPP that crashed.
+<!-- source: internal/component/vpp/lifecycle.go -- openVPPOutput, startExecVPPInstance -->
+<!-- test: internal/component/vpp/startlock_linux_test.go TestVPPPrintsIntoAFile -->
 
 ### The check after the start
 
@@ -322,31 +356,125 @@ compares the names with `start-modules`. It does so for a VPP from files too.
 | The connection is lost during the check | The same, and no result is stored: it says nothing about what VPP loaded |
 
 VPP loads these files only while it starts, so one check holds for the life of the
-process. A daemon that restarts and finds VPP running in its unit reads the stored result
-and asks nothing. When there is no result but `start-modules` is there, no daemon has
-programmed this VPP yet, and the check runs now. When nobody can say what VPP was given,
-Ze keeps it, because it may be forwarding, and reports `doctor-vpp-not-checked`.
+process. A daemon that comes back and finds its VPP running, with systemd or without,
+reads the stored result and asks nothing. When there is no result but `start-modules` is
+there, no daemon has programmed this VPP yet, and the check runs now. When nobody can say
+what VPP was given, Ze keeps it, because it may be forwarding, and reports
+`doctor-vpp-not-checked`. A VPP that Ze started as its own child just now forwards nothing
+yet, so without its list it is stopped instead.
 <!-- source: internal/component/vpp/modulecheck.go -- settleModuleCheck, checkVPPModules, settleWithoutRecord -->
 <!-- source: internal/component/vpp/startup_cli.go -- runManagedStartupSteps -->
 
+### When a ze finds its VPP running
+
+VPP outlives a `ze` that died, on every host, and with systemd also one that stopped.
+Before each start the next `ze` looks for that VPP through the start record. It does not
+use the API socket for this, because a VPP that loads or hangs answers on no socket. It
+opens a pidfd for the PID of the record and compares the inode with the one in the record,
+so it never signals a process that got the same PID later. Without a record that names a
+running process, it asks who holds the start lock.
+
+| What `ze` finds | What it does |
+|-----------------|--------------|
+| No record, or one whose process is gone, and nobody holds the start lock | Starts VPP. Any other VPP on the socket is `doctor-vpp-not-ours`, and is left alone |
+| A holder of the start lock without a record: a VPP that loads | Waits for its record, with the limits of a VPP that does not answer, and then decides by the rows below. The limits count again from the record. One whose record cannot be read and that answers is Ze's own by the lock, but nobody can say of which release. Ze neither uses nor ends it, and reports `doctor-vpp-process` with the command that restarts it, which writes a new record |
+| The VPP of another Ze release (another manifest digest) | Ends it once and starts its own. With systemd, one that no `ze-vpp@` unit holds is `doctor-vpp-not-ours` and stays |
+| A VPP of this release without a plugin that it must not run without | Ends it before it programs anything in it or publishes the ready event, and starts VPP with the plugin (next section) |
+| A VPP of this release that answers | Adopts it, with the same process |
+| A VPP of this release that does not answer within `alive-time` and then `verify-time` of `vpp recovery`, 30 seconds by default | Ends it, as the recovery does with a running VPP, and starts VPP |
+| A VPP that it has to end and cannot | Starts nothing beside it, reports `doctor-vpp-process` with the command that ends it, and tries again |
+| A process about which it cannot tell | The same, without that command. Ze never takes "cannot tell" for "is not there" |
+
+Ze ends a VPP through its unit when one holds it, and else with `SIGKILL` through the
+pidfd. It starts the next one only after the kernel proved the end of that process, and
+after systemd reported the end of the unit, so that its network card steps are over.
+
+**What counts as no answer.** One try to connect has `alive-time`, as long as a running
+VPP has for one answer. Ze ends the VPP only when VPP caused the failure of every try: the
+try ran out of time, found nobody listening or no socket, or VPP closed the connection
+before it answered. Any other failure, such as too many open files in `ze`, says nothing
+about VPP. One such try is enough: Ze then leaves that VPP running, reports
+`doctor-vpp-process` and tries again.
+
+**An adopted VPP is treated as one that Ze started.** Without systemd it is no child of
+this `ze`, so only the pidfd tells that it ended. Ze then starts VPP again. A normal stop
+of `ze` ends it, also when `ze` still waited for it, and so does a commit that needs
+another VPP.
+
+**A VPP process runs `vpp startup-cli-file` once.** VPP refuses some commands a second
+time. So Ze stores in `start-check` that the file ran to its end, with the SHA-256 of its
+content, and an adopted VPP runs it no more. When the content changed since, Ze does not
+run it either and logs a warning: the file is for the start of VPP, so a change takes
+effect at the next restart of VPP, like every setting that VPP reads at its start. The
+same holds for a VPP that was not checked, because nobody can say what it ran. An adopted
+VPP that ran no file yet runs it now.
+
+Before the first command, Ze stores in `start-check` that the file starts. When it cannot,
+it runs no command, refuses that start and tries again. A file that fails half way leaves
+this mark without the SHA-256. Without systemd, Ze ends a VPP that it started itself, and the
+next one runs the file from the top. A VPP that stays, in its unit or adopted, does not run
+it again, because the commands before the failed one are in VPP already. The next try, of
+this `ze` or of the next one, uses that VPP and warns that it may lack some of the commands
+until the file is corrected and VPP restarts.
+<!-- source: internal/component/vpp/startupclionce.go -- runStartupCLIOnce -->
+<!-- test: internal/component/vpp/startupclionce_test.go TestStartupCLIRunsOnceInAVPP, TestStartupCLIIsNotRunInAnUncheckedVPP, TestStartupCLIThatFailedRunsNoMoreInThatVPP, TestStartupCLINeedsItsMark -->
+
+**The time for an old VPP is not taken from the new one.** A start has 45 seconds to get
+ready, and they begin when the old VPP is settled. At boot the VPP plugin waits at most 60
+seconds for old VPPs (`oldVPPWaitMax`), counted once from the first look at one. Then `ze` starts without VPP, and the manager
+goes on alone. The default limits fit in that time. Raised ones may not, because they can
+add up to 599 seconds. A unit of another release that does not stop is a refused start: it
+ends the wait, and the manager tries again with a growing pause.
+<!-- source: internal/component/vpp/runningvpp.go -- recordedVPP, runningOwnVPP, settleOldVPP, awaitStartRecord, reachOldVPP, provesSilence, comesFromVPP, unrecordedVPP, stopOldVPP, endVPPProcess, endAdoptedVPP, endVPPLeftByManager, holdStartClock -->
+<!-- source: internal/component/vpp/process_identity.go -- classifyPeerIdentity, classifyWithoutRecord -->
+<!-- test: internal/component/vpp/runningvpp_limits_test.go TestLoadingVPPIsNoSecondStart, TestSlowVPPIsUsed, TestFailureOfZeEndsNoVPP, TestOneFailureOfZeEndsNoVPP, TestOldVPPWaitHasOneEnd, TestUnitThatDoesNotStopIsARefusal, TestNormalStopEndsTheVPPThatWasNotUsedYet -->
+<!-- source: internal/component/vpp/lifecycle.go -- startVPPInstance, adoptVPPWithoutUnit, useConnectedVPP -->
+<!-- source: internal/component/vpp/startup_lifecycle.go -- oldVPPWaitMax, vppLifecycle.replace -->
+<!-- test: internal/component/vpp/runningvpp_test.go TestOwnerlessVPPIsAdopted, TestVPPWithoutAReadableRecordIsStillOurs, TestRecordedVPPIsFoundWithoutItsSocket, TestOwnerlessVPPOfAnotherReleaseIsReplacedOnce, TestSilentVPPIsEndedAfterTheLimits, TestAdoptedVPPIsSupervisedWithoutSystemd, TestOldVPPTakesNoTimeFromTheStart -->
+<!-- test: internal/component/vpp/startwait_test.go TestOwnerlessVPPThatStaysStopsTheStart -->
+
+### An adopted VPP that lacks a plugin
+
+Ze compares no settings when it adopts, and VPP loads plugins only while it starts. So the
+configuration can enable a plugin that this VPP was not given, because it changed while no
+`ze` ran.
+
+| Question | Answer |
+|----------|--------|
+| When is a plugin known to be absent? | When `start-modules` of this process does not name it. Without a list that can be read, when VPP knows none of the messages that Ze needs from the plugin. A timeout or a lost connection is no answer, and neither is a plugin whose messages have another layout |
+| Which plugins must VPP not run without? | Those whose startup feature sets `NeededBy`. Today these are the plugins of the [VPP firewall](firewall/fw-6-firewall-vpp.md#the-vpp-plugins-the-firewall-loads). Ze replaces a VPP that lacks one |
+| What happens without any other plugin? | Ze adopts that VPP. It does not ask for the messages of the absent plugin, then or at a later commit, and says that LCP is off when the LCP plugin is the absent one. What programs that plugin refuses its own part and reports it |
+| What does Ze say then? | A warning under `doctor-vpp-module-missing`, with the subject `adopted-vpp` on the report bus, so that the end of a refused start does not end it. `ze doctor` compares `start-modules` with the `enable` lines of `startup.conf` |
+| When does the warning end? | When a VPP with every enabled plugin is in use, or when VPP is disabled |
+| And a later commit? | One that makes the firewall need the absent plugin gets another VPP, also when `startup.conf` enabled that plugin before for another feature |
+<!-- source: internal/component/vpp/absentplugins.go -- neededPlugins, withoutPlugins, pluginsNotGiven, pluginsNotAnswering, reportAbsentPlugins, publishLCP, absentPluginFindings -->
+<!-- source: internal/component/vpp/startup_feature.go -- StartupFeature -->
+<!-- source: internal/component/vpp/startup_requirements.go -- startupRequirements.needsAnotherVPP, startupRequirements.adopt -->
+<!-- test: internal/component/vpp/absentplugins_test.go TestAdoptedVPPWithoutTheFirewallPluginIsReplaced, TestNoAnswerIsNoAbsentPlugin, TestAdoptedVPPMayLackAPlugin, TestAdoptedVPPWithoutLCPGetsNoLCPCommand, TestLiveCommitSkipsAnAbsentPlugin, TestAbsentPluginWarningEndsWithTheRestart -->
+
 ### When Ze stops a VPP that runs
 
-VPP reads its settings only while it starts. Under systemd it also outlives the manager
-that started it. So the commit path, and nothing else, stops it for another
-configuration:
+VPP reads its settings only while it starts, and it can outlive the daemon that started
+it. So a commit has to stop it. Beside the cases above, a stored refusal and the recovery
+of a VPP that stops answering, nothing else does:
 
 | Event | The VPP that runs |
 |-------|-------------------|
-| The daemon stops or restarts, with systemd | Runs on, and the next daemon adopts it. Ze compares no settings then |
-| A commit disables VPP, or changes a setting that VPP reads at its start | Ze stops its unit, waits until systemd reports it as ended, and only then starts the next VPP or drops the files of the last start. When the unit cannot be stopped, the commit is refused and that VPP stays in use |
+| The daemon stops or restarts, with systemd | Runs on, and the next daemon adopts it. Ze compares no settings then, only which plugins VPP has |
+| The daemon stops as it should, without systemd | Ze ends it: a child, an adopted VPP, and one that it still waited for |
+| The daemon is killed or crashes, on any host | Runs on, and the next daemon adopts it |
+| A commit disables VPP, or changes a setting that VPP reads at its start | Ze stops its unit, waits until systemd reports it as ended, and only then starts the next VPP or drops the files of the last start. When the unit cannot be stopped, the commit is refused and that VPP stays in use. Without systemd, VPP ends with its manager |
+| Such a commit, with systemd, while Ze's VPP runs outside every `ze-vpp@` unit | The commit is refused before it disturbs anything. Ze finds that VPP through the start record too, so a connection that is lost at that moment hides nothing. The refusal prints the command that ends that VPP and then starts the unit, and `doctor-vpp-outside-unit` prints the same one |
 | The VPP of a commit is refused | Ze stops that one too, and starts VPP with the settings of before. When the start at boot was refused as well, the manager of before goes on trying |
-| `ze` died without systemd, and its VPP runs on | Nobody owns that VPP any more. When the start record proves that it is Ze's, the next `ze` ends it through its pidfd and then starts its own. Any other VPP on the socket is left alone and reported as `doctor-vpp-not-ours` |
 
 After an upgrade that kept VPP, that VPP is in the unit of the release before. The commit
 stops it there.
-<!-- source: internal/component/vpp/startup_lifecycle.go -- vppLifecycle.Install, vppLifecycle.replace, vppStopFor -->
-<!-- source: internal/component/vpp/stopforcommit.go -- prepareVPPStopForCommit, stopVPPUnitForCommit -->
-<!-- source: internal/component/vpp/lifecycle.go -- settleOwnVPPProbe, endOwnerlessVPP, connectStartedVPP -->
+<!-- source: internal/component/vpp/startup_lifecycle.go -- vppLifecycle.Install, vppLifecycle.replace, vppStopFor, CheckStop -->
+<!-- source: internal/component/vpp/register.go -- refuseUnstoppableVPP -->
+<!-- source: internal/component/vpp/stopforcommit.go -- prepareVPPStopForCommit, runningVPP, stopVPPUnitForCommit -->
+<!-- source: internal/component/vpp/runningvpp.go -- endRecordedVPP, moveIntoUnitCommand -->
+<!-- source: internal/component/vpp/lifecycle.go -- connectStartedVPP, stopAndCleanupActive -->
+<!-- test: internal/component/vpp/stopforcommit_test.go TestCommitStopsTheVPPInItsUnit, TestCommitIsRefusedBesideAVPPOutsideItsUnit, TestCommitStopsTheVPPThatFollowsACrash -->
 
 ### What `ze doctor` judges in its own process
 

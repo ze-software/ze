@@ -158,6 +158,30 @@ func liveVPPConfigVerifyHandler(cfgTx *sdk.ConfigTx[*VPPSettings]) sdk.ConfigVer
 	}
 }
 
+// refuseUnstoppableVPP refuses a commit that needs another VPP while the running one
+// cannot be stopped for it, before any plugin applies a part of that commit. Install asks
+// again, because VPP can move in between.
+func refuseUnstoppableVPP(runtime *vppLifecycle, next sdk.ConfigVerifyWithContextHandler) sdk.ConfigVerifyWithContextHandler {
+	return func(sections []sdk.ConfigSection, origin *rpc.VerifyOrigin) ([]rpc.VerifyWarning, error) {
+		warnings, err := next(sections, origin)
+		if err != nil {
+			return nil, err
+		}
+		settings, present, err := parseVPPTransaction(sections)
+		if err != nil {
+			return nil, err
+		}
+		// refuse-by-default: guards runVPPEngineWithOptions -- a commit without VPP settings asks for no other VPP
+		if !present {
+			return warnings, nil
+		}
+		if err := runtime.CheckStop(settings); err != nil {
+			return nil, err
+		}
+		return warnings, nil
+	}
+}
+
 // runVPPEngine is the plugin RunEngine entry point.
 // It binds one configuration transaction and starts its owned manager only
 // from OnStarted. That callback waits until the actual API is ready.
@@ -181,12 +205,13 @@ func runVPPEngineWithOptions(conn net.Conn, runner vppRun, checkLiveStartMethod 
 	runtime := newVPPLifecycle(ctx, runner)
 	if ownRunner {
 		runtime.prepareStop = prepareVPPStopForCommit
+		runtime.endLeftVPP = endVPPLeftByManager
 	}
 	cfgTx := newVPPConfigTx(runtime)
 	cfgTx.Register(p)
 	registerVPPVerifyWarnings(p, cfgTx)
 	if checkLiveStartMethod {
-		p.OnConfigVerifyWithContext(liveVPPConfigVerifyHandler(cfgTx))
+		p.OnConfigVerifyWithContext(refuseUnstoppableVPP(runtime, liveVPPConfigVerifyHandler(cfgTx)))
 	}
 	registerVPPOperationCallbacks(p, cfgTx)
 	p.OnStarted(func(context.Context) error { return runtime.Start() })
@@ -276,6 +301,9 @@ func runConfiguredVPP(ctx context.Context, settings *VPPSettings, requirements *
 	}
 	if hist, ok := ctx.Value(lifecycleHistoryContextKey{}).(*lifecycleHistory); ok && hist != nil {
 		manager.history = hist
+	}
+	if clock, ok := ctx.Value(startClockContextKey{}).(chan<- bool); ok {
+		manager.startClock = clock
 	}
 	sent = true // From here on the manager owns the receipt.
 	return manager.Run(ctx)

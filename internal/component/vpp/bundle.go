@@ -456,7 +456,8 @@ func checkVPPBundle(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnostic {
 		return nil
 	}
 
-	findings := storedStartFindings(vppStartFiles{dir: vppRunDir()})
+	files := vppStartFiles{dir: vppRunDir()}
+	findings := append(storedStartFindings(files), absentPluginFindings(files)...)
 	next := nextStartRefusal(settings)
 	if next == nil {
 		return findings

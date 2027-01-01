@@ -69,10 +69,31 @@ func TestVPPManagedProcessRequiresExactServer(t *testing.T) {
 			if owned.physical != child.identity {
 				t.Fatal("spawn identity was lost")
 			}
+			if !owned.spawned {
+				t.Fatal("a VPP that this ze started is not marked as its own")
+			}
 			if connection.streams.Load() != 0 {
 				t.Fatal("reported PID became ownership")
 			}
 		})
+	}
+}
+
+// VALIDATES: a VPP that this ze did not spawn, of a unit or of an earlier ze, is bound
+// without the mark of one that it did.
+// PREVENTS: a check that is run again, and a VPP that is stopped for a lost list, although
+// it may be forwarding.
+func TestVPPThatZeDidNotSpawnIsNotMarkedSpawned(t *testing.T) {
+	peer, _ := newPeerTestWitness(t, 410)
+	connector := NewConnector("unused")
+	connector.conn, connector.connected, connector.generation = &managedPeerTestConnection{peer: peer, test: t}, true, 7
+	t.Cleanup(connector.Close)
+	owned, err := connector.bindUnitProcess(t.Context(), peer.identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (managedConnection{connector: connector.Identity(), generation: 7, physical: peer.identity}); owned != want {
+		t.Errorf("the receipt is %+v, want %+v", owned, want)
 	}
 }
 

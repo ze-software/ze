@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/systemdunit"
 )
 
@@ -211,10 +212,122 @@ func TestCommitStopsTheVPPOfTheReleaseBefore(t *testing.T) {
 		setActiveConnector(nil)
 		peerCgroupFn = cgroup
 	})
-	if err := prepareVPPStopForCommit()(t.Context()); err != nil {
+	stop, err := prepareVPPStopForCommit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stop(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if got := host.heap(commitTestOldUnit); got != "" {
 		t.Errorf("the VPP in %s still runs", commitTestOldUnit)
+	}
+}
+
+// outsideUnitVPP is Ze's VPP in the login session of a person. Only the start record
+// leads to it, as when the connection is lost at the moment of a commit.
+func outsideUnitVPP(t *testing.T) *signalTestDescriptor {
+	t.Helper()
+	old := &signalTestDescriptor{identity: processIdentity{device: 1, inode: checkTestInode}}
+	record := StartRecord{PID: oldVPPPID, PidfdInode: checkTestInode}
+	if err := writeStartRecordAtomic(vppStartFiles{dir: vppRunDir()}.path(vppStartRecordFile), record); err != nil {
+		t.Fatal(err)
+	}
+	open, cgroup := openProcessFn, peerCgroupFn
+	t.Cleanup(func() { openProcessFn, peerCgroupFn = open, cgroup })
+	openProcessFn = func(int) (*processWitness, error) {
+		if old.isDead() {
+			return nil, errProcessEnded
+		}
+		return newProcessWitness(old)
+	}
+	peerCgroupFn = func(*processWitness) (string, error) { return "/user.slice/user-1000.slice/session-1.scope", nil }
+	return old
+}
+
+// VALIDATES: AC-27: while Ze's VPP runs outside every ze-vpp@ unit, a commit that needs
+// another VPP and one that disables VPP are refused with the text of the spec's example
+// 14, in the check and in the commit. The manager, that VPP and its settings stay. A
+// commit of a timer passes, and after the printed command the first commit does too.
+// PREVENTS: a commit that succeeds beside a VPP with the settings before it, and an
+// outage for a commit that is refused.
+func TestCommitIsRefusedBesideAVPPOutsideItsUnit(t *testing.T) {
+	host := newUnitHost(t)
+	lc := startedUnitLifecycle(t, host, "1G")
+	old := outsideUnitVPP(t)
+	manager := lc.active
+	disabled := heapSettings("1G")
+	disabled.Enabled = false
+	for name, settings := range map[string]*VPPSettings{"another heap": heapSettings("2G"), "disabled": disabled} {
+		for step, ask := range map[string]func(*VPPSettings) error{"check": lc.CheckStop, "commit": lc.Install} {
+			refusal, ok := errors.AsType[*opererr.Error](ask(settings))
+			if !ok {
+				t.Fatalf("%s: the %s was not refused", name, step)
+			}
+			got := [3]string{refusal.Problem(), refusal.Why(), refusal.Fix()}
+			want := [3]string{
+				"VPP cannot take this commit: it runs outside " + commitTestUnit,
+				"VPP reads these settings only when it starts, and Ze does not end a VPP that no unit holds (process 4711). " +
+					"Nothing was changed. Run the command, which stops the traffic until VPP is back, and commit again",
+				"sudo kill 4711 && tail --pid=4711 -f /dev/null && sudo systemctl start " + commitTestUnit,
+			}
+			if got != want {
+				t.Errorf("%s: the %s answers\n%q\nwant\n%q", name, step, got, want)
+			}
+		}
+	}
+	if lc.active != manager {
+		t.Error("the refused commit replaced the manager")
+	}
+	select {
+	case <-manager.done:
+		t.Error("the refused commit ended the manager")
+	default:
+	}
+	if old.kills.Load() != 0 {
+		t.Error("the refused commit signaled that VPP")
+	}
+	timer := heapSettings("1G")
+	timer.Recovery.AliveTime = 20
+	if err := errors.Join(lc.CheckStop(timer), lc.Install(timer)); err != nil {
+		t.Errorf("a commit of a timer: %v", err)
+	}
+
+	old.markDead()
+	if err := lc.Install(heapSettings("2G")); err != nil {
+		t.Fatalf("after the printed command: %v", err)
+	}
+	if got := host.heap(commitTestUnit); got != "2G" {
+		t.Errorf("the running VPP read the heap %q, want 2G", got)
+	}
+}
+
+// VALIDATES: a VPP that ends just before a commit does not hide the next one, which the
+// manager starts in the unit with the settings before the commit.
+// PREVENTS: a commit that succeeds while VPP goes on with the settings before it.
+func TestCommitStopsTheVPPThatFollowsACrash(t *testing.T) {
+	host := newUnitHost(t)
+	peer, descriptor := newPeerTestWitness(t, checkTestInode)
+	descriptor.dead = true
+	connector := NewConnector("unused")
+	connector.conn = &identityWitnessedConnection{connectorConnection: &recordingConnection{}, peer: peer}
+	connector.connected, connector.generation = true, 1
+	setActiveConnector(connector)
+	cgroup := peerCgroupFn
+	peerCgroupFn = func(*processWitness) (string, error) { return "", errors.New("no such process") }
+	t.Cleanup(func() {
+		setActiveConnector(nil)
+		peerCgroupFn = cgroup
+	})
+	stop, err := prepareVPPStopForCommit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	host.running[commitTestUnit] = "1G" // The manager started it again.
+	if err := stop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := host.heap(commitTestUnit); got != "" {
+		t.Errorf("the VPP with the heap %s still runs", got)
 	}
 }

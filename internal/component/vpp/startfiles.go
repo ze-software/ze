@@ -64,6 +64,12 @@ type startCheck struct {
 	Missing    vppModules      `json:"missing"`
 	// Refusal is there for a refused VPP alone, so that a later daemon can say why.
 	Refusal *startRefusal `json:"refusal,omitempty"`
+	// StartupCLI is the SHA-256 of the startup-cli-file that this process ran to its end.
+	// It is empty as long as none did.
+	StartupCLI string `json:"startup-cli,omitempty"`
+	// StartupCLIStarted says that Ze began to run a startup-cli-file in this process. Ze
+	// stores it before the first command. Without StartupCLI, the file did not run to its end.
+	StartupCLIStarted bool `json:"startup-cli-started,omitempty"`
 }
 
 // startRefusal is the content of start-refusal: why the last start was refused.

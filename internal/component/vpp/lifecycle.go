@@ -33,8 +33,6 @@ const (
 	ownProgramPath = "/proc/self/exe"
 	ownProgramName = "ze"
 
-	unusableVPPExitTimeout = 5 * time.Second
-
 	// vppStartTimeout bounds the wait for the API socket of a VPP that was just
 	// started. The load of VPP into memory is a part of it: 4 seconds were measured
 	// on a server, and a slower host needs more. It MUST stay below
@@ -323,8 +321,11 @@ type activeVPPInstance struct {
 	stats       *runtimeStats
 	owned       managedConnection
 	outsideUnit bool
-	exited      <-chan error
-	lossCh      <-chan error
+	// adopted marks a VPP that an earlier ze started on a host without systemd. It is no
+	// child of this one, and ends with the manager as a child does.
+	adopted bool
+	exited  <-chan error
+	lossCh  <-chan error
 }
 
 type socketPeerProbe struct {
@@ -450,9 +451,7 @@ func (m *VPPManager) probeExistingVPPSocket(ctx context.Context) (*socketPeerPro
 	switch classification.verdict {
 	case peerIdentityNotOurs, peerIdentityOtherRelease:
 		hasToEnd = true
-	case peerIdentityInUnit:
-		hasToEnd = m.unitName == ""
-	case peerIdentityOutsideUnit:
+	case peerIdentityInUnit, peerIdentityOutsideUnit, peerIdentityUnrecorded:
 	}
 	if hasToEnd {
 		m.connector.Close()
@@ -471,81 +470,60 @@ func (m *VPPManager) probeExistingVPPSocket(ctx context.Context) (*socketPeerPro
 	}, classifyErr
 }
 
-// endOwnerlessVPP ends a VPP of Ze that no systemd unit holds and that runs before
-// this manager started one. An earlier ze started it as its child and died. Nobody
-// supervises it any more, and its sockets are in the way of the next child.
-func (m *VPPManager) endOwnerlessVPP(ctx context.Context, ops lifecycleOps, lease *ProcessLease, poll time.Duration) error {
-	logger().Info("vpp: stopping the VPP that an earlier ze left running", "socket", m.settings.APISocket)
-	err := killAndAwaitExit(ctx, ops, lease, poll)
-	if err == nil {
-		return nil
+// release gives up what the probe holds of a VPP that is Ze's own. startVPPInstance
+// then decides what happens to it.
+func (p *socketPeerProbe) release() {
+	if p.lease != nil {
+		_ = p.lease.Close()
 	}
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if p.cleanup != nil {
+		p.cleanup()
 	}
-	return &bundleRefusalError{
-		Code:    codeDoctorVPPProcess,
-		Message: "VPP cannot start: Ze cannot stop the VPP that an earlier ze left running",
-		Fix:     processReportFix,
-		Cause:   err,
-	}
-}
-
-func killAndAwaitExit(ctx context.Context, ops lifecycleOps, lease *ProcessLease, poll time.Duration) error {
-	if lease == nil {
-		return errors.New("vpp: Ze holds no handle of that process")
-	}
-	if err := lease.Kill(); err != nil && !errors.Is(err, syscall.ESRCH) {
-		return err
-	}
-	deadline := ops.now().Add(unusableVPPExitTimeout)
-	for {
-		proof, err := lease.Exit()
-		if err != nil {
-			return err
-		}
-		if proof != nil {
-			return nil
-		}
-		if !ops.now().Before(deadline) {
-			return errors.New("vpp: the process did not end within " + unusableVPPExitTimeout.String())
-		}
-		if err := ops.waitDuration(ctx, poll); err != nil {
-			return err
-		}
-	}
-}
-
-// settleOwnVPPProbe releases what the probe holds of a VPP that is Ze's own. With
-// systemd that VPP is adopted afterwards. Without it, it is ended first.
-func (m *VPPManager) settleOwnVPPProbe(ctx context.Context, ops lifecycleOps, probe *socketPeerProbe, poll time.Duration) error {
-	var err error
-	if m.unitName == "" && probe.classification.verdict == peerIdentityInUnit {
-		err = m.endOwnerlessVPP(ctx, ops, probe.lease, poll)
-	}
-	if probe.lease != nil {
-		_ = probe.lease.Close()
-	}
-	if probe.cleanup != nil {
-		probe.cleanup()
-	}
-	return err
 }
 
 // connectStartedVPP connects to a VPP that was just started, and gives up after
-// vppStartTimeout. gone says that its process ended: a start command that refused
-// leaves nothing to wait for. The error of a canceled ctx is exactly ctx.Err.
+// vppStartTimeout.
 func (m *VPPManager) connectStartedVPP(ctx context.Context, gone func(context.Context) bool) error {
-	bounded, cancel := context.WithTimeout(ctx, vppStartTimeout)
+	try := func(ctx context.Context) error { return m.connector.Connect(ctx, 1, 0) }
+	return m.connectVPPWithin(ctx, vppStartTimeout, try, gone)
+}
+
+// unansweredError says that no try to connect to VPP succeeded within limit. last is what
+// the last one met. A try that the end of limit cut short replaces no earlier answer.
+type unansweredError struct {
+	limit time.Duration
+	last  error
+	// silent says that VPP caused the failure of every try, and Ze of none.
+	silent bool
+}
+
+func (e *unansweredError) Error() string {
+	return "VPP did not answer within " + e.limit.String() + ": " + e.last.Error()
+}
+
+func (e *unansweredError) Unwrap() []error { return []error{e.last, context.DeadlineExceeded} }
+
+// connectVPPWithin connects with try to a VPP that may need time to answer, and gives up
+// after limit with an unansweredError. gone says that there is nothing to wait for any
+// more, as after a start command that refused. The error of a canceled ctx is exactly
+// ctx.Err.
+func (m *VPPManager) connectVPPWithin(ctx context.Context, limit time.Duration,
+	try func(context.Context) error, gone func(context.Context) bool) error {
+	bounded, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	var failure error
+	var last error
+	silent := true
+	// limit ends this loop.
 	for {
-		err := m.connector.Connect(bounded, 1, 0)
+		err := try(bounded)
 		if err == nil {
 			return nil
 		}
+		if last == nil || bounded.Err() == nil {
+			last = err
+			silent = silent && comesFromVPP(err)
+		}
 		if bounded.Err() == nil {
-			failure = err
 			if gone(ctx) {
 				return fmt.Errorf("the process of VPP ended before it answered: %w", err)
 			}
@@ -555,7 +533,7 @@ func (m *VPPManager) connectStartedVPP(ctx context.Context, gone func(context.Co
 			return ctx.Err()
 		}
 		if err != nil {
-			return fmt.Errorf("VPP did not answer within %s: %w", vppStartTimeout, errors.Join(failure, err))
+			return &unansweredError{limit: limit, last: last, silent: silent}
 		}
 	}
 }
@@ -574,13 +552,17 @@ func (m *VPPManager) startVPPInstance(ctx context.Context, confPath, readyEvent 
 	if m.startFiles != nil {
 		before = m.startFiles.refusalMark()
 	}
-	start := m.startExecVPPInstance
-	if m.unitName != "" {
-		start = func(ctx context.Context, _, readyEvent string) (*activeVPPInstance, error) {
-			return m.startSystemdVPPInstance(ctx, readyEvent)
-		}
+	running, err := m.settleOldVPP(ctx)
+	var active *activeVPPInstance
+	switch {
+	case err != nil:
+	case m.unitName != "":
+		active, err = m.startSystemdVPPInstance(ctx, readyEvent, running)
+	case running:
+		active, err = m.adoptVPPWithoutUnit(ctx, readyEvent)
+	default:
+		active, err = m.startExecVPPInstance(ctx, confPath, readyEvent)
 	}
-	active, err := start(ctx, confPath, readyEvent)
 	if err == nil {
 		return active, nil
 	}
@@ -652,6 +634,38 @@ func stopUnusableVPP(err error, peer *processWitness) error {
 	return err
 }
 
+const (
+	vppOutputFile = "vpp-output"
+	// vppOutputBeforeFile keeps the last words of a VPP that crashed while the next runs.
+	vppOutputBeforeFile = "vpp-output.before"
+)
+
+// openVPPOutput opens the file that takes what the start command and VPP print, on a host
+// without systemd. VPP outlives a ze that is killed, so it MUST NOT print into something
+// that ends with ze: os.Stderr is a pipe that goroutines of ze read (crashlog.Init), and a
+// write to a pipe without a reader gives EPIPE and SIGPIPE. The caller closes it once VPP
+// has started.
+func (m *VPPManager) openVPPOutput() (*os.File, error) {
+	path := filepath.Join(m.confDir, vppOutputFile)
+	err := os.Rename(path, filepath.Join(m.confDir, vppOutputBeforeFile))
+	if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	var output *os.File
+	if err == nil {
+		output, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|os.O_APPEND, 0o640) //nolint:gosec // G304: a fixed name in Ze's run folder.
+	}
+	if err != nil {
+		return nil, &bundleRefusalError{
+			Code:    codeDoctorVPPProcess,
+			Message: "VPP cannot start: Ze cannot open the file for what VPP prints",
+			Fix:     "sudo ls -la " + m.confDir,
+			Cause:   err,
+		}
+	}
+	return output, nil
+}
+
 func (m *VPPManager) startExecVPPInstance(ctx context.Context, confPath, readyEvent string) (*activeVPPInstance, error) {
 	if err := checkManagedStartupCLI(m.settings, openStartupCLIFile); err != nil {
 		return nil, err
@@ -671,8 +685,12 @@ func (m *VPPManager) startExecVPPInstance(ctx context.Context, confPath, readyEv
 	}
 	configureManagedChildProcessGroup(cmd)
 	stop := trackManagedChildStop(cmd)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	output, err := m.openVPPOutput()
+	if err != nil {
+		return nil, err
+	}
+	defer output.Close() //nolint:errcheck // VPP has a descriptor of its own, and Ze writes nothing here.
+	cmd.Stdout, cmd.Stderr = output, output
 
 	child, err := startManagedProcess(cmd)
 	if err != nil {
@@ -698,7 +716,8 @@ func (m *VPPManager) startExecVPPInstance(ctx context.Context, confPath, readyEv
 		if cleanup == nil && err == ctx.Err() { //nolint:errorlint // Only exact ctx.Err proves clean shutdown.
 			return nil, err
 		}
-		return nil, errors.Join(opererr.Wrap(err, "vpp: connect", "Could not connect to VPP API socket.", "ze doctor"), cleanup)
+		return nil, errors.Join(opererr.Wrap(err, "vpp: connect",
+			"Could not connect to VPP API socket. "+output.Name()+" holds what VPP printed.", "ze doctor"), cleanup)
 	}
 	logger().Info("vpp: GoVPP connected", "socket", m.settings.APISocket)
 
@@ -765,8 +784,12 @@ func (m *VPPManager) startExecVPPInstance(ctx context.Context, confPath, readyEv
 	}, nil
 }
 
-func (m *VPPManager) startSystemdVPPInstance(ctx context.Context, readyEvent string) (*activeVPPInstance, error) {
-	isRestart := readyEvent == vppevents.EventReconnected
+// startSystemdVPPInstance uses the VPP of the unit, and starts the unit when none runs.
+// running says that settleOldVPP found Ze's VPP alive and connected to it.
+func (m *VPPManager) startSystemdVPPInstance(ctx context.Context, readyEvent string, running bool) (*activeVPPInstance, error) {
+	// A VPP that is proven alive keeps its InvocationID, as after a start whose last step
+	// failed. Only a unit that starts again gets a new one.
+	isRestart := readyEvent == vppevents.EventReconnected && !running
 	prevInv := ""
 	if isRestart && m.unitTracker != nil {
 		prevInv = m.unitTracker.previousInvocationID()
@@ -825,6 +848,9 @@ func (m *VPPManager) startSystemdVPPInstance(ctx context.Context, readyEvent str
 			Fix:     fix,
 			Cause:   classifyErr,
 		}
+	case peerIdentityUnrecorded:
+		m.connector.Close()
+		return nil, m.unrecordedVPP(classification, classifyErr)
 	case peerIdentityOutsideUnit:
 		if m.unitTracker != nil {
 			m.unitTracker.clearInvocationID()
@@ -867,6 +893,34 @@ func (m *VPPManager) startSystemdVPPInstance(ctx context.Context, readyEvent str
 		report.ClearWarning(processReportSource, doctorVPPOutsideUnitCode, componentVPP)
 	}
 
+	return m.useConnectedVPP(ctx, peer, readyEvent, classification.verdict == peerIdentityOutsideUnit)
+}
+
+// adoptVPPWithoutUnit uses the VPP that an earlier ze started on a host without systemd.
+// settleOldVPP connected to the API socket, and this proves who answers there.
+func (m *VPPManager) adoptVPPWithoutUnit(ctx context.Context, readyEvent string) (*activeVPPInstance, error) {
+	peer, err := m.connector.currentPeerWitness()
+	if err != nil {
+		m.connector.Close()
+		return nil, unknownOldVPP(err)
+	}
+	found, foundErr := classifyPeerIdentityFn(peer, m.effectiveStartRecordPath(), m.manifestSHA256, "")
+	if found.verdict == peerIdentityUnrecorded {
+		m.connector.Close()
+		return nil, m.unrecordedVPP(found, foundErr)
+	}
+	if found.verdict != peerIdentityInUnit {
+		msg, fix, _ := formatNotOursDiagnostic(found, m.settings.APISocket, m.effectiveStartRecordPath(), "", foundErr)
+		m.connector.Close()
+		return nil, &bundleRefusalError{Code: doctorVPPNotOursCode, Message: msg, Fix: fix, Cause: foundErr}
+	}
+	return m.useConnectedVPP(ctx, peer, readyEvent, false)
+}
+
+// useConnectedVPP takes a VPP into use that this manager did not spawn: the one of a
+// systemd unit, or the one of an earlier ze. peer is the proven process behind the API
+// socket. Only its pidfd tells that it ended.
+func (m *VPPManager) useConnectedVPP(ctx context.Context, peer *processWitness, readyEvent string, outsideUnit bool) (*activeVPPInstance, error) {
 	logger().Info("vpp: GoVPP connected", "socket", m.settings.APISocket, "unit", m.unitName)
 
 	owned, err := m.connector.bindUnitProcess(ctx, peer.identity)
@@ -878,6 +932,10 @@ func (m *VPPManager) startSystemdVPPInstance(ctx context.Context, readyEvent str
 	mgrLease, leaseErr := m.connector.RetainProcessForGeneration(gen)
 	if leaseErr != nil {
 		mgrLease = nil
+		if m.unitName == "" {
+			m.connector.Close()
+			return nil, unknownOldVPP(leaseErr) // Without the pidfd nobody could end it.
+		}
 	}
 	if mgrLease != nil {
 		if probeErr := mgrLease.ProbeSignal(); probeErr != nil {
@@ -917,7 +975,8 @@ func (m *VPPManager) startSystemdVPPInstance(ctx context.Context, readyEvent str
 		lease:       mgrLease,
 		stats:       stats,
 		owned:       owned,
-		outsideUnit: classification.verdict == peerIdentityOutsideUnit,
+		outsideUnit: outsideUnit,
+		adopted:     m.unitName == "",
 		lossCh:      lossCh,
 	}, nil
 }
@@ -1088,6 +1147,9 @@ func (m *VPPManager) stopAndCleanupActive(ctx context.Context, active *activeVPP
 		cleanupErr = stopChildWithExitedChannel(ctx, active.cmd, active.exited, active.stop)
 		active.exited = nil
 	}
+	if active.adopted && active.lease != nil {
+		cleanupErr = endAdoptedVPP(ctx, active.lease)
+	}
 	if active.lease != nil {
 		if err := active.lease.Close(); err != nil && cleanupErr == nil {
 			cleanupErr = err
@@ -1220,6 +1282,19 @@ func (m *VPPManager) runLifecycleWithOps(ctx context.Context, confPath string, o
 		})
 	}
 
+	// failedStart reports a first start that failed, and waits before the next one.
+	failedStart := func(startErr error) error {
+		m.reportStartFailure(startErr)
+		now := ops.now()
+		history.logs.recordFailure(lg, startErrorKey(startErr), "vpp: initial start failed", startErr)
+		delay := history.restarts.backoff(now, timing.crashLoopWindow, timing.initialBackoff, timing.maxBackoff)
+		history.restarts.record(now, timing.crashLoopWindow)
+		if delay == 0 {
+			delay = timing.initialBackoff
+		}
+		return ops.waitDuration(ctx, delay)
+	}
+
 	// Step A: Initial startup (handling foreign VPP / other release upgrade / existing Ze VPP).
 	for {
 		if ctx.Err() != nil {
@@ -1232,16 +1307,19 @@ func (m *VPPManager) runLifecycleWithOps(ctx context.Context, confPath string, o
 				case peerIdentityOtherRelease:
 					// B-10 / AC-45: planned upgrade restart (strict stop-before-start), no vpp/lost, no crash-loop count.
 					setState(LifecycleStarting, "upgrade_from", probe.classification.otherUnit)
+					if probe.classification.otherUnit == "" {
+						probe.release()
+						break // Without systemd, startVPP ends it through its pidfd.
+					}
+					m.holdStartClock(true)
 					_, stopErr := ops.stopOtherReleaseUnit(ctx, probe.classification.otherUnit, probe.lease)
-					if probe.lease != nil {
-						_ = probe.lease.Close()
-					}
-					if probe.cleanup != nil {
-						probe.cleanup()
-					}
+					m.holdStartClock(false)
+					probe.release()
 					if stopErr != nil {
-						history.logs.recordFailure(lg, "upgrade-stop", "vpp: failed stopping older VPP unit", stopErr)
-						if err := ops.waitDuration(ctx, timing.foreignExitPollInterval); err != nil {
+						if ctx.Err() != nil {
+							return cleanupOnExit()
+						}
+						if err := failedStart(oldUnitStays(probe.classification.otherUnit, stopErr)); err != nil {
 							return err
 						}
 						continue
@@ -1275,25 +1353,10 @@ func (m *VPPManager) runLifecycleWithOps(ctx context.Context, confPath string, o
 					}
 					report.ClearWarning(processReportSource, doctorVPPNotOursCode, componentVPP)
 					continue
-				case peerIdentityInUnit, peerIdentityOutsideUnit:
-					if err := m.settleOwnVPPProbe(ctx, ops, probe, timing.exitPollInterval); err != nil {
-						if ctx.Err() != nil {
-							return cleanupOnExit()
-						}
-						m.reportStartFailure(err)
-						history.logs.recordFailure(lg, "ownerless-vpp", "vpp: the VPP of an earlier ze still runs", err)
-						if err := ops.waitDuration(ctx, timing.initialBackoff); err != nil {
-							return cleanupOnExit()
-						}
-						continue
-					}
+				case peerIdentityInUnit, peerIdentityOutsideUnit, peerIdentityUnrecorded:
+					probe.release() // startVPP uses it, or refuses it with the reason.
 				default:
-					if probe.lease != nil {
-						_ = probe.lease.Close()
-					}
-					if probe.cleanup != nil {
-						probe.cleanup()
-					}
+					probe.release()
 				}
 			}
 		}
@@ -1306,27 +1369,22 @@ func (m *VPPManager) runLifecycleWithOps(ctx context.Context, confPath string, o
 		var startErr error
 		active, startErr = ops.startVPP(ctx, confPath, firstEvent)
 		if startErr != nil {
-			m.reportStartFailure(startErr)
 			if ctx.Err() != nil {
+				m.reportStartFailure(startErr)
 				return errors.Join(startErr, cleanupOnExit())
 			}
 			if _, ok := errors.AsType[nativeCleanupError](startErr); ok {
+				m.reportStartFailure(startErr)
 				return startErr
 			}
 			if refusal, ok := errors.AsType[*bundleRefusalError](startErr); ok && refusal.Code == doctorVPPNotOursCode {
+				m.reportStartFailure(startErr)
 				if err := ops.waitDuration(ctx, timing.foreignExitPollInterval); err != nil {
 					return err
 				}
 				continue
 			}
-			now := ops.now()
-			history.logs.recordFailure(lg, startErrorKey(startErr), "vpp: initial start failed", startErr)
-			delay := history.restarts.backoff(now, timing.crashLoopWindow, timing.initialBackoff, timing.maxBackoff)
-			history.restarts.record(now, timing.crashLoopWindow)
-			if delay == 0 {
-				delay = timing.initialBackoff
-			}
-			if err := ops.waitDuration(ctx, delay); err != nil {
+			if err := failedStart(startErr); err != nil {
 				return err
 			}
 			continue
@@ -1722,22 +1780,10 @@ func (m *VPPManager) restartLoop(
 					}
 					report.ClearWarning(processReportSource, doctorVPPNotOursCode, componentVPP)
 					continue
-				case peerIdentityInUnit, peerIdentityOutsideUnit, peerIdentityOtherRelease:
-					if err := m.settleOwnVPPProbe(ctx, ops, probe, timing.exitPollInterval); err != nil {
-						if ctx.Err() != nil {
-							return nil, ctx.Err()
-						}
-						m.reportStartFailure(err)
-						history.logs.recordFailure(lg, "ownerless-vpp", "vpp: the VPP of an earlier ze still runs", err)
-						continue
-					}
+				case peerIdentityInUnit, peerIdentityOutsideUnit, peerIdentityOtherRelease, peerIdentityUnrecorded:
+					probe.release()
 				default:
-					if probe.lease != nil {
-						_ = probe.lease.Close()
-					}
-					if probe.cleanup != nil {
-						probe.cleanup()
-					}
+					probe.release()
 				}
 			}
 		}
@@ -1907,6 +1953,17 @@ func hasActiveExited(active *activeVPPInstance) bool {
 		}
 	}
 	return false
+}
+
+// oldUnitStays is the refusal beside the VPP of another Ze release whose unit did not stop.
+func oldUnitStays(unit string, cause error) *bundleRefusalError {
+	return &bundleRefusalError{
+		Code:    codeDoctorVPPProcess,
+		Message: "VPP cannot start: Ze cannot stop " + unit + ", which runs the VPP of another Ze release",
+		Why:     "Ze starts no second VPP beside it, and goes on trying (" + cause.Error() + ")",
+		Fix:     "systemctl status " + unit,
+		Cause:   cause,
+	}
 }
 
 func startErrorKey(err error) string {

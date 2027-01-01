@@ -126,8 +126,8 @@ func TestOutsideUnitDoctorNamesProcessUnitAndFix(t *testing.T) {
 	if strings.Contains(diags[0].Message, "/proc/") || strings.Contains(diags[0].Message, "/exe") {
 		t.Fatalf("message %q leaked /proc/<pid>/exe", diags[0].Message)
 	}
-	if diags[0].Fix != "sudo systemctl restart ze-vpp@26.50.32.service" {
-		t.Fatalf("Fix = %q, want sudo systemctl restart ze-vpp@26.50.32.service", diags[0].Fix)
+	if want := "sudo kill 4123 && tail --pid=4123 -f /dev/null && sudo systemctl start ze-vpp@26.50.32.service"; diags[0].Fix != want {
+		t.Fatalf("Fix = %q, want %s", diags[0].Fix, want)
 	}
 }
 

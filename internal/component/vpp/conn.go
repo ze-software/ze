@@ -85,8 +85,19 @@ func (c *Connector) SetRecoverySettings(settings RecoverySettings) {
 // Blocks until connected, context canceled, or all attempts exhausted.
 // Does NOT hold the mutex during the blocking wait.
 func (c *Connector) Connect(ctx context.Context, maxAttempts int, retryInterval time.Duration) error {
-	return c.connect(ctx, maxAttempts, retryInterval, func(ctx context.Context) (connectorConnection, error) {
-		connection, err := connectVPPOnceFn(ctx, c.socket)
+	return c.connect(ctx, maxAttempts, retryInterval, c.dialWithin(connectAttemptTimeout))
+}
+
+// connectOnce is Connect with one try, which may take up to limit.
+func (c *Connector) connectOnce(ctx context.Context, limit time.Duration) error {
+	return c.connect(ctx, 1, 0, c.dialWithin(limit))
+}
+
+func (c *Connector) dialWithin(limit time.Duration) func(context.Context) (connectorConnection, error) {
+	return func(ctx context.Context) (connectorConnection, error) {
+		bounded, cancel := context.WithTimeout(ctx, limit)
+		defer cancel()
+		connection, err := connectVPPOnceFn(bounded, c.socket)
 		if err != nil {
 			return nil, err
 		}
@@ -94,7 +105,7 @@ func (c *Connector) Connect(ctx context.Context, maxAttempts int, retryInterval 
 			return nil, errors.New("vpp: native connector returned no connection")
 		}
 		return connection, nil
-	})
+	}
 }
 
 func (c *Connector) connect(ctx context.Context, maxAttempts int, retryInterval time.Duration,

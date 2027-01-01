@@ -27,9 +27,12 @@ type vppLifecycle struct {
 	run      vppRun
 	settings *VPPSettings
 	active   *vppLifetime
-	// prepareStop answers how to stop the VPP that runs now, which a manager on a
-	// host with systemd leaves running. It is nil where no VPP outlives its manager.
-	prepareStop func() vppStop
+	// prepareStop answers how to stop the VPP that runs now, which a manager can leave
+	// running, or refuses the commit. It is nil where no VPP outlives its manager.
+	prepareStop func() (vppStop, error)
+	// endLeftVPP ends the VPP that runs although the manager ended, when ze stops as it
+	// should. It is nil where no VPP outlives its manager.
+	endLeftVPP vppStop
 	// startedFor holds the settings that the running VPP can have read at its start.
 	// It is nil before the first start, where a VPP that an earlier daemon left is
 	// adopted and never stopped.
@@ -53,8 +56,9 @@ type vppLifetime struct {
 	cancel       context.CancelFunc
 	done         chan struct{}
 	result       error // published by closing done, then immutable
-	// refused marks a manager that stays although its first start was refused. Only
-	// replace sets it, before the lifecycle's lock is released.
+	// refused marks a manager that stays although its first start was refused, or still
+	// waits for the VPP of an earlier ze. Only replace sets it, before the lifecycle's
+	// lock is released.
 	refused bool
 	// cleanup is installed only after the original worker has joined. Its
 	// receipt keeps the original manager alive through explicit cleanup retry.
@@ -62,6 +66,13 @@ type vppLifetime struct {
 }
 
 const startupReadyTimeout = 45 * time.Second
+
+// oldVPPWaitMax bounds how long the start of the plugin waits for what becomes of the VPP
+// of an earlier ze. The limits of a silent VPP are configured and can add up to 599
+// seconds, and the plugin declares its budget before it knows the configuration. So the
+// manager goes on alone after this time, and the start of the plugin does not fail. The
+// default limits, 30 seconds, and the end of that VPP fit in it.
+var oldVPPWaitMax = 60 * time.Second
 
 // newVPPLifecycle starts no worker. The caller MUST Stop it before returning.
 // Unresolved cleanup MUST block replacement for this lifecycle's lifetime.
@@ -113,7 +124,7 @@ func (r *vppLifecycle) Start() error {
 	if !r.settings.Enabled {
 		forgetVPPStart(vppStartFiles{dir: vppRunDir()})
 	}
-	err := r.replace(r.settings, true)
+	err := r.replace(r.settings, nil, true)
 	if refusal, ok := errors.AsType[*bundleRefusalError](err); ok {
 		raiseBundleRefusalReport(refusal)
 		return nil
@@ -159,7 +170,12 @@ func (r *vppLifecycle) Install(settings *VPPSettings) error {
 	// A start that was refused at boot is tried again by its manager. A commit that
 	// is refused too MUST NOT end that.
 	retryPrevious := r.active != nil && r.active.refused
-	if err := r.replace(settings, false); err != nil {
+	// A refusal here disturbs nothing: the manager and its VPP go on.
+	stopVPP, err := r.vppStopFor(settings)
+	if err != nil {
+		return err
+	}
+	if err := r.replace(settings, stopVPP, false); err != nil {
 		if refusal, ok := errors.AsType[*bundleRefusalError](err); ok {
 			raiseBundleRefusalReport(refusal)
 		}
@@ -167,7 +183,10 @@ func (r *vppLifecycle) Install(settings *VPPSettings) error {
 			return sdk.RunningConfigLost(err,
 				"VPP could not restore its original native resources", "ze doctor")
 		}
-		restoreErr := r.replace(previous, retryPrevious)
+		stopCandidate, restoreErr := r.vppStopFor(previous)
+		if restoreErr == nil {
+			restoreErr = r.replace(previous, stopCandidate, retryPrevious)
+		}
 		if refusal, still := errors.AsType[*bundleRefusalError](restoreErr); still && r.active != nil && r.active.refused {
 			// As before the commit: refused, with a manager that tries again.
 			raiseBundleRefusalReport(refusal)
@@ -199,16 +218,18 @@ func (r *vppLifecycle) runs(settings *VPPSettings) bool {
 	case <-r.active.done:
 		return false
 	default:
+		if r.active.requirements.needsAnotherVPP(settings) {
+			return false
+		}
 		return startsSameVPP(r.settings, settings)
 	}
 }
 
-// replace ends the running manager and starts one for settings. retryRefusal keeps
-// the new manager when its first start of VPP was refused: at boot nothing is there
-// to go back to, so the manager goes on trying, as after any later failed start. A
-// commit goes back to the settings before it instead.
-func (r *vppLifecycle) replace(settings *VPPSettings, retryRefusal bool) error {
-	stopVPP := r.vppStopFor(settings)
+// replace ends the running manager and starts one for settings. stopVPP is the answer of
+// vppStopFor, or nil. retryRefusal keeps the new manager when its first start of VPP was
+// refused: at boot nothing is there to go back to, so the manager goes on trying, as after
+// any later failed start. A commit goes back to the settings before it instead.
+func (r *vppLifecycle) replace(settings *VPPSettings, stopVPP vppStop, retryRefusal bool) error {
 	if err := r.stop(); err != nil {
 		return err
 	}
@@ -235,6 +256,9 @@ func (r *vppLifecycle) replace(settings *VPPSettings, retryRefusal bool) error {
 	active := &vppLifetime{requirements: newStartupRequirements(settings), cancel: cancel, done: done}
 	r.active = active
 	runCtx := context.WithValue(ctx, lifecycleHistoryContextKey{}, r.history)
+	// The manager reports an old VPP twice at most before it reports its start.
+	startClock := make(chan bool, 4)
+	runCtx = context.WithValue(runCtx, startClockContextKey{}, chan<- bool(startClock))
 	// One worker owns one complete VPP connection lifetime.
 	// Every result path below cancels and joins it before a replacement starts.
 	go func() {
@@ -244,49 +268,84 @@ func (r *vppLifecycle) replace(settings *VPPSettings, retryRefusal bool) error {
 	timer := time.NewTimer(startupReadyTimeout)
 	defer timer.Stop()
 	var failure error
-	select {
-	case failure = <-ready:
-		if failure == nil {
-			r.everReady = true
-			r.setDesiredHold(settings.HoldsLinks())
-			return nil
+	onOldVPP := false
+	var oldVPPDeadline time.Time
+	for failure == nil {
+		select {
+		case failure = <-ready:
+			if failure == nil {
+				r.everReady = true
+				r.setDesiredHold(settings.HoldsLinks())
+				return nil
+			}
+			if _, refused := errors.AsType[*bundleRefusalError](failure); refused && retryRefusal {
+				active.refused = true
+				return failure
+			}
+		case <-done:
+			failure = active.result
+			if failure == nil {
+				failure = errors.New("VPP manager ended before publishing readiness")
+			}
+		case <-r.ctx.Done():
+			failure = r.ctx.Err()
+		case onOldVPP = <-startClock:
+			if !onOldVPP {
+				// The start of VPP gets its whole time once the old VPP is settled.
+				timer.Reset(startupReadyTimeout)
+				continue
+			}
+			// The wait for old VPPs has one end, however often the manager looks at one.
+			if oldVPPDeadline.IsZero() {
+				oldVPPDeadline = time.Now().Add(oldVPPWaitMax)
+			}
+			timer.Reset(time.Until(oldVPPDeadline))
+		case <-timer.C:
+			if onOldVPP && retryRefusal {
+				active.refused = true
+				logger().Warn("vpp: Ze starts without VPP, and still waits for the VPP of an earlier ze",
+					"code", codeDoctorVPPProcess, "why", "vpp recovery alive-time and verify-time say how long", "follow", followVPPCommand)
+				return nil
+			}
+			failure = errors.New("VPP did not publish readiness within 45 seconds")
 		}
-		if _, refused := errors.AsType[*bundleRefusalError](failure); refused && retryRefusal {
-			active.refused = true
-			return failure
-		}
-	case <-done:
-		failure = active.result
-		if failure == nil {
-			failure = errors.New("VPP manager ended before publishing readiness")
-		}
-	case <-r.ctx.Done():
-		failure = r.ctx.Err()
-	case <-timer.C:
-		failure = errors.New("VPP did not publish readiness within 45 seconds")
 	}
 	return errors.Join(failure, r.stop())
 }
 
 // vppStopFor answers how to stop the running VPP when settings need another one, and
-// nil when it can stay. VPP reads startup.conf only while it starts.
-func (r *vppLifecycle) vppStopFor(settings *VPPSettings) vppStop {
+// nil when it can stay. VPP reads startup.conf only while it starts. An error refuses the
+// commit of settings, and nothing was changed.
+func (r *vppLifecycle) vppStopFor(settings *VPPSettings) (vppStop, error) {
 	if r.prepareStop == nil {
-		return nil
+		return nil, nil //nolint:nilnil // No VPP outlives its manager here, so nothing has to stop.
 	}
 	if r.startedFor == nil {
-		return nil
+		return nil, nil //nolint:nilnil // At boot Ze adopts a VPP that runs, and stops none for a configuration.
 	}
 	if !r.startedFor.Enabled && !settings.Enabled {
-		return nil
+		return nil, nil //nolint:nilnil // Neither configuration has a VPP.
 	}
-	if startsSameVPP(r.startedFor, settings) {
-		return nil
+	lacksPlugin := r.active != nil && r.active.requirements.needsAnotherVPP(settings)
+	if !lacksPlugin && startsSameVPP(r.startedFor, settings) {
+		return nil, nil //nolint:nilnil // The running VPP can stay.
 	}
 	return r.prepareStop()
 }
 
+// CheckStop refuses the commit of settings when it needs another VPP and the running one
+// cannot be stopped for it. It changes nothing. Safe for concurrent use.
+func (r *vppLifecycle) CheckStop(settings *VPPSettings) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, err := r.vppStopFor(settings)
+	return err
+}
+
 type lifecycleHistoryContextKey struct{}
+
+// startClockContextKey carries the channel of VPPManager.startClock.
+type startClockContextKey struct{}
 
 // Stop MUST be called before the owning plugin returns; it cancels and joins
 // the worker rather than letting a replaced process outlive its owner. An
@@ -298,6 +357,13 @@ func (r *vppLifecycle) Stop() error {
 	err := r.stop()
 	if err == nil {
 		setActiveVPPSettings(nil)
+	}
+	if _, unfinished := errors.AsType[nativeCleanupError](err); unfinished {
+		return err // The manager could not end its VPP, or that VPP still has the cards.
+	}
+	// A ze that never started VPP, or that runs none, ends none.
+	if r.endLeftVPP != nil && r.started && r.settings.Enabled {
+		err = errors.Join(err, r.endLeftVPP(r.ctx))
 	}
 	return err
 }

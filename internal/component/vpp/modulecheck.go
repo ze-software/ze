@@ -59,9 +59,9 @@ type askVPP func(ctx context.Context, command string) (string, error)
 // leaves it running: the daemon ends, and the next one finds what it needs.
 func (m *VPPManager) settleModuleCheck(ctx context.Context, owned managedConnection) error {
 	files, inode := *m.startFiles, owned.physical.inode
-	// Without systemd Ze started this VPP itself just now, so no daemon stored a
-	// result for it, and nothing forwards through it.
-	started := m.unitName == ""
+	// Ze spawned this VPP itself just now, so no daemon stored a result for it, and
+	// nothing forwards through it.
+	started := owned.spawned
 	if !started {
 		stored, err := files.readCheck(inode)
 		if err == nil {
@@ -168,23 +168,14 @@ func (m *VPPManager) warnUncheckedVPP(files vppStartFiles, storeErr error) {
 		"code", doctorVPPNotCheckedCode, "problem", notice.Message, "why", notice.Why, "fix", notice.Fix)
 }
 
-// notCheckedNotice says that a running VPP was not checked. An empty unit is
-// looked up, for ze doctor in its own process.
+// notCheckedNotice says that a running VPP was not checked. unit is the one of
+// vppRestartCommand.
 func notCheckedNotice(unit string, storeErr error) *bundleRefusalError {
-	if unit == "" {
-		resolved, err := resolveVPPUnitName()
-		if err == nil {
-			unit = resolved
-		}
-	}
 	notice := &bundleRefusalError{
 		Code:    doctorVPPNotCheckedCode,
 		Message: "VPP was not checked: Ze cannot tell which plugins, crypto engines and drivers it was given",
 		Why:     "Ze keeps this VPP, because it may be forwarding. A restart of VPP checks it, and stops its traffic until VPP is back",
-		Fix:     "sudo systemctl restart " + unit,
-	}
-	if unit == "" {
-		notice.Fix = "sudo systemctl restart 'ze-vpp@*.service'"
+		Fix:     vppRestartCommand(unit),
 	}
 	if storeErr != nil {
 		notice.Why += ". Ze could not store this either, so ze doctor does not show it: " + storeErr.Error()
@@ -211,6 +202,7 @@ func forgetVPPStart(files vppStartFiles) {
 			"code", codeDoctorVPPProcess, "fix", "sudo ls -l "+files.dir, "error", err)
 	}
 	report.ClearWarning(processReportSource, doctorVPPNotCheckedCode, componentVPP)
+	report.ClearWarning(processReportSource, doctorVPPModuleMissingCode, adoptedVPPSubject)
 	clearStartRefusalReports()
 }
 

@@ -577,4 +577,66 @@ func TestVPPManagerSysctlFloorAcquireAndRelease(t *testing.T) {
 	})
 }
 
+// VALIDATES: a refused write of net.core.rmem_max, as in a container, says which value is
+// there, which one VPP needs and why, and gives the command for the host. Once the host has
+// the value, VPP starts although Ze may still not write it.
+// PREVENTS: an operator who reads only "permission denied".
+func TestRefusedRmemMaxWriteSaysWhatToDo(t *testing.T) {
+	refused := errors.New("open /proc/sys/net/core/rmem_max: permission denied")
+	removeFloor, err := sysctlreg.RegisterFloorDefaultNow(func(string, string, string) error { return refused })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(removeFloor)
+	removeClear, err := sysctlreg.RegisterClearSourceDefaultsNow(func(string) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(removeClear)
+	floor := strconv.Itoa(NLRxBufferSize())
+	start := func(t *testing.T, value string) (started bool, failure error) {
+		t.Helper()
+		setupSysctlFloorHostRoot(t, value+"\n")
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		failure = NewVPPManager(newTestFloorSettings(true), t.TempDir(), "/usr/bin/vpp").runWithOps(ctx, managerRunOps{
+			bindAll: func([]DPDKInterface) error { return nil },
+			runOnce: func(context.Context, string) error {
+				started = true
+				cancel()
+				return ctx.Err()
+			},
+			unbindAll: func() error { return nil },
+		})
+		return started, failure
+	}
+	t.Run("too low", func(t *testing.T) {
+		started, err := start(t, "212992")
+		if started {
+			t.Error("VPP was started with a value that is too low")
+		}
+		if !errors.Is(err, refused) {
+			t.Fatalf("got %v, want the refused write as the cause", err)
+		}
+		operator, ok := errors.AsType[*opererr.Error](err)
+		if !ok {
+			t.Fatalf("got %T, want an operator error", err)
+		}
+		if want := "sudo sysctl -w net.core.rmem_max=" + floor; operator.Fix() != want {
+			t.Errorf("the fix is %q, want %q", operator.Fix(), want)
+		}
+		for _, want := range []string{"net.core.rmem_max is 212992", floor, "nl-rx-buffer-size", "container", "host"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("the message does not say %q:\n%v", want, err)
+			}
+		}
+	})
+	t.Run("raised on the host", func(t *testing.T) {
+		started, err := start(t, floor)
+		if err != nil || !started {
+			t.Errorf("with the value of the host the start answers %v and %v", started, err)
+		}
+	})
+}
+
 var _ ze.EventBus = (*recordingEventBus)(nil)

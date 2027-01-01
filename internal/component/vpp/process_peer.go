@@ -182,7 +182,7 @@ func (w *processWitness) alive() error {
 		return err
 	}
 	if exited {
-		return errors.New("vpp: captured Unix peer process exited")
+		return errProcessEnded
 	}
 	return nil
 }

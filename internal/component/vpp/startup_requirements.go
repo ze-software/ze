@@ -22,6 +22,9 @@ type startupRequirements struct {
 	mu        sync.Mutex
 	settings  *VPPSettings
 	connector *Connector // the connector of the last check, nil before the first
+	// absent are the enabled plugins that the VPP in use is known to lack, which only an
+	// adopted VPP can. Their messages are not asked for.
+	absent []string
 }
 
 func newStartupRequirements(settings *VPPSettings) *startupRequirements {
@@ -34,16 +37,39 @@ func (r *startupRequirements) check(ctx context.Context, connector *Connector) e
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.connector = connector
-	return r.settings.checkStartupRuntime(ctx, connector)
+	return r.settings.withoutPlugins(r.absent).checkStartupRuntime(ctx, connector)
+}
+
+// setAbsent records which enabled plugins the VPP in use lacks. It MUST be called for
+// each VPP before check.
+func (r *startupRequirements) setAbsent(plugins []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.absent = plugins
+}
+
+// absentPlugins answers a list that nobody changes.
+func (r *startupRequirements) absentPlugins() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.absent
+}
+
+// needsAnotherVPP says whether candidate cannot do without a plugin that the VPP in use
+// lacks. startsSameVPP cannot see that, because another feature can have asked for the
+// same plugin before.
+func (r *startupRequirements) needsAnotherVPP(candidate *VPPSettings) bool {
+	return len(candidate.neededPlugins(r.absentPlugins())) != 0
 }
 
 // adopt replaces the settings once the running VPP answers for the messages of
 // candidate. On an error the previous settings stay in force. The caller MUST
-// have established with startsSameVPP that candidate needs no other process.
+// have established with startsSameVPP and needsAnotherVPP that candidate needs no other
+// process.
 func (r *startupRequirements) adopt(ctx context.Context, candidate *VPPSettings) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if err := candidate.checkStartupRuntime(ctx, r.connector); err != nil {
+	if err := candidate.withoutPlugins(r.absent).checkStartupRuntime(ctx, r.connector); err != nil {
 		return err
 	}
 	r.settings = candidate

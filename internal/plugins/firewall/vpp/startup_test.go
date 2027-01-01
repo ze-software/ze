@@ -5,6 +5,7 @@ package firewallvpp
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -52,6 +53,22 @@ func TestInactiveLimitNeedsNoPolicerPlugin(t *testing.T) {
 				t.Fatalf("an inactive %s: needed=%v err=%v", off, needed, err)
 			}
 		})
+	}
+}
+
+// VALIDATES: AC-30: each plugin of the VPP firewall is registered as one that VPP must
+// not run without, so that Ze replaces a running VPP that lacks it.
+// PREVENTS: a VPP that an earlier ze left running and that forwards without its rules.
+func TestFirewallNeedsItsPlugins(t *testing.T) {
+	want := map[string]string{"firewall-acl": "acl_plugin.so", "firewall-nat": "nat_plugin.so", "firewall-limit": "policer_plugin.so"}
+	got := map[string]string{}
+	for _, feature := range vppcomp.RegisteredStartupFeatures() {
+		if feature.NeededBy == "the firewall" {
+			got[feature.Name] = feature.Plugin
+		}
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("VPP does not run without %v for the firewall, want %v", got, want)
 	}
 }
 

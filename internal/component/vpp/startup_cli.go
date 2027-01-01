@@ -106,7 +106,7 @@ func queryCLI(ctx context.Context, connector *Connector, generation uint64, comm
 
 func startupCLIExecutionError(path string, cause error) error {
 	return opererr.Wrap(cause, "VPP startup command file "+strconv.Quote(path)+" did not complete",
-		"Correct the native commands or file access before restarting VPP; managed services require successful completion.",
+		"Correct the native commands or file access. VPP runs the file once, so a VPP that stays can lack some of its commands until it restarts.",
 		"ze doctor")
 }
 
@@ -119,8 +119,11 @@ func (m *VPPManager) runManagedStartupSteps(ctx context.Context, owned managedCo
 			return err
 		}
 	}
+	m.reportAbsentPlugins()
+	m.publishLCP()
+	lcp := m.settings.LCP.Enabled && !m.lcpOff
 	if m.settings.StartupCLIFile == "" {
-		if !m.settings.LCP.Enabled {
+		if !lcp {
 			return nil
 		}
 	}
@@ -130,11 +133,11 @@ func (m *VPPManager) runManagedStartupSteps(ctx context.Context, owned managedCo
 	bounded, cancel := context.WithTimeout(ctx, startupReadyTimeout)
 	defer cancel()
 	if m.settings.StartupCLIFile != "" {
-		if err := ExecuteStartupCLI(bounded, m.connector, owned.generation, m.settings.StartupCLIFile); err != nil {
+		if err := m.runStartupCLIOnce(bounded, owned); err != nil {
 			return err
 		}
 	}
-	if m.settings.LCP.Enabled {
+	if lcp {
 		if err := EnableLCPOSIProtocols(bounded, m.connector, owned.generation); err != nil {
 			return err
 		}

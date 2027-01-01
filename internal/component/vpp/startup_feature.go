@@ -48,6 +48,11 @@ type StartupFeature struct {
 	Enabled     func(*config.Tree) (bool, error)
 	Runtime     *StartupRuntime
 	LinkHold    *StartupLinkHold
+	// NeededBy is set when VPP must not run without Plugin while the feature is
+	// enabled: Ze then replaces a running VPP that lacks it. It names who needs the
+	// plugin, for the message, such as "the firewall". When it is empty, Ze uses such
+	// a VPP without the plugin and warns.
+	NeededBy string
 }
 
 type startupFeature struct {
@@ -60,6 +65,7 @@ type startupFeature struct {
 	runtime    *startupRuntime
 	holdsLinks bool
 	linkHold   *StartupLinkHold
+	neededBy   string
 }
 
 type startupFeatureRegistry struct {
@@ -151,7 +157,7 @@ func newStartupFeature(name string, input StartupFeature) (startupFeature, error
 	return startupFeature{
 		name: name, plugin: input.Plugin, section: input.Section,
 		flags: slices.Clone(input.Flags), reads: slices.Clone(input.ConfigReads), enabled: input.Enabled,
-		runtime: runtime, holdsLinks: linkHold != nil, linkHold: linkHold,
+		runtime: runtime, holdsLinks: linkHold != nil, linkHold: linkHold, neededBy: input.NeededBy,
 	}, nil
 }
 
@@ -185,12 +191,13 @@ func validateStartupSection(section string, flags []string) error {
 }
 
 // StartupFeatureAPI is one registered feature's declaration, as a check over
-// the registered features reads it: the plugin the feature loads and the
-// binary API messages it requires of that plugin.
+// the registered features reads it: the plugin the feature loads, the binary API
+// messages it requires of that plugin, and who VPP must not run without it for.
 type StartupFeatureAPI struct {
 	Name     string
 	Plugin   string
 	Messages []string
+	NeededBy string
 }
 
 // RegisteredStartupFeatures answers every registered feature in name order.
@@ -200,7 +207,7 @@ func RegisteredStartupFeatures() []StartupFeatureAPI {
 	features := startupFeatures.snapshot()
 	declared := make([]StartupFeatureAPI, 0, len(features))
 	for _, feature := range features {
-		entry := StartupFeatureAPI{Name: feature.name, Plugin: feature.plugin}
+		entry := StartupFeatureAPI{Name: feature.name, Plugin: feature.plugin, NeededBy: feature.neededBy}
 		if feature.runtime != nil {
 			for _, message := range feature.runtime.messages {
 				entry.Messages = append(entry.Messages, message.GetMessageName())

@@ -197,6 +197,11 @@ type VPPManager struct {
 	// startsFromMemory asks whether the host lets VPP start from memory. It is nil
 	// for a VPP that starts from files.
 	startsFromMemory func() error
+	// startClock tells the lifecycle whether the time that passes belongs to the VPP of
+	// an earlier ze (true) or to the start of this manager's own (false). It may be nil.
+	startClock chan<- bool
+	// lcpOff says that the VPP in use lacks the LCP plugin that the settings enable.
+	lcpOff bool
 	// requirements holds the messages every VPP of this manager must answer
 	// for. The lifecycle can replace its content while Run is active.
 	requirements         *startupRequirements
@@ -707,20 +712,22 @@ func (m *VPPManager) ensureNUMABalancingClaim() (bool, error) {
 // present, and installs a runtime write guard rejecting lower sysctl writes.
 func (m *VPPManager) ensureSysctlFloor() (bool, error) {
 	floorStr := strconv.Itoa(nlRxBufferSize)
-	var claimed bool
-
+	claimed := true
 	err := sysctlreg.SetFloorDefaultNow(sysctlKeyRmemMax, floorStr, componentVPP)
-	switch {
-	case err == nil:
-		claimed = true
-	case errors.Is(err, sysctlreg.ErrDefaultNowNotRegistered):
-		emitted, emitErr := emitVPPSysctlDefault(sysctlKeyRmemMax, floorStr, true)
-		if emitErr != nil {
-			return false, emitErr
+	if errors.Is(err, sysctlreg.ErrDefaultNowNotRegistered) {
+		claimed, err = emitVPPSysctlDefault(sysctlKeyRmemMax, floorStr, true)
+	}
+	if err != nil {
+		claimed = false
+		now, readErr := kernelRmemMax()
+		if readErr != nil {
+			return false, rmemMaxWriteRefused(err)
 		}
-		claimed = emitted
-	default:
-		return false, err
+		if now < int64(nlRxBufferSize) {
+			return false, rmemMaxWriteRefused(err)
+		}
+		// In a container the host owns the value, and its operator has raised it.
+		logger().Info("vpp: Ze may not set net.core.rmem_max, and its value is high enough", "value", now, "error", err)
 	}
 
 	if rerr := verifyProcRmemMaxFloor(); rerr != nil {
@@ -737,14 +744,46 @@ func (m *VPPManager) ensureSysctlFloor() (bool, error) {
 	return true, nil
 }
 
-func verifyProcRmemMaxFloor() error {
+// rmemMaxHostCommand sets the floor on the host itself. In a container no command of Ze
+// can, because the value belongs to the host.
+func rmemMaxHostCommand() string {
+	return "sudo sysctl -w " + sysctlKeyRmemMax + "=" + strconv.Itoa(nlRxBufferSize)
+}
+
+func kernelRmemMax() (int64, error) {
+	data, err := os.ReadFile(procRmemMaxPath()) //nolint:gosec // procfs path or test fixture root
+	if err != nil {
+		return 0, err
+	}
+	return sysctlreg.ParseInteger(string(data))
+}
+
+// rmemMaxWriteRefused says what a refused write of net.core.rmem_max means for VPP.
+func rmemMaxWriteRefused(cause error) error {
+	floor := strconv.Itoa(nlRxBufferSize)
+	found := " is"
+	if now, err := kernelRmemMax(); err == nil {
+		found = " is " + textbuf.StrInt("", now) + ","
+	}
+	return opererr.Wrap(cause,
+		"VPP cannot start: kernel "+sysctlKeyRmemMax+found+" below VPP minimum floor "+floor+", and Ze could not raise it",
+		"VPP linux-nl sets nl-rx-buffer-size to "+floor+" bytes while LCP is active, and a lower "+sysctlKeyRmemMax+
+			" clamps VPP's netlink receive socket. In a container the value belongs to the host, so run the command on the host",
+		rmemMaxHostCommand())
+}
+
+func procRmemMaxPath() string {
 	root := vppHostRoot()
-	procPath := filepath.Join(root, "proc", "sys", "net", "core", "rmem_max")
 	if root == "/" {
 		if sysctlRoot := forcedVPPSysctlRoot(); sysctlRoot != "" {
-			procPath = filepath.Join(sysctlRoot, "net", "core", "rmem_max")
+			return filepath.Join(sysctlRoot, "net", "core", "rmem_max")
 		}
 	}
+	return filepath.Join(root, "proc", "sys", "net", "core", "rmem_max")
+}
+
+func verifyProcRmemMaxFloor() error {
+	procPath := procRmemMaxPath()
 	data, err := os.ReadFile(procPath) //nolint:gosec // procfs path or test fixture root
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -768,7 +807,7 @@ func verifyProcRmemMaxFloor() error {
 	if val < int64(nlRxBufferSize) {
 		return opererr.New(
 			"kernel "+sysctlKeyRmemMax+" is "+textbuf.StrInt("", val)+", below VPP minimum floor "+strconv.Itoa(nlRxBufferSize),
-			"VPP linux-nl sets nl-rx-buffer-size to "+strconv.Itoa(nlRxBufferSize)+" bytes while LCP is active; starting VPP with a lower "+sysctlKeyRmemMax+" clamps VPP's netlink receive socket.",
+			"VPP linux-nl sets nl-rx-buffer-size to "+strconv.Itoa(nlRxBufferSize)+" bytes while LCP is active; starting VPP with a lower "+sysctlKeyRmemMax+" clamps VPP's netlink receive socket. In a container the value belongs to the host: run "+rmemMaxHostCommand()+" there.",
 			rmemMaxFloorFix(),
 		)
 	}

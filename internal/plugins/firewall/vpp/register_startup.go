@@ -24,6 +24,10 @@ const (
 
 	// firewallRoot is the config root every predicate here reads.
 	firewallRoot = "firewall"
+	// firewallNeeds is who VPP must not run without, in the message of Ze. The backend
+	// applies its rules whole or not at all, so without any one of its plugins no term
+	// that drops or translates works.
+	firewallNeeds = "the firewall"
 	// chainTypeLeafNAT is the value of the chain `type` leaf that makes a NAT
 	// chain (chain-type in ze-firewall-conf.yang).
 	chainTypeLeafNAT = "nat"
@@ -69,7 +73,7 @@ func init() {
 		}
 	}
 	if err := vppcomp.RegisterStartupFeature("firewall-limit", vppcomp.StartupFeature{
-		Plugin: "policer_plugin.so", ConfigReads: []string{firewallRoot}, Enabled: policerPluginRequired,
+		Plugin: "policer_plugin.so", ConfigReads: []string{firewallRoot}, Enabled: policerPluginRequired, NeededBy: firewallNeeds,
 		Runtime: &vppcomp.StartupRuntime{
 			Messages: []api.Message{(*govpppolicer.PolicerAddDel)(nil), (*govpppolicer.PolicerAddDelReply)(nil)},
 			Code:     codeDoctorVPPPolicerPlugin,
@@ -79,7 +83,7 @@ func init() {
 		panic("BUG: firewallvpp: policer startup requirement registration failed: " + err.Error())
 	}
 	if err := vppcomp.RegisterStartupFeature("firewall-acl", vppcomp.StartupFeature{
-		Plugin: "acl_plugin.so", ConfigReads: []string{firewallRoot}, Enabled: aclPluginRequired,
+		Plugin: "acl_plugin.so", ConfigReads: []string{firewallRoot}, Enabled: aclPluginRequired, NeededBy: firewallNeeds,
 		Runtime: &vppcomp.StartupRuntime{
 			Messages: []api.Message{
 				(*govppacl.ACLAddReplace)(nil), (*govppacl.ACLAddReplaceReply)(nil),
@@ -100,7 +104,7 @@ func init() {
 		panic("BUG: firewallvpp: ACL startup requirement registration failed: " + err.Error())
 	}
 	if err := vppcomp.RegisterStartupFeature("firewall-nat", vppcomp.StartupFeature{
-		Plugin: "nat_plugin.so", ConfigReads: []string{firewallRoot}, Enabled: natPluginRequired,
+		Plugin: "nat_plugin.so", ConfigReads: []string{firewallRoot}, Enabled: natPluginRequired, NeededBy: firewallNeeds,
 		Runtime: &vppcomp.StartupRuntime{
 			Messages: []api.Message{
 				(*nat44_ed.Nat44EdPluginEnableDisable)(nil), (*nat44_ed.Nat44EdPluginEnableDisableReply)(nil),

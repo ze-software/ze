@@ -4,6 +4,7 @@
 package vpp
 
 import (
+	"errors"
 	"os"
 
 	"golang.org/x/sys/unix"
@@ -25,4 +26,20 @@ func pidfdInode(pid int) (uint64, error) {
 		return 0, err
 	}
 	return st.Ino, nil
+}
+
+// openProcess is openProcessFn. An ended process that nobody has waited for yet still has
+// its PID, and counts as ended. So does one whose number a thread of another process has
+// now: Linux answers EINVAL for such a number, and newer kernels ENOENT. Nothing else
+// gives these two for a positive number without flags.
+func openProcess(pid int) (*processWitness, error) {
+	fd, err := unix.PidfdOpen(pid, 0)
+	switch {
+	case errors.Is(err, unix.ESRCH), errors.Is(err, unix.EINVAL), errors.Is(err, unix.ENOENT):
+		return nil, errProcessEnded
+	}
+	if err != nil {
+		return nil, err
+	}
+	return processWitnessForPIDFD(fd)
 }
