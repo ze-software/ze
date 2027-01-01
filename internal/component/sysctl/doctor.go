@@ -113,6 +113,16 @@ func checkSysctlProcfs(ctx diagnostic.DoctorCheckContext) []diagnostic.Diagnosti
 		return nil
 	}
 	root := kernelcap.ProcPath("sys")
+	if _, err := statProcSysRoot(root); err != nil {
+		var tb textbuf.Buffer
+		return []diagnostic.Diagnostic{{
+			Code:     doctorSysctlProcfsCode,
+			Severity: diagnostic.SeverityWarning,
+			Message:  tb.Str("sysctl: ").Str(root).Str(" unavailable: ").Err(err).String(),
+			Path:     root,
+			Fix:      "sudo mount -t proc proc " + kernelcap.ProcPath(),
+		}}
+	}
 	var diags []diagnostic.Diagnostic
 	for _, entry := range settings {
 		key := entry.Key

@@ -5,6 +5,15 @@
 
 package sysctl
 
+import "os"
+
+// statProcSysRoot stays silent off Linux because there is no /proc/sys tree.
+// It is a variable for the same reason as its Linux twin: a test stands in an
+// unavailable procfs root.
+var statProcSysRoot = func(string) (os.FileInfo, error) {
+	return nil, nil //nolint:nilnil // off Linux, procfs is absent and the check stays silent
+}
+
 // probeProcSysPath is the probe checkSysctlProcfs runs. Off Linux there is no
 // /proc/sys to write, and the doctor runner's stub for this platform reported
 // nothing, so the probe answers writable and the check stays silent. It is a

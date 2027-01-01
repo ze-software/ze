@@ -238,3 +238,39 @@ func TestSysctlProcfsDoctorCheckRegistered(t *testing.T) {
 		t.Fatalf("diagnostic code %q is not registered", doctorSysctlProcfsCode)
 	}
 }
+
+// TestCheckSysctlProcfsReportsUnavailableProcSysRoot verifies that an absent
+// /proc/sys root emits doctor-sysctl-procfs rather than probing individual
+// keys as doctor-sysctl-not-applied.
+func TestCheckSysctlProcfsReportsUnavailableProcSysRoot(t *testing.T) {
+	prevStat := statProcSysRoot
+	statProcSysRoot = func(string) (os.FileInfo, error) { return nil, os.ErrNotExist }
+	t.Cleanup(func() { statProcSysRoot = prevStat })
+
+	prevProbe := probeProcSysPath
+	probeProcSysPath = func(path string) (procSysVerdict, error) {
+		t.Fatalf("probeProcSysPath(%q) called when /proc/sys root is unavailable", path)
+		return procSysUnknown, nil
+	}
+	t.Cleanup(func() { probeProcSysPath = prevProbe })
+
+	diags := checkSysctlProcfs(diagnostic.DoctorCheckContext{Tree: sysctlTree()})
+	if len(diags) != 1 {
+		t.Fatalf("diagnostics = %v, want 1", diags)
+	}
+	if diags[0].Code != doctorSysctlProcfsCode {
+		t.Errorf("code = %q, want %q", diags[0].Code, doctorSysctlProcfsCode)
+	}
+	if diags[0].Severity != diagnostic.SeverityWarning {
+		t.Errorf("severity = %q, want warning", diags[0].Severity)
+	}
+	if diags[0].Path == "" {
+		t.Error("diagnostic path is empty")
+	}
+	if !strings.Contains(diags[0].Message, "unavailable") {
+		t.Errorf("message = %q, want unavailable", diags[0].Message)
+	}
+	if !strings.Contains(diags[0].Fix, "mount -t proc") {
+		t.Errorf("fix = %q, want mount -t proc command", diags[0].Fix)
+	}
+}

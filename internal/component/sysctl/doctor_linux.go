@@ -7,9 +7,15 @@ package sysctl
 
 import (
 	"errors"
+	"os"
 
 	"golang.org/x/sys/unix"
 )
+
+// statProcSysRoot checks whether the /proc/sys root directory exists before
+// probing individual sysctl keys. It is a variable so tests can stand in an
+// absent procfs mount; nothing else assigns it.
+var statProcSysRoot = os.Stat
 
 // probeProcSysPath is the probe checkSysctlProcfs runs per configured sysctl
 // key. It is a variable so a test can stand in any kernel verdict; nothing else
