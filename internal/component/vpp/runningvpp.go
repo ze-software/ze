@@ -411,7 +411,8 @@ func (m *VPPManager) stopOldVPP(ctx context.Context, old oldVPP) error {
 	return nil
 }
 
-// cannotEnd is the one refusal beside an old VPP that needs a person.
+// cannotEnd is the refusal beside an old VPP that Linux does not let Ze end. Like the one of
+// unrecordedVPP it needs a person.
 func (o oldVPP) cannotEnd(ctx context.Context, cause error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
