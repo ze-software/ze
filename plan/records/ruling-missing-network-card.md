@@ -55,9 +55,14 @@ Neither says whether the commit warns.
   can link to the interface, which we don't have. So I think the Mac is the only thing we
   can link to. do you agree?"
   The main session agrees, and reads it so: a device name never decides which card gets a
-  configuration. What Ze does with an entry that gives only the name of a real card (refuse
-  the commit, and name the `mac match` to set) is the proposal of the spec, which he has not
-  answered yet.
+  configuration.
+  Settled later the same day. He was shown what VyOS did (it binds a name to the slot of
+  the card since October 2026, and no longer to its MAC address), and three points: the MAC
+  address identifies the card; the position is only an extra, for cards that share a MAC
+  address; an entry that gives only a name is refused, with the `mac match` command to
+  enter. He was told the cost: each router needs its own MAC addresses in its
+  configuration, and a replaced card means a changed line. He answered: "Yeah, I'm fine
+  with what you propose. I agree the name is bad, that's why I didn't want it."
 - Cards that share one factory MAC address. The main session had proposed to tell them apart
   by device name, then, when Thomas asked who sets that name on the appliance, by PCI
   position. He answered on 1 January 2027 (voice-transcribed): "We need something which is

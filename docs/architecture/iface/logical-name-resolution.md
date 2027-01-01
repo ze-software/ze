@@ -11,6 +11,12 @@ Before this resolver, every consumer resolved a configured name straight
 against the kernel, which forced `name == kernel device`. The data model held a
 hidden `os-name` leaf that nothing parsed.
 
+## Design decisions
+
+| Decision | It forbids | Source | Date |
+|----------|------------|--------|------|
+| The factory MAC address identifies a network card, and a name never does (planned, not yet built). Cards that share one MAC address are told apart by their position in the hardware, beside the MAC address. An entry that gives only the name of a real card is refused, with the `mac match` command to enter. Thomas agreed to these three points: "I agree the name is bad, that's why I didn't want it". The wording is the main session's | A device name that decides which real card gets a configuration, with or without a warning; a position with no MAC address as the identity of a card; guessing a card for an entry that does not identify one | plan/records/ruling-missing-network-card.md | 2027-01-01 |
+
 ## Where the resolver lives, and what it returns
 
 The resolver lives in the iface component, not in a standalone service and not
