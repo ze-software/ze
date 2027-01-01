@@ -9,10 +9,12 @@ package ifacenetlink
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 
 	"github.com/vishvananda/netlink"
 
 	ifaceevents "github.com/ze-software/ze/internal/core/iface/events"
+	"github.com/ze-software/ze/internal/core/nldump"
 )
 
 // heldAddress is one address the monitor announced and has not withdrawn.
@@ -125,6 +127,18 @@ func (m *monitor) followLink(index int, name string) {
 		// After any other failure the message is the latest word of the kernel,
 		// and a newer message corrects it.
 	}
+	gone, err := m.goneBeforeMove(index, table)
+	if err != nil {
+		// The link message is the latest word then: every address moves, and the
+		// removal still to come corrects a wrong move.
+		logger().Warn("iface monitor: could not ask the kernel which addresses an interface still has; moved all of them to its new network instance",
+			"interface", name, "table", table, "error", err,
+			"effect", "an address that was just removed can be announced there until its removal is read",
+			"fix", "none, unless this repeats: then look for kernel messages with: dmesg | grep -i netlink",
+			"code", codeDoctorIfaceNetlinkRead)
+		raiseNetlinkRead(readSubjectAddressInstance, "The kernel did not say which addresses "+name+
+			" still has, so Ze moved all of them to its new network instance", err)
+	}
 	for key, held := range m.addresses {
 		if key.index != index {
 			continue
@@ -132,7 +146,9 @@ func (m *monitor) followLink(index int, name string) {
 		next := held
 		next.Name = parent
 		next.Unit = unit
-		next.table = table
+		if !gone[key] {
+			next.table = table
+		}
 		if next == held {
 			continue
 		}
@@ -140,6 +156,71 @@ func (m *monitor) followLink(index int, name string) {
 		m.emitAddr(false, held)
 		m.emitAddr(true, next)
 	}
+}
+
+// goneBeforeMove answers the held addresses of index that the kernel no longer has,
+// when one of them would move to table. An address removed before its interface changed
+// its instance was never in the new one, but the message of the change can be read before
+// the message of the removal, because they arrive on two sockets. That removal is still to
+// come, and withdraws the address in the table it was announced in.
+//
+// The caller MUST have read the place of the interface first: an address the kernel has
+// after that read is in that place. An error says that the kernel did not answer.
+func (m *monitor) goneBeforeMove(index int, table uint32) (map[addressKey]bool, error) {
+	moves := false
+	for key, held := range m.addresses {
+		if key.index != index {
+			continue
+		}
+		if held.table != table {
+			moves = true
+			break
+		}
+	}
+	gone := make(map[addressKey]bool)
+	if !moves {
+		return gone, nil
+	}
+	present, err := m.linkAddresses(index)
+	if err != nil {
+		return nil, err
+	}
+	for key := range m.addresses {
+		if key.index != index {
+			continue
+		}
+		if !present[key.prefix] {
+			gone[key] = true
+		}
+	}
+	return gone, nil
+}
+
+// linkAddresses answers the addresses the kernel has on the link index, each in the form
+// of addressKey.
+func linkAddresses(index int) (map[netip.Prefix]bool, error) {
+	addresses, err := nldump.Complete(func() ([]netlink.Addr, error) {
+		return netlink.AddrList(nil, netlink.FAMILY_ALL)
+	})
+	if err != nil {
+		return nil, err
+	}
+	present := make(map[netip.Prefix]bool)
+	for i := range addresses {
+		if addresses[i].LinkIndex != index {
+			continue
+		}
+		if addresses[i].IPNet == nil {
+			continue
+		}
+		ip, ok := netip.AddrFromSlice(addresses[i].IP)
+		if !ok {
+			continue
+		}
+		ones, _ := addresses[i].Mask.Size()
+		present[netip.PrefixFrom(ip.Unmap(), ones)] = true
+	}
+	return present, nil
 }
 
 // placeDoubtful reports whether the kernel must say where the held addresses of index

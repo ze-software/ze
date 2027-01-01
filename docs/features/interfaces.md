@@ -1940,8 +1940,12 @@ The kernel sends no address message when an interface gets another master and
 keeps its addresses. The monitor learns it from the link message, and announces
 each address it holds as removed from the old table and added to the new one. A
 link message can be older than the last lookup, so one that disagrees with a held
-address is checked against the kernel first.
-<!-- source: internal/plugins/iface/netlink/monitor_instance_linux.go -- readLinkPlace, followLink, followMembers -->
+address is checked against the kernel first. The message of the new master can also be
+read before the message of an address that was removed ahead of it, as when a refused
+commit takes a member out of its instance. So the monitor asks the kernel which addresses
+the interface still has, and moves only those. One that is gone is withdrawn from its old
+table when its removal is read, and is never announced in the new one.
+<!-- source: internal/plugins/iface/netlink/monitor_instance_linux.go -- readLinkPlace, followLink, goneBeforeMove, followMembers -->
 <!-- source: internal/core/vrfnet/links_linux.go -- InstanceTable -->
 <!-- source: internal/core/vrfnet/inuse.go -- MarkInUse, InUse, Watching -->
 <!-- test: internal/plugins/iface/netlink/monitor_instance_linux_test.go TestAddressEventsOfMember -->

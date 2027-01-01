@@ -75,6 +75,10 @@ type monitor struct {
 	// on a router with a network instance for the link of each added address
 	// (resolveAddrLink, readLinkPlace). It is netlink.LinkByIndex outside tests.
 	linkByIndex func(index int) (netlink.Link, error)
+	// linkAddresses asks the kernel which addresses a link has, when its held addresses
+	// would move to another network instance (goneBeforeMove). It is linkAddresses
+	// outside tests.
+	linkAddresses func(index int) (map[netip.Prefix]bool, error)
 	// listLinks lists the links that exist at the start. It is listLinks outside tests.
 	listLinks func() ([]netlink.Link, error)
 	// ndSock is the RTNLGRP_ND_USEROPT socket; ndDone closes when its reader
@@ -109,21 +113,22 @@ type addressKey struct {
 
 func newMonitor(eb ze.EventBus) *monitor {
 	return &monitor{
-		eventBus:    eb,
-		done:        make(chan struct{}),
-		stopCh:      make(chan struct{}),
-		ready:       make(chan struct{}),
-		replay:      make(chan struct{}, 1),
-		addresses:   make(map[addressKey]heldAddress),
-		instances:   make(map[int]uint32),
-		masters:     make(map[int]int),
-		routers:     make(map[neighKey]knownRouter),
-		downLinks:   make(map[int]struct{}),
-		flagged:     make(map[neighKey]struct{}),
-		routes:      make(chan routerRoutes, 64),
-		use:         processInstanceUse(),
-		linkByIndex: netlink.LinkByIndex,
-		listLinks:   listLinks,
+		eventBus:      eb,
+		done:          make(chan struct{}),
+		stopCh:        make(chan struct{}),
+		ready:         make(chan struct{}),
+		replay:        make(chan struct{}, 1),
+		addresses:     make(map[addressKey]heldAddress),
+		instances:     make(map[int]uint32),
+		masters:       make(map[int]int),
+		routers:       make(map[neighKey]knownRouter),
+		downLinks:     make(map[int]struct{}),
+		flagged:       make(map[neighKey]struct{}),
+		routes:        make(chan routerRoutes, 64),
+		use:           processInstanceUse(),
+		linkByIndex:   netlink.LinkByIndex,
+		linkAddresses: linkAddresses,
+		listLinks:     listLinks,
 	}
 }
 

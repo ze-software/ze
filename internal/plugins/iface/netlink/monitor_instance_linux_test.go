@@ -7,6 +7,7 @@ package ifacenetlink
 
 import (
 	"encoding/json"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -54,8 +55,22 @@ func newInstanceMonitor(master int) (*monitor, *collectingEventBus, instanceKern
 		memberIndex: memberLink(master),
 	}
 	m.linkByIndex = kernel.linkByIndex
+	m.linkAddresses = heldByKernel(m)
 	m.use = testInstanceUse(true)
 	return m, bus, kernel
+}
+
+// heldByKernel answers a kernel that still has every address m holds.
+func heldByKernel(m *monitor) func(int) (map[netip.Prefix]bool, error) {
+	return func(index int) (map[netip.Prefix]bool, error) {
+		present := make(map[netip.Prefix]bool)
+		for key := range m.addresses {
+			if key.index == index {
+				present[key.prefix] = true
+			}
+		}
+		return present, nil
+	}
 }
 
 func tellLink(m *monitor, messageType uint16, link netlink.Link) {
