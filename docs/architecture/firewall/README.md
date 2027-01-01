@@ -155,7 +155,9 @@ Each reader of a match knows it: validation accepts a kind of 1 to 15 bytes, the
 
 - **Snapshot and CLI formatting:** `LastApplied()` exposes a deep-copied `[]Table` snapshot so show handlers and audits never race live config updates. `internal/component/firewall/cmd/show.go` formats tables and counters for text output, and `internal/component/firewall/cli/` provides the local `ze firewall` subcommand.
 - **Offline packet trace:** `EvaluatePacket` (`explain.go`) evaluates a synthetic `TraceQuery` against applied tables (bounded at `maxTraceDepth = 16` for jump/goto chains) and serves the `show firewall trace` (`ze-firewall:show-trace`) RPC (`cmd_trace.go`).
-- **Drift and readiness checks:** `AuditTables` (`audit.go`) compares `LastApplied()` against `Backend.ListTables()` for health checks, `drift.go` implements read-only drift reporting, `doctor_contribution.go` reports failed contributed-table restores, and `doctor_overlap.go` flags overlapping elements in configured interval sets.
+- **Drift and readiness checks:** `AuditTables` (`audit.go`) compares `LastApplied()` against `Backend.ListTables()` for health checks, `drift.go` implements read-only drift reporting, `doctor_contribution.go` reports failed contributed-table restores, and `doctor_overlap.go` flags overlapping elements in configured interval sets. A backend whose `ListTables` answers its own record MUST implement `RecordOnlyBackend`, as the VPP backend does. The drift check then answers `unavailable` with the reason the backend gives, because it would compare Ze's record with itself. `AuditTables` does not read this declaration, so on VPP it compares the record with itself and finds nothing.
+<!-- source: internal/component/firewall/backend.go -- RecordOnlyBackend -->
+<!-- test: internal/component/firewall/drift_test.go TestFirewallDriftRecordOnlyBackendUnavailable -->
 <!-- source: internal/component/firewall/accessor.go -- LastApplied -->
 <!-- source: internal/component/firewall/cmd/show.go -- FormatTables, FormatCounters, formatFIBType, formatTCPFlagsMatch -->
 <!-- source: internal/component/firewall/cli/main.go -- Run -->

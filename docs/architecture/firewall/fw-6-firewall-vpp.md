@@ -511,6 +511,16 @@ programmed, and only a different process makes it forget the policer and table
 indexes.
 <!-- test: internal/plugins/firewall/vpp/limit_linux_test.go TestLimitAppliedTwice, TestLimitAfterVPPRestartedEmpty -->
 
+## No readback, so no drift check
+
+`ListTables` answers the tables of the last successful apply. It does not ask VPP for
+its ACLs or its NAT, so the backend declares `firewall.RecordOnlyBackend`. Once tables
+are applied, `show system drift` answers `unavailable` for `firewall`, with the reason
+and the `vppctl` commands that list what VPP holds. Ze does not detect an ACL that VPP
+lost or changed.
+<!-- source: internal/plugins/firewall/vpp/backend_linux.go -- backend.ListTables, backend.ReadbackUnavailable -->
+<!-- test: internal/plugins/firewall/vpp/apply_test.go TestVPPBackendDeclaresNoReadback -->
+
 ## NAT44-ED translation and ownership
 
 ### Shared planner, tree check, and interface role provider

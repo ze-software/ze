@@ -122,7 +122,9 @@ type Backend interface {
 	//     previous tables again.
 	Apply(desired []Table) error
 
-	// ListTables returns current ze_* tables from the kernel. For CLI show.
+	// ListTables returns the ze_* tables the dataplane holds now. An
+	// implementation that answers from its own record instead MUST implement
+	// RecordOnlyBackend.
 	ListTables() ([]Table, error)
 
 	// GetCounters returns per-term packet/byte counter values. For CLI show counters.
@@ -130,6 +132,16 @@ type Backend interface {
 
 	// Close releases resources held by the backend.
 	Close() error
+}
+
+// RecordOnlyBackend is an optional interface. A Backend MUST implement it when
+// its ListTables answers the tables it applied and does not read the dataplane.
+// A comparison of LastApplied with that answer compares Ze's record with itself,
+// so it proves nothing about the dataplane.
+type RecordOnlyBackend interface {
+	// ReadbackUnavailable tells the operator why the dataplane is not read, and
+	// how to look at what it holds. It MUST NOT be empty.
+	ReadbackUnavailable() string
 }
 
 // LinkHoldPassOutcome summarizes the final outcome of one non-flush reconcile

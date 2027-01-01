@@ -498,6 +498,21 @@ func splitForeign(existing ifaceACLList, zeACLs map[uint32]bool) (foreignInput, 
 	return foreignInput, foreignOutput
 }
 
+var _ firewall.RecordOnlyBackend = (*backend)(nil)
+
+// readbackUnavailable is what an operator reads in show system drift. No single
+// vppctl command lists both the ACLs and the NAT of VPP.
+const readbackUnavailable = "Ze does not read the firewall back from VPP, " +
+	"so it cannot tell whether VPP lost or changed a rule; " +
+	"to see the rules VPP holds, run vppctl -s " + vppcomp.DefaultCLISocket + " show acl-plugin acl, " +
+	"and for NAT run vppctl -s " + vppcomp.DefaultCLISocket + " show nat44 static mappings " +
+	"and vppctl -s " + vppcomp.DefaultCLISocket + " show nat44 addresses"
+
+// ReadbackUnavailable implements firewall.RecordOnlyBackend.
+func (b *backend) ReadbackUnavailable() string { return readbackUnavailable }
+
+// ListTables returns the tables of the last successful Apply. It does not ask
+// VPP, which is why the backend is a firewall.RecordOnlyBackend.
 func (b *backend) ListTables() ([]firewall.Table, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

@@ -239,6 +239,33 @@ func TestFirewallDriftBackendListError(t *testing.T) {
 	assert.Empty(t, out.Findings)
 }
 
+// recordOnlyTestBackend answers ListTables from its own record, and says so.
+type recordOnlyTestBackend struct {
+	driftTestBackend
+	reason string
+}
+
+func (b *recordOnlyTestBackend) ReadbackUnavailable() string { return b.reason }
+
+// VALIDATES: the drift check answers unavailable, with the reason of the backend, when the backend lists its own record.
+// PREVENTS: Ze comparing its record with itself and answering clean for a dataplane that nobody read.
+func TestFirewallDriftRecordOnlyBackendUnavailable(t *testing.T) {
+	const reason = "the rules cannot be read back; list them with the tool of the dataplane"
+	tables := []Table{{Name: "ze_filter", Family: FamilyInet}}
+	setupFirewallDriftTest(t, &recordOnlyTestBackend{tables: tables, reason: reason})
+	StoreLastApplied(tables)
+
+	out, err := handleDriftCheck(driftSubsystemFirewall)
+	require.NoError(t, err)
+	assert.Equal(t, driftSubsystemFirewall, out.Subsystem)
+	assert.Equal(t, string(drift.StatusUnavailable), out.Status)
+	assert.Equal(t, reason, out.Error)
+	assert.Equal(t, 0, out.Checked)
+	assert.Equal(t, 0, out.Drifted)
+	require.NotNil(t, out.Findings)
+	assert.Empty(t, out.Findings)
+}
+
 // VALIDATES: checkFirewallDrift caps findings at drift.MaxFindingsPerSubsystem (64) and sets Truncated.
 // PREVENTS: unbounded finding slices over RPC when many firewall tables drift.
 func TestFirewallDriftTruncation(t *testing.T) {

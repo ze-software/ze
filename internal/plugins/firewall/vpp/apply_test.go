@@ -731,6 +731,25 @@ func TestListTablesReturnsLastApplied(t *testing.T) {
 	}
 }
 
+// VALIDATES: the VPP backend declares that ListTables is its own record, and names the command that lists what VPP holds.
+// PREVENTS: show system drift answering clean for ACLs that VPP lost.
+func TestVPPBackendDeclaresNoReadback(t *testing.T) {
+	var b firewall.Backend = newOpsBackend()
+	recordOnly, ok := b.(firewall.RecordOnlyBackend)
+	if !ok {
+		t.Fatal("the VPP backend lists its own record and does not declare it")
+	}
+	reason := recordOnly.ReadbackUnavailable()
+	for _, want := range []string{
+		"does not read the firewall back from VPP",
+		"vppctl -s /run/ze-vpp/cli.sock show acl-plugin acl",
+	} {
+		if !strings.Contains(reason, want) {
+			t.Errorf("reason %q does not contain %q", reason, want)
+		}
+	}
+}
+
 func TestGetCountersReturnsNil(t *testing.T) {
 	b := newOpsBackend()
 	counters, err := b.GetCounters("wan")

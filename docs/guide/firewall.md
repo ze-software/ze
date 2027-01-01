@@ -2787,6 +2787,13 @@ If VPP refuses a queued configuration commit when it connects:
   interface pool binding, or NAT interface feature, the commit is refused
   before any write. A colliding foreign static mapping is refused the same way.
   The error prints the `vppctl` command that removes the foreign object.
+- **No drift check of the firewall on VPP:** Ze does not read the firewall back
+  from VPP, so it does not detect a rule that VPP lost or changed. Once a
+  firewall is applied, `show system drift | limit subsystem firewall` answers
+  `unavailable` with the reason. To see the rules VPP holds, run
+  `vppctl -s /run/ze-vpp/cli.sock show acl-plugin acl`. For NAT, run the same
+  command with `show nat44 static mappings` and with `show nat44 addresses`.
+<!-- source: internal/plugins/firewall/vpp/backend_linux.go -- backend.ReadbackUnavailable -->
 <!-- source: internal/plugins/firewall/vpp/nat_read_linux.go -- readNATState, refuseForeignNATState -->
 <!-- source: internal/plugins/firewall/vpp/nat_events_linux.go -- natEventFollower -->
 

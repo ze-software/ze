@@ -1388,6 +1388,9 @@ show system drift | limit subsystem ipsec
 
 Each subsystem check has 15 seconds, which is enough for a full table on VPP, and returns up to 64 findings (`missing`, `extra`, or `mismatch`). All the checks of one run have 30 seconds together. A plugin that does not answer in time gives `error` for its own subsystems, and the others are still checked. When you interrupt a check, one that waits for its turn is not run, and one that already reads goes on to its end. Divergences and read errors also surface as `doctor-dataplane-drift` warnings in `show doctor`.
 
+With `firewall backend vpp`, the `firewall` check answers `unavailable` once tables are applied, because Ze does not read the firewall back from VPP. The answer names the `vppctl` commands that show what VPP holds.
+<!-- source: internal/plugins/firewall/vpp/backend_linux.go -- backend.ReadbackUnavailable -->
+
 The `fib-kernel` check compares every route table. For a route, it compares the metric and, for each path, the next hop and the MPLS labels pushed on it. A route with labels is shown as `192.0.2.1 push 16001/24001`, and one with several paths as `192.0.2.1; 192.0.2.2`. A finding names a route of the main table by its prefix alone, and any other route by its prefix and table, such as `10.0.0.0/8 table 1001`. It names a label as `mpls label 1001`. `checked` counts routes and labels together, and the 64 findings cover both, routes first.
 <!-- source: internal/plugins/fib/kernel/drift.go -- checkDrift -->
 <!-- source: internal/plugins/fib/kernel/mplsdrift.go -- checkLabelDrift -->

@@ -28,7 +28,8 @@ func handleDriftCheck(_ string) (rpc.DriftCheckOutput, error) {
 
 // checkFirewallDrift compares the last-applied firewall snapshot against live
 // backend tables without mutating nftables state, backend lifecycle, or report
-// warnings. Safe for concurrent use.
+// warnings. It answers unavailable for a backend that does not read its
+// dataplane (RecordOnlyBackend). Safe for concurrent use.
 func checkFirewallDrift() rpc.DriftCheckOutput {
 	desired := LastApplied()
 	if len(desired) == 0 {
@@ -47,6 +48,16 @@ func checkFirewallDrift() rpc.DriftCheckOutput {
 			Status:    string(drift.StatusUnavailable),
 			Checked:   0,
 			Findings:  []rpc.DriftFinding{},
+		}
+	}
+
+	if recordOnly, ok := b.(RecordOnlyBackend); ok {
+		return rpc.DriftCheckOutput{
+			Subsystem: driftSubsystemFirewall,
+			Status:    string(drift.StatusUnavailable),
+			Checked:   0,
+			Findings:  []rpc.DriftFinding{},
+			Error:     recordOnly.ReadbackUnavailable(),
 		}
 	}
 
