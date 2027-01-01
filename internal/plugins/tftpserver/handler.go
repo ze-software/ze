@@ -580,8 +580,15 @@ func sendOACKAndWait(conn *net.UDPConn, t *transfer, log *slog.Logger) bool {
 	// RFC 2347 Negotiation Protocol: "an ACK (with the data block number
 	// set to 0) is sent by the client to confirm the values in the server's
 	// OACK packet."
-	return sendAndWaitACK(conn, oack, 0, ackBuf, t.timeout)
+	return sendAndWaitACK(conn, oack, 0, ackBuf, min(t.timeout, unprovenTimeoutMax))
 }
+
+// unprovenTimeoutMax bounds the wait for the answer to the OACK. Until that ACK
+// arrives the source address of the request can be forged, and the request holds
+// one of the transfers that all clients share. A client can ask for a timeout of
+// 255 seconds, which would hold it for 17 minutes. Ze sends the OACK again sooner
+// than the client asked, which costs a slow client nothing.
+const unprovenTimeoutMax = 5 * time.Second
 
 // sendAndWaitACK sends data and waits for the ACK of block: the OACK and its
 // ACK 0, RFC 2347 Negotiation Protocol. It retransmits only when timeout

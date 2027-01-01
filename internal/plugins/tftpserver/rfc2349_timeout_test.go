@@ -9,8 +9,11 @@ package tftpserver
 
 import (
 	"bytes"
+	"encoding/binary"
 	"testing"
 	"time"
+
+	"github.com/ze-software/ze/internal/core/tftp"
 )
 
 // RFC requirement: RFC2349-x-1 positive -- a requested timeout is acknowledged with the
@@ -101,4 +104,22 @@ func TestRFC2349ServerDeclinesTimeoutOutOfRange(t *testing.T) {
 		c.sendRRQ("a.bin", "timeout", "0")
 		c.expectData(1, 2*time.Second)
 	})
+}
+
+// VALIDATES: a request whose source did not answer yet waits unprovenTimeoutMax
+// for each answer, whatever timeout it asks for.
+// PREVENTS: ten packets with forged sources stopping TFTP for 17 minutes.
+func TestAnUnprovenClientDoesNotHoldATransfer(t *testing.T) {
+	t.Parallel()
+	c := newTransferClient(t, map[string][]byte{"t.bin": patterned(100)})
+	c.sendRRQ("t.bin", "timeout", "255")
+	c.expectOACK()
+	// The OACK comes again when the wait for its answer ends.
+	again, _, ok := c.read(unprovenTimeoutMax + 2*time.Second)
+	if !ok {
+		t.Fatalf("the server still waits for the answer to its OACK after %s", unprovenTimeoutMax+2*time.Second)
+	}
+	if opcode := binary.BigEndian.Uint16(again); opcode != tftp.OpOACK {
+		t.Fatalf("the server sent opcode %d again, want the OACK", opcode)
+	}
 }

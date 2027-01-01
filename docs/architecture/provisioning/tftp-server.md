@@ -77,9 +77,14 @@ only it uses. The client is described in
   the ACK of the block before the window and an ACK of a block not yet sent
   are ignored, and the wait goes on until the same deadline. After four sends
   of a window without progress the transfer ends and its slot is released.
+- **An answer to the OACK is waited for at most five seconds** before the OACK is
+  sent again, whatever timeout the client asked for (`unprovenTimeoutMax`). Until
+  that answer arrives the source address can be forged, and the request holds one of
+  the `max-transfers` that all clients share.
+  <!-- source: internal/plugins/tftpserver/handler.go -- unprovenTimeoutMax -->
 - **The timeout is the client's, or the config's.** A client's RFC 2349
   timeout of 1 to 255 seconds is acknowledged with its own value and used for
-  the ACK 0 wait and every window. Any other value is not acknowledged (the
+  every window. Any other value is not acknowledged (the
   RFC lets a server decline, never counter-propose), and the transfer uses
   the `timeout` leaf (default 5 seconds). tftp-hpa's `negotiate_timeout`
   declines the same way; dnsmasq clamps to 255 instead, which Ze does not

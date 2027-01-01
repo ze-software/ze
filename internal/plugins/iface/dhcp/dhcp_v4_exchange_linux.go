@@ -100,6 +100,8 @@ func (x nclient4Exchanger) acquire(ctx context.Context, device string, mods []dh
 	}
 	defer closeV4Client(client, device)
 
+	ctx, cancel := v4Window(ctx, x.clock, v4AcquireWindow)
+	defer cancel()
 	offer, err := client.DiscoverOffer(ctx, mods...)
 	if err != nil {
 		return v4ReplyFromError(err, time.Time{})
@@ -114,6 +116,33 @@ func (x nclient4Exchanger) acquire(ctx context.Context, device string, mods []dh
 	}
 	return v4Reply{outcome: v4OutcomeAck, msg: lease.ACK, offerServer: offer.ServerIdentifier(), sent: sent}
 }
+
+// v4AcquireWindow bounds one acquisition. The library sends each of its two
+// messages three times and waits 5, 10 and 20 seconds, so an acquisition that no
+// forged answer disturbs ends by itself, within 70 seconds, before this.
+const v4AcquireWindow = 90 * time.Second
+
+// errV4WindowEnded ends an exchange that no answer ended in its window.
+var errV4WindowEnded = errors.New("iface dhcp v4: no answer in the time of the exchange")
+
+// v4Window answers a context that ends window after now on clk. The library
+// starts its own timeout again for each message that does not answer the request,
+// and the transaction ID is in the broadcast request, so a host on the link could
+// hold an exchange open until the lease ended.
+func v4Window(ctx context.Context, clk clock.Clock, window time.Duration) (context.Context, context.CancelFunc) {
+	listen, cancel := context.WithCancelCause(ctx)
+	timer := clk.AfterFunc(window, func() { cancel(errV4WindowEnded) })
+	return v4WindowContext{listen}, func() {
+		timer.Stop()
+		cancel(nil)
+	}
+}
+
+// v4WindowContext answers the cause as its error, because the library passes
+// Err on and the caller reads errV4WindowEnded from it.
+type v4WindowContext struct{ context.Context }
+
+func (c v4WindowContext) Err() error { return context.Cause(c.Context) }
 
 func (x nclient4Exchanger) extend(ctx context.Context, attempt v4Attempt) v4Reply {
 	// One transmission per call: the lease loop schedules retransmission
@@ -138,6 +167,8 @@ func (x nclient4Exchanger) extend(ctx context.Context, attempt v4Attempt) v4Repl
 	}
 	defer closeV4Client(client, attempt.device)
 
+	ctx, cancel := v4Window(ctx, x.clock, attempt.window)
+	defer cancel()
 	sent := x.clock.Now()
 	answer, err := client.SendAndRead(ctx, destination, attempt.request, attempt.accept)
 	if err != nil {
@@ -222,6 +253,9 @@ func closeV4Socket(conn net.PacketConn, device string) {
 // is no answer, anything else (socket, cancel) a failed exchange.
 func v4ReplyFromError(err error, sent time.Time) v4Reply {
 	if errors.Is(err, nclient4.ErrNoResponse) {
+		return v4Reply{outcome: v4OutcomeNoAnswer, sent: sent, err: err}
+	}
+	if errors.Is(err, errV4WindowEnded) {
 		return v4Reply{outcome: v4OutcomeNoAnswer, sent: sent, err: err}
 	}
 	return v4Reply{outcome: v4OutcomeFailed, sent: sent, err: err}
