@@ -1743,6 +1743,9 @@ and an authorization refusal does not expose attached diagnostic data.
 
 The looking glass is a separate HTTP server (`internal/component/lg/`) that provides read-only access to BGP state under an explicitly configured authentication mode (`open` for public access, `secret` for shared-secret access, or `user` for per-user AAA login). It runs on its own port (default 8443), independent from the authenticated web UI.
 
+The engine answers 8 looking glass queries at a time, and a query waits up to 10 seconds for its turn: a looking glass can be open to anybody, and one query can read a full table.
+<!-- source: internal/component/lg/query_limit.go -- beginQuery -->
+
 All source files in `internal/component/lg/` reference this document via `// Design:` comments.
 
 ### LG Source Files

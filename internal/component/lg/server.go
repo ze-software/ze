@@ -971,6 +971,11 @@ func (s *LGServer) Shutdown(ctx context.Context) error {
 // (plan/journal/zero-value-as-valid-answer.md, 2026-09-20). Callers MUST
 // handle the error; askCtx does that for every page and endpoint.
 func (s *LGServer) queryCtx(ctx context.Context, cmd string) (string, error) {
+	release, err := beginQuery(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer release()
 	caller := callerFromContext(ctx)
 	result, err := s.dispatch.JSON(ctx, caller, cmd)
 	defer result.TransportComplete()
