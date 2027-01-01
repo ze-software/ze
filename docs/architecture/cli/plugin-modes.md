@@ -608,10 +608,8 @@ is an explicit fail-closed opt-in (false by default, and ignored whenever
 matching `ExecReload=+<binary> kernel module load` line before SIGHUP (derived
 from `KernelModuleLoadCommand`), leaving `User=ze`, `Group=ze`,
 `privilege.DaemonCapabilities()`, and `NoNewPrivileges=true` unchanged. A
-separate `UnitSpec.PackageVPPRuntimeDir` field supplies `ReadWritePaths=/usr/lib/ze/<release>/vpp`
-without setting `WritableZeHome`, so `/usr` packages can unpack the VPP bundle
-as `ze` inside `<release>/vpp` while keeping the release directory and `ze`
-binary root-owned and preserving the root kernel-module pre-step.
+package unit has no `ReadWritePaths`: root owns everything under `/usr/lib/ze`,
+and user `ze` writes nothing there, with VPP or without it.
 Standalone `/usr/local` units omit the root pre-step so a `ze`-writable version
 tree is never executed as root. From the same single source (`vppunit.go`),
 `ze install systemd` (and Linux packages) also install `ze-vpp@.service`,
@@ -665,11 +663,10 @@ overrides, arbitrary execution hooks (`ExecStartPre`, `ExecStartPost`,
 alternate configuration arguments refuse the native path before mutation. Ze's
 exact `KernelModuleLoadCommand` pre-step (`ExecStartPre=+` and first
 `ExecReload=+` before SIGHUP) is admitted only for verified root-owned `/usr`
-package installs (`/usr/bin/ze` with root-owned `/usr/lib/ze` and either no
-`ReadWritePaths` override or a single `ReadWritePaths=/usr/lib/ze/<release>/vpp`
-matching `version.IsValidRelease`), never for `/usr/local` standalone installs. Their
+package installs (`/usr/bin/ze` with root-owned `/usr/lib/ze` and no
+`ReadWritePaths`), never for `/usr/local` standalone installs. Their
 administrator policy remains unchanged.
-<!-- source: internal/plugins/systemd/native_unit.go -- nativeService.effectiveUnit, validateNativePolicy, admitsKernelModulePreStep, isValidPackageVPPRuntimePath -->
+<!-- source: internal/plugins/systemd/native_unit.go -- nativeService.effectiveUnit, validateNativePolicy, admitsKernelModulePreStep -->
 <!-- source: internal/plugins/systemd/native.go -- nativeService.compatibleUnit -->
 <!-- source: internal/plugins/systemd/vppunit.go -- VPPSetupLayout, BuildVPPUnitFile, BuildVPPPolkitRule, BuildVPPTmpfiles, BuildVPPVhstUdevRule -->
 <!-- source: internal/plugins/systemd/doctor.go -- parseServiceUnit -->
@@ -684,8 +681,8 @@ refuses with the stop command. Once stopped, Go stops any active
 `/run/ze-vpp-cards`, removes `ze.service`, `ze-vpp@.service`, the polkit/tmpfiles/udev
 VPP files, and `/run/ze-vpp`, `/run/ze-vpp-cards`, `/var/log/ze-vpp`, preserving
 `/etc/ze` and the service account unless `--purge` is passed (in which case
-`<release>/vpp` directories and `/etc/ze` are removed and `NativeService.PurgeAccount`
-removes the `ze` user and group last), and the launcher removes
+`/etc/ze` is removed and `NativeService.PurgeAccount` removes the `ze` user and
+group last), and the launcher removes
 every version directory (atomically renamed to `.removing-*` first) and then
 itself. The launcher deletes only its own prefix, so `--prefix` defaults to the
 one the running version is installed under. A version refuses any other prefix and
@@ -769,9 +766,14 @@ ownership check.
 
 ## Design decisions
 
+The row of 2026-11-28 that begins "A first-release version directory holds ze alone"
+expects a VPP folder beside `ze` in a later release. No release has one: VPP is inside
+`ze` and starts from there (the first row, and
+[vpp-direct-start.md](../vpp-direct-start.md)).
+
 | Decision | It forbids | Source | Date |
 |----------|------------|--------|------|
-| An install of Ze that is not a package lives under /usr/local, as the Filesystem Hierarchy Standard says, and several versions are installed side by side. The real ze program lives inside the Ze folder of its version, with its VPP beside it, and the entry in the bin directory is a launcher script, never a symbolic link. A DEB or RPM install has the same layout: the launcher at /usr/bin/ze, and /usr/lib/ze/<release>/ze with /usr/lib/ze/<release>/vpp/ beside it. In Thomas's words (voice-transcribed): "install following the FSB on a linux FS (probably /usr/local/) and then add a script in /usr/local/bin so we can have multiple version installed and change based on a env variable", "same for vpp install it in the same folder as ze and make sure ze will scan that folder"; asked where the Ze folder is on a package install: "Neither, like B, but the /usr/bin/ze is a script, not a symlink."; asked whether a package install uses version directories too, (a) one layout and one launcher everywhere or (b) a second, simpler layout for packages: "a" | A real ze program or a symbolic link at the bin path. A second layout or a second launcher for a package install. Ze's VPP placed outside the folder of the ze it belongs to | plan/release/delivery/spec-release-build.md | 2026-11-28 |
+| An install of Ze that is not a package lives under /usr/local, as the Filesystem Hierarchy Standard says, and several versions are installed side by side. The real ze program lives inside the Ze folder of its version, with its VPP inside the program, and the entry in the bin directory is a launcher script, never a symbolic link. A DEB or RPM install has the same layout: the launcher at /usr/bin/ze, and /usr/lib/ze/<release>/ze. In Thomas's words (voice-transcribed): "install following the FSB on a linux FS (probably /usr/local/) and then add a script in /usr/local/bin so we can have multiple version installed and change based on a env variable", "same for vpp install it in the same folder as ze and make sure ze will scan that folder"; asked where the Ze folder is on a package install: "Neither, like B, but the /usr/bin/ze is a script, not a symlink."; asked whether a package install uses version directories too, (a) one layout and one launcher everywhere or (b) a second, simpler layout for packages: "a"; on 2026-12-31, on VPP: "the idea would be to not have to unpack it for some usages", "I want ONE ze not two" | A real ze program or a symbolic link at the bin path. A second layout or a second launcher for a package install. The files of Ze's VPP placed beside the ze that carries it | plan/records/ruling-vpp-runs-from-the-ze-binary.md | 2026-12-31 |
 | The launcher runs the latest installed version, unless an environment variable set in the shell that runs it names another of the installed versions. Nothing else records a selected version, neither a file nor a link. In Thomas's words (voice-transcribed), asked whether the selected version is recorded in a file or in a link: "It should be the latest one, unless an environment value is set in the shell running it setting another version in the list of valid options." This replaced his earlier answer, a current marker | A current link, a marker file or any other stored selection. A version chosen by anything other than version order and that variable | plan/release/delivery/spec-release-build.md | 2026-11-28 |
 | The systemd unit that ze install systemd writes runs the launcher. In Thomas's words (voice-transcribed), asked what the unit executes, (A) the launcher or (B) the real program of one version: "A" | A unit whose start command names the ze program of one version directory | plan/release/delivery/spec-release-build.md | 2026-11-28 |
 | Old versions are kept: installing a version removes no other. The ze script provides the uninstall, as ./le does. Removing one version removes its whole directory, ze and its VPP together. The removal refuses only a version that a running daemon is using, so a bad latest release is rolled back by stopping the service, removing that release and starting the service. One explicit command removes a /usr/local Ze completely, every version directory, the launcher and the service unit, and leaves /etc/ze alone. A package install is removed by its package manager. In Thomas's words (voice-transcribed): "old version are kept the ze script providing an uninstall option a bit like we do with ./le"; "lgtm" to a listing of the installed versions and to a removal of one version with its directory; asked how a bad latest release is rolled back, (A) removal refuses only a version a running daemon uses, and the operator stops the service, removes the bad release and starts the service, or (B) removal refuses the latest and the operator pins the old one through the variable: "A"; asked how a /usr/local Ze is removed completely, (A) one explicit command removes every version directory, the launcher and the service unit, and leaves /etc/ze alone, (B) no command, or (C) as A and also deletes the configuration: "a". The answer "A" on rollback replaced his earlier answer that the removal also refuses the selected version | Removing or replacing an installed version as a side effect of installing another. Refusing to remove a version only because it is the latest. A complete removal that takes /etc/ze with it when the operator did not ask for that | plan/release/delivery/spec-release-build.md | 2026-11-28 |
