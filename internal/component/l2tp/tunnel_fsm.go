@@ -917,8 +917,11 @@ func parseStopCCN(payload []byte) (stopCCNInfo, error) {
 	if first {
 		return stopCCNInfo{}, errors.New("l2tp: empty StopCCN body")
 	}
-	// RFC 2661 Section 6.4: "The following AVPs MUST be present in the
-	// StopCCN: Message Type, Assigned Tunnel ID, Result Code."
+	// RFC 2661 Section 6.4: "The following AVPs MUST be present in the StopCCN:"
+	//
+	//	Message Type
+	//	Assigned Tunnel ID
+	//	Result Code
 	if !assignedTIDSeen {
 		return stopCCNInfo{}, errors.New("l2tp: StopCCN missing Assigned Tunnel ID AVP (RFC 2661 S6.4)")
 	}

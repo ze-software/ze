@@ -1,27 +1,25 @@
 {
-  "note": "Re-judged by reading; no break was observed. Subscriber PAP and CHAP requests are read off the wire and must carry User-Password or CHAP-Password; MS-CHAPv2 must carry its vendor attribute and neither base credential. Admin PAP must carry User-Password without CHAP-Password. Every EAP request must carry EAP-Message and neither password, plus one State after round 0. AuthMethodNone must be answered locally, and a short MS-CHAPv2 response must put no request on the wire. A dropped credential goes red. TestNoAuthIsAdmittedWithARADIUSClientConfigured now reads the capturing server as well as Handled. Limits: assertNoRequest is a non-blocking read, so on the no-auth path it sees only a request sent before handle returned; the asynchronous path is caught by the Handled assertion. TestCredentialBearingMethodStillReachesTheServer claims a CHAP-Password but asserts only Handled; its sibling reads the attribute. The subscriber PAP and CHAP cases do not assert the other credential absent; encodeRequest (oneCredentialType) refuses the pair, so no request would arrive.",
+  "note": "Re-judged 2027-01-01 by reading, no break run by the auditor. RFC 2865 Section 4.1: 'An Access-Request MUST contain either a User-Password or a CHAP-Password or a State.' Proven on the wire: subscriber PAP, CHAP and MS-CHAPv2, admin PAP and every EAP round. The negative for a login without authentication now sees a request sent after handle returns: it waits until no doRADIUS goroutine is left, then requires a later CHAP login to be the first request the server reads, and shows that its dump can see a running one. A short MS-CHAPv2 response sends nothing. The tag left TestCredentialBearingMethodStillReachesTheServer correctly, since it read only Handled. Both credentials together would be refused by oneCredentialType, so a builder that adds the second one loses its request and goes red. Not proven: two other builders of an Access-Request. chapCredential (radius/chap.go) serves an admin login with auth-method chap, and Client.checkServer (radius/silent_server.go) asks a server that is down. If either dropped its credential, every unit tagged for this row would stay green. TestRadiusAdminChapAttributes (tagged RFC2865-4.1-4) and TestServerCheckReturnsServerToUse (untagged) already read those two attributes.",
   "requirement_sha": "fd9d2856b36e5ca2",
   "tests": {
     "internal/component/l2tp/plugins/authradius/rfc2865_extension_credential_test.go::TestRFC2865MSCHAPv2AccessRequestCarriesTheExtensionCredential": "23c252a71a13b984",
-    "internal/component/l2tp/plugins/authradius/rfc2865_mschap2_success_test.go::TestCredentialBearingMethodStillReachesTheServer": "1b758f82f920b17c",
-    "internal/component/l2tp/plugins/authradius/rfc2865_mschap2_success_test.go::TestNoAuthIsAdmittedWithARADIUSClientConfigured": "1b758f82f920b17c",
-    "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential": "1147f999ce6a8df8",
-    "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#2": "1147f999ce6a8df8",
-    "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#3": "1147f999ce6a8df8",
-    "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#4": "1147f999ce6a8df8",
+    "internal/component/l2tp/plugins/authradius/rfc2865_mschap2_success_test.go::TestNoAuthIsAdmittedWithARADIUSClientConfigured": "190b3ae0d3df6ca9",
+    "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential": "63fe7c2a1bc3915e",
+    "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#2": "63fe7c2a1bc3915e",
+    "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#3": "63fe7c2a1bc3915e",
+    "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#4": "63fe7c2a1bc3915e",
     "internal/component/radius/rfc2865_eap_credential_test.go::TestRFC2865EAPAccessRequestCarriesTheExtensionCredential": "dfada5a581fc4cc4",
     "internal/component/radius/rfc2865_walk_test.go::TestAdminAccessRequestCarriesExactlyOneCredential": "1d4ab05a160fc58d"
   },
   "units": {
     "internal/component/l2tp/plugins/authradius/rfc2865_extension_credential_test.go::TestRFC2865MSCHAPv2AccessRequestCarriesTheExtensionCredential": "016bc8134e1f028f",
-    "internal/component/l2tp/plugins/authradius/rfc2865_mschap2_success_test.go::TestCredentialBearingMethodStillReachesTheServer": "b7af238d8685c20f",
-    "internal/component/l2tp/plugins/authradius/rfc2865_mschap2_success_test.go::TestNoAuthIsAdmittedWithARADIUSClientConfigured": "4c9e48c6775f8ac4",
-    "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential": "6e5e0a9fd99834eb",
-    "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#2": "6e5e0a9fd99834eb",
-    "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#3": "6e5e0a9fd99834eb",
-    "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#4": "6e5e0a9fd99834eb",
+    "internal/component/l2tp/plugins/authradius/rfc2865_mschap2_success_test.go::TestNoAuthIsAdmittedWithARADIUSClientConfigured": "7c144b29aaed0901",
+    "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential": "827bee57c13d5a36",
+    "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#2": "827bee57c13d5a36",
+    "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#3": "827bee57c13d5a36",
+    "internal/component/l2tp/plugins/authradius/rfc2865_nas_obligations_test.go::TestRFC2865SubscriberAccessRequestCarriesCredential#4": "827bee57c13d5a36",
     "internal/component/radius/rfc2865_eap_credential_test.go::TestRFC2865EAPAccessRequestCarriesTheExtensionCredential": "6c94c2d917c6ce84",
     "internal/component/radius/rfc2865_walk_test.go::TestAdminAccessRequestCarriesExactlyOneCredential": "57cd0545b0228b2f"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

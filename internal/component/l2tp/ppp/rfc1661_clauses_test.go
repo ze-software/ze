@@ -40,12 +40,14 @@ func lcpReplyOptionTypes(t *testing.T, rec *frameRecorder, code uint8) []uint8 {
 // TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized sends the LCP body
 // under 0xC121: the least significant octet is odd, but the most significant
 // octet's least significant bit is 1, the second rule of Section 2. It also
-// reads every Protocol value ze writes into a frame.
+// checks the parity of seven Protocol constants of frame.go and of the
+// Protocol-Reject the session writes.
+// TestRFC1661ServerWritesCompliantProtocolValues reads the frames of the other
+// writers.
 //
-// VALIDATES: RFC 1661 Section 2, both parity rules on receive and on send.
+// VALIDATES: RFC 1661 Section 2, the second parity rule on receive.
 // PREVENTS: a dispatcher that masks the high octet and reads 0xC121 as LCP.
 //
-// RFC requirement: RFC1661-2-1 positive -- every Protocol value ze transmits (LCP, PAP, CHAP, IPCP, IPV6CP, IPv4, IPv6) has the least significant bit of its least significant octet set and that of its most significant octet clear.
 // RFC requirement: RFC1661-2-1 negative -- an Opened session that receives an Echo-Request under Protocol 0xC121 answers with a Protocol-Reject naming 0xC121, writes no Echo-Reply and stays in Opened.
 func TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized(t *testing.T) {
 	t.Parallel()

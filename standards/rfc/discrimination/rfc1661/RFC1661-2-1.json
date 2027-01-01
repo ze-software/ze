@@ -1,17 +1,6 @@
 [
   {
     "rid": "RFC1661-2-1",
-    "polarity": "positive",
-    "unit": "internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized",
-    "unit-sha": "cb87e6695c544a2c",
-    "claim-sha": "5fff424f0b824f8c",
-    "route": "mutant",
-    "producer": "internal/component/l2tp/ppp/session_run.go::sendProtocolReject",
-    "producer-sha": "5579919251e8a79f",
-    "break": "line 1524: \"off := WriteFrame(buf, 0, ProtoLCP, nil)\" -\u003e \"off := WriteFrame(buf, 0, ProtoLCP^0x0100, nil)\""
-  },
-  {
-    "rid": "RFC1661-2-1",
     "polarity": "negative",
     "unit": "internal/component/l2tp/ppp/rfc1661_clauses_test.go::TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized",
     "unit-sha": "cb87e6695c544a2c",
@@ -20,6 +9,17 @@
     "producer": "internal/component/l2tp/ppp/session_run.go::rejectUnsupportedProtocol",
     "producer-sha": "0e912d3f18f3ad7a",
     "break": "line 1477: \"return !s.sendProtocolReject(proto, info)\" -\u003e \"_, _ = proto, info; return false\""
+  },
+  {
+    "rid": "RFC1661-2-1",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/ppp/rfc1661_protocol_values_test.go::TestRFC1661ServerWritesCompliantProtocolValues",
+    "unit-sha": "3af8819db1a82973",
+    "claim-sha": "cf5469f4b5c6bed4",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/pap.go::runPAPAuthPhase",
+    "producer-sha": "3e41808982706b48",
+    "break": "line 251: \"WriteFrame(writeBuf, 0, ProtoPAP, nil)\" -\u003e \"WriteFrame(writeBuf, 0, ProtoPAP^0x0100, nil)\""
   },
   {
     "rid": "RFC1661-2-1",
@@ -42,5 +42,16 @@
     "producer": "internal/component/l2tp/ppp/session_run.go::handleFrame",
     "producer-sha": "dd8b1e1b25fb1c02",
     "break": "line 1051: \"return s.rejectUnsupportedProtocol(proto, payload)\" -\u003e \"return false\""
+  },
+  {
+    "rid": "RFC1661-2-1",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/pppoeclient/rfc1661_protocol_values_test.go::TestRFC1661ClientWritesCompliantProtocolValues",
+    "unit-sha": "23e1368a4d5720bd",
+    "claim-sha": "47d85c18aea94769",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoeclient/session.go::writeClientPAPRequest",
+    "producer-sha": "f4ae1e38595032fc",
+    "break": "line 948: \"ppp.WriteFrame(buf, 0, ppp.ProtoPAP, request)\" -\u003e \"ppp.WriteFrame(buf, 0, ppp.ProtoPAP^0x0100, request)\""
   }
 ]

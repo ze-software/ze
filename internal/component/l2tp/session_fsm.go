@@ -1071,8 +1071,11 @@ func parseCDN(payload []byte) (cdnInfo, error) {
 	if first {
 		return cdnInfo{}, errors.New("l2tp: empty CDN body")
 	}
-	// RFC 2661 Section 6.12: "The following AVPs MUST be present in the CDN:
-	// Message Type, Result Code, Assigned Session ID."
+	// RFC 2661 Section 6.12: "The following AVPs MUST be present in the CDN:"
+	//
+	//	Message Type
+	//	Result Code
+	//	Assigned Session ID
 	if !resultCodeSeen {
 		return cdnInfo{}, errors.New("l2tp: CDN missing Result Code AVP (RFC 2661 S6.12)")
 	}

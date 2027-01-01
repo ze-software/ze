@@ -96,8 +96,10 @@ func TestMSCHAP2SuccessRefusesAValueItCannotRead(t *testing.T) {
 // RFC requirement: RFC2865-4.1-3 negative -- RFC 2865 Section 4.1: "An
 // Access-Request MUST contain either a User-Password or a CHAP-Password or a
 // State." A no-auth session carries none of the three, so handle (handler.go)
-// sends no Access-Request at all rather than a non-conformant one, and the
-// mock server below records no request.
+// sends no Access-Request for it, neither before it returns nor from a
+// goroutine it starts: when no such goroutine is left the server has recorded
+// no request, and the first request it does record is the one of a later CHAP
+// login.
 func TestNoAuthIsAdmittedWithARADIUSClientConfigured(t *testing.T) {
 	a, srv, resp := setupCapturingAuth(t, []byte("secret"))
 
@@ -116,18 +118,17 @@ func TestNoAuthIsAdmittedWithARADIUSClientConfigured(t *testing.T) {
 	if !result.Accept {
 		t.Fatalf("a no-auth session was refused with %q; the operator already decided the question an Access-Request would have asked", result.Message)
 	}
-	assertNoRequest(t, srv, "a no-auth session")
+	assertNoRequestEver(t, a, srv, "a no-auth session")
 }
 
-// VALIDATES: a method that DOES carry a credential still goes to the server,
+// VALIDATES: handle does not answer a method that DOES carry a credential
 //
-//	so the admission above is scoped to AuthMethodNone and is not a blanket
-//	accept.
+//	locally, so the admission above is scoped to AuthMethodNone and is not a
+//	blanket accept.
 //
-// RFC requirement: RFC2865-4.1-3 positive -- a CHAP session carries a
-// CHAP-Password, which is one of the three attributes Section 4.1 names, so
-// handle (handler.go) builds the request and hands it to the server rather
-// than answering it locally.
+// It reads only what handle returns.
+// TestRFC2865SubscriberAccessRequestCarriesCredential
+// (rfc2865_nas_obligations_test.go) reads the request such a login sends.
 func TestCredentialBearingMethodStillReachesTheServer(t *testing.T) {
 	a, resp, cleanup := setupAuth(t, []byte("secret"), 3) // 3 = Access-Reject
 	defer cleanup()

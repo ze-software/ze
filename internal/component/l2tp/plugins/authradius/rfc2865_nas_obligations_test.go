@@ -11,7 +11,10 @@
 package l2tpauthradius
 
 import (
+	"bytes"
 	"net"
+	"runtime"
+	"sync"
 	"testing"
 	"time"
 
@@ -99,8 +102,9 @@ func setupCapturingAuth(t *testing.T, sharedKey []byte) (*radiusAuth, *capturing
 func TestRFC2865SubscriberAccessRequestCarriesCredential(t *testing.T) {
 	key := []byte("testing123")
 
-	// RFC requirement: RFC2865-4.1-3 positive -- a PAP request carries the
-	// User-Password attribute, one of the three Section 4.1 admits.
+	// RFC requirement: RFC2865-4.1-3 positive -- a PAP request carries a
+	// User-Password attribute, one of the three Section 4.1 admits. Its
+	// presence is read, not its value, and no other credential is looked for.
 	a, srv, resp := setupCapturingAuth(t, key)
 	a.handle(ppp.EventAuthRequest{
 		SubscriberID: subscriber.SessionID(subscriber.AccessL2TP, uint64(1), 2),
@@ -113,8 +117,9 @@ func TestRFC2865SubscriberAccessRequestCarriesCredential(t *testing.T) {
 		t.Fatal("a PAP Access-Request MUST carry a User-Password attribute")
 	}
 
-	// RFC requirement: RFC2865-4.1-3 positive -- a CHAP request carries the
-	// CHAP-Password attribute instead.
+	// RFC requirement: RFC2865-4.1-3 positive -- a CHAP request carries a
+	// CHAP-Password attribute, another of the three. Its presence is read, not
+	// its value, and no other credential is looked for.
 	a, srv, resp = setupCapturingAuth(t, key)
 	a.handle(ppp.EventAuthRequest{
 		SubscriberID: subscriber.SessionID(subscriber.AccessL2TP, uint64(1), 2),
@@ -147,7 +152,7 @@ func TestRFC2865SubscriberAccessRequestCarriesCredential(t *testing.T) {
 	if noAuth.Handled {
 		t.Fatal("a request with no credential was sent to the server; RFC 2865 Section 4.1 describes no such Access-Request")
 	}
-	assertNoRequest(t, srv, "AuthMethodNone")
+	assertNoRequestEver(t, a, srv, "AuthMethodNone")
 
 	// RFC requirement: RFC2865-4.1-3 negative -- an MS-CHAPv2 response too short
 	// to yield a peer challenge and an NT response produces no credential
@@ -272,4 +277,102 @@ func assertNoRequest(t *testing.T, srv *capturingRADIUS, what string) {
 		t.Fatalf("%s MUST NOT put an Access-Request on the wire", what)
 	default:
 	}
+}
+
+// The names by which a goroutine dump shows a login request of radiusAuth.
+// requestCreatorFrame is on the "created by" line of every goroutine handle
+// starts. It is the only name a goroutine shows before it first runs: the dump
+// leaves out the wrapper the compiler writes for a go statement with arguments.
+// requestFrame is on the stack of doRADIUS once it runs, whoever started it.
+const (
+	requestCreatorFrame = "created by github.com/ze-software/ze/internal/component/l2tp/plugins/authradius.(*radiusAuth).handle"
+	requestFrame        = "authradius.(*radiusAuth).doRADIUS("
+)
+
+// requestGoroutineBound is how long a login request has to end. The client of
+// setupCapturingAuth gives up after 300 ms. The client of setupAuth, whose
+// goroutine an earlier test can leave behind, ends when that test closes it.
+const requestGoroutineBound = 10 * time.Second
+
+// goroutineDump returns the stack of every goroutine of the process.
+func goroutineDump() []byte {
+	buf := make([]byte, 1<<20)
+	for {
+		if n := runtime.Stack(buf, true); n < len(buf) {
+			return buf[:n]
+		}
+		buf = make([]byte, 2*len(buf))
+	}
+}
+
+// requestGoroutineLeft reports whether a goroutine of a login request is left.
+func requestGoroutineLeft() bool {
+	dump := goroutineDump()
+	if bytes.Contains(dump, []byte(requestCreatorFrame)) {
+		return true
+	}
+	return bytes.Contains(dump, []byte(requestFrame))
+}
+
+// waitNoRequestGoroutine returns once no goroutine of a login request is left.
+// A goroutine is in the dump from its go statement on. So after handle has
+// returned, a dump without one shows that none is running and none is still to
+// run.
+func waitNoRequestGoroutine(t *testing.T) {
+	t.Helper()
+	tick := time.NewTicker(time.Millisecond)
+	defer tick.Stop()
+	bound := time.Now().Add(requestGoroutineBound)
+	for requestGoroutineLeft() {
+		if time.Now().After(bound) {
+			t.Fatalf("a login request still runs after %s:\n%s", requestGoroutineBound, goroutineDump())
+		}
+		<-tick.C
+	}
+}
+
+// assertNoRequestEver requires that the login a has just handled, named by
+// what, sent no Access-Request to srv and can send none later. The caller MUST
+// call it after handle has returned, and MUST have handled no login that sends
+// on srv. It makes one CHAP login on srv of its own.
+func assertNoRequestEver(t *testing.T, a *radiusAuth, srv *capturingRADIUS, what string) {
+	t.Helper()
+	// The first fence: nothing handle started can still send.
+	waitNoRequestGoroutine(t)
+	assertNoRequest(t, srv, what)
+
+	// The second fence: a request of that session that the server has not
+	// read yet is ahead of this login's request in the same socket.
+	held := make(chan struct{})
+	release := sync.OnceFunc(func() { close(held) })
+	defer release()
+	login := newFakeResponder()
+	a.handle(ppp.EventAuthRequest{
+		SubscriberID: subscriber.SessionID(subscriber.AccessL2TP, uint64(1), 3),
+		TunnelID:     1,
+		SessionID:    3,
+		Method:       ppp.AuthMethodCHAPMD5,
+		Username:     "alice",
+		Identifier:   1,
+		Challenge:    bytes.Repeat([]byte{0xAA}, 16),
+		Response:     bytes.Repeat([]byte{0xBB}, 16),
+	}, func(accept bool, message string, blob []byte) error {
+		<-held
+		return login.respond(accept, message, blob)
+	})
+	first := decodeCaptured(t, srv)
+	if first.FindAttr(radius.AttrCHAPPassword) == nil {
+		t.Fatalf("the first Access-Request the server received is not the CHAP login's: %s sent one", what)
+	}
+
+	// The login cannot end before release, so a dump that misses it is a first
+	// fence that saw nothing.
+	dump := goroutineDump()
+	for _, name := range []string{requestCreatorFrame, requestFrame} {
+		if !bytes.Contains(dump, []byte(name)) {
+			t.Fatalf("the goroutine dump does not show a running login request under %q:\n%s", name, dump)
+		}
+	}
+	release()
+	login.waitOne(t)
 }
