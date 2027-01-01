@@ -11,8 +11,9 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-// Kind names the Registry method that created a metric. The zero value is
-// Unspecified and is never the kind of a created metric.
+// Kind names the Registry method that created a metric, or says that the name
+// belongs to subjects. The zero value is Unspecified and is never the kind of a
+// created metric.
 type Kind uint8
 
 const (
@@ -23,9 +24,12 @@ const (
 	KindGaugeVec
 	KindHistogram
 	KindHistogramVec
+	// KindSubject is a name that belongs to subjects. No method of Registry
+	// creates it, so it equals the kind of no other metric.
+	KindSubject
 )
 
-// String names the kind as the Registry method that creates it.
+// String names the kind as the Registry method that creates it, or "Subject".
 func (k Kind) String() string {
 	switch k {
 	case KindCounter:
@@ -40,6 +44,8 @@ func (k Kind) String() string {
 		return "Histogram"
 	case KindHistogramVec:
 		return "HistogramVec"
+	case KindSubject:
+		return "Subject"
 	case KindUnspecified:
 		return "Unspecified"
 	}
@@ -74,7 +80,9 @@ func (s Shape) Equal(other Shape) bool {
 
 // ShapeReader is a Registry that reports the shape a metric name was created
 // with. The answer is false when no metric of that name was created through
-// the Registry methods. Safe for concurrent use.
+// the Registry methods. A name that belongs to subjects has the kind
+// KindSubject and no label names, because each subject has its own list. Safe
+// for concurrent use.
 type ShapeReader interface {
 	Shape(name string) (Shape, bool)
 }
@@ -90,22 +98,35 @@ func ResolveBuckets(buckets []float64) []float64 {
 	return slices.Clone(buckets)
 }
 
-// Shape reports the shape name was created with through this registry.
-// Metrics registered as raw collectors (the Go runtime and process
-// collectors, all outside the ze_ prefix) are not reported.
+// Shape reports the shape name was created with through this registry. A name
+// that belongs to subjects has KindSubject. Metrics registered as raw collectors
+// (the Go runtime and process collectors, all outside the ze_ prefix) are not
+// reported.
 func (r *PrometheusRegistry) Shape(name string) (Shape, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
 	shape, ok := r.shapes[name]
 	if !ok {
-		return Shape{}, false
+		return r.subjectShape(name)
 	}
 	return Shape{
 		Kind:       shape.Kind,
 		LabelNames: slices.Clone(shape.LabelNames),
 		Buckets:    slices.Clone(shape.Buckets),
 	}, true
+}
+
+// subjectShape MUST be called with r.mu held, for a name that no method of
+// Registry created.
+func (r *PrometheusRegistry) subjectShape(name string) (Shape, bool) {
+	if r.subjects == nil {
+		return Shape{}, false
+	}
+	if !r.subjects.holds(name) {
+		return Shape{}, false
+	}
+	return Shape{Kind: KindSubject}, true
 }
 
 // Shape reports that no metric exists: a NopRegistry creates nothing, so no

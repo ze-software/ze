@@ -1,6 +1,7 @@
 // Design: docs/architecture/core-design.md — Prometheus metrics backend
 // Overview: metrics.go — metric collection interfaces
 // Related: exporter_hook.go — StartExporter seam that serves Handler() over HTTP
+// Related: subject_scrape.go — RegisterSubjects, and the refusal of a name that belongs to a subject
 
 package metrics
 
@@ -32,6 +33,7 @@ type PrometheusRegistry struct {
 	histograms    map[string]Histogram
 	histogramVecs map[string]HistogramVec
 	shapes        map[string]Shape // every name above, with what it was created with
+	subjects      *subjectSet      // nil until RegisterSubjects
 	mu            sync.RWMutex
 	runtimeOnce   sync.Once
 }
@@ -74,6 +76,7 @@ func (r *PrometheusRegistry) Counter(name, help string) Counter {
 		Name: name,
 		Help: help,
 	})
+	r.takeRawName(name)
 	r.registry.MustRegister(c)
 	r.counters[name] = c
 	r.shapes[name] = Shape{Kind: KindCounter}
@@ -104,6 +107,7 @@ func (r *PrometheusRegistry) Gauge(name, help string) Gauge {
 		Name: name,
 		Help: help,
 	})
+	r.takeRawName(name)
 	r.registry.MustRegister(g)
 	r.gauges[name] = g
 	r.shapes[name] = Shape{Kind: KindGauge}
@@ -133,6 +137,7 @@ func (r *PrometheusRegistry) CounterVec(name, help string, labelNames []string) 
 		Name: name,
 		Help: help,
 	}, labelNames)
+	r.takeRawName(name)
 	r.registry.MustRegister(cv)
 	wrapped := &promCounterVec{cv: cv}
 	r.counterVecs[name] = wrapped
@@ -164,6 +169,7 @@ func (r *PrometheusRegistry) GaugeVec(name, help string, labelNames []string) Ga
 		Help: help,
 	}, labelNames)
 	wrapped := &promGaugeVec{gv: gv, labelCount: len(labelNames)}
+	r.takeRawName(name)
 	r.registry.MustRegister(wrapped)
 	r.gaugeVecs[name] = wrapped
 	r.shapes[name] = Shape{Kind: KindGaugeVec, LabelNames: slices.Clone(labelNames)}
@@ -195,6 +201,7 @@ func (r *PrometheusRegistry) Histogram(name, help string, buckets []float64) His
 		Help:    help,
 		Buckets: buckets,
 	})
+	r.takeRawName(name)
 	r.registry.MustRegister(h)
 	r.histograms[name] = h
 	r.shapes[name] = Shape{Kind: KindHistogram, Buckets: ResolveBuckets(buckets)}
@@ -225,6 +232,7 @@ func (r *PrometheusRegistry) HistogramVec(name, help string, buckets []float64, 
 		Help:    help,
 		Buckets: buckets,
 	}, labelNames)
+	r.takeRawName(name)
 	r.registry.MustRegister(hv)
 	wrapped := &promHistogramVec{hv: hv, labelCount: len(labelNames)}
 	r.histogramVecs[name] = wrapped
@@ -253,9 +261,10 @@ func (r *PrometheusRegistry) Handler() http.Handler {
 }
 
 // Names returns every metric registered with this registry, including vectors
-// that do not have a labeled series yet. A Prometheus scrape omits empty
-// vectors, but `show metrics list` reports the command surface, not only the
-// samples created by traffic so far.
+// that do not have a labeled series yet, and every name of a subject. A
+// Prometheus scrape omits both while they have no series, but `show metrics
+// list` reports the command surface, not only the samples created by traffic so
+// far.
 func (r *PrometheusRegistry) Names() ([]string, error) {
 	r.mu.RLock()
 	seen := make(map[string]bool, len(r.counters)+len(r.gauges)+len(r.counterVecs)+len(r.gaugeVecs)+len(r.histograms)+len(r.histogramVecs))
@@ -276,6 +285,11 @@ func (r *PrometheusRegistry) Names() ([]string, error) {
 	}
 	for name := range r.histogramVecs {
 		seen[name] = true
+	}
+	if r.subjects != nil {
+		for _, name := range r.subjects.scrapeNames() {
+			seen[name] = true
+		}
 	}
 	r.mu.RUnlock()
 

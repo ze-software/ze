@@ -2,7 +2,7 @@
 // Design: docs/plugin-development/metrics.md — the form of every metric, and when its series exist
 // Detail: prometheus.go — Prometheus backend implementing Registry
 // Detail: nop.go — no-op backend for tests and disabled state
-// Detail: server.go — HTTP server for metrics endpoint
+// Detail: subject.go — subjects: every metric of an object, for as long as the object exists
 //
 // Package metrics provides metric collection interfaces and backends.
 // The interfaces (Counter, Gauge, Histogram, CounterVec, GaugeVec,
