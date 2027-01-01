@@ -34,9 +34,13 @@ type uiPipeReviewEntryContractsCommandResult struct {
 
 func pipeReviewEntryContracts(ctx context.Context) error {
 	// Standalone stdin is an explicit all-fields surface. This exact
-	// non-address document must pass through resolve unchanged.
+	// non-address document must pass through resolve unchanged. Ze refuses
+	// resolve with no DNS server, so the command names one. It is never asked:
+	// the document holds no address.
 	standaloneInput := "{\"label\":\"edge\",\"metric\":7}\n"
-	standalone := uiPipeReviewEntryContractsRunCommand(ctx, []string{"ze", pipeCommand, pipeResolve}, &standaloneInput)
+	standalone := uiPipeReviewEntryContractsRunCommand(ctx, []string{
+		"ze", "--system-name-server", "192.0.2.53 source-address auto", pipeCommand, pipeResolve,
+	}, &standaloneInput)
 	if err := uiPipeReviewEntryContractsRequire(standalone.code == 0,
 		"standalone resolve exit=%d: %s%s",
 		standalone.code, standalone.stdout, standalone.stderr); err != nil {

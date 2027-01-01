@@ -206,6 +206,11 @@ system {
 	if err != nil {
 		return err
 	}
+	upstream, err := startResolveUpstream()
+	if err != nil {
+		return err
+	}
+	defer upstream.close()
 	daemonEnv := setPluginShapesEnv(baseEnv,
 		envSSHEphemeral, sshAddrPath,
 		"ZE_READY_FILE", readyPath,
@@ -213,6 +218,7 @@ system {
 		// Leave port 179 alone. The suite runs unprivileged, and a bind
 		// failure there would stop the daemon before it writes ready.
 		"ze_test_bgp_port", strconv.Itoa(bgpPort),
+		envSystemNameServer, upstream.nameServer(),
 	)
 	daemon, err := f.Dispatch(ctx, dir, daemonEnv, "ze", "-f", "shapes.conf")
 	if err != nil {
@@ -352,6 +358,9 @@ system {
 		if _, ok := row["address-name"]; !ok {
 			return fmt.Errorf("`| resolve` did not decorate \"address\": %v", row)
 		}
+	}
+	if err := upstream.checkAsked("192.0.2.200", "198.51.100.7"); err != nil {
+		return err
 	}
 
 	// AC-13: both row-shaped commands accept count, and an empty set answers zero.

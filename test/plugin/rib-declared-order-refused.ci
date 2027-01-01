@@ -24,6 +24,9 @@ option=timeout:value=90s
 option=env:var=ZE_CONFIG_DIR:value=.
 option=env:var=XDG_DATA_HOME:value=.
 option=env:var=ze.ssh.password:value=testpass
+# The daemon's DNS server for the resolve step. The variable takes a port, which
+# the system name-server leaf does not, so the stub needs no right to bind 53.
+option=env:var=ze.system.name-server:value=127.0.0.1:$PORT3 source-address auto
 
 stdin=init-answers:terminator=EOF_INIT
 admin
@@ -107,8 +110,12 @@ cmd=foreground:seq=6:exec=ze cli -c "show rib bgp | limit peer 127.0.0.1 | table
 expect=stdout:contains=10.1.0.0/24
 
 # A generic-named operation the command also declares, after a residual one:
-# it stays residual and the generic counts the resolved rows.
-cmd=foreground:seq=7:exec=ze cli -c "show rib bgp | resolve | count | json":exit=0
+# it stays residual and the generic counts the resolved rows. The stub's log
+# proves that resolve ran: a chain that dropped it would count 5 as well.
+cmd=background:seq=7:name=dns:exec=le mock dns --port $PORT3 --log-queries:ready=le mock dns: listening on port
+expect=stderr:contains=le mock dns: query 1.0.0.10.in-addr.arpa. PTR
+cmd=foreground:seq=8:exec=ze cli -c "show rib bgp | resolve | count | json":exit=0
 expect=stdout:pattern="count": ?5
 
-cmd=stop:seq=8:name=daemon:signal=term
+cmd=stop:seq=9:name=daemon:signal=term
+cmd=stop:seq=10:name=dns:signal=term

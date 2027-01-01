@@ -80,10 +80,6 @@ expect=stdout:contains=bgp.reactor
 cmd=foreground:seq=11:exec=ze pipe count:stdin=text:exit=0
 expect=stdout:contains="count":5
 
-# resolve adds -name sibling for IP values
-cmd=foreground:seq=12:exec=ze pipe resolve:stdin=ips:exit=0
-expect=stdout:contains=ip-name
-
 # help
 #
 # The two headings changed with spec-cli-pipe-operator-coverage phase 1: the
@@ -122,3 +118,12 @@ expect=stderr:contains=unknown command: format
 # root-completion.ci (this file's combined output would mask them).
 cmd=foreground:seq=17:exec=ze completion bash:exit=0
 expect=stdout:contains=pipe
+
+# resolve adds -name sibling for IP values. Ze asks only a DNS server it was
+# given, so the step names one. The stub's log proves that resolve asked it for
+# the address: an empty ip-name alone would also follow a lookup that failed.
+cmd=background:seq=18:name=dns:exec=le mock dns --port $PORT --log-queries:ready=le mock dns: listening on port
+expect=stderr:contains=le mock dns: query 1.2.0.192.in-addr.arpa. PTR
+cmd=foreground:seq=19:exec=ze --system-name-server "127.0.0.1:$PORT source-address auto" pipe resolve:stdin=ips:exit=0
+expect=stdout:contains=ip-name
+cmd=stop:seq=20:name=dns:signal=term

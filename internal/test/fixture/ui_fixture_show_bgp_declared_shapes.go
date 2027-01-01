@@ -113,11 +113,17 @@ system {
 		return err
 	}
 	readyPath := filepath.Join(workDir, "ready")
+	upstream, err := startResolveUpstream()
+	if err != nil {
+		return err
+	}
+	defer upstream.close()
 	daemonEnv := showBGPDeclaredShapesSetEnv(os.Environ(),
 		envSSHEphemeral, sshAddrPath,
 		"ZE_READY_FILE", readyPath,
 		"ZE_CONFIG_DIR", workDir,
 		"ze_test_bgp_port", strconv.Itoa(bgpPort),
+		envSystemNameServer, upstream.nameServer(),
 	)
 
 	daemon, err := showBGPDeclaredShapesStartDaemon(ctx, workDir, daemonEnv)
@@ -264,6 +270,9 @@ system {
 		if _, ok := row["address-name"]; !ok {
 			return fmt.Errorf("`| resolve` did not decorate \"address\": %#v", row)
 		}
+	}
+	if err := upstream.checkAsked("192.0.2.1", "192.0.2.2"); err != nil {
+		return err
 	}
 
 	// AC-16: these live commands declare one document or no address fields and

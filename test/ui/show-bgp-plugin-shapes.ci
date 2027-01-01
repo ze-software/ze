@@ -34,9 +34,10 @@
 # The daemon runs with an ephemeral SSH listener; ZE_SSH_* carry the credentials
 # `ze cli` has no flags for.
 #
-# The timeout is DECLARED because this file starts a daemon with four plugins,
-# launches `ze` a dozen times, and lets one chain make a PTR lookup that has no
-# answer.
+# The timeout is DECLARED because this file starts a daemon with four plugins and
+# launches `ze` a dozen times. The one chain that resolves asks the fixture's own
+# DNS stub, and the fixture checks that the stub received the question for each
+# cache server.
 option=timeout:value=120s
 
 cmd=foreground:seq=1:exec=le test fixture ui/show-bgp-plugin-shapes

@@ -5661,6 +5661,13 @@ A daemon is pointed at the stub through `system name-server`, which is declared
 and declares `option=needs-linux:caps=net-bind` plus
 `option=exclusive:group=dns-stub-port-53`.
 
+A test whose question is not the leaf itself needs no port 53. The
+`ze.system.name-server` variable and the `--system-name-server` option both
+take a port, so the stub listens on a leased port and the test runs on every
+host: `option=env:var=ze.system.name-server:value=127.0.0.1:$PORT3 source-address auto`.
+<!-- source: internal/component/config/config_path_override.go -- applyValidatedNodeOverride -->
+<!-- source: internal/core/network/source/nameserver.go -- ParseNameServerSpecs -->
+
 `le mock cymru` is a separate DNS server. It synthesizes a Team Cymru TXT record
 from the queried ASN and shares no answer with this zone.
 
