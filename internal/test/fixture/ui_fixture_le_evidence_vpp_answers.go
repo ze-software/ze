@@ -3,8 +3,11 @@
 package fixture
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,8 +19,13 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/klauspost/compress/zstd"
+
 	"github.com/ze-software/ze/internal/appliance"
+	"github.com/ze-software/ze/internal/core/programbundle"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	testdeployment "github.com/ze-software/ze/internal/le/test/deployment"
+	"github.com/ze-software/ze/internal/test/vppcleartext"
 )
 
 func init() {
@@ -31,10 +39,9 @@ type uiLeEvidenceVppAnswersCommandResult struct {
 }
 
 type leOptions struct {
-	record      string
-	pluginsExit string
-	cmdline     string
-	total       string
+	record  string
+	cmdline string
+	total   string
 }
 
 func leEvidenceVPPAnswers(ctx context.Context) error {
@@ -65,7 +72,7 @@ func leEvidenceVPPAnswers(ctx context.Context) error {
 	if err := os.MkdirAll(fixtureRoot, 0o750); err != nil {
 		return fmt.Errorf("create fixture checkout: %w", err)
 	}
-	for _, rel := range []string{pathGokrazyKernel, pathKernelBuilder, pathKernelBuilderPackage, fileGoMod, "internal/core"} {
+	for _, rel := range []string{pathGokrazyKernel, pathKernelBuilder, pathKernelBuilderPackage, fileGoMod, "internal/core", appliance.VPPBundlePatchesRel} {
 		if err := copyFixtureTree(filepath.Join(repo, filepath.FromSlash(rel)), filepath.Join(fixtureRoot, filepath.FromSlash(rel))); err != nil {
 			return fmt.Errorf("copy fixture %s: %w", rel, err)
 		}
@@ -81,6 +88,11 @@ func leEvidenceVPPAnswers(ctx context.Context) error {
 	if err := seedCachedRuntimeKernel(fixtureRoot, cacheHome, hostArch); err != nil {
 		return err
 	}
+	// The proofs run the amd64 VPP that ZE_VPP_DOCKER_GOARCH names below.
+	vppArchive, err := seedCachedVPPBundle(fixtureRoot, cacheHome, archAMD64)
+	if err != nil {
+		return err
+	}
 
 	stubs := filepath.Join(work, "stubs")
 	if err := os.MkdirAll(stubs, 0o750); err != nil {
@@ -90,9 +102,13 @@ func leEvidenceVPPAnswers(ctx context.Context) error {
 	if err := os.WriteFile(helperFile, []byte(vppEvidenceHelperSource), 0o600); err != nil {
 		return fmt.Errorf("write stand-in helper source: %w", err)
 	}
+	proofsFile := filepath.Join(work, "vpp-evidence-proofs.go")
+	if err := os.WriteFile(proofsFile, []byte(vppEvidenceProofsSource), 0o600); err != nil {
+		return fmt.Errorf("write stand-in proofs source: %w", err)
+	}
 	var buildOut, buildErr bytes.Buffer
 	firstStub := filepath.Join(stubs, "docker")
-	helperBuild := exec.CommandContext(ctx, goTool, "build", "-o", firstStub, helperFile) //nolint:gosec // the fixture chooses the program and its arguments
+	helperBuild := exec.CommandContext(ctx, goTool, "build", "-o", firstStub, helperFile, proofsFile) //nolint:gosec // the fixture chooses the program and its arguments
 	helperBuild.Dir = work
 	helperBuild.Env = overlayEnv(os.Environ(), map[string]string{envCGOEnabled: "0"})
 	helperBuild.Stdout = &buildOut
@@ -131,10 +147,6 @@ func leEvidenceVPPAnswers(ctx context.Context) error {
 		if record == "" {
 			record = filepath.Join(work, "docker-argv")
 		}
-		pluginsExit := options.pluginsExit
-		if pluginsExit == "" {
-			pluginsExit = "0"
-		}
 		cmdline := options.cmdline
 		if cmdline == "" {
 			cmdline = "default_hugepagesz=2M hugepagesz=2M hugepages=64"
@@ -143,6 +155,7 @@ func leEvidenceVPPAnswers(ctx context.Context) error {
 		if total == "" {
 			total = "64"
 		}
+		var firstSPI, secondSPI textbuf.Buffer
 		env := overlayEnv(os.Environ(), map[string]string{
 			envPath:                  stubs + string(os.PathListSeparator) + os.Getenv("PATH"),
 			envRepoRoot:              fixtureRoot,
@@ -156,7 +169,8 @@ func leEvidenceVPPAnswers(ctx context.Context) error {
 			// The Docker stub answers for the scenarios that share one VPP, and
 			// cannot play the containers of a standalone or BGP scenario.
 			"ZE_VPP_IFACE_SCENARIO":  strings.Join(testdeployment.VPPSharedInterfaceFeatures(), ","),
-			"ZE_PLUGINS_EXIT":        pluginsExit,
+			"ZE_VPP_STUB_SA1_SPI":    firstSPI.Uint32(vppcleartext.SPI).String(),
+			"ZE_VPP_STUB_SA2_SPI":    secondSPI.Uint32(vppcleartext.UDPEncapSPI).String(),
 			"ZE_VPP_HP_KEEP":         "1",
 			"ZE_VPP_HP_SSH_PORT":     "34122",
 			"ZE_VPP_HP_AARCH64_BIOS": firmware,
@@ -271,17 +285,48 @@ func leEvidenceVPPAnswers(ctx context.Context) error {
 		}
 	}
 
+	// The proof reads the plugins from the manifest inside the bundle. A bundle that
+	// cannot be read MUST stop the run: read as a VPP without plugins, it would turn
+	// into skipped scenarios and a pass.
+	if err := os.Rename(vppArchive, vppArchive+".whole"); err != nil {
+		return fmt.Errorf("set the VPP bundle aside: %w", err)
+	}
+	if err := os.WriteFile(vppArchive, []byte("not an archive"), 0o600); err != nil {
+		return fmt.Errorf("damage the VPP bundle: %w", err)
+	}
 	brokenRecord := filepath.Join(work, "iface-broken")
-	broken := runLE([]string{areaDeployment, actionVPPIfaceTest}, leOptions{record: brokenRecord, pluginsExit: "1"})
+	broken := runLE([]string{areaDeployment, actionVPPIfaceTest}, leOptions{record: brokenRecord})
+	if err := os.Rename(vppArchive+".whole", vppArchive); err != nil {
+		return fmt.Errorf("put the VPP bundle back: %w", err)
+	}
 	if broken.code != 1 {
-		return fmt.Errorf("a failed plugin query exited %d, want 1", broken.code)
+		return fmt.Errorf("a VPP bundle that cannot be read exited %d, want 1", broken.code)
+	}
+	// Each earlier failure of the run exits 1 without a start of Ze too. So the
+	// refusal has to name this damaged bundle, and the calls have to show that the
+	// run had its container by then.
+	for _, owed := range []string{filepath.Dir(vppArchive), "incomplete or invalid"} {
+		if !strings.Contains(broken.stderr, owed) {
+			return fmt.Errorf("the refusal of a damaged VPP bundle does not say %q: %q", owed, uiLeEvidenceVppAnswersTail(broken.stderr, 1600))
+		}
 	}
 	brokenCalls, err := uiLeEvidenceVppAnswersRecorded(brokenRecord)
 	if err != nil {
 		return err
 	}
-	if containsCall(brokenCalls, "start /run/ze/") {
-		return errors.New("ze was started on a plugin answer nobody obtained")
+	if fault := vppContainerFault(brokenCalls, "ze-vpp-iface-"); fault != "" {
+		return fmt.Errorf("the run on a damaged VPP bundle %s:\n%s", fault, strings.Join(brokenCalls, "\n"))
+	}
+	if starts := vppDaemonStarts(brokenCalls); len(starts) != 0 {
+		return fmt.Errorf("ze was started on a VPP bundle that cannot be read: %v", starts)
+	}
+	// The control: the proof above, which differs in its whole bundle and in the JSON
+	// rendering alone, had its one container and did start Ze in it.
+	if fault := vppContainerFault(ifaceCalls, "ze-vpp-iface-"); fault != "" {
+		return fmt.Errorf("the VPP interface proof %s:\n%s", fault, uiLeEvidenceVppAnswersTally(ifaceCalls))
+	}
+	if len(vppDaemonStarts(ifaceCalls)) == 0 {
+		return errors.New("the VPP interface proof started no Ze on the whole bundle, so the damaged one proves nothing")
 	}
 
 	vppRecord := filepath.Join(work, "vpp-evidence-argv")
@@ -306,35 +351,49 @@ func leEvidenceVPPAnswers(ctx context.Context) error {
 	if !ok {
 		return fmt.Errorf("the VPP deployment scenarios have unexpected type %T", vpp["scenarios"])
 	}
-	if len(vppScenarios) != 12 {
-		return fmt.Errorf("the VPP deployment proof ran %d scenarios, want 12", len(vppScenarios))
-	}
-	checkCount := 0
-	for _, raw := range vppScenarios {
-		one, ok := raw.(map[string]any)
+	// vppProofRows is the fixture's own list. A default scenario that disappears
+	// leaves its row without a report, and a new one is a report that has no row.
+	rows := vppProofRows()
+	for i := range rows {
+		if i >= len(vppScenarios) {
+			return fmt.Errorf("the VPP deployment proof did not run scenario %q: it ran %d of the %d in vppProofRows", rows[i].scenario, len(vppScenarios), len(rows))
+		}
+		one, ok := vppScenarios[i].(map[string]any)
 		if !ok {
-			return fmt.Errorf("the VPP deployment proof returned a non-object scenario: %T", raw)
+			return fmt.Errorf("the VPP deployment proof returned a non-object scenario: %T", vppScenarios[i])
+		}
+		if one["scenario"] != rows[i].scenario {
+			return fmt.Errorf("the VPP deployment proof ran %v where scenario %q is due", one["scenario"], rows[i].scenario)
 		}
 		checks, ok := one["checks"].([]any)
 		if !ok {
-			return fmt.Errorf("VPP scenario %v returned non-list checks", one["scenario"])
+			return fmt.Errorf("VPP scenario %q returned non-list checks", rows[i].scenario)
 		}
-		checkCount += len(checks)
+		if len(checks) != rows[i].checks {
+			return fmt.Errorf("VPP scenario %q returned %d checks, want %d", rows[i].scenario, len(checks), rows[i].checks)
+		}
 		if one["verdict"] != verdictPass {
-			return fmt.Errorf("VPP scenario %v answered %v", one["scenario"], one["verdict"])
+			return fmt.Errorf("VPP scenario %q answered %v", rows[i].scenario, one["verdict"])
 		}
 	}
-	if checkCount != 49 {
-		return fmt.Errorf("the VPP deployment proof returned %d checks, want 49", checkCount)
+	if len(vppScenarios) != len(rows) {
+		return fmt.Errorf("the VPP deployment proof also ran %v, which has no row in vppProofRows: play it in the Docker stand-in and add its row", vppScenarios[len(rows):])
 	}
 	vppCalls, err := uiLeEvidenceVppAnswersRecorded(vppRecord)
 	if err != nil {
 		return err
 	}
-	if len(vppCalls) != 267 {
-		return fmt.Errorf("the VPP deployment proof made %d Docker calls, want 267:\n%s", len(vppCalls), uiLeEvidenceVppAnswersTally(vppCalls))
+	if containsCall(vppCalls, "kernel-capabilities") {
+		return fmt.Errorf("the VPP deployment proof unexpectedly probed host kernel-capabilities:\n%s", uiLeEvidenceVppAnswersTally(vppCalls))
+	}
+	if fault := vppContainerFault(vppCalls, "ze-vpp-evidence-"); fault != "" {
+		return fmt.Errorf("the VPP deployment proof %s:\n%s", fault, uiLeEvidenceVppAnswersTally(vppCalls))
+	}
+	if fault := vppProofCallFault(vppCalls, rows); fault != "" {
+		return fmt.Errorf("the VPP deployment proof %s", fault)
 	}
 	for _, owed := range []string{
+		"-test.run ^TestVPPIPsecNumbersProbe$ -test.v -vpp-ipsec-numbers",
 		"TestVPPRealDataplaneInstalls",
 		"TestVPPRealCleartextProbe",
 		"show ip fib 10.20.0.0/24",
@@ -347,13 +406,21 @@ func leEvidenceVPPAnswers(ctx context.Context) error {
 		"show ip fib table 1001 10.31.1.0/24",
 		"show classify tables",
 		"show acl-plugin acl",
+		"TestVPPRealReadbackProbe",
+		"TestVPPRealCleartextCatchAllProbe",
+		"show nat44 static mappings",
+		"-vpp-nat44-mode icmp-sniffer",
+		"-vpp-fwwait-mode bgp-flowspec",
+		"-vpp-fwwait-sessions 100",
+		"show ospf interface | json",
+		"-vpp-fwwait-rate-kind fragments",
+		"show feature verbose",
+		"show vpp | telemetry | json",
+		"/dev/tcp/127.0.0.1/9100",
 	} {
 		if !containsCall(vppCalls, owed) {
 			return fmt.Errorf("the VPP deployment proof made no call carrying %q", owed)
 		}
-	}
-	if containsCall(vppCalls, "kernel-capabilities") {
-		return fmt.Errorf("the VPP deployment proof unexpectedly probed host kernel-capabilities:\n%s", uiLeEvidenceVppAnswersTally(vppCalls))
 	}
 
 	evidenceYAML := runLE([]string{areaDeployment, actionVPPTest, "|", renderYAML}, leOptions{record: filepath.Join(work, "vpp-evidence-yaml-argv")})
@@ -373,12 +440,9 @@ func leEvidenceVPPAnswers(ctx context.Context) error {
 			return fmt.Errorf("the VPP table has no %q scenario column: %q", heading, head(evidenceTable.stdout, 500))
 		}
 	}
-	for _, scenario := range []string{
-		"ipsec", "ipv4-fib", "mpls-fib", "mpls-label-pop", "fib-ecmp", "fib-stale-sweep", "fib-vrf-table",
-		"traffic-interface-class", "traffic-protocol-class", "traffic-dscp-class", "traffic-multi-class", "firewall-acl",
-	} {
-		if !strings.Contains(evidenceTable.stdout, scenario) {
-			return fmt.Errorf("the VPP table omitted scenario %q: %q", scenario, head(evidenceTable.stdout, 500))
+	for i := range rows {
+		if !strings.Contains(evidenceTable.stdout, rows[i].scenario) {
+			return fmt.Errorf("the VPP table omitted scenario %q: %q", rows[i].scenario, head(evidenceTable.stdout, 500))
 		}
 	}
 
@@ -481,6 +545,94 @@ func seedCachedRuntimeKernel(fixtureRoot, cacheHome, arch string) error {
 		return fmt.Errorf("verify seeded runtime kernel cache: %w", err)
 	}
 	return nil
+}
+
+// seedCachedVPPBundle publishes a stub VPP bundle for arch under cacheHome, at the
+// key that the proofs compute from the VPP patches of fixtureRoot, and answers the
+// path of its archive. Its manifest names the plugins that the interface proof
+// reports, and the Docker stub answers for the VPP itself.
+func seedCachedVPPBundle(fixtureRoot, cacheHome, arch string) (string, error) {
+	restore := setFixtureEnv("XDG_CACHE_HOME", cacheHome)
+	defer restore()
+
+	key, err := appliance.VPPBundleCacheKey(fixtureRoot, arch, appliance.VPPBundlePlatformDefault)
+	if err != nil {
+		return "", fmt.Errorf("compute the VPP bundle cache key: %w", err)
+	}
+	entry, err := appliance.PublishVPPBundle(appliance.EntryForKey(key), func(staging string) error {
+		return writeStubVPPBundle(key, staging)
+	})
+	if err != nil {
+		return "", fmt.Errorf("seed the VPP bundle cache: %w", err)
+	}
+	return entry.ArchivePath, nil
+}
+
+// writeStubVPPBundle writes the archive, its manifest and the sources folder of a
+// VPP bundle with the identity of key into dir.
+func writeStubVPPBundle(key appliance.VPPBundleKey, dir string) error {
+	manifest := programbundle.Manifest{
+		SchemaVersion: programbundle.ManifestSchemaVersion,
+		Name:          actionVPPTest,
+		Version:       key.Version,
+		SourceCommit:  key.Commit,
+		PatchDigest:   key.PatchDigest,
+		Arch:          key.Arch,
+		Platform:      key.Platform,
+		Entry:         vppBundleStubEntryRel,
+		PluginDir:     vppStubPluginDir,
+	}
+	var archive bytes.Buffer
+	writer := tar.NewWriter(&archive)
+	add := func(name string, body []byte) error {
+		if err := writer.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o755, Size: int64(len(body))}); err != nil {
+			return err
+		}
+		_, err := writer.Write(body)
+		return err
+	}
+	plugins := testdeployment.VPPReportedPlugins()
+	paths := make([]string, 0, 1+len(plugins))
+	paths = append(paths, vppBundleStubEntryRel)
+	for _, plugin := range plugins {
+		paths = append(paths, vppStubPluginDir+"/"+plugin)
+	}
+	for _, path := range paths {
+		body := []byte("stub " + path)
+		digest := sha256.Sum256(body)
+		manifest.Files = append(manifest.Files, programbundle.ManifestFile{
+			Path: path, Type: programbundle.EntryTypeFile, Mode: 0o755,
+			Size: int64(len(body)), SHA256: hex.EncodeToString(digest[:]),
+		})
+		if err := add(path, body); err != nil {
+			return err
+		}
+	}
+	manifestBytes, err := json.Marshal(&manifest)
+	if err != nil {
+		return err
+	}
+	if err := add(appliance.VPPBundleManifestName, manifestBytes); err != nil {
+		return err
+	}
+	if err := writer.Close(); err != nil {
+		return err
+	}
+	encoder, err := zstd.NewWriter(nil)
+	if err != nil {
+		return err
+	}
+	compressed := encoder.EncodeAll(archive.Bytes(), nil)
+	if err := encoder.Close(); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, appliance.VPPBundleArchiveName), compressed, 0o600); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, appliance.VPPBundleManifestName), manifestBytes, 0o600); err != nil {
+		return err
+	}
+	return os.MkdirAll(filepath.Join(dir, appliance.VPPBundleSourcesDir), 0o750)
 }
 
 // expandAreaArgv splits a leading multi-word le area constant ("test deployment",
@@ -605,7 +757,6 @@ import (
     "net"
     "os"
     "path/filepath"
-    "strconv"
     "strings"
     "time"
 )
@@ -789,7 +940,9 @@ func dockerMain() {
         return
     case "run", "create":
         if strings.Contains(joined, "doctor kernel-capabilities") {
-            // The Docker kernel check's probe: a kernel with every feature.
+            // The Docker kernel check's probe: a kernel with every feature. It is
+            // recorded, because the deployment proof owes that it never asks.
+            record(args)
             fmt.Println("{\"ready\":true,\"capabilities\":[{\"subsystem\":\"netlink\",\"kernel\":\"CONFIG_NET\",\"state\":\"present\"}]}")
             return
         }
@@ -818,88 +971,39 @@ func dockerMain() {
     }
 }
 
+// dockerExec plays the interface proof, and what the deployment proof asks that
+// proofExec leaves. Some answers are fixed. Each is asked only after the action it
+// is about, and proves that the proof asks for it and reads it, not that VPP did
+// what was asked: the GRE, SPAN and WireGuard listings, the LCP pair of loop0, the
+// detail of SA 0, the SPD counters, the plugin list and the version.
 func dockerExec(args []string, joined string) {
+    // vppEvidenceProofsSource plays most of the deployment proof.
+    if proofExec(args) { return }
     switch {
     case strings.Contains(joined, "vpp -c /run/vpp/startup.conf"):
         record(args)
         work := readWork()
         _ = os.WriteFile(filepath.Join(work, "api.sock"), nil, 0644)
         _ = os.WriteFile(filepath.Join(work, "cli.sock"), nil, 0644)
-    case strings.Contains(joined, "TestVPPRealDataplaneInstalls"):
-        record(args)
-        fmt.Println("ze-vpp-ipsec:spd-id=41")
-        fmt.Println("ze-vpp-ipsec:sad-id=42")
-        fmt.Println("ze-vpp-ipsec:close-removed-spi=43")
-        fmt.Println("ze-vpp-ipsec:close-removed-spd-id=44")
-    case strings.Contains(joined, "TestVPPRealCleartextProbe"):
-        record(args)
-        fmt.Println("ze-vpp-cleartext:spd-id=42")
     case strings.Contains(joined, "show ipsec sa 0"):
         record(args)
         fmt.Print("salt 0xdeadbeef aes-gcm-256 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f integrity alg none encap-copy-ecn decap-copy-ecn")
-    case strings.Contains(joined, "show ipsec sa"):
-        record(args)
-        fmt.Print("[0] spi 287454020 protocol:esp tunnel\n[1] spi 1432778632 protocol:esp tunnel inbound")
     case strings.Contains(joined, "show ipsec spd"):
         record(args)
         fmt.Print("spd 42\n")
-    case strings.Contains(joined, "show ipsec all"):
-        record(args)
-        fmt.Print("spd 41\n41 -> loop0\n" +
-            "priority 2147483647 action bypass type ip4-outbound protocol UDP\n" +
-            "  local addr range 192.0.2.1 - 192.0.2.1 port range 500 - 500\n" +
-            "priority 2147483647 action bypass type ip4-outbound protocol UDP\n" +
-            "  local addr range 192.0.2.1 - 192.0.2.1 port range 4500 - 4500\n" +
-            "priority -100 action bypass type ip4-outbound protocol any\n" +
-            "  local addr range 0.0.0.0 - 255.255.255.255 port range 0 - 65535\n" +
-            "priority -2000 action protect type ip4-outbound protocol any\n" +
-            "  local addr range 0.0.0.0 - 255.255.255.255 port range 0 - 65535\n" +
-            "spd 42\n42 -> pg1\n" +
-            "priority 10 action protect type ip4-inbound-protect protocol any\n" +
-            "priority 10 action discard type ip4-inbound-discard protocol any\n" +
-            "priority 10 action bypass type ip4-inbound-bypass protocol any\n")
-    case strings.Contains(joined, "packet-generator enable-stream"):
-        record(args)
-        _ = os.WriteFile(statePath("pg-stream"), []byte(args[len(args)-1]), 0644)
-    case strings.Contains(joined, "show packet-generator"):
-        record(args)
-        stream, _ := os.ReadFile(statePath("pg-stream"))
-        fmt.Printf("%s No 1 limit 1\n", strings.TrimSpace(string(stream)))
     case strings.Contains(joined, "show trace"):
         record(args)
         streamBytes, _ := os.ReadFile(statePath("pg-stream"))
         switch strings.TrimSpace(string(streamBytes)) {
-        case "ct-bypass", "esp-decrypt":
-            fmt.Print("00:00:01:000001: pg-input\n00:00:01:000002: ip4-input\n00:00:01:000003: ip4-lookup\n")
-        case "ct-protect", "ct-discard", "esp-discard", "esp-discard-rev":
-            fmt.Print("00:00:01:000001: pg-input\n00:00:01:000002: ip4-input\n00:00:01:000003: error-drop\n")
+        // The path of a label is fixed. Which label VPP knows follows the running Ze.
         case "mpls-pop":
+            if !hasState("mpls-pop") { return }
             fmt.Print("00:00:01:000001: pg-input\n00:00:01:000002: mpls-lookup\n00:00:01:000003: lookup-ip4-dst\n")
         case "mpls-pop-control":
             fmt.Print("00:00:01:000001: pg-input\n00:00:01:000002: mpls-lookup\n00:00:01:000003: mpls-drop\n")
         }
-    case strings.Contains(joined, "show errors"):
-        record(args)
-        streamBytes, _ := os.ReadFile(statePath("pg-stream"))
-        switch strings.TrimSpace(string(streamBytes)) {
-        case "ct-protect":
-            fmt.Print("1 ipsec4-input-feature IPSec pkts received info\n1 ipsec4-input-feature IPSec cleartext matched protect error\n")
-        case "ct-discard", "esp-discard":
-            fmt.Print("1 ipsec4-input-feature IPSec pkts received info\n1 ipsec4-input-feature IPSec policy discard error\n")
-        case "ct-bypass":
-            fmt.Print("1 ipsec4-input-feature IPSec pkts received info\n1 ipsec4-input-feature IPSec policy bypass info\n")
-        case "esp-discard-rev":
-            fmt.Print("1 ipsec4-input-feature IPSec pkts received info\n1 ipsec4-input-feature IPSec policy not matched info\n")
-        case "esp-decrypt":
-            fmt.Print("2 ipsec4-input-feature IPSec pkts received info\n1 ipsec4-input-feature IPSec policy match info\n1 ipsec4-input-feature IPSec decrypted packet info\n")
-        }
     case strings.Contains(joined, "show plugins"):
         record(args)
-        code, _ := strconv.Atoi(os.Getenv("ZE_PLUGINS_EXIT"))
-        if code != 0 {
-            fmt.Fprintln(os.Stderr, "show plugins: unknown input")
-            os.Exit(code)
-        }
         fmt.Println("wireguard_plugin.so")
         fmt.Println("linux_cp_plugin.so")
         fmt.Println("linux_nl_plugin.so")
@@ -984,7 +1088,7 @@ func dockerExec(args []string, joined string) {
         }
     case strings.Contains(joined, "show mpls interface"):
         record(args)
-        fmt.Print("pg0\n\n  MPLS enabled\n")
+        if configHas("mpls-label-pop.conf", "mpls { enabled true; }") { fmt.Print("pg0\n\n  MPLS enabled\n") }
     case strings.HasSuffix(joined, " passwd"):
         record(args)
         _, _ = io.ReadAll(os.Stdin)
@@ -1081,7 +1185,7 @@ func dockerExec(args []string, joined string) {
         if hasState("clear-pol-multi") { clearState("pol-web"); clearState("pol-dns"); clearState("clear-pol-multi") }
     case strings.Contains(joined, "show classify tables"):
         record(args)
-        fmt.Println("table 0 sessions")
+        if hasState("pol-tcp") || hasState("pol-cs6") { fmt.Println("table 0 sessions") } else { fmt.Println("No classifier tables configured") }
     case strings.Contains(joined, "show acl-plugin interface loop0"):
         record(args)
         if hasState("acl") { fmt.Println("input acl 0") }
