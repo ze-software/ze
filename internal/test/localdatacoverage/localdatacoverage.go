@@ -483,12 +483,14 @@ func inPrivateWorkspace(scenario func(string) error) (result error) {
 		return fmt.Errorf("set ZE_CONFIG_DIR: %w", err)
 	}
 	// The runner exports the dotted spelling of the same variable for every
-	// step (internal/test/runner/runner_exec.go, clientEnv), and
-	// internal/core/env keeps whichever spelling os.Environ lists last. Both
-	// spellings name the private workspace so every `ze` child resolves it.
+	// step (internal/test/runner/runner_exec.go, clientEnv), and setting both
+	// ze.config.dir and ZE_CONFIG_DIR triggers doctor-env-key-overlap in
+	// show config environment-validation; unsetting ze.config.dir leaves
+	// ZE_CONFIG_DIR as the sole config-directory variable pointing at work
+	// and restores any caller value on exit.
 	previousDotted, dottedWasSet := os.LookupEnv(envConfigDirDotted)
-	if err := os.Setenv(envConfigDirDotted, work); err != nil {
-		return fmt.Errorf("set %s: %w", envConfigDirDotted, err)
+	if err := os.Unsetenv(envConfigDirDotted); err != nil {
+		return fmt.Errorf("unset %s: %w", envConfigDirDotted, err)
 	}
 	defer func() {
 		var err error

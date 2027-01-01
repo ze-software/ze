@@ -177,6 +177,29 @@ func TestInPrivateWorkspaceRestoresUnsetConfigDirectory(t *testing.T) {
 	}
 }
 
+func TestInPrivateWorkspaceUnsetsDottedConfigDirectory(t *testing.T) {
+	t.Setenv(envConfigDirDotted, "runner-config-dir")
+	t.Setenv("ZE_CONFIG_DIR", "prior-config-dir")
+
+	if err := inPrivateWorkspace(func(work string) error {
+		if configDirectory := os.Getenv("ZE_CONFIG_DIR"); configDirectory != work {
+			t.Fatalf("ZE_CONFIG_DIR = %q, want private workspace %q", configDirectory, work)
+		}
+		if value, set := os.LookupEnv(envConfigDirDotted); set {
+			t.Fatalf("%s remained set to %q inside private workspace", envConfigDirDotted, value)
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("inPrivateWorkspace: %v", err)
+	}
+	if value := os.Getenv(envConfigDirDotted); value != "runner-config-dir" {
+		t.Fatalf("restored %s = %q, want runner-config-dir", envConfigDirDotted, value)
+	}
+	if value := os.Getenv("ZE_CONFIG_DIR"); value != "prior-config-dir" {
+		t.Fatalf("restored ZE_CONFIG_DIR = %q, want prior-config-dir", value)
+	}
+}
+
 func TestProtocolDocumentRequiresExactShape(t *testing.T) {
 	valid := map[string]any{"protocol": "Hub Architecture", "version": "1.0"}
 	if err := validateProtocolDocument(valid); err != nil {
