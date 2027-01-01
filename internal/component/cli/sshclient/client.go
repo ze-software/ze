@@ -54,6 +54,12 @@ const (
 	defaultPort             = "2222"
 )
 
+// ConnectTimeout bounds the connection to a daemon given by its address, before a
+// command is sent: the TCP connection, then the SSH handshake and login at their
+// default limit. A caller that bounds a whole command MUST add it to the time it
+// gives the daemon.
+const ConnectTimeout = dialTimeout + defaultHandshakeTimeout
+
 func handshakeTimeout() time.Duration {
 	if d := env.GetDuration(handshakeTimeoutKey, defaultHandshakeTimeout); d > 0 {
 		return d

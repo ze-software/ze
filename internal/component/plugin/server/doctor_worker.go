@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/component/plugin/process"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
@@ -43,6 +44,20 @@ type DoctorCheckOutcome struct {
 	Output *rpc.DoctorCheckOutput
 	Err    error
 }
+
+// DoctorUncheckedError is why a check has no answer: the plugin let it, or an
+// earlier check of the same batch, run out of time. It reports no state of the
+// plugin, so a caller MUST NOT read it as a check that passed.
+type DoctorUncheckedError struct {
+	// OutOfBatchTime is true when the time for all the checks of the plugin ran
+	// out before one check used up its own. Such a plugin is slow, and is not
+	// known to hang.
+	OutOfBatchTime bool
+
+	why string
+}
+
+func (e *DoctorUncheckedError) Error() string { return "not checked, because " + e.why }
 
 // DoctorCheckPluginResult groups the ordered outcomes for one plugin request.
 type DoctorCheckPluginResult struct {
@@ -101,8 +116,8 @@ func newDoctorWorker(pluginName string, call doctorCheckCallFunc) *doctorWorker 
 }
 
 // run drains doctor-check batches from w.queue until ctx ends. Expired
-// requests are discarded unrun. Each surviving batch's checks run serially
-// with a fresh per-check timeout started at pickup of each check.
+// requests are discarded unrun. executeBatch bounds each surviving batch from
+// its pickup.
 func (w *doctorWorker) run(ctx context.Context) {
 	defer close(w.done)
 	for {
@@ -127,28 +142,74 @@ func (w *doctorWorker) run(ctx context.Context) {
 	}
 }
 
-// executeBatch runs every check in req serially under a fresh per-check
-// timeout derived from the worker's generation context. Returns false when the
-// worker's generation context ends mid-batch.
+// executeBatch runs the checks in req serially, each under a fresh per-check
+// timeout, and all of them under plugin.DoctorBatchChecks of those timeouts from
+// pickup. Returns false when the worker's generation context ends mid-batch.
+//
+// A plugin that let one check run out of time is not asked again in this batch. It
+// answers one request at a time, so each further check would wait for the same
+// handler. Each check with no answer carries a *DoctorUncheckedError.
 func (w *doctorWorker) executeBatch(ctx context.Context, req *doctorCheckBatchRequest) ([]DoctorCheckOutcome, bool) {
+	batchTimeout := plugin.DoctorBatchChecks * req.perCheckTimeout
+	batchCtx, cancelBatch := context.WithTimeout(ctx, batchTimeout)
+	defer cancelBatch()
+
 	outcomes := make([]DoctorCheckOutcome, len(req.checks))
 	for i, checkName := range req.checks {
 		if ctx.Err() != nil {
 			return nil, false
 		}
-		checkCtx, cancel := context.WithTimeout(ctx, req.perCheckTimeout)
+		if batchCtx.Err() != nil {
+			fillBatchError(outcomes[i:], req.checks[i:], uncheckedOutOfBatchTime(batchTimeout))
+			return outcomes, true
+		}
+		checkCtx, cancel := context.WithTimeout(batchCtx, req.perCheckTimeout)
 		out, err := w.call(checkCtx, checkName)
+		// Read before cancel, which ends checkCtx too.
+		outOfTime := checkCtx.Err() != nil
 		cancel()
 		if ctx.Err() != nil {
 			return nil, false
 		}
-		outcomes[i] = DoctorCheckOutcome{
-			Check:  checkName,
-			Output: out,
-			Err:    err,
+		outcomes[i] = DoctorCheckOutcome{Check: checkName, Output: out, Err: err}
+		if err == nil {
+			continue
 		}
+		if !outOfTime {
+			continue
+		}
+		if batchCtx.Err() != nil {
+			fillBatchError(outcomes[i:], req.checks[i:], uncheckedOutOfBatchTime(batchTimeout))
+			return outcomes, true
+		}
+		outcomes[i] = DoctorCheckOutcome{Check: checkName, Err: uncheckedNoAnswer(req.perCheckTimeout)}
+		fillBatchError(outcomes[i+1:], req.checks[i+1:], uncheckedAfter(checkName))
+		return outcomes, true
 	}
 	return outcomes, true
+}
+
+// uncheckedNoAnswer is the answer of the check that used up its own limit.
+func uncheckedNoAnswer(limit time.Duration) *DoctorUncheckedError {
+	var tb textbuf.Buffer
+	tb.Str("the plugin did not answer within ").Str(limit.String())
+	return &DoctorUncheckedError{why: tb.String()}
+}
+
+// uncheckedAfter is the answer of each check that was not asked, because the
+// plugin did not answer hungCheck.
+func uncheckedAfter(hungCheck string) *DoctorUncheckedError {
+	var tb textbuf.Buffer
+	tb.Str("the plugin did not answer its check ").Quoted(hungCheck).Str(" in time")
+	return &DoctorUncheckedError{why: tb.String()}
+}
+
+// uncheckedOutOfBatchTime is the answer of each check that the plugin had no time
+// left for.
+func uncheckedOutOfBatchTime(batchTimeout time.Duration) *DoctorUncheckedError {
+	var tb textbuf.Buffer
+	tb.Str("the ").Str(batchTimeout.String()).Str(" for all the checks of the plugin ran out")
+	return &DoctorUncheckedError{OutOfBatchTime: true, why: tb.String()}
 }
 
 // startDoctorWorker starts the generation's doctor worker when its Stage-1
@@ -241,8 +302,9 @@ func fillBatchError(dst []DoctorCheckOutcome, checks []string, err error) {
 // queueWait deadline for any deferred plugin. Pass 2a awaits worker pickup for
 // all submitted plugins under that same queueWait deadline, expiring unpicked
 // requests atomically so workers discard them unrun. Pass 2b collects replies
-// for all picked-up batches, each bounded by perCheckTimeout per check inside
-// its worker.
+// for all picked-up batches, each bounded inside its worker by
+// plugin.DoctorBatchChecks times perCheckTimeout. So the call returns within
+// queueWait plus that time, whatever the number of plugins and checks.
 func (s *Server) RunDoctorChecks(requests []DoctorCheckPluginRequest, perCheckTimeout, queueWait time.Duration) []DoctorCheckPluginResult {
 	if len(requests) == 0 {
 		return nil
@@ -440,8 +502,8 @@ func (s *Server) RunDoctorChecks(requests []DoctorCheckPluginRequest, perCheckTi
 		}
 	}
 
-	// Pass 2b: collect replies for all picked-up batches. Each worker bounds
-	// every check by perCheckTimeout and closes done if the generation ends.
+	// Pass 2b: collect replies for all picked-up batches. Each worker bounds its
+	// batch (executeBatch) and closes done if the generation ends.
 	for _, item := range picked {
 		select {
 		case outcomes := <-item.req.reply:

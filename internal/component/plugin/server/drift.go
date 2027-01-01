@@ -118,9 +118,10 @@ func (s *Server) collectPluginDrift(ctx context.Context, subsystem string) []dri
 // collectPluginDriftWithin is collectPluginDrift with the limit of one check given,
 // so that a test does not wait for the real one.
 //
-// A plugin that let one check run out of time is not asked again in this call. It
-// answers one request at a time, so each further one would wait for the same
-// handler and take the time of the other plugins.
+// A plugin that did not answer one check within limit is not asked again in this
+// call. It answers one request at a time, so each further one would wait for the
+// same handler and take the time of the other plugins. When ctx ends first, no
+// plugin is blamed: queryPluginDrift gives each check that is left that reason.
 func (s *Server) collectPluginDriftWithin(ctx context.Context, subsystem string, limit time.Duration) []drift.Report {
 	if ctx == nil {
 		ctx = context.Background()
@@ -137,8 +138,8 @@ func (s *Server) collectPluginDriftWithin(ctx context.Context, subsystem string,
 				"not checked, because the plugin did not answer an earlier check in time"))
 			continue
 		}
-		report, inTime := queryPluginDrift(ctx, target, limit)
-		if !inTime {
+		report, hung := queryPluginDrift(ctx, target, limit)
+		if hung {
 			silent[target.proc] = struct{}{}
 		}
 		reports = append(reports, report)
@@ -147,8 +148,9 @@ func (s *Server) collectPluginDriftWithin(ctx context.Context, subsystem string,
 }
 
 // queryPluginDrift asks one plugin for one check, for limit or what is left of ctx.
-// inTime is false when that time ran out before the plugin answered.
-func queryPluginDrift(ctx context.Context, target driftTarget, limit time.Duration) (report drift.Report, inTime bool) {
+// hung is true only when the plugin had the whole limit and did not answer. It is
+// false when ctx ended first: the plugin was not asked, or had less than the limit.
+func queryPluginDrift(ctx context.Context, target driftTarget, limit time.Duration) (report drift.Report, hung bool) {
 	// A plugin in a process of its own runs each request it is sent, so one that
 	// nobody will wait for is not sent.
 	if ctx.Err() != nil {
@@ -156,28 +158,28 @@ func queryPluginDrift(ctx context.Context, target driftTarget, limit time.Durati
 	}
 	conn := target.proc.Conn()
 	if conn == nil {
-		return driftErrorReport(target.subsystem, dispatch.ErrPluginConnectionClosed.Error()), true
+		return driftErrorReport(target.subsystem, dispatch.ErrPluginConnectionClosed.Error()), false
 	}
 	subCtx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 
 	out, err := conn.SendDriftCheck(subCtx, target.subsystem)
+	// refuse-by-default: guards collectPluginDriftWithin -- each report here has StatusError, and hung false only lets it ask the plugin again
 	if err != nil {
 		if subCtx.Err() == nil {
-			return driftErrorReport(target.subsystem, err.Error()), true
+			return driftErrorReport(target.subsystem, err.Error()), false
+		}
+		if ctx.Err() != nil {
+			return driftErrorReport(target.subsystem, "the time for all the checks ran out before the plugin answered"), false
 		}
 		var tb textbuf.Buffer
-		if ctx.Err() != nil {
-			tb.Str("the time for all the checks ran out before the plugin answered")
-		} else {
-			tb.Str("the plugin did not answer within ").Str(limit.String())
-		}
-		return driftErrorReport(target.subsystem, tb.String()), false
+		tb.Str("the plugin did not answer within ").Str(limit.String())
+		return driftErrorReport(target.subsystem, tb.String()), true
 	}
 	if out == nil {
-		return driftErrorReport(target.subsystem, "drift-check returned no output"), true
+		return driftErrorReport(target.subsystem, "drift-check returned no output"), false
 	}
-	return driftReportFromRPC(target.subsystem, out), true
+	return driftReportFromRPC(target.subsystem, out), false
 }
 
 func driftErrorReport(subsystem, errMsg string) drift.Report {

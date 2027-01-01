@@ -682,10 +682,27 @@ checks run serially to match the SDK loop. Each worker buffers 16 requests
 `doctorQueueWait` (5 s) or on a stopped worker reports `doctor-plugin-unreachable`
 with fix `ze request plugin restart <plugin>`.
 
-The worker discards already-expired requests unrun. Each picked-up check runs
-under a fresh `perCheckTimeout` (5 s) from pickup, and a failed check adds no
-`ownedCodes` so `recent-events` stays visible. Finally, `collectDoctorChecksFrom`
-sorts all assembled plugin findings by `(Order, plugin, check)`.
+The worker discards already-expired requests unrun. From pickup, each check has
+`plugin.DoctorCheckTimeout` (5 s), and all the checks of one plugin have
+`plugin.DoctorBatchTimeout` (10 s) together. So the plugins take 15 s at most, the
+5 s in the queue included, whatever their number and the number of their checks.
+A check can have no answer for two reasons:
+
+| What ran out | The checks with no answer | Fix |
+|--------------|---------------------------|-----|
+| The 5 s of one check | That check, and every later check of the plugin, which is not asked again: it answers one request at a time, so each would wait for the same handler | `ze request plugin restart <plugin>` |
+| The 10 s of the plugin | The check in progress and every later one. The plugin is slow, and is not known to hang, so no restart is named | `ze show system goroutines \| limit plugin <plugin>` |
+
+Each of them gets its own `doctor-plugin-unreachable` warning, which says `not
+checked` and why (`DoctorUncheckedError`), so a check that did not run never looks
+like one that passed. It also adds no `ownedCodes`, so `recent-events` stays
+visible. Finally, `collectDoctorChecksFrom` sorts all assembled plugin findings by
+`(Order, plugin, check)`.
+<!-- source: internal/component/plugin/doctor_limits.go -- DoctorQueueWait, DoctorCheckTimeout, DoctorBatchTimeout, DoctorPluginsTimeout -->
+<!-- source: internal/component/plugin/server/doctor_worker.go -- executeBatch, DoctorUncheckedError -->
+<!-- source: internal/component/doctor/cmd/show.go -- failedCheckDiagnostic -->
+<!-- test: internal/component/plugin/server/doctor_batch_limit_test.go TestDoctorHungPluginEndsItsBatchInOneLimit, TestDoctorSlowChecksStopAtTheBatchLimit -->
+<!-- test: internal/component/doctor/cmd/show_unchecked_test.go TestShowDoctorNamesEachUncheckedCheck, TestShowDoctorDoesNotRestartASlowPlugin -->
 <!-- source: internal/component/sysrib/doctor_route_view.go -- routeViewDoctorDeclarations, findings -->
 <!-- source: internal/component/sysrib/register.go -- runRouteViewPlugin -->
 <!-- source: internal/component/plugin/server/doctor_worker.go -- doctorWorker, startDoctorWorker, doctorWorkerQueueDepth, RunDoctorChecks -->
@@ -724,12 +741,14 @@ steps are one function, `sshclient.ReachDaemon`, which answers the step it
 stopped at; `ze config validate` takes the same walk before it sends a config
 to the daemon, and each command words its own fix per step.
 
-`askDaemonOverSSH` bounds the SSH ask to 52 s (`daemonDoctorTimeout`) through
-`sshclient.ExecCommandRawContext`. That budget covers `dialTimeout` (10 s),
-`doctorQueueWait` (5 s), `perCheckTimeout` (5 s), the drift sweep
-(`drift.SweepTimeout`, 30 s), and a 2 s margin.
-`dialDaemonContext` sets a raw connection deadline of `min(ctx deadline,
-dialTimeout)` across TCP dial, SSH key exchange, and password auth. It checks
+`askDaemonOverSSH` bounds the SSH ask to 67 s (`daemonDoctorTimeout`) through
+`sshclient.ExecCommandRawContext`. That budget covers the connection
+(`sshclient.ConnectTimeout`, 20 s), the checks of the plugins
+(`plugin.DoctorPluginsTimeout`, 15 s), the drift sweep (`drift.SweepTimeout`, 30 s),
+and a 2 s margin.
+`dialDaemonContext` gives the TCP connection 10 s, and then the SSH key exchange and
+password auth together `ze.ssh.handshake.timeout`, 10 s by default. An earlier
+deadline of `ctx` bounds both. It checks
 context expiry and timeouts before `*LoginRefused`, so an auth timeout never
 reads as a refused login. Once connected, `execCommandContext` clears the
 handshake deadline and closes the client via `context.AfterFunc` if `ctx` ends

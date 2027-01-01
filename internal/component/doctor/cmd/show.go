@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"cmp"
+	"errors"
 	"slices"
 	"time"
 
@@ -19,8 +20,8 @@ import (
 )
 
 const (
-	perCheckTimeout        = 5 * time.Second
-	doctorQueueWait        = 5 * time.Second
+	perCheckTimeout        = plugin.DoctorCheckTimeout
+	doctorQueueWait        = plugin.DoctorQueueWait
 	maxDiagnosticsPerCheck = 64
 )
 
@@ -202,12 +203,7 @@ func collectDoctorChecksWithTimeouts(source doctorCheckSource, callerName string
 	var answer pluginCheckAnswer
 	for _, entry := range completed {
 		if entry.err != nil {
-			answer.diagnostics = append(answer.diagnostics, diagnostic.Diagnostic{
-				Code:     "doctor-plugin-unreachable",
-				Severity: diagnostic.SeverityWarning,
-				Message:  "plugin " + entry.plugin + " doctor check " + entry.check.Name + " failed: " + entry.err.Error(),
-				Fix:      "ze request plugin restart " + entry.plugin,
-			})
+			answer.diagnostics = append(answer.diagnostics, failedCheckDiagnostic(entry.plugin, entry.check.Name, entry.err))
 			continue
 		}
 		answer.addCodes(entry.check.Codes)
@@ -231,6 +227,26 @@ func collectDoctorChecksWithTimeouts(source doctorCheckSource, callerName string
 		}
 	}
 	return answer
+}
+
+// failedCheckDiagnostic is the row of a check that gave no answer. The fix is the
+// restart of the plugin, except when the time for all its checks ran out: that
+// plugin is slow and can still do its work, so the fix shows what it waits for.
+func failedCheckDiagnostic(pluginName, checkName string, err error) diagnostic.Diagnostic {
+	failure := " failed: "
+	fix := "ze request plugin restart " + pluginName
+	if unchecked, ok := errors.AsType[*pluginserver.DoctorUncheckedError](err); ok {
+		failure = ": "
+		if unchecked.OutOfBatchTime {
+			fix = "ze show system goroutines | limit plugin " + pluginName
+		}
+	}
+	return diagnostic.Diagnostic{
+		Code:     "doctor-plugin-unreachable",
+		Severity: diagnostic.SeverityWarning,
+		Message:  "plugin " + pluginName + " doctor check " + checkName + failure + err.Error(),
+		Fix:      fix,
+	}
 }
 
 // addCodes records the codes a check that answered declares.
