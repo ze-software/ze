@@ -28,9 +28,11 @@ import (
 // noAddressFaults is the active faults of client, as the operator lists them.
 func noAddressFaults(client *DHCPClient) []report.Issue {
 	var found []report.Issue
-	for _, issue := range report.Warnings() {
+	warnings := report.Warnings()
+	for i := range warnings {
+		issue := &warnings[i]
 		if issue.Code == codeDoctorIfaceDHCPNoAddress && strings.HasPrefix(issue.Subject, client.ifaceName+" unit ") {
-			found = append(found, issue)
+			found = append(found, *issue)
 		}
 	}
 	return found
@@ -65,7 +67,7 @@ func requireNoFault(t *testing.T, client *DHCPClient, when string) {
 func heldMetric(t *testing.T, reg *metrics.PrometheusRegistry, client *DHCPClient) string {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	reg.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
+	reg.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", http.NoBody))
 	for line := range strings.Lines(rec.Body.String()) {
 		if strings.HasPrefix(line, "ze_iface_dhcp_address_held{") && strings.Contains(line, `interface="`+client.ifaceName+`"`) {
 			return strings.TrimSpace(line)
