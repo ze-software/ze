@@ -232,6 +232,24 @@ type raRDNSS struct {
 	device func(logical string) (string, error)
 	timer  *time.Timer
 	log    *slog.Logger
+	// discardedAt is when a discarded option of an interface last logged its
+	// line. Only configured interfaces get an entry.
+	discardedAt map[string]time.Time
+}
+
+// discardWarnInterval is the least time between two lines about discarded RDNSS
+// options of one interface. Any host on the link can send them.
+const discardWarnInterval = time.Minute
+
+// discardWarnDue reports whether a discarded option of device may log its line.
+func (p *raRDNSS) discardWarnDue(device string, now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if last, logged := p.discardedAt[device]; logged && now.Sub(last) < discardWarnInterval {
+		return false
+	}
+	p.discardedAt[device] = now
+	return true
 }
 
 // newRARDNSS answers a producer writing to resolvers.
@@ -241,6 +259,8 @@ func newRARDNSS(resolvers *system.Resolvers, log *slog.Logger) *raRDNSS {
 		resolvers: resolvers,
 		device:    resolveDeviceName,
 		log:       log,
+
+		discardedAt: make(map[string]time.Time),
 	}
 }
 
@@ -331,6 +351,9 @@ func (p *raRDNSS) handle(data string) {
 	// options."
 	option, err := ndp.ParseRDNSS(payload.Option)
 	if err != nil {
+		if !p.discardWarnDue(payload.Name, time.Now()) {
+			return
+		}
 		length := 0
 		if len(payload.Option) > 1 {
 			length = int(payload.Option[1])

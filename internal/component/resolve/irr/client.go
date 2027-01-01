@@ -205,6 +205,14 @@ func (c *IRR) NetworkInstance() string {
 // rarely exceeds 5 levels.
 const maxRecursionDepth = 32
 
+// The most sets one expansion asks the server for, and the most AS numbers it
+// keeps. Anybody can register a set that names others, and each set is one
+// connection to the server. Fewer than 150,000 AS numbers are in use.
+const (
+	maxExpandedSets = 20_000
+	maxExpandedASNs = 200_000
+)
+
 // ResolveASSet expands an AS-SET name into a set of origin ASNs.
 // Handles recursive AS-SET references (AS-SET containing other AS-SETs).
 // Uses the RPSL "!i" command for AS-SET member expansion.
@@ -248,6 +256,9 @@ func (c *IRR) resolveASSetRecursive(ctx context.Context, asSet string, seen map[
 	if seen[upper] {
 		return nil // cycle detection
 	}
+	if len(seen) >= maxExpandedSets {
+		return fmt.Errorf("irr: AS-SET expansion passes %d sets at %s", maxExpandedSets, asSet)
+	}
 	seen[upper] = true
 
 	response, err := c.query(ctx, "!i"+asSet)
@@ -271,6 +282,9 @@ func (c *IRR) resolveASSetRecursive(ctx context.Context, asSet string, seen map[
 			// Try to parse as ASN (with or without "AS" prefix).
 			if asn, ok := parseASN(word); ok {
 				result[asn] = true
+				if len(result) > maxExpandedASNs {
+					return fmt.Errorf("irr: AS-SET expansion passes %d AS numbers at %s", maxExpandedASNs, asSet)
+				}
 				continue
 			}
 

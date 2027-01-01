@@ -49,7 +49,7 @@ func DecodeRouterLSA(body []byte) (RouterLSA, error) {
 		return RouterLSA{}, ErrTruncated
 	}
 	count := int(readUint16(body, 2))
-	out := RouterLSA{Flags: body[0], Reserved: body[1], Links: make([]RouterLink, 0, count)}
+	out := RouterLSA{Flags: body[0], Reserved: body[1], Links: make([]RouterLink, 0, min(count, len(body)/routerLinkLen))}
 	off := routerLSAFixedLen
 	for range count {
 		if off+routerLinkLen > len(body) {
