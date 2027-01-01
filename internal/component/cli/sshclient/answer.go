@@ -285,6 +285,12 @@ func dialDaemonContext(ctx context.Context, creds Credentials) (*ssh.Client, err
 	defer cleanupDNS()
 
 	addr := net.JoinHostPort(creds.Host, creds.Port)
+	if err := checkHostResolves(ctx, creds.Host); err != nil {
+		if opErr, ok := errors.AsType[*opererr.Error](err); ok {
+			return nil, opErr
+		}
+		return nil, fmt.Errorf("connect to %s: %w", addr, err)
+	}
 	hkCb, err := hostKeyCallback(addr)
 	if err != nil {
 		return nil, err
@@ -367,6 +373,22 @@ func dialDaemonContext(ctx context.Context, creds Credentials) (*ssh.Client, err
 		return nil, fmt.Errorf("connect to %s: %w", addr, err)
 	}
 	return ssh.NewClient(c, chans, reqs), nil
+}
+
+// checkHostResolves looks host up before the SSH trust file is read, and
+// answers why it does not resolve. An operator can lack both a DNS server and
+// a trust file, and the name comes first: one fix for a missing DNS server is
+// to connect by IP address, and the trust file stores a key under the host as
+// typed, so a key enrolled for the name would not serve the address. It sends
+// nothing to the device. An address and localhost need no lookup.
+func checkHostResolves(ctx context.Context, host string) error {
+	if !network.HostRequiresDNS(host) {
+		return nil
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, dialTimeout)
+	defer cancel()
+	_, err := network.LookupHost(lookupCtx, host)
+	return err
 }
 
 // isTimeoutError reports whether err is a deadline or network timeout error.

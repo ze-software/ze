@@ -243,6 +243,13 @@ enrolls a key automatically. OpenSSH hashed hosts and `[host]:port` entries
 work through the same parser. Loopback keeps its existing local trust policy;
 `ze.ssh.insecure` remains an explicit verification override.
 
+When you connect by name, Ze looks the name up before it reads the trust file.
+If no DNS server is configured, or the name does not exist, that is the error you
+see first. Settle the name first, because the trust file stores a key under the
+host you typed: a key enrolled for a name does not serve a connection by IP
+address.
+<!-- source: internal/component/cli/sshclient/answer.go -- dialDaemonContext, checkHostResolves -->
+
 ```bash
 ZE_SSH_KNOWN_HOSTS="$HOME/.ssh/known_hosts" ZE_SSH_PASSWORD='your-password' \
     ./ze cli --remote router.example:2222 --user operator -c "show version"

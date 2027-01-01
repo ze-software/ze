@@ -9,13 +9,17 @@
 #           UDP DNS query dispatch to `le mock dns` end-to-end.
 # VALIDATES: spec-names-never-through-resolv-conf AC-8, AC-9.
 # PREVENTS: `ze cli --host` falling back to host `/etc/resolv.conf`, env beating CLI, underscore
-#           env beating dotted env, or silent env-key overlap without WARN.
+#           env beating dotted env, silent env-key overlap without WARN, or a missing SSH trust
+#           file hiding that the name does not resolve.
 
 option=timeout:value=30s
 option=env:var=NO_COLOR:value=1
 option=env:var=ze.config.dir:value=.
 option=env:var=ze.ssh.username:value=admin
 option=env:var=ze.ssh.password:value=testpass
+# This file never exists, whatever the account running the test holds in ~/.ssh: every step below
+# must report the name or the DNS server, and none may stop at the trust file.
+option=env:var=ze.ssh.known.hosts:value=absent-known-hosts
 
 tmpfs=local.conf:terminator=EOF_LOCAL
 system {
@@ -41,6 +45,7 @@ expect=stderr:contains=Ze does not use the DNS servers of this computer (/etc/re
 expect=stderr:contains=ze cli --host 192.0.2.1
 expect=stderr:contains=ze --system-name-server "192.0.2.53 source-address auto" cli --host router1.example.net
 expect=stderr:contains=ze config import-host-dns
+reject=stderr:contains=host-key trust file
 
 # 2. AC-9: ZE_SYSTEM_NAME_SERVER overrides local ze.conf, logs INFO, and queries $PORT.
 cmd=foreground:seq=3:exec=env ze.log=info ZE_SYSTEM_NAME_SERVER="127.0.0.1:$PORT source-address auto" ze --config-file local.conf cli --host env-under.example.net -c "show version":exit=1
@@ -48,12 +53,14 @@ expect=stderr:contains=setting overridden by higher-priority layer
 expect=stderr:contains=winning_layer=env
 expect=stderr:contains=overridden_layer=config
 reject=stderr:contains=no DNS server is configured
+reject=stderr:contains=host-key trust file
 
 # 3. AC-9: both ze.system.name-server and ZE_SYSTEM_NAME_SERVER set -> emits WARN overlap, dot ($PORT) wins over underscore ($PORT2).
 cmd=foreground:seq=4:exec=env ze.log=info ze.system.name-server="127.0.0.1:$PORT source-address auto" ZE_SYSTEM_NAME_SERVER="127.0.0.1:$PORT2 source-address auto" ze --config-file local.conf cli --host dot-wins.example.net -c "show version":exit=1
 expect=stderr:contains=doctor-env-key-overlap
 expect=stderr:contains=overlapping environment variables for ze.system.name-server; using ze.system.name-server
 reject=stderr:contains=no DNS server is configured
+reject=stderr:contains=host-key trust file
 
 # 4. AC-9: --system-name-server ($PORT) overrides ze.system.name-server ($PORT2) and local ze.conf -> logs INFO cross-layer overrides.
 cmd=foreground:seq=5:exec=env ze.log=info ze.system.name-server="127.0.0.1:$PORT2 source-address auto" ze --config-file local.conf --system-name-server "127.0.0.1:$PORT source-address auto" cli --host cli-wins.example.net -c "show version":exit=1
@@ -62,5 +69,6 @@ expect=stderr:contains=winning_layer=cli
 expect=stderr:contains=overridden_layer=env
 expect=stderr:contains=overridden_layer=config
 reject=stderr:contains=no DNS server is configured
+reject=stderr:contains=host-key trust file
 
 cmd=stop:seq=6:name=dns1:signal=term

@@ -30,6 +30,8 @@ func TestCLIHostKeyRefusalKeepsProducerRepair(t *testing.T) {
 	}
 }
 
+// The target is an address: a name is looked up before the trust file is read,
+// so a name with no DNS server would report the name instead.
 func TestCLIHostKeyRefusalReachesRunUnchanged(t *testing.T) {
 	root := t.TempDir()
 	trustPath := filepath.Join(root, "missing trust", "known_hosts")
@@ -45,7 +47,7 @@ func TestCLIHostKeyRefusalReachesRunUnchanged(t *testing.T) {
 	t.Cleanup(env.ResetCache)
 	var code int
 	stderr := captureOutput(t, true, func() {
-		code = Run([]string{"--remote", "router.example:2222", "--user", "operator", "-c", "show version"})
+		code = Run([]string{"--remote", "192.0.2.1:2222", "--user", "operator", "-c", "show version"})
 	})
 	if code != 1 {
 		t.Fatalf("untrusted remote Run exit = %d, want 1", code)
