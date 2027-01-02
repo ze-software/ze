@@ -44,6 +44,14 @@ const (
 	negotiatedPeers
 )
 
+// queuedEvent pairs one BGP event line with the hold generation active when
+// sendOwned queued it so writeLoop flushes each refresh's events behind its
+// own answer even when a second refresh holds immediately after.
+type queuedEvent struct {
+	line []byte
+	hold uint64
+}
+
 // script is one running ExaBGP API process.
 //
 // It owns two goroutines for as long as the Fleet runs: runOnce, which reads
@@ -83,15 +91,16 @@ type script struct {
 	// and never dropped when the event queue fills. A nil control line ends one
 	// hold (Release). closing signals writeLoop to drain pending lines, emit
 	// shutdownLine (if any), and close stdin.
-	queue   chan []byte
+	queue   chan queuedEvent
 	control chan []byte
 	closing chan struct{}
 
-	// holds counts the route refreshes whose answer writeLoop has not written
-	// yet. While it is not zero, writeLoop moves each event from queue to held,
-	// so the queue keeps its room. Only writeLoop touches held.
-	holds atomic.Int32
-	held  [][]byte
+	// holdGen counts route refreshes that entered Hold; sendOwned tags each
+	// event with it. writeLoop advances releasedGen on each nil Release and
+	// buffers events with hold > releasedGen in held until their Release arrives.
+	holdGen     atomic.Uint64
+	releasedGen uint64
+	held        []queuedEvent
 
 	// drained is closed by writeLoop once it has written its last queued line
 	// and closed the child's stdin; reaped is closed by runOnce once the child
@@ -121,7 +130,7 @@ func newScript(log *slog.Logger, translator bridge.Translator, setting *atomic.U
 		translator: translator,
 		negScope:   negotiatedAll,
 		ack:        bridge.NewAckMode(),
-		queue:      make(chan []byte, queueDepth),
+		queue:      make(chan queuedEvent, queueDepth),
 		control:    make(chan []byte, queueDepth),
 		closing:    make(chan struct{}),
 	}
@@ -661,18 +670,13 @@ func (s *script) writeLoop(drained chan<- struct{}) {
 	for {
 		// Prioritize command acks/replies so an UPDATE burst cannot starve a
 		// script waiting synchronously for `done` or `error`.
-		select {
-		case line := <-s.control:
-			s.writeControl(line)
-			continue
-		default:
-		}
+		s.drainControl()
 
 		select {
 		case line := <-s.control:
 			s.writeControl(line)
-		case line := <-s.queue:
-			s.writeEvent(line)
+		case ev := <-s.queue:
+			s.writeQueuedEvent(ev)
 		case <-s.closing:
 			s.drainAndClose()
 			return
@@ -680,25 +684,43 @@ func (s *script) writeLoop(drained chan<- struct{}) {
 	}
 }
 
+// drainControl handles every queued command reply or release before the next
+// queued BGP event is processed.
+func (s *script) drainControl() {
+	for {
+		select {
+		case line := <-s.control:
+			s.writeControl(line)
+		default:
+			return
+		}
+	}
+}
+
 // writeControl writes one command reply, or, for the nil line Release queues,
-// ends one hold and writes the held events once no refresh is unanswered.
+// advances releasedGen and flushes events held from that generation or earlier.
 func (s *script) writeControl(line []byte) {
 	if line != nil {
 		s.writeLine(line)
 		return
 	}
-	if s.holds.Add(-1) == 0 {
-		s.writeHeld()
-	}
+	s.releasedGen++
+	s.writeHeldUpTo(s.releasedGen)
 }
 
-// writeEvent writes one event, or keeps it while a route refresh is unanswered.
+// writeEvent writes one event, or keeps it while holdGen exceeds releasedGen.
 func (s *script) writeEvent(line []byte) {
-	if s.holds.Load() == 0 {
-		s.writeLine(line)
+	s.writeQueuedEvent(queuedEvent{line: line, hold: s.holdGen.Load()})
+}
+
+// writeQueuedEvent writes ev at once when its hold generation has already been
+// released, or buffers it up to bridge.HeldEventsMax until that Release runs.
+func (s *script) writeQueuedEvent(ev queuedEvent) {
+	if ev.hold <= s.releasedGen {
+		s.writeLine(ev.line)
 		return
 	}
-	s.held = append(s.held, line)
+	s.held = append(s.held, ev)
 	if len(s.held) < bridge.HeldEventsMax {
 		return
 	}
@@ -707,11 +729,32 @@ func (s *script) writeEvent(line []byte) {
 	s.writeHeld()
 }
 
+// writeHeldUpTo writes every held event from hold generation gen or earlier in
+// arrival order, keeping later-generation events buffered.
+func (s *script) writeHeldUpTo(gen uint64) {
+	n := 0
+	for _, ev := range s.held {
+		if ev.hold <= gen {
+			s.writeLine(ev.line)
+			continue
+		}
+		s.held[n] = ev
+		n++
+	}
+	clear(s.held[n:])
+	if n == 0 {
+		s.held = nil
+		return
+	}
+	s.held = s.held[:n]
+}
+
 // writeHeld writes the held events in the order they arrived.
 func (s *script) writeHeld() {
-	for _, line := range s.held {
-		s.writeLine(line)
+	for _, ev := range s.held {
+		s.writeLine(ev.line)
 	}
+	clear(s.held)
 	s.held = nil
 }
 
@@ -719,20 +762,12 @@ func (s *script) writeHeld() {
 // shutdown line (if any) behind them, and closes the child's stdin. It ends
 // every hold, because no later reply is written.
 func (s *script) drainAndClose() {
-	for {
-		select {
-		case line := <-s.control:
-			s.writeControl(line)
-		default:
-			goto drainEvents
-		}
-	}
-drainEvents:
+	s.drainControl()
 	s.writeHeld()
 	for {
 		select {
-		case line := <-s.queue:
-			s.writeLine(line)
+		case ev := <-s.queue:
+			s.writeLine(ev.line)
 		default:
 			goto writeShutdown
 		}
@@ -784,8 +819,9 @@ func (s *script) sendOwned(line []byte) {
 	if s.closed {
 		return
 	}
+	ev := queuedEvent{line: line, hold: s.holdGen.Load()}
 	select {
-	case s.queue <- line:
+	case s.queue <- ev:
 	default:
 		if s.dropped.Add(1) == 1 {
 			s.log.Warn("exabgp-bridge script is not reading its stdin; lines are dropped",
@@ -804,7 +840,7 @@ func (s *script) sendControl(ctx context.Context, line []byte) {
 
 // Hold implements bridge.EventHolder. It is set at once rather than queued, so
 // it never waits for a script that does not read.
-func (s *script) Hold() { s.holds.Add(1) }
+func (s *script) Hold() { s.holdGen.Add(1) }
 
 // Release implements bridge.EventHolder. It travels behind the replies already
 // queued, so the held events follow them.
