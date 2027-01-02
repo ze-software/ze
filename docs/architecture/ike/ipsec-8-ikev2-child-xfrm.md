@@ -1460,6 +1460,17 @@ compare-and-swap operation for this value, so other policy managers must
 serialize their writes with Ze. Other backends keep their existing final-entry
 strategy.
 
+Beside the rules of an earlier engine, the value that Ze finds is that of the engine and not
+of the host. So three ends treat it in three ways:
+
+| The end | The forwarding default |
+|---------|------------------------|
+| The rules stay | Stays as it is |
+| All rules go, and this engine found old rules | Becomes `accept`, the value of a host without IPsec |
+| The engine was never in service, and the old rules stay | Becomes again what this engine found |
+
+While the takeover waits Ze does not change it, because nobody knows yet whose value it is.
+
 The runtime check `ipsec-forward-default`, under
 `doctor-ipsec-forward-default`, reads the same native defaults and held claim
 without changing either. It reports an unreadable host, an observed change by
@@ -1996,13 +2007,22 @@ step, or the prune that drops the address, clears it.
 <!-- source: internal/component/ike/engine/source_guard.go -- sourceGuards.install, sourceGuards.prune, sourceGuards.publishHeld -->
 
 
-Ze's SPD is one unit with a lifetime of [first apply, exit]. `applyConfig`
-installs the catch-all first; engine start installs nothing. Every exit of
-`runEngine` stops every peer, removing its Child SA (`stopAllPeers`), then
-`releaseSPD` removes the operator's entries, and the catch-all LAST. So no Ze entry is in force without the final
-entry beneath it, and outside that window Ze holds no SPD entry and no SA: it is
-not acting as an IPsec implementation then (owner decision 2026-10-20). A
-removal that fails (anything but ENOENT, another peer's ownership refusal, or
+Ze's SPD is one unit. `applyConfig` installs the catch-all first; engine start
+installs nothing. What the exit does depends on how the engine ends
+([ipsec-7](ipsec-7-ikev2-engine.md#what-an-end-of-the-engine-does-with-the-rules)):
+
+- **All goes:** an announced stop on the Linux kernel, a deleted `vpn ipsec`, and an engine
+  that was never in service and found no old rules. The exit stops every peer, removing its
+  Child SA (`stopAllPeers`), then `releaseSPD` removes the operator's entries, and the
+  catch-all LAST. So no Ze entry is in force without the final entry beneath it. Afterwards
+  Ze holds no SPD entry and no SA: it is not acting as an IPsec implementation then (owner
+  decision 2026-10-20).
+- **The rules stay:** every other end, and each stop on VPP. They drop the traffic of the
+  tunnels until the next engine has its own in ("The rules that outlive ze", below). For VPP
+  this is the owner's decision of 2027-01-01. Linux follows the same design rule
+  ([core design](../core-design.md#design-decisions)).
+
+In `releaseSPD`, a removal that fails (anything but ENOENT, another peer's ownership refusal, or
 `dataplane.ErrNotSupported`, the backend's answer for an entry it cannot hold, such
 as a node-wide entry on VPP) leaves its entry in the SPD ledger (`removeZePolicy`,
 `spd_left.go`), which every Child SA policy, Child SA install rollback, bypass and
@@ -2020,9 +2040,9 @@ installs its own per-interface protocol-89 `PolicyRoleOSPFCatchAll` final
 `DISCARD` entries (`buildIPsecCatchAll`, `PriorityUnmatched`) first after
 protecting the socket and removes them last (`uninstallLocked`) via
 `policyOwners` (`yield` / `takeOver`, `sharedPolicyKey` with `role`),
-outside IKE's `releaseSPD`. The engine records whether configuration reached the
-an SDK startup failure before it removes nothing, so a pre-existing policy it
-never managed survives.
+outside IKE's `releaseSPD`. The engine records whether a configuration reached the
+SPD writers (`spdApplied`). An SDK startup failure before that removes nothing, so a
+pre-existing policy it never managed survives.
 
 **Owner decision, 2026-11-19: the IKE bypass is per socket.** Ze's IKE bypass
 is a pair of per-socket XFRM policies on each of Ze's own IKE sockets, as
@@ -2095,8 +2115,68 @@ forward entry would be installed.
 
 ### The rules that outlive ze
 
-VPP runs on when ze is killed, and keeps the SPD, its binding and the SAs. VPP takes one SPD
-for each interface, so the next ze cannot put its own beside that one. It takes the old one
+The Linux kernel and VPP both keep the IPsec rules of a ze that is gone. After a kill nobody
+took them out. After a planned restart, or an end that nobody announced, Ze leaves them on
+purpose (`RulesLeaver`). The next engine finds them and takes them over (`TunnelTakeover`).
+
+| Between two engines | After a kill | After an end that leaves the rules |
+|---------------------|--------------|------------------------------------|
+| Linux: the policies | Stay | Stay, but not the entries of the XFRM interfaces. An IPv6 one depends on a firewall table that leaves with Ze, and the interface drops a packet without an SA by itself |
+| Linux: the SAs | Stay, and the tunnels carry traffic until the SAs expire | Go. The tunnel entries then drop, and no key outlives its engine |
+| VPP: the SPD, its binding, the entries and the SAs | Stay | Stay, because a tunnel entry needs its SA there. The tunnels carry traffic on |
+| An entry of OSPFv3 | Stays | Is the OSPF plugin's, and is not touched |
+
+After `LeaveRules` the backend answers nil to each removal of something that stays, and
+changes nothing. The gate is in the backend, because the sessions, the dispatch goroutine and
+the owner loops all remove policies. So the line `child-sa: removed` has the attribute
+`policies-asked-out`, which does not say that they went.
+<!-- source: internal/component/ike/dataplane/leave_rules.go -- RulesLeaver -->
+<!-- source: internal/component/ike/dataplane/leave_rules_linux.go -- LeaveRules, LeaveOldRules, ruleStaysLocked -->
+<!-- source: internal/component/ike/dataplane/vpp_leave_rules.go -- LeaveRules, LeaveOldRules, endRulesLocked -->
+<!-- test: internal/component/ike/dataplane/leave_rules_linux_test.go TestKernelRulesStayAfterLeaveRules, TestKernelSAGoesAfterLeaveRules -->
+<!-- test: internal/component/ike/dataplane/vpp_leave_rules_test.go TestVPPRulesStayAfterLeaveRules, TestVPPNeverInServiceGivesBackWhatItFound -->
+
+#### The takeover on the Linux kernel
+
+The kernel holds one policy for each selector, direction and `if_id`. So a new rule with the
+selector of an old one replaces it in one request, and only the others have to be removed:
+
+| Step | Who | What |
+|------|-----|------|
+| 1 | `HoldTunnels` | Lists the policies in [Ze's index range](#whose-a-policy-of-the-kernel-is) and the SAs that they name, and deletes those SAs. Only a kill leaves any. They go first, because a new hold can replace the one policy that names an SA |
+| 2 | The engine | Installs the final entry and the operator entries |
+| 3, round 1 | `RemoveOldPasses` | Removes each old entry that lets packets pass and has no successor |
+| 4 | The engine | Installs the holds |
+| 5, round 2 | `SettleOldRules` | Removes the old tunnel entries that have no successor |
+| 6, round 3 | `SettleOldRules` | Removes the old entries that drop and have no successor |
+
+Round 1 comes before the holds for this reason: a new hold takes the place of the old tunnel
+entry on its selector, and ranks last. An old `bypass` that stood behind that tunnel would
+then meet the packet first, and pass it.
+
+An old entry has a successor when the ledger of this engine has an entry on its selector
+(`policyOwners.wants`). The index cannot say it: a policy keeps the index of the one that it
+replaces.
+
+| What stands in the way | What Ze does |
+|------------------------|--------------|
+| The kernel does not list the policies or the SAs | The takeover waits, and no rule of IPsec goes in. Ze cannot tell which of two things is true: old rules are there and decide, or there are none and traffic leaves in the clear. The message says both. For a missing `CAP_NET_ADMIN` it gives the command that grants it |
+| A kernel without XFRM | It has no old rules, and the start goes on |
+| Another Ze has [the sign](#the-sign-that-an-engine-uses-the-rules) | The takeover waits. Ze changes no rule of the other one, also not at its own stop. The guard of an XFRM interface waits as well, and the pass that ends the wait makes a full round over these interfaces |
+| The first commit with `vpn ipsec` is refused before the engine is in service | Every old rule comes back (`LeaveOldRules`), with a new index, because another policy can have the old one by now. On VPP an old tunnel entry comes back as one that drops, because its SA is gone |
+| The kernel does not delete an old entry of round 1 | The takeover waits. Only a hold that would replace an old tunnel entry is held back, and that old entry drops its traffic. The hold of a new tunnel goes in |
+| The kernel does not delete another old entry, or an old SA | The peers start. Ze reports it and tries again every 10 seconds |
+| The kernel refuses a new operator entry | The old one on that selector stays until the new one is in (`kernelOldRules.wanted`) |
+| The kernel refuses the final entry or a hold | Rounds 2 and 3 wait until it is in, because the old entry there is the only one |
+| A delete answers "not there" | It counts as done |
+<!-- source: internal/component/ike/dataplane/takeover_linux.go -- kernelOldRules, HoldTunnels, installWaitsLocked, RemoveOldPasses, SettleOldRules, removeOldPoliciesLocked, kernelNotListedError -->
+<!-- source: internal/component/ike/engine/takeover.go -- settleOldRules, removeOldPassesAtStart -->
+<!-- test: internal/component/ike/dataplane/takeover_linux_test.go TestSettlementRemovesWhatPassesFirst, TestOldBypassThatStaysHoldsTheOldTunnelsBack, TestOldEntryStaysUntilItsSuccessorIsIn, TestOldSAsGoBeforeTheFirstRule, TestKernelTakeoverWaitsForTheLists, TestForwardingDefaultAfterATakeover -->
+<!-- test: internal/component/ike/dataplane/takeover_integration_linux_test.go TestLinuxTakeover, TestLinuxTakeoverKnowsEachSelector, TestLinuxTakeoverWithAChangedFile, TestTakeoverBesideARunningEngineInTheKernel -->
+
+#### The takeover on VPP
+
+VPP takes one SPD for each interface, so the next ze cannot put its own beside the old one. It takes the old one
 over, found by Ze's numbers, and never unbinds it from an interface that VPP judges and that
 the configuration still names. Without an SPD, VPP judges no packet, and protected traffic
 would leave in the clear.
@@ -2159,7 +2239,7 @@ are the direction, so Ze counts in steps of 8.
 | Ze writes its first policy | Ze lists the kernel once, and starts above the highest index of the range |
 | A policy of Ze replaces another one of Ze (a rekey, a hold in the place of its tunnel) | The index of the first stays, which is one of Ze |
 | A policy of Ze replaces that of another program on the same selector | The index of the other program stays. The command below does not see such a policy |
-| Another program updates the policy of a killed ze, on the same selector | The index of Ze stays, so the policy of that program looks like Ze's. The command below, and the removal of the package, take it out. So run the command **before** you start another IPsec program |
+| Another program updates the policy of a killed ze, on the same selector | The index of Ze stays, so the policy of that program looks like Ze's. The command below, and the removal of the package, take it out, and so does the next engine when its configuration has no entry on that selector. So run the command **before** you start another IPsec program |
 | The range is used up | Ze lists the kernel again, and starts from the front past each index in use |
 
 An entry of OSPFv3 goes through the same backend and gets no index of the range
@@ -2181,7 +2261,8 @@ selector names the two hosts (`tunnelEntryNames`).
 ### The sign that an engine uses the rules
 
 An engine with the kernel backend listens on the abstract UNIX socket `@ze-ipsec-kernel-rules`
-from the load of the backend to its close (`SignRules`). The kernel keeps such a name for each
+from the load of the backend to its close (`SignRules`). The close gives it back also when the
+rules stay, because no engine uses them from then on. The kernel keeps such a name for each
 network namespace, as it keeps the policies, and frees it when the process ends, also when it
 was killed. So a ze of another configuration folder is found too, and one in another network
 namespace is not. OSPFv3 alone loads the backend without the sign.
@@ -2189,7 +2270,9 @@ namespace is not. OSPFv3 alone loads the backend without the sign.
 | Who | What it does with the sign |
 |---|---|
 | The command below | When it is taken, the command changes nothing. When there are rules and nobody has it, the command first watches for 5 seconds whether somebody takes it (`RulesWatch`), and then changes nothing either. Otherwise it takes the sign, and holds it until it is done |
-| An engine that starts | Takes it before its first rule. When it is taken, the engine waits up to 5 seconds, then goes on without it and logs a warning. So no other user of the host can stop IPsec by taking the name |
+| An engine that starts | Takes it before its first rule. When it is taken, the engine waits up to 5 seconds. What it does then depends on who has it (next two rows) |
+| The same, and another Ze has it | The takeover waits (`rulesInUseLocked`). The rules in the kernel are those of a running engine and not old ones. So this engine writes nothing, removes nothing, also not at its own stop, and starts no peer. The log and `ipsec-takeover` name the process. It looks again every 10 seconds, and goes on when the other one has ended. It takes the name itself before it lists the rules (`RulesSign.take`), so an engine that comes back in between waits. A restart of the other one counts as its end: this one can take over, and the other one then waits |
+| The same, and any other process has it | Goes on without the sign, takes the old rules over and logs a warning. So no other user of the host can stop IPsec by taking the name |
 | An engine without the sign | Tries again every second until it has it or its backend closes, and logs when it has it. The goroutine belongs to the sign (`RulesSign.run`), so nothing else in the engine can make it late |
 | A commit that changes `vpn ipsec backend` to the kernel | Waits for it while the old rules still stand |
 | `ze doctor` | Asks who has it, and takes nothing |
@@ -2212,8 +2295,10 @@ doctor says that it cannot tell. Both name the process and its user.
 
 | Case | What happens |
 |---|---|
-| An engine runs as a user that is none of these four, for example a ze that somebody started by hand from another account | It counts as any other program: the command refuses, and names it |
-| A program binds the name and does not listen | The command cannot take the name, so it refuses and can name nobody. The doctor can connect to nobody, so it sees no holder and reports the rules as unused |
+| An engine runs as a user that is none of these four, for example a ze that somebody started by hand from another account | It counts as any other program: the command refuses, and names it. A second engine that starts beside it takes its rules for old ones, and removes those that its own configuration does not have |
+| A program binds the name and does not listen | The command cannot take the name, so it refuses and can name nobody. The doctor can connect to nobody, so it sees no holder and reports the rules as unused. An engine that starts sees no holder either, and goes on without the sign |
+<!-- source: internal/component/ike/dataplane/takeover_linux.go -- rulesInUseLocked, removalWaitsLocked, kernelInUseError -->
+<!-- test: internal/component/ike/dataplane/takeover_in_use_linux_test.go TestTakeoverWaitsBesideARunningZe, TestTakeoverDoesNotWaitForItself -->
 <!-- source: internal/component/ike/dataplane/rules_sign_linux.go -- takeRulesSign, findRulesHolder, watchRulesSign, describeHolder, AwaitRulesSign, RulesSign.run -->
 <!-- source: internal/component/ike/engine/apply.go -- loadBackend, applyReloadWithBackendSwitch -->
 <!-- test: internal/component/ike/engine/rules_sign_test.go TestBackendSwitchWaitsBeforeTheOldRulesGo -->
@@ -2223,9 +2308,10 @@ doctor says that it cannot tell. Both name the process and its user.
 
 ### Rules that no IPsec of this ze uses
 
-**On the Linux kernel** the rules of a ze that was killed stay in force. The next ze writes its
-own over those with the same selector. Nobody owns the others, and nobody owns any while ze is
-stopped or runs without IPsec on the kernel. They then drop traffic without an engine. Ze leaves
+**On the Linux kernel** the rules of a ze that was killed, or that ended without an announced
+stop, stay in force. The next engine takes all of them over, and removes those that its
+configuration does not ask for. Nobody owns them while no engine follows: ze does not start
+again, or runs without IPsec on the kernel. They then drop traffic without an engine. Ze leaves
 them alone, for the reason given for VPP below.
 
 The check `ipsec-old-kernel-rules` reports them as `doctor-ipsec-old-rules-kept`, in `ze doctor`
@@ -2361,8 +2447,9 @@ traffic that a new hold would drop, and before it stops or starts a peer. The ho
 that left goes after that peer stopped. A hold that the kernel refuses refuses the commit,
 which puts the operator entries back and takes the new holds out. A start records it under
 `doctor-ipsec-spd-install-refused` and tries again every 10 seconds, as it does for a hold
-that the kernel did not release (`installHolds`, `removeHolds`, `retryHolds`). The exit takes
-the holds out before the final entry (`releaseSPD`).
+that the kernel did not release (`installHolds`, `removeHolds`, `retryHolds`). An exit that
+leaves no rule takes the holds out before the final entry (`releaseSPD`). At every other exit
+they stay with the rest.
 
 An apply that is refused after the holds went in gives them back to the running configuration
 (`undoHolds`). A hold that the running configuration wants stays, also when the refused apply
@@ -2374,17 +2461,12 @@ kernel then tries the tunnel of the return traffic that the error quotes
 (["ICMP error messages"](#icmp-error-messages-carried-by-a-child-sa), K1 bit 6). The error goes
 into that tunnel, or is dropped when there is none. It never leaves in the clear.
 
-**A hold outlives a killed `ze`,** as every kernel entry does. The next start takes over the
-holds of the peers it has. When the peer was deleted from the configuration before that start,
-nobody owns its hold, and it drops that traffic until the router starts again.
-`show vpn ipsec dataplane policy` lists it at priority 4294967291 with the role `unknown`.
-`ze doctor` does not report it while the engine runs, because the sign says that the rules are
-in use. Two ways remove it:
-
-| The way | What it costs |
-|---|---|
-| `sudo ip xfrm policy delete src 10.0.0.0/8 dst 10.1.0.0/16 dir out`, with its own two prefixes | Nothing. The tunnels run on |
-| `sudo systemctl stop ze`, `sudo ze ipsec hold remove`, `sudo systemctl start ze` | The traffic of every tunnel leaves without protection until ze is back |
+**A hold outlives a killed `ze` and a restart,** as every kernel entry of IPsec does. The next
+start writes its own holds over those of the peers that it has. When the peer was deleted from
+the configuration before that start, its hold has no successor, and the settlement removes it in
+round 3, before the first peer starts. The traffic of that peer then follows the other entries.
+When the kernel does not delete it, Ze tries again every 10 seconds. `ipsec-takeover` reports it
+with the `ip xfrm policy delete` command that removes it, and the tunnels run on beside it.
 
 **What a commit says.** All of it is a function of the configuration. VPP has the last row
 alone.
@@ -3380,7 +3462,10 @@ handler, and any attached program that answers 0 turns the call into `EPERM`.
 `applyApplicationOverride` (`engine/application_override.go`) attaches the guard
 after the if_id 0 catch-all is first installed, moves
 it on a reload, and `releaseApplicationOverride` detaches it after the catch-all
-leaves. A guard that cannot attach under `deny` fails the apply, records its
+leaves. It goes also at an exit that leaves the rules (`leaveSPD`), because its link closes
+with the process. So between two engines an application with `CAP_NET_ADMIN` can exempt its own
+socket from the rules that stay. The next engine attaches its guard before it opens an IKE
+socket. A guard that cannot attach under `deny` fails the apply, records its
 refusal and cause-specific fix (`overrideGuardFaultOf` classifies the answer, and
 `overrideGuardFix` answers
 `privilege.CapabilityRemedy("CAP_BPF", "CAP_NET_ADMIN")` on `EPERM`, the

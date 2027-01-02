@@ -5023,7 +5023,8 @@ ze uninstall local --purge           # remove the config directory and database
 
 ### ze ipsec
 
-`sudo ze ipsec hold remove` takes the IPsec rules of a killed Ze out of the Linux kernel. It
+`sudo ze ipsec hold remove` takes the IPsec rules of an earlier Ze out of the Linux kernel, one that
+was killed or that restarted and did not come back. It
 changes nothing while an IPsec engine uses them, and names that process. When there are rules and
 no engine is seen, it watches for 5 seconds whether one appears before it removes them. `'|' json`, `yaml`
 and `table` show the list of what went.

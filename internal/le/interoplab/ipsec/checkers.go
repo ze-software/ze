@@ -41,6 +41,10 @@ type scenarioCheck struct {
 	// The zero prefix keeps the network IPv4-only. Ze never gets /proc/sys
 	// writable.
 	networkIPv6 netip.Prefix
+	// restartsZe marks a checker that restarts Ze. Ze then runs under restartingZe, which
+	// starts it again and keeps the container: without that the network namespace, and every
+	// rule in it, would end with the process.
+	restartsZe bool
 }
 
 var scenarioCheckers = map[string]scenarioCheck{
@@ -149,6 +153,11 @@ var scenarioCheckers = map[string]scenarioCheck{
 	"hub-spoke-down-no-cleartext-leak":             {run: checkHubSpokeNoCleartextLeak},
 	"hub-spoke-unmatched-bypass-no-cleartext-leak": {run: checkHubSpokeNoCleartextLeak},
 	"hub-spoke-ranked-no-cleartext-leak":           {run: checkHubSpokeNoCleartextLeak},
+	// A restart of the plugin and one of Ze, while a host behind Ze sends into a tunnel: no
+	// packet is clear (plannedrestart.go), under `unmatched bypass` and under the default. The
+	// OSPFv3 entry beside the tunnel needs IPv6.
+	"planned-restart-no-cleartext-leak":                   {run: checkPlannedRestartNoCleartextLeak, restartsZe: true, networkIPv6: leakWANLink},
+	"planned-restart-unmatched-discard-no-cleartext-leak": {run: checkPlannedRestartNoCleartextLeak, restartsZe: true, networkIPv6: leakWANLink},
 	// RFC 4301 Section 8.1: the outer DF bit of Ze's ESP, counted by strongSwan
 	// under df-bit clear and then df-bit copy (dftreatment.go).
 	"tunnel-df-treatment": {run: checkTunnelDFTreatment},

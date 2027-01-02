@@ -81,6 +81,12 @@ type xfrmBackend struct {
 	// nil for a backend that OSPFv3 alone loaded.
 	sign *RulesSign
 
+	// old is what an earlier engine left in the kernel, and how far the takeover is.
+	old kernelOldRules
+
+	// rulesStay says that the policies of IPsec outlive the engine (LeaveRules).
+	rulesStay bool
+
 	// migrationCleanup holds alternate SAD identities after a failed rollback
 	// whose delete also failed. Ordinary Child SA teardown retries these entries.
 	migrationCleanup map[SAIdentity]SAIdentity
@@ -588,7 +594,7 @@ func (b *xfrmBackend) RemoveSA(spi uint32, dst net.IP, proto uint8) error {
 		}
 		return errors.Join(extraErr, oldErr)
 	}
-	if err := netlink.XfrmStateDel(state); err != nil {
+	if err := xfrmStateDel(state); err != nil {
 		return fmt.Errorf("xfrm: state del spi=%d: %w", spi, err)
 	}
 	return nil
@@ -631,10 +637,15 @@ func (b *xfrmBackend) SetPolicyInterface(_ string) error { return nil }
 // SPD lookup (__xfrm_policy_check, RFC 4301 Section 5.2).
 func (b *xfrmBackend) InboundStateSelectorSupported() bool { return true }
 
+// InstallPolicy writes p. An entry that has to wait for the takeover of the old rules is refused
+// with an error that wraps ErrTakeoverWaits (installWaitsLocked).
 func (b *xfrmBackend) InstallPolicy(p SPParams) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
+	if err := b.installWaitsLocked(&p); err != nil {
+		return err
+	}
 	pol, err := xfrmPolicyFromParams(p)
 	if err != nil {
 		return fmt.Errorf("xfrm: policy add: %w", err)
@@ -748,10 +759,20 @@ func (b *xfrmBackend) RemovePolicy(src, dst *net.IPNet, dir SADir) error {
 // this backend just refused would otherwise take the owning peer's live policy down on
 // its way out, and the owning peer's tunnel would blackhole with its states still
 // installed (ai/rules/evidence.md).
+//
+// After LeaveRules a policy that outlives the engine stays, and the answer is nil. Nothing that
+// waits for its selector takes its place either. While the takeover waits the answer is nil too,
+// because nothing of this engine is there (removalWaitsLocked).
 func (b *xfrmBackend) RemovePolicyParams(p SPParams) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
+	if b.ruleStaysLocked(p.Role) {
+		return nil
+	}
+	if b.removalWaitsLocked(p.Role) {
+		return nil
+	}
 	pol, err := xfrmPolicyFromParams(p)
 	if err != nil {
 		return fmt.Errorf("xfrm: policy del: %w", err)
@@ -1290,10 +1311,11 @@ func zeXFRMMode(kernelMode uint8) (uint8, bool) {
 	}
 }
 
+// Close removes no policy. The engine has removed them before, or they stay (LeaveRules).
 func (b *xfrmBackend) Close() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	// The sign goes last, as the rules that it speaks for went before.
+	// The sign goes last. The rules that it speaks for went before, or have no engine from now on.
 	defer func() {
 		b.sign.Close()
 		b.sign = nil

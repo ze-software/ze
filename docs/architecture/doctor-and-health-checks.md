@@ -361,7 +361,7 @@ plugin's process:
 | `fib-p4-refused-routes` | `fib-p4` | a route outside the main table, refused because the P4 switch has one forwarding table, or a route that names no table | `doctor-fib-p4-route-refused` |
 | `ipsec-state-scope` | `ike` | a missing, partial or unreadable complete state-scope receipt with configured IPsec peers, before a Child SA attempt; the finding retains the shared installation validator's cause and native kernel-build repair commands | `doctor-ipsec-state-scope` |
 | `ipsec-spd-install` | `ike` | a WAN policy-interface bind (`vpn ipsec interface`) that was unset, unresolvable, or conflicted with another SPD on the dataplane at start; the SPD catch-all (`vpn ipsec unmatched`) the dataplane refused at start, or a bound XFRM interface's own final entry it refused at start or on an address event, so that default discard is not in force (on Linux XFRM until Ze's retry, every 10 seconds, installs it); an if_id 0 exemption of a bound XFRM interface the dataplane refused on the last full install pass, so the traffic routed into that interface is dropped; an operator SPD entry the dataplane refused at start (on Linux XFRM until Ze's retry, every 10 seconds while the catch-all is in, installs it); a selector where a failed undo or removal left the dataplane disagreeing with the running configuration, with its direction, selector, priority and the dataplane's answer | `doctor-ipsec-spd-interface-unresolvable`, `doctor-ipsec-spd-interface-conflict`, `doctor-ipsec-spd-catch-all-missing`, `doctor-ipsec-spd-exemption-missing`, `doctor-ipsec-spd-install-refused`, `doctor-ipsec-spd-undo-incomplete` |
-| `ipsec-takeover` | `ike` | on VPP, after a ze that was killed: a takeover of its IPsec rules that waits, so no peer starts (error); an old rule or SA that VPP did not remove (error), or an entry that Ze cannot read (warning); an interface that VPP did not release (error); and each peer whose traffic is dropped until its tunnel is back, with its networks and the command that ends it (info for the first 2 minutes, then warning) | `doctor-ipsec-takeover-waits`, `doctor-ipsec-spd-undo-incomplete`, `doctor-ipsec-tunnel-hold` |
+| `ipsec-takeover` | `ike` | after a ze that was killed or restarted, on the Linux kernel and on VPP: a takeover of its IPsec rules that waits, so no peer starts (error), and an old rule or SA that the kernel or VPP did not remove (error). On VPP alone: an entry that Ze cannot read (warning); an interface that VPP did not release (error); and each peer whose traffic is dropped until its tunnel is back, with its networks and the command that ends it (info for the first 2 minutes, then warning) | `doctor-ipsec-takeover-waits`, `doctor-ipsec-spd-undo-incomplete`, `doctor-ipsec-tunnel-hold` |
 | `ipsec-old-rules` | `ike` | in a build with VPP: VPP holds the IPsec rules of Ze, and no IPsec of this ze uses them, because `vpn ipsec` is absent, names another backend, or was left out by the start. VPP is asked at each answer, with a limit of 2 seconds, and a VPP that does not answer gives no finding here. The fix names the correction of `vpn ipsec` first, and the restart of VPP only for an operator who wants no IPsec there (warning) | `doctor-ipsec-old-rules-kept` |
 | `ipsec-old-kernel-rules` | `ike` | on Linux, in `ze doctor` and `ze show doctor`: the kernel holds policies with an index of Ze's IPsec, and no engine has the sign that it uses them (warning); the process of another user has the sign (warning); `ze doctor` without the right to read them (info) | `doctor-ipsec-old-rules-kept` |
 | `ipsec-source-guard` | `ike` | an IPv6 address of a bound XFRM interface whose tunnel-source guard the kernel refused, its source rule or the publish of the nft table `ze_ipsec_source_guard`, so its if_id 0 source exemption stays uninstalled and IPv6 host traffic from it routed into the interface is dropped at the DISCARD catch-all, with the interface, the address, the refused step, the cause the kernel's answer gives and that cause's fix | `doctor-ipsec-source-guard-missing` |
@@ -1621,12 +1621,22 @@ line names too): `EPERM` is a missing `CAP_NET_ADMIN`, fixed by
 `privilege.CapabilityRemedy`; `ENOPROTOOPT` a kernel without `CONFIG_XFRM`;
 `EACCES` a security module; any other answer is named as unclassified with both
 fixes. Every restart in them is worded by `privilege.RestartRemedy`.
-`ipsec-takeover` is a fifth, for what an earlier ze left in VPP. It reads the engine's records
-(`takeoverRefused`, `oldRules`, `releaseRefused`) and the holds that the backend has on record
-(`TunnelTakeover.Holds`), and asks VPP nothing. A hold is how a healthy restart works, so its
-finding is information for the first 2 minutes (`holdUsual`, counted from the takeover) and a
-warning after that. A takeover that waits because the bind is refused is reported by
-`ipsec-spd-install` alone.
+`ipsec-takeover` is a fifth, for what an earlier ze left in the Linux kernel or in VPP. It reads
+the engine's records (`takeoverRefused`, `oldRules`, `releaseRefused`) and the holds that the
+backend has on record (`TunnelTakeover.Holds`), and asks the kernel and VPP nothing. On VPP a hold
+is how a healthy restart works, so its finding is information for the first 2 minutes
+(`holdUsual`, counted from the takeover) and a warning after that. The Linux backend answers no
+hold here. A takeover that waits because the bind is refused is reported by `ipsec-spd-install`
+alone. A takeover that waits on the Linux kernel has one of three causes, and the finding gives
+the fix for the one it met:
+
+| Cause | Fix in the finding |
+|-------|--------------------|
+| The kernel does not list its policies or SAs | For a missing `CAP_NET_ADMIN`, the command that grants it (`privilege.CapabilityRemedy`). Otherwise `sudo dmesg --level=err,warn` |
+| Another Ze uses the IPsec rules of this network namespace | `ps -fp <pid>`, which shows that process, or `sudo ss -xlp` when the kernel cannot name it. Stop one of the two |
+| The kernel does not delete an old rule that lets packets pass | The `sudo ip xfrm policy delete` command for that rule. The next try names the next rule |
+
+Ze tries again every 10 seconds, and the finding goes when the takeover is done.
 None of these checks probes the host: the TUN device outcome is recorded by the apply
 (`recordESPFormTUN`), because opening `/dev/net/tun` may create the node, and
 the fast path's readiness is likewise recorded at apply (`recordESPFormFastPath`)
@@ -1651,6 +1661,7 @@ of an explicit candidate configuration still reports occupied endpoints.
 <!-- source: internal/component/ike/transport/udp.go -- exemptFromIPsec, BypassError -->
 <!-- test: internal/component/ike/engine/doctor_spd_diverged_test.go TestSPDPreviousFormNotRemovedIsReportedByDoctor -->
 <!-- source: internal/component/ike/engine/doctor_takeover.go -- takeoverCheckDecl, answerTakeover, takeoverFindings, holdFinding -->
+<!-- source: internal/component/ike/dataplane/takeover_linux.go -- kernelNotListedError, kernelInUseError, kernelPassStaysError, Holds -->
 <!-- test: internal/component/ike/engine/doctor_takeover_test.go TestWaitingTakeoverIsReported, TestOldRuleThatIsLeftIsReported, TestInterfaceThatIsNotReleasedIsReported, TestTunnelHoldIsReported, TestTakeoverCheckIsDeclared -->
 <!-- test: internal/component/ike/engine/doctor_spd_diverged_test.go TestSPDUndoNotTakenBackIsReportedByDoctor -->
 <!-- test: internal/component/ike/engine/doctor_ike_socket_bypass_test.go TestIKESocketBypassRefusalIsReportedByDoctor -->

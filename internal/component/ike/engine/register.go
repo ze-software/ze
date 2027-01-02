@@ -1,9 +1,11 @@
 // Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- IKE engine component registration
+// Related: engine_end.go -- what the drain and the bye say about the end of the engine
 // Related: cookie.go -- the COOKIE challenge that gates the half-open slot in tryResponderSAInit
 // Related: notify_error.go -- the unprotected sender answering a datagram that matched no SA
 package engine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -609,13 +611,14 @@ func runEngine(conn net.Conn) int {
 	// No SPD entry is installed here. Ze's SPD, the operator's entries and the
 	// catch-all, appears on the first configuration apply (applyConfig, apply.go). It
 	// holds no entry for IKE: each IKE socket carries its own bypass from the moment it
-	// opens (dataplane.BypassIKESocket). The SPD is released
-	// on EVERY exit of runEngine once initialized by the deferred shutdown below,
-	// catch-all last, so before the first apply and after exit Ze holds no SPD entry
-	// and no SA. The one exception is a removal that failed: the catch-all then stays
+	// opens (dataplane.BypassIKESocket). Once initialized, the deferred shutdown below runs
+	// on EVERY exit of runEngine. What the daemon said before (state.end) decides what it does
+	// with the SPD: it releases it, catch-all last, or leaves it in force for the next engine
+	// (rulesAtEnd, engine_end.go). After a release Ze holds no SPD entry and no SA. The one
+	// exception is a removal that failed: the catch-all then stays
 	// beneath the entries left, and releaseSPD names them at Warn.
 	//
-	// The backend closes in the same defer, and AFTER the release: CloseBackend clears
+	// The backend closes in the same defer, and AFTER that: CloseBackend clears
 	// the active backend, so a release ordered after it would have no dataplane to talk
 	// to and would silently release nothing.
 	table := NewSATable()
@@ -862,6 +865,18 @@ func runEngine(conn net.Conn) int {
 		return nil
 	})
 
+	// The engine drains nothing. The drain and the bye are where the daemon says how this engine
+	// ends, which decides whether its rules stay (rulesAtEnd). The bye `removed` comes once the
+	// transaction that deletes `vpn ipsec` is committed.
+	p.OnDrain(func(_ context.Context, input rpc.DrainInput) error {
+		state.end.heardDrain(&input)
+		return nil
+	})
+	p.OnBye(func(reason string) error {
+		state.end.heardBye(reason)
+		return nil
+	})
+
 	// The engine's runtime doctor checks read state that lives in the daemon (the
 	// dataplane loaded above and its dual-form receiver), so they are declared in the
 	// Stage 1 registration below and answered here: the process an operator's own
@@ -877,6 +892,7 @@ func runEngine(conn net.Conn) int {
 		DoctorChecks:    engineDoctorCheckDecls(),
 		Sends:           ikeSends(),
 		DriftSubsystems: []string{driftSubsystemIPsec},
+		DrainBudget:     1,
 	}); err != nil {
 		log.Error("ike engine failed", "error", err)
 		return 1

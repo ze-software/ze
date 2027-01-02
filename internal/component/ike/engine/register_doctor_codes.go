@@ -359,7 +359,10 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"The doctor finding names the direction, the selector, the priority and the dataplane's " +
 			"answer. Restart the daemon so it installs the running configuration whole: the finding's fix " +
 			"gives the restart for this process, a systemd command only when ze runs under ze.service, " +
-			"otherwise the steps for a ze started another way. On VPP the code has three more causes. VPP did " +
+			"otherwise the steps for a ze started another way. On the Linux kernel the code has one more " +
+			"cause: the kernel did not remove an IPsec rule or an SA that an earlier ze left. The tunnels " +
+			"work beside it, Ze tries again every 10 seconds, and the finding's fix is the `ip xfrm` command " +
+			"that removes it. On VPP the code has three more causes. VPP did " +
 			"not remove an IPsec rule or an SA that an earlier ze left, or an entry that dropped the traffic " +
 			"of a tunnel that is back. VPP holds an entry that Ze cannot read, which Ze leaves alone (a " +
 			"warning). Or VPP did not take the rules of Ze off an interface that the configuration no longer " +
@@ -371,21 +374,29 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	},
 	{
 		Code:  codeDoctorIPsecTakeoverWaits,
-		Title: "No IPsec tunnel starts, because Ze cannot put its rules beside those in VPP yet",
-		Description: "VPP runs on when ze is killed, and keeps the IPsec rules of that ze. The next ze puts an " +
-			"entry in for each tunnel that is away, which drops its traffic, and then removes the old rules. " +
-			"VPP gave no answer, or refused such an entry. The old rules then stay in force and no peer " +
-			"starts, because the traffic of a tunnel could leave in the clear otherwise. ze and its other " +
-			"services run. Ze tries again every 10 seconds, and the finding goes when VPP accepts. When it " +
-			"stays, restart VPP with the finding's fix: that removes the old rules, and ends all traffic " +
-			"until VPP is back. Packets can pass in the clear for a moment before Ze has its rules in again.",
+		Title: "No IPsec tunnel starts, because Ze cannot take over the IPsec rules from before yet",
+		Description: "The Linux kernel and VPP keep the IPsec rules of a ze that was killed or that restarts, so " +
+			"that no traffic of its tunnels leaves in the clear. The next ze puts its own rules in and removes " +
+			"the old ones. Here it cannot do so yet. The old rules then stay in force and no peer starts, " +
+			"because the traffic of a tunnel could leave in the clear otherwise. ze and its other services run, " +
+			"and a commit that changes `vpn ipsec` can be refused. Ze tries again every 10 seconds, and the " +
+			"finding goes when the kernel or VPP accepts. On the Linux kernel there are three causes. Another ze " +
+			"runs IPsec in this network namespace, and its rules are not old: the finding names its process, and " +
+			"one of the two has to stop. Or the kernel does not list its rules, most often because ze runs without " +
+			"CAP_NET_ADMIN: the finding's fix gives it. ze then cannot tell whether old rules are there. If none " +
+			"is, all traffic leaves in the clear, that of the tunnels too, until ze can put its rules in. Or the " +
+			"kernel does not delete an old rule that lets packets pass: the fix is the `ip xfrm` command that " +
+			"deletes it. On VPP it gave no answer, or refused an entry that drops the traffic of a " +
+			"tunnel that is away. When that stays, restart VPP with the finding's fix: that removes the old " +
+			"rules, and ends all traffic until VPP is back. Packets can pass in the clear for a moment before " +
+			"Ze has its rules in again.",
 		Examples:     []string{exampleDoctorJSON, "ze show diagnostic doctor-ipsec-takeover-waits"},
 		RelatedCodes: []string{codeDoctorIPsecSPDInterfaceConflict, codeDoctorIPsecTunnelHold},
 	},
 	{
 		Code:  codeDoctorIPsecTunnelHold,
 		Title: "The traffic of a tunnel is dropped until the tunnel is back",
-		Description: "An earlier ze had a tunnel to this peer when it was killed, and VPP ran on. Ze drops the " +
+		Description: "An earlier ze had a tunnel to this peer when it was killed or restarted, and VPP ran on. Ze drops the " +
 			"traffic of that tunnel until the peer has one again, so that nothing of it leaves in the clear. " +
 			"For the first 2 minutes after the start the finding is information and no problem: most tunnels " +
 			"are back within seconds. After that it is a warning, and the peer needs a look with " +

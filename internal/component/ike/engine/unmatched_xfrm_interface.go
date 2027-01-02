@@ -456,7 +456,11 @@ func (s *ikeEngineState) placeXFRMInterfaceEntries(dp dataplane.Dataplane, plan 
 		s.interfaceExemptionRefused = nil
 		return nil
 	}
-	noFinalEntry := s.placeXFRMInterfaceFinalEntries(dp, plan)
+	noFinalEntry, waits := s.placeXFRMInterfaceFinalEntries(dp, plan)
+	if waits {
+		// The guards wait as well: their firewall table can be that of another Ze that runs.
+		return noFinalEntry
+	}
 	guarded := guards.install(plan.guards, s.log)
 	// noExemption names each interface with an exemption the backend refused in this
 	// pass, with the first refusal.
@@ -504,14 +508,18 @@ func (s *ikeEngineState) placeXFRMInterfaceEntries(dp dataplane.Dataplane, plan 
 // once its whole final entry is in, or when an adopted configuration no longer binds it
 // (forgetUnboundXFRMInterfaces). So an interface the plan could not read stays recorded,
 // and so does one that only a refused commit unbinds.
-func (s *ikeEngineState) placeXFRMInterfaceFinalEntries(dp dataplane.Dataplane, plan xfrmInterfacePlan) map[string]error {
+//
+// waits says that the backend takes no entry until the rules from before are taken over. That is
+// no refusal: recordTakeoverRefusal reports the wait, and the timed pass that ends it makes the
+// whole pass over the interfaces (retryRefusedFinalEntries).
+func (s *ikeEngineState) placeXFRMInterfaceFinalEntries(dp dataplane.Dataplane, plan xfrmInterfacePlan) (noFinalEntry map[string]error, waits bool) {
 	if s.xfrmEntries == nil {
 		s.xfrmEntries = make(map[spdSelector]*xfrmInterfaceEntry)
 	}
-	noFinalEntry := make(map[string]error)
+	noFinalEntry = make(map[string]error)
 	if noIfIDSPD := catchAllUnsupported(dp); noIfIDSPD != nil {
 		s.warnNoInterfaceCatchAll(plan.entries, noIfIDSPD)
-		return noFinalEntry
+		return noFinalEntry, false
 	}
 	for _, entry := range plan.withRole(dataplane.PolicyRoleInterfaceCatchAll) {
 		if interfaceForwardDefault(dp, entry) {
@@ -525,6 +533,9 @@ func (s *ikeEngineState) placeXFRMInterfaceFinalEntries(dp dataplane.Dataplane, 
 		if err == nil {
 			s.xfrmEntries[sel] = entry
 			continue
+		}
+		if takeoverWaits(err) {
+			return noFinalEntry, true
 		}
 		// Answered, not reported here: each caller reports the interface once, the reload
 		// as its refusal (interfaceCatchAllRefused), the start and the address worker at
@@ -546,7 +557,7 @@ func (s *ikeEngineState) placeXFRMInterfaceFinalEntries(dp dataplane.Dataplane, 
 		}
 		delete(s.interfaceCatchAllRefused, name)
 	}
-	return noFinalEntry
+	return noFinalEntry, false
 }
 
 // forgetUnboundXFRMInterfaces drops what the engine records about each interface cfg does

@@ -2,6 +2,8 @@
 // Related: apply.go -- applyConfigLocked and retryPolicyInterface, which call this around the operator entries
 // Related: final_entry_retry.go -- the timer that goes on with a takeover that waits
 // Related: doctor_takeover.go -- the doctor check that reports what is recorded here
+// Related: engine_end.go -- noteOldRules, which remembers that there were old rules
+// Related: tunnel_hold.go -- installHolds, the holds of the Linux kernel, which follow removeOldPasses
 // Related: child.go -- installChildSA, which says that the tunnel of a peer is in force
 // Related: ../dataplane/takeover.go -- TunnelTakeover, the contract behind it
 // RFC: standards/rfc/short/rfc4301.md -- Section 5, an unmatched packet; Section 4.4.2.1, the lifetime of an SA
@@ -60,8 +62,16 @@ func operatorPoliciesOf(dp dataplane.Dataplane, cfg *ipsec.IPsecConfig) []datapl
 	return policies
 }
 
-// holdOldTunnels puts the holds of cfg in. It MUST run after the bind and before any operator
-// entry goes in. The caller holds applyMu.
+// rulesPlace names where the rules of dp are, for a message.
+func rulesPlace(dp dataplane.Dataplane) string {
+	if dp != nil && dp.RequiresPolicyInterface() {
+		return "VPP"
+	}
+	return "the Linux kernel"
+}
+
+// holdOldTunnels finds the rules of an earlier engine and, in VPP, puts the holds of cfg in. It
+// MUST run after the bind and before any operator entry goes in. The caller holds applyMu.
 func (s *ikeEngineState) holdOldTunnels(dp dataplane.Dataplane, cfg *ipsec.IPsecConfig) error {
 	takeover, ok := dp.(dataplane.TunnelTakeover)
 	// refuse-by-default: guards applyConfigLocked -- a dataplane without the contract leaves no rule behind, so nothing has to be held
@@ -69,14 +79,39 @@ func (s *ikeEngineState) holdOldTunnels(dp dataplane.Dataplane, cfg *ipsec.IPsec
 		return nil
 	}
 	tookOver, err := takeover.HoldTunnels(heldPeersOf(cfg), operatorPoliciesOf(dp, cfg))
+	s.noteOldRules(tookOver, err)
 	if err != nil {
 		return err
 	}
 	if tookOver {
 		s.holdsSince = time.Now()
-		s.log.Info("ike: took over the IPsec rules that an earlier ze left in VPP", "interface", cfg.Interface)
+		s.log.Info("ike: took over the IPsec rules that an earlier ze left in "+rulesPlace(dp), "interface", cfg.Interface)
 	}
 	return nil
+}
+
+// removeOldPasses removes the old entries that let packets pass. It MUST run after the operator
+// entries and before the engine puts a hold in. A commit is refused by its error, and a start
+// records it (removeOldPassesAtStart). The caller holds applyMu.
+func removeOldPasses(dp dataplane.Dataplane) error {
+	takeover, ok := dp.(dataplane.TunnelTakeover)
+	// refuse-by-default: guards installHoldsForReload -- a dataplane without the contract leaves no rule behind, so none can pass a packet
+	if !ok {
+		return nil
+	}
+	return takeover.RemoveOldPasses()
+}
+
+// removeOldPassesAtStart is removeOldPasses for the start and for the timed pass, which nothing
+// refuses: the takeover then waits, with the operator entries in and each hold that the
+// dataplane accepts. It MUST run only once the old rules were found (holdOldTunnels), and it
+// ends the wait when nothing is left that passes. The caller holds applyMu.
+func (s *ikeEngineState) removeOldPassesAtStart(dp dataplane.Dataplane, ifaceName string) {
+	if err := removeOldPasses(dp); err != nil {
+		s.recordTakeoverRefusal(ifaceName, err)
+		return
+	}
+	s.takeoverRefused = nil
 }
 
 // recordTakeoverRefusal records why the takeover waits, and logs it at Error when the cause
@@ -103,6 +138,11 @@ func (s *ikeEngineState) recordTakeoverRefusal(ifaceName string, cause error) {
 // What the dataplane refuses to remove is logged once for each cause, holds no peer back, and
 // is tried again by the timer (finalEntryRetryDue). The caller holds applyMu.
 //
+// In the Linux kernel an entry of Ze replaces the old one on its selector. While the kernel
+// refuses the final entry or a hold, the old one there is the only one, so every old rule stays
+// until the timer put it in. VPP keeps such an entry by itself. An operator entry does not
+// count, because the backend knows those (HoldTunnels).
+//
 // The doctor reports each rule that is left (takeoverFindings).
 func (s *ikeEngineState) settleOldRules(dp dataplane.Dataplane) {
 	takeover, ok := dp.(dataplane.TunnelTakeover)
@@ -110,6 +150,10 @@ func (s *ikeEngineState) settleOldRules(dp dataplane.Dataplane) {
 		return
 	}
 	if s.takeoverRefused != nil {
+		return
+	}
+	if !dp.RequiresPolicyInterface() && (s.unmatchedRefused != nil || len(s.holdRefused) > 0) {
+		s.oldRules.Waiting = true
 		return
 	}
 	outcome := takeover.SettleOldRules()
@@ -124,9 +168,10 @@ func (s *ikeEngineState) settleOldRules(dp dataplane.Dataplane) {
 		for _, rule := range left {
 			rules = append(rules, rule.String())
 		}
-		s.log.Warn("ike: some IPsec rules are still in VPP that the configuration does not ask for",
+		place := rulesPlace(dp)
+		s.log.Warn("ike: some IPsec rules are still in "+place+" that the configuration does not ask for",
 			"rules", strings.Join(rules, " | "), "code", codeDoctorIPsecSPDUndoIncomplete,
-			"fix", "run the command that each rule names; what VPP refused to remove, Ze tries again every 10 seconds")
+			"fix", "run the command that each rule names; what "+place+" refused to remove, Ze tries again every 10 seconds")
 	}
 	s.oldRules = outcome
 }
@@ -174,7 +219,7 @@ func (s *ikeEngineState) startPeers() {
 		return
 	}
 	if s.takeoverRefused != nil {
-		s.log.Warn("ike: no peer starts yet, because Ze could not put its IPsec rules in force beside those that VPP can hold from before",
+		s.log.Warn("ike: no peer starts yet, because Ze could not put its IPsec rules in force beside those that "+rulesPlace(dataplane.Get())+" can hold from before",
 			"peers", len(s.startupCfg.cfg.Peers), "code", codeDoctorIPsecTakeoverWaits, "fix", s.takeoverRefused.Fix())
 		return
 	}
@@ -192,7 +237,7 @@ func tunnelInForce(child *ChildSA, dp dataplane.Dataplane, log *slog.Logger) {
 		return
 	}
 	if err := takeover.TunnelInForce(child.Owner, childInstalledPolicies(child)); err != nil {
-		log.Warn("ike: the tunnel is up, and VPP still drops traffic of the peer that the tunnel does not carry",
+		log.Warn("ike: the tunnel is up, and "+rulesPlace(dp)+" still drops traffic of the peer that the tunnel does not carry",
 			"peer", child.Owner, "error", err, "code", codeDoctorIPsecSPDUndoIncomplete,
 			"fix", "run the command that the error names; the next commit that changes `vpn ipsec` tries it again")
 	}

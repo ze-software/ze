@@ -60,6 +60,9 @@ func xfrmForwardDefaultRefusal(cause error, problem string) error {
 	if cause == nil {
 		return nil
 	}
+	if errors.Is(cause, ErrTakeoverWaits) {
+		return cause // It has its own problem and command.
+	}
 	why := "Ze cannot confirm the forwarding disposition, so it refuses to change unknown state. Inspect the kernel warnings before retrying the IPsec configuration."
 	fix := "sudo dmesg --level=err,warn"
 	switch {
@@ -175,6 +178,11 @@ func changeForwardDefault(before, after xfrmDefaultAction) (xfrmDefaultAction, e
 // ApplyForwardDefault claims the namespace FWD disposition once. Its undo belongs
 // to this apply transaction and MUST run before any later apply if another final
 // entry refuses installation. Failed restoration keeps the lease for a later retry.
+//
+// The value that it finds is the one of the host, and the release gives it back. Beside the
+// rules of an earlier engine it is that of the engine, so the release then gives back accept,
+// the value of a host without IPsec. The undo writes what was there in both cases, because the
+// old rules are still in force after a refused apply.
 func (b *xfrmBackend) ApplyForwardDefault(action SPAction) (undo func() error, err error) {
 	defer func() {
 		if err != nil {
@@ -196,6 +204,10 @@ func (b *xfrmBackend) ApplyForwardDefault(action SPAction) (undo func() error, e
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	// Until the kernel listed the old rules, nobody knows whose value it has now.
+	if b.old.waits != nil {
+		return nil, b.old.waits
+	}
 	current, err := xfrmDefaultsRead()
 	if err != nil {
 		return nil, err
@@ -263,11 +275,31 @@ func (b *xfrmBackend) ReleaseForwardDefault() (err error) {
 	}()
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.old.found {
+		return b.acceptForwardAfterOldRulesLocked()
+	}
 	// refuse-by-default: guards ApplyForwardDefault -- no successful claim means no default belongs to Ze to restore.
 	if b.forwardDefault == nil {
 		return nil
 	}
 	return b.restoreForwardDefaultLocked(nil, b.forwardDefault.original)
+}
+
+// acceptForwardAfterOldRulesLocked gives back accept in the place of the value of the earlier
+// engine. No apply claimed the default when the old rules were found at the stop alone, or when
+// the only apply was refused. b.mu is held.
+func (b *xfrmBackend) acceptForwardAfterOldRulesLocked() error {
+	if b.forwardDefault == nil {
+		current, err := xfrmDefaultsRead()
+		if forwardDefaultUnsupported(err) {
+			return nil // Such a kernel forwards by default.
+		}
+		if err != nil {
+			return err
+		}
+		b.forwardDefault = &xfrmForwardDefaultLease{original: current.fwd, last: current.fwd}
+	}
+	return b.restoreForwardDefaultLocked(nil, xfrmDefaultAccept)
 }
 
 // CheckForwardDefault reads kernel support and the held value under the mutation

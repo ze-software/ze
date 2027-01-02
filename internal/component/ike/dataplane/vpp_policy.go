@@ -1894,7 +1894,8 @@ func (b *vppBackend) RemovePolicy(_, _ *net.IPNet, _ SADir) error {
 }
 
 // RemovePolicyParams removes a policy by its full selector, sending back the entry
-// InstallPolicy sent and recorded (recordedEntry).
+// InstallPolicy sent and recorded (recordedEntry). After LeaveRules the entry stays, and the
+// answer is nil.
 func (b *vppBackend) RemovePolicyParams(p SPParams) error {
 	if err := vppRefuseKernelIfIndex(p); err != nil {
 		return err
@@ -1903,6 +1904,9 @@ func (b *vppBackend) RemovePolicyParams(p SPParams) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
+	if b.rulesStay {
+		return nil
+	}
 	// The delete never CREATES an SPD. A policy this backend never installed lives in
 	// no SPD of its, and creating one to delete from would report success over an
 	// empty database.

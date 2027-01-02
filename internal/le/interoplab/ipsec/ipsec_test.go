@@ -589,11 +589,16 @@ func TestScenarioPlansPreserveTopologyAndInputs(t *testing.T) {
 			plan.Network.Candidates[0].IPv4 != networkPrefix {
 			t.Errorf("%s network = %#v", source.Name, plan.Network)
 		}
-		// Only the tunnel-source leak scenario needs IPv6 on Ze's eth0, which Docker
-		// leaves on only on a network that carries IPv6; every other lab network stays
-		// IPv4-only.
+		// Three scenarios need IPv6 on Ze's eth0, which Docker leaves on only on a network
+		// that carries IPv6: the tunnel-source leak, and the two planned restarts, whose
+		// OSPFv3 runs over IPv6. Every other lab network stays IPv4-only.
+		plannedRestart := source.Name == "planned-restart-no-cleartext-leak" ||
+			source.Name == "planned-restart-unmatched-discard-no-cleartext-leak"
 		wantIPv6 := netip.Prefix{}
 		if source.Name == "vti-ipv6-tunnel-source-no-cleartext-leak" {
+			wantIPv6 = leakWANLink
+		}
+		if plannedRestart {
 			wantIPv6 = leakWANLink
 		}
 		if len(plan.Network.Candidates) == 1 && plan.Network.Candidates[0].IPv6 != wantIPv6 {
@@ -622,8 +627,13 @@ func TestScenarioPlansPreserveTopologyAndInputs(t *testing.T) {
 			}
 		}
 		ze := ipsecPeerByName(t, prepared.Peers, zePeer)
+		// The planned restart needs a container that outlives Ze, so a shell starts Ze there.
+		wantCommand := []string{"start", "/etc/ze/ze.conf"}
+		if plannedRestart {
+			wantCommand = []string{"--", "sh", "-c", restartingZe}
+		}
 		if ze.Host != 2 || ze.Image != zeImage ||
-			!reflect.DeepEqual(ze.Command, []string{"start", "/etc/ze/ze.conf"}) {
+			!reflect.DeepEqual(ze.Command, wantCommand) {
 			t.Errorf("%s Ze peer = %#v", source.Name, ze)
 		}
 		swan := ipsecPeerByName(t, prepared.Peers, swanPeer)

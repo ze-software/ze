@@ -176,8 +176,15 @@ func (m *memoryTunnels) prove() error {
 		return nil
 	}
 	// The engine in use does not depend on the ze that comes back.
-	if _, err := m.runChecks(m.zeComesBack, m.zeComesBackBesideEntries); err != nil {
+	passed, err = m.runChecks(m.zeComesBack, m.zeComesBackBesideEntries)
+	if err != nil {
 		return err
+	}
+	if passed {
+		// It needs a ze that runs with its tunnel up.
+		if _, err := m.runChecks(m.pluginRestarts); err != nil {
+			return err
+		}
 	}
 	_, err = m.runChecks(m.usesFastHandler)
 	return err

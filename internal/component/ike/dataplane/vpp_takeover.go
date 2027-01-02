@@ -176,6 +176,9 @@ func (b *vppBackend) adoptOldSPDLocked() error {
 		b.spdBound[swIfIndex] = true
 	}
 	b.old = old
+	if !replay && b.found == nil {
+		b.found = &vppFoundRules{entries: slices.Clone(old.entries), bound: bound}
+	}
 	return nil
 }
 
@@ -289,6 +292,10 @@ func (b *vppBackend) keepOldEntryLocked(entry ipsec_types.IpsecSpdEntryV2) bool 
 	b.old.entries = slices.Delete(b.old.entries, i, i+1)
 	return true
 }
+
+// RemoveOldPasses implements TunnelTakeover. Nothing has to go before the settlement here,
+// because the holds of HoldTunnels stand where the old tunnel entries stood.
+func (b *vppBackend) RemoveOldPasses() error { return nil }
 
 // SettleOldRules implements TunnelTakeover.
 //

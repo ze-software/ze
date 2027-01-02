@@ -144,31 +144,37 @@ func (s *RulesSign) seek() *net.UnixListener {
 			return nil
 		case <-ticker.C:
 		}
-		listener, err := listenOnRulesSign()
-		if err != nil {
-			// AwaitRulesSign logged why, once.
-			continue
+		if s.take() {
+			return s.listening()
 		}
-		if !s.adopt(listener) {
-			return nil
-		}
-		slogutil.Logger("ike.dataplane").Info("ike: Ze has the sign that it uses the kernel's IPsec rules, so no command takes them out")
-		return listener
 	}
 }
 
-// adopt records the listener for Close, and closes it when Close came first.
-func (s *RulesSign) adopt(listener *net.UnixListener) bool {
+// take tries for the name once, and reports whether this process has it. After Close, and on a
+// nil sign, it takes nothing. The goroutine listens on what another caller took within a second,
+// and until then the kernel keeps those that connect in the queue of the socket.
+func (s *RulesSign) take() bool {
+	if s == nil {
+		return false
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	select {
-	case <-s.quit:
-		listener.Close() //nolint:errcheck // the kernel frees the name with the descriptor
-		return false
-	default:
-		s.listener = listener
+	if s.listener != nil {
 		return true
 	}
+	select {
+	case <-s.quit:
+		return false
+	default:
+	}
+	listener, err := listenOnRulesSign()
+	// refuse-by-default: guards rulesInUseLocked -- false is "not ours", and the caller asks who has it. AwaitRulesSign logged why, once
+	if err != nil {
+		return false
+	}
+	s.listener = listener
+	slogutil.Logger("ike.dataplane").Info("ike: Ze has the sign that it uses the kernel's IPsec rules, so no command takes them out")
+	return true
 }
 
 // Close gives the sign back, or ends the tries for it, and returns when the goroutine has ended.
@@ -177,7 +183,7 @@ func (s *RulesSign) Close() {
 	if s == nil {
 		return
 	}
-	// Before the lock, so that adopt sees it when this finds no listener yet.
+	// Before the lock, so that take sees it when this finds no listener yet.
 	close(s.quit)
 	if listener := s.listening(); listener != nil {
 		listener.Close() //nolint:errcheck // the kernel frees the name with the descriptor
@@ -257,14 +263,21 @@ func AwaitRulesSign(backend string, wait time.Duration) *RulesSign {
 	if err == nil {
 		return sign
 	}
-	slogutil.Logger("ike.dataplane").Warn(
-		"ike: Ze runs IPsec without the sign that it uses the kernel's IPsec rules, because another process has it or the host refuses it. "+
-			"The tunnels work, and Ze tries for the sign every second until it has it. Stop that process if it is no Ze",
-		"code", codeDoctorIPsecOldRulesKept, "error", err, "fix", "ze doctor")
+	// Beside another Ze the takeover waits, and says so itself (rulesInUseLocked).
+	inUse, held := errors.AsType[*RulesInUseError](err)
+	if !held || !inUse.Holder.Trusted {
+		slogutil.Logger("ike.dataplane").Warn(
+			"ike: Ze runs IPsec without the sign that it uses the kernel's IPsec rules, because another process has it or the host refuses it. "+
+				"The tunnels work, and Ze tries for the sign every second until it has it. Stop that process if it is no Ze",
+			"code", codeDoctorIPsecOldRulesKept, "error", err, "fix", "ze doctor")
+	}
 	sign = newRulesSign(nil)
 	go sign.run()
 	return sign
 }
+
+// taken reports whether this process has the name. A nil sign has none.
+func (s *RulesSign) taken() bool { return s != nil && s.listening() != nil }
 
 // SignRules implements RulesSigner.
 func (b *xfrmBackend) SignRules(sign *RulesSign) {

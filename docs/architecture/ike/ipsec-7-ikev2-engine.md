@@ -41,12 +41,57 @@ are read in the code unless they say otherwise.
 | A tunnel of a peer in transport mode is down, with `unmatched bypass` | No: such a peer has no hold, so the packet meets the final entry and leaves | No, for the same reason |
 | The tunnel is down, and a `bypass` of the operator with an order behind it names the packet, such as one for all ICMP | No: the `bypass` passes it | No, for the same reason |
 | Ze is killed or crashes | Yes, by the entries that stay | Yes, by the entries that stay. Shown on a real VPP |
-| Ze restarts as planned (`ze request restart`) | No: `releaseSPD` takes the entries out, and the kernel forwards on | No, for the same reason, with systemd |
-| Ze stops | No, as above | VPP ends too. A short moment is left, because the entries go first |
+| Ze restarts as planned (`ze request restart`), or the host reboots | Yes, by the entries that stay. The SAs go, and a tunnel entry without an SA drops. Not run yet | Yes, with systemd: the entries and the SAs stay, and VPP carries the traffic on. Without systemd VPP ends with Ze. Not run yet |
+| The plugin restarts (`ze request plugin restart ike`), or fails | The same | Yes, with systemd and without, because VPP runs on |
+| Ze stops, which `systemctl restart ze` and the upgrade of a package also do | No: `releaseSPD` takes the entries out, and the kernel forwards on | Yes: the entries stay until VPP ends, which is at the same stop |
+| A second Ze starts IPsec in the same network namespace, and the first one runs as root, as `ze` or as the user of the second one | Yes: the second one changes no rule and starts no peer | Does not apply: a VPP belongs to one Ze |
+| Ze cannot read the rules of the kernel at a start, such as without `CAP_NET_ADMIN` | Only when an earlier Ze left its rules. Ze puts nothing in, and cannot tell | Does not apply |
+| A commit that adds the first `vpn ipsec` beside old rules, and that is refused after `ike` applied it | No: the old rules go too | No, as on the kernel |
+| `vpn ipsec` is deleted, and the commit is refused after every plugin applied it | No: the rules are out until the earlier configuration is applied again | No, as on the kernel |
 | `vpn ipsec` is deleted, and another plugin refuses the commit | Not checked | Only with a `bypass` in the way: the tunnels end at the apply, and a packet can meet it until they are back |
 | `vpn ipsec backend` changes | No: the rules of the old backend go at once | No, as on the kernel |
 | The machine starts, before the rules are in force | Not checked | No: the links of VPP are up before the rules are bound |
-<!-- source: internal/component/ike/engine/apply.go -- releaseSPD -->
+
+After a restart the old rules decide until the next engine has applied. From then on each
+tunnel is in the row for its kind, until it is up again. So an unnamed tunnel, one in
+transport mode and a route-based one have no hold then.
+
+### What an end of the engine does with the rules
+
+The engine reads what the daemon said before the connection closed: the kind of the drain
+(`OnDrain`, with a budget of 1 second and nothing to drain), and the reason of the `bye`.
+`rulesAtEnd` decides from it. The rules stay unless somebody said that they have to go, so an
+end that nobody announced drops and does not leak.
+
+| What the engine heard | When | Linux kernel | VPP |
+|-----------------------|------|--------------|-----|
+| The `bye` with the reason `removed` | A commit deleted `vpn ipsec` | All goes | All goes |
+| The drain `restart` | `ze request restart`, a reboot | Rules stay | Rules stay |
+| The drain `stop` | `ze request shutdown`, `SIGTERM` | All goes | Rules stay, and VPP ends |
+| Nothing, before the engine was in service, and it found no old rules | A failed start, a refused first commit | All goes | All goes |
+| The same, and it found old rules, or could not read them | The same after a kill | The old rules stay, and the new ones go | The same |
+| Nothing | A restart or a failure of the plugin, a second signal that skips the drain, a stop whose 60 seconds are used up | Rules stay | Rules stay |
+
+"In service" means that `OnAllPluginsReady` ran. The `bye` comes before any drain in this
+decision.
+
+| What the end does | How |
+|-------------------|-----|
+| The rules stay | `RulesLeaver.LeaveRules` runs before the first peer stops, because a peer takes its entries out as it stops. Then the sessions and the sockets end. On Linux the SAs go, and so do the entries of the XFRM interfaces (`leaveSPD`) |
+| The old rules stay, and the new ones go | `RulesLeaver.LeaveOldRules` puts every old rule back, also those that the settlement removed: first what drops, last what lets packets pass. Then it takes out each entry that stands where no rule of Ze was before, and on Linux it gives the forwarding default back. The old SAs do not come back, so an old tunnel drops. When the dataplane answered late that it had no old rule, all goes. The running configuration has no plugin `ike` then, so the log names a correct commit in the place of its restart |
+| All goes | `releaseSPD`. On Linux it first tries the old rules once more (`takeOldRulesOut`). What the kernel keeps gives a warning that names `sudo ze ipsec hold remove`. The rules of another Ze stay, with no warning |
+
+After an announced restart the log says at Info that the rules stay. After an end with no
+drain and no `bye` it is a warning, because maybe no engine follows. It says what the rules do
+meanwhile, and names `ze request plugin restart ike` and, on Linux, the command that takes the
+rules out. A restart of the plugin sends neither, so it logs that warning too.
+<!-- source: internal/component/ike/engine/engine_end.go -- engineEnd, rulesAtEnd, leaveRules, leaveSPD, engineFollows, takeOldRulesOut -->
+<!-- source: internal/component/ike/dataplane/leave_rules.go -- RulesLeaver -->
+<!-- source: internal/component/ike/engine/register.go -- runEngine, OnDrain and OnBye -->
+<!-- source: cmd/ze/hub/drain.go -- DrainKindStop, DrainKindRestart -->
+<!-- source: internal/component/plugin/server/startup_removal.go -- SendBye with the reason `removed` -->
+<!-- test: internal/component/ike/engine/engine_end_test.go TestHowTheEngineEnds -->
+<!-- source: internal/component/ike/engine/apply.go -- shutdown, releaseSPD -->
 <!-- source: internal/component/ike/engine/unmatched.go -- installUnmatchedEntries -->
 <!-- source: internal/component/ike/engine/child.go -- appendChildDeliveryPolicy -->
 <!-- source: internal/component/ike/engine/tunnel_hold.go -- tunnelHolds -->
@@ -1011,9 +1056,9 @@ The timer serves each backend. On VPP a final entry replaces only an entry of it
 role (`vppSameSPDScope`), so a retry leaves the PROTECT entries of a tunnel that
 negotiated the wildcard alone. While the bind of the WAN interface is refused there, the
 pass tries that bind (`retryPolicyInterface`) and nothing else: the bind takes the final
-entries with it, and the operator entries follow. Three more things keep the timer
-armed on VPP: a takeover that waits, an old rule that VPP did not remove, and an interface
-that it did not release (below).
+entries with it, and the operator entries follow. Two more things keep the timer armed on
+both backends: a takeover that waits, and an old rule that the kernel or VPP did not remove.
+On VPP a third one does: an interface that it did not release (below).
 
 | State | Event | Next state |
 |-------|-------|------------|
@@ -1044,6 +1089,26 @@ Neither waits for the other:
    entry, one full pass (`followXFRMInterfaces`) places the guard and the
    exemptions after it. An address event runs that same full pass, and does not
    try the node-wide catch-all.
+
+Between the two steps the pass tries the holds of the tunnels that the kernel refused or did
+not release (`retryHolds`). After them it tries again each old rule that is still there.
+
+**A takeover that waits goes first.** On VPP that is the bind above. The Linux kernel binds
+nothing, so there the pass runs in the order of a start:
+
+1. List the old rules (`holdOldTunnels`). When the kernel still does not answer, or another Ze
+   still uses the rules, the pass ends here.
+2. Put the final entry in, and then the operator entries. They were held back and not refused
+   (`entriesWait`), so the operator entries go in whatever the final entry meets.
+3. Remove the old entries that let packets pass (`removeOldPassesAtStart`).
+4. Put every hold in, because one that waited is not recorded as refused.
+5. Make one full round over the XFRM interfaces (`followXFRMInterfaces`): the final entries, the
+   guard and the exemptions. The guard waited too, because its firewall table can be that of
+   another Ze.
+6. Settle the old rules, and start the peers.
+
+While an entry waits, neither the log nor `ipsec-spd-install` calls it refused: the old rules
+are in force, and `ipsec-takeover` says why Ze waits.
 
 **The hold.** The pass installs no DISCARD while an operator entry of the running
 configuration is neither installed in its running form nor recorded as refused
@@ -1084,25 +1149,42 @@ warns again. A backend switch clears every record with the SPD it releases.
 
 ### The settlement between the first apply and the peers
 
-On VPP the IPsec rules of a ze that was killed are still in force when the next one starts.
-The engine takes them over with three calls of `dataplane.TunnelTakeover`
-([ipsec-8](ipsec-8-ikev2-child-xfrm.md), "The rules that outlive ze"). A dataplane without
-that contract, such as the Linux kernel, skips them.
+The IPsec rules of a ze that was killed or that restarts are still in force when the next
+engine starts, in the Linux kernel and in VPP. The engine takes them over with four calls of
+`dataplane.TunnelTakeover` ([ipsec-8](ipsec-8-ikev2-child-xfrm.md#the-rules-that-outlive-ze)).
+Both backends have that contract. A dataplane without it skips them.
 
-| When | Call | Why there |
-|------|------|-----------|
-| In each apply, after the bind and before any operator entry | `HoldTunnels` (`holdOldTunnels`) | A new `bypass` could rank before the old tunnel entry |
-| In each apply, after the last step that can refuse it | `SettleOldRules` (`settleOldRules`) | The old keys are gone before the first peer starts |
-| When every entry of a Child SA is in | `TunnelInForce` (`tunnelInForce`) | Half a tunnel ends no hold |
+| When | Call | Linux kernel | VPP |
+|------|------|--------------|-----|
+| In each apply, after the bind and before the final entry (Linux) and any operator entry | `HoldTunnels` (`holdOldTunnels`) | Lists the old rules once, and deletes the old SAs: a new hold can replace the one policy that names an SA | Puts the holds in. A new `bypass` could rank before the old tunnel entry |
+| In each apply, after the operator entries and before the holds of the engine | `RemoveOldPasses` (`removeOldPasses`) | Removes each old entry that lets packets pass and that nobody asked for. A hold ranks last, so behind such an entry it would stop nothing | Nothing to do, because its holds keep their rank |
+| In each apply, after the last step that can refuse it | `SettleOldRules` (`settleOldRules`) | Removes the old tunnel entries, then what drops | Removes the old rules and keys |
+| When every entry of a Child SA is in | `TunnelInForce` (`tunnelInForce`) | Nothing to do: a hold stays beside its tunnel | Ends the holds of the peer. Half a tunnel ends none |
 
 **The peers start after both the settlement and `OnAllPluginsReady`.** Whichever comes last
 starts them (`startPeers`). While the takeover waits (`takeoverRefused`), no peer starts, also
-not by `clear vpn ipsec sa`, and the timer above goes on in the order of a start: the bind,
-the holds, the operator entries, the settlement, the peers. What VPP refuses to remove holds no
-peer back. The log and `ze show doctor` report both cases, and the doctor also names each peer
-whose traffic is dropped until its tunnel is back (the check `ipsec-takeover`,
-[doctor and health checks](../doctor-and-health-checks.md)).
+not by `clear vpn ipsec sa`, and a commit that changes `vpn ipsec` is refused. A commit that
+deletes `vpn ipsec` goes through. When the kernel has no rule of this engine yet, that commit and
+its rollback change no rule, and the takeover waits on. The timer above
+goes on in the order of a start. These are the causes of a wait:
+
+| Backend | Cause | What goes in meanwhile |
+|---------|-------|------------------------|
+| Linux kernel | The kernel does not list its policies or SAs | Nothing |
+| Linux kernel | Another Ze has [the sign](ipsec-8-ikev2-child-xfrm.md#the-sign-that-an-engine-uses-the-rules) | Nothing |
+| Linux kernel | The kernel does not delete an old entry that lets packets pass | All but the holds that would replace an old tunnel entry |
+| VPP | It gives no answer, or refuses a hold | The final entries |
+
+What the kernel or VPP refuses to remove in the settlement holds no peer back. On Linux the
+settlement itself also waits while the kernel refuses the final entry or a hold: the old entry
+there is then the only one. That wait starts the peers all the same.
+
+The log and `ze show doctor` report each wait and each rule that is left. On VPP the doctor
+also names each peer whose traffic is dropped until its tunnel is back (the check
+`ipsec-takeover`, [doctor and health checks](../doctor-and-health-checks.md)).
 <!-- source: internal/component/ike/engine/doctor_takeover.go -- takeoverFindings -->
+<!-- source: internal/component/ike/dataplane/takeover_linux.go -- HoldTunnels, rulesInUseLocked, installWaitsLocked, RemoveOldPasses, SettleOldRules -->
+<!-- test: internal/component/ike/engine/takeover_kernel_test.go TestLinuxTakeoverWaits, TestRoundOneComesBeforeTheHolds, TestSettlementWaitsForARefusedEntry -->
 
 ### The release of the old interface
 

@@ -1,6 +1,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- SPD dispositions: the rules that outlive ze
 // Related: dataplane.go -- Dataplane and PreBindPolicyInterfaceSetter, the contracts this one stands beside
-// Related: vpp_takeover.go -- the one backend that implements it
+// Detail: vpp_takeover.go -- the takeover in VPP
+// Detail: takeover_linux.go -- the takeover in the Linux kernel
 // RFC: standards/rfc/short/rfc4301.md -- Section 5, an unmatched packet; Section 4.4.2.1, the lifetime of an SA
 
 package dataplane
@@ -69,12 +70,14 @@ func (o *OldRules) TryAgain() bool {
 	return len(o.Refused) > 0
 }
 
-// TunnelTakeover is implemented by a backend whose rules stay in force after ze was killed
-// and refuse those of the next one (VPP).
+// TunnelTakeover is implemented by a backend whose rules stay in force when an engine ended
+// without removing them (VPP, the Linux kernel).
 //
 // A hold is an entry that drops the traffic of one peer until its tunnel is back. It is
 // another thing than the DISCARD final entry that the engine keeps back for a while
-// (ikeEngineState.holdsDiscard).
+// (ikeEngineState.holdsDiscard). In VPP the backend makes the holds from the old rules. In the
+// Linux kernel they are entries of the engine (engine/tunnel_hold.go), and what is said about
+// holds at HoldTunnels, TunnelInForce and Holds does not apply.
 //
 // The calls are safe for concurrent use, and none of them calls the engine.
 type TunnelTakeover interface {
@@ -88,6 +91,15 @@ type TunnelTakeover interface {
 	// operator are the entries of `vpn ipsec policy` of the same configuration. An old entry
 	// that drops and is one of them is the operator's, and becomes no hold.
 	HoldTunnels(peers []HeldPeer, operator []SPParams) (tookOver bool, err error)
+	// RemoveOldPasses removes each old entry that lets packets pass and that this configuration
+	// does not ask for. In each apply it MUST be called after the operator entries and before
+	// the engine puts a hold of its own in: such a hold replaces the tunnel entry that stood
+	// before the old one. VPP does nothing here, because its holds keep their rank.
+	//
+	// An error wraps ErrTakeoverWaits: one of them is still there. Until a later call answers
+	// nil, the backend refuses a hold that would replace an old tunnel entry, and the engine
+	// MUST neither start a peer nor call SettleOldRules.
+	RemoveOldPasses() error
 	// SettleOldRules removes what an earlier ze left and this one did not ask for, and each
 	// hold that the last HoldTunnels did not ask for.
 	SettleOldRules() OldRules

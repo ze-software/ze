@@ -86,9 +86,9 @@ func (s *ikeEngineState) wantsFinalEntryRetry() bool {
 // in force can be the one that lets the operator in.
 //
 // VPP binds its SPD to one interface and is served too: a final entry there replaces no
-// entry of another role (vppSameSPDScope). Three more things are due there: a takeover that
-// waits, an old rule that VPP did not remove, and an interface that it did not release. The
-// caller holds applyMu.
+// entry of another role (vppSameSPDScope). Two more things are due on VPP and on the Linux
+// kernel: a takeover that waits, and an old rule that is still there. On VPP so is an interface
+// that it did not release. The caller holds applyMu.
 func (s *ikeEngineState) finalEntryRetryDue() bool {
 	if s.applied == nil {
 		return false
@@ -134,6 +134,11 @@ func (s *ikeEngineState) finalEntryRetryDue() bool {
 // refusal is recorded. The operator entries are tried only while the node-wide final entry is
 // in, whichever apply or retry put it there, and never while it is refused or held back. The
 // interfaces wait for neither.
+//
+// A takeover that waits goes on first. On VPP that is retryPolicyInterface. On the Linux kernel,
+// which binds nothing, it is the order of the start: the list of the old rules, the entries that
+// were refused, the old entries that let packets pass, the holds, every entry of the bound XFRM
+// interfaces, the settlement and the peers.
 func (s *ikeEngineState) retryRefusedFinalEntries() {
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
@@ -144,29 +149,53 @@ func (s *ikeEngineState) retryRefusedFinalEntries() {
 	if s.releaseRefused != nil && !s.txOpen {
 		s.endApply()
 	}
-	rebind := s.policyInterfaceRefused != nil || s.takeoverRefused != nil
-	if rebind {
+	waited := s.takeoverRefused != nil
+	rebind := s.policyInterfaceRefused != nil || waited
+	if rebind && dp.RequiresPolicyInterface() {
 		// VPP has no interface to judge yet, or still the rules of an earlier ze. The bind
 		// brings the final entry, and after it the operator entries.
 		s.retryPolicyInterface(dp, s.applied.Interface)
 		return
 	}
+	if waited {
+		if err := s.holdOldTunnels(dp, s.applied); err != nil {
+			s.recordTakeoverRefusal(s.applied.Interface, err)
+			return
+		}
+	}
+	entriesWaited := s.entriesWait // retryRefusedSPDPolicies clears it.
 	recovered := s.retryNodeWideFinalEntry(dp)
-	if s.unmatchedRefused == nil {
+	// Entries that waited for the takeover go in as at a start, whatever the final entry meets.
+	if s.unmatchedRefused == nil || s.entriesWait {
 		s.retryRefusedSPDPolicies(dp)
 	}
 	// Behind the operator entries, because one of them can pass what a hold would drop.
-	s.retryHolds(dp)
+	if waited {
+		s.removeOldPassesAtStart(dp, s.applied.Interface)
+		// Every hold, because one that waited is not recorded as refused.
+		s.installHoldsAtStart(dp, s.applied)
+	} else {
+		s.retryHolds(dp)
+	}
 	if recovered {
 		// The discard now cuts the router's own clear traffic, so the start's line about an
 		// implicit discard is owed, after the operator entries that exempt some of it.
 		warnImplicitDiscardAtStart(s.applied, s.log)
 	}
-	s.retryInterfaceFinalEntries(dp)
+	if entriesWaited {
+		// The entries of an XFRM interface that waited are in no record, so this is the whole pass.
+		s.followXFRMInterfaces(dp)
+	} else {
+		s.retryInterfaceFinalEntries(dp)
+	}
 	// After the final and the operator entries, because an old final entry stays until its
 	// successor is in.
-	if s.oldRules.TryAgain() {
+	if waited || s.oldRules.TryAgain() {
 		s.settleOldRules(dp)
+	}
+	if waited && s.takeoverRefused == nil {
+		s.publishReEstablish(s.plan)
+		s.startPeers()
 	}
 }
 
@@ -178,7 +207,7 @@ func (s *ikeEngineState) retryRefusedFinalEntries() {
 // (missingRunningEntry): the missing entry may be the one that lets the operator in. A
 // BYPASS cuts nothing, so it is never held. The caller holds applyMu.
 func (s *ikeEngineState) retryNodeWideFinalEntry(dp dataplane.Dataplane) bool {
-	if s.unmatchedRefused == nil {
+	if s.unmatchedRefused == nil && !s.entriesWait {
 		return false
 	}
 	action := s.applied.Unmatched
@@ -223,7 +252,11 @@ func (s *ikeEngineState) retryInterfaceFinalEntries(dp dataplane.Dataplane) {
 			plan.addFinalEntries(name, facts)
 		}
 	}
-	noFinalEntry := s.placeXFRMInterfaceFinalEntries(dp, plan)
+	noFinalEntry, waits := s.placeXFRMInterfaceFinalEntries(dp, plan)
+	if waits {
+		// The pass that ends the wait does a full round over the interfaces.
+		return
+	}
 	s.recordInterfaceCatchAllRefusals(noFinalEntry, interfaceCatchAllLaterRefusal)
 	if s.logInterfacesRecovered(recorded) {
 		s.followXFRMInterfaces(dp)

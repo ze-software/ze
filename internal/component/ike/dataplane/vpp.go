@@ -179,6 +179,9 @@ type vppBackend struct {
 	// once it can (findOldRulesLocked).
 	old    *vppOldRules
 	oldErr error
+	// found is what the first look at the SPD of an earlier ze found. It stays whole when old
+	// goes (LeaveOldRules), and is nil when there was no such SPD.
+	found *vppFoundRules
 
 	// ownSPD says that Ze's SPD in VPP is this ze's own: this ze made it, or has settled its
 	// takeover. It outlives the loss of VPP (resetVPPHandlesLocked keeps it), and says then
@@ -197,6 +200,9 @@ type vppBackend struct {
 	hasRecordedGen   bool
 	restoredFollower *iface.RestoreFollower
 	closed           bool
+
+	// rulesStay says that everything in VPP outlives this backend (LeaveRules).
+	rulesStay bool
 }
 
 func newVPPBackend() (Dataplane, error) {
@@ -618,6 +624,8 @@ func (b *vppBackend) installSALocked(p *SAParams) (saIdentity, error) {
 // ipsec_sa_v3_dump that VPP actually dropped the SA before removing identity
 // from b.sadIDs, so a retval-0 delete that left the SA installed is returned as
 // an error and remains tracked for Close.
+//
+// After LeaveRules the SA stays, because its tunnel entries need it, and the answer is nil.
 func (b *vppBackend) RemoveSA(spi uint32, dst net.IP, proto uint8) error {
 	identity, err := saIdentityOf(spi, dst, proto)
 	if err != nil {
@@ -627,6 +635,9 @@ func (b *vppBackend) RemoveSA(spi uint32, dst net.IP, proto uint8) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
+	if b.rulesStay {
+		return nil
+	}
 	if b.ch == nil {
 		return fmt.Errorf("%w: %s", ErrVPPRead, vppChannelClosedMsg)
 	}
@@ -735,7 +746,8 @@ func (b *vppBackend) deleteSADAndVerify(sadID uint32) error {
 // name and no owner, and their numbers (VPPSPDID, VPPSADIDFirst) say that they are Ze's. The
 // next ze takes them over (vpp_takeover.go).
 //
-// A Close before that takeover is settled removes what the earlier ze left too.
+// A Close before that takeover is settled removes what the earlier ze left too. After LeaveRules
+// it removes nothing (endRulesLocked).
 //
 // Workers are stopped and awaited outside b.mu so an in-flight recovery callback
 // acquiring b.mu cannot deadlock with Close. Every removal is attempted even after
@@ -760,10 +772,7 @@ func (b *vppBackend) Close() error {
 	defer b.mu.Unlock()
 	var errs []error
 	if b.ch != nil {
-		if err := b.findOldAtCloseLocked(); err != nil {
-			errs = append(errs, fmt.Errorf("close: what an earlier ze left: %w", err))
-		}
-		if err := b.removeInstalled(); err != nil {
+		if err := b.endRulesLocked(); err != nil {
 			errs = append(errs, err)
 		}
 		b.ch.Close()

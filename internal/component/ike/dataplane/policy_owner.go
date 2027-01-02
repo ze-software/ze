@@ -116,6 +116,20 @@ type policyOwners struct {
 	lists map[policySelectorKey][]SPParams
 }
 
+// selector answers a policy with the selector of p, and nothing else of it.
+func (p *PolicyInfo) selector() SPParams {
+	return SPParams{
+		Src:        p.Src,
+		Dst:        p.Dst,
+		Dir:        p.Dir,
+		UpperProto: p.UpperProto,
+		SrcPort:    p.SrcPort,
+		DstPort:    p.DstPort,
+		IfIndex:    p.IfIndex,
+		IfID:       p.IfID,
+	}
+}
+
 // label records that the kernel holds p on its selector. The caller MUST call it only
 // after the kernel accepted p: a record written before would outlive a refused install
 // and name an entry the kernel does not hold. A re-install of the same selector (a Child
@@ -131,16 +145,7 @@ func (o *policyOwners) label(p SPParams) {
 // the hold that waits behind it. A row Ze holds no record for keeps OwnerKnown false and
 // PolicyRoleUnspecified, which a renderer shows as "unknown" (ai/rules/evidence.md).
 func (o *policyOwners) annotate(info *PolicyInfo) {
-	key := policyKey(SPParams{
-		Src:        info.Src,
-		Dst:        info.Dst,
-		Dir:        info.Dir,
-		UpperProto: info.UpperProto,
-		SrcPort:    info.SrcPort,
-		DstPort:    info.DstPort,
-		IfIndex:    info.IfIndex,
-		IfID:       info.IfID,
-	})
+	key := policyKey(info.selector())
 
 	o.mu.Lock()
 	defer o.mu.Unlock()

@@ -1572,12 +1572,72 @@ that a route-based backup would carry, and a question to a name server behind th
 <!-- source: internal/component/ike/dataplane/forward_template_linux.go -- forwardEntryTemplates -->
 <!-- source: internal/component/ike/dataplane/dataplane.go -- PriorityChildSA -->
 
+### When Ze restarts or stops
+
+This section is about the Linux kernel. For `vpn ipsec backend vpp`, see
+[When Ze restarts and VPP does not](vpp.md#when-ze-restarts-and-vpp-does-not).
+
+At a restart Ze ends its tunnels and removes their keys, and leaves the IPsec rules in the
+kernel. So the traffic of a tunnel is dropped until the tunnel is up again, and does not leave in
+the clear. The next Ze removes the rules that its configuration does not have, and then starts
+the tunnels.
+
+| What happens | The traffic of the tunnels | What you do |
+|---|---|---|
+| `ze request restart` | Dropped until each tunnel is up again | Nothing |
+| `ze request plugin restart ike` | The same. The log can warn that the engine "ended unannounced", because Ze cannot tell this from a failure | Nothing, when the tunnels come back. Check with `ze show vpn ipsec` |
+| The IPsec plugin fails | Dropped | `ze request plugin restart ike` |
+| Ze is killed or crashes | The tunnels carry it until their keys expire, and then it is dropped | Start Ze again. See [the next section](#rules-that-a-killed-ze-leaves-in-the-linux-kernel) |
+| `ze request shutdown` or `systemctl stop ze` | **Leaves in the clear,** because a stop removes all rules | To keep it inside, block it on another device before you stop Ze |
+| `systemctl restart ze`, which the upgrade of a package also does | **Leaves in the clear** until the new Ze has its rules in. systemd sends Ze the same signal as for a stop | To restart Ze without that, use `ze request restart` |
+
+Under `unmatched bypass` two kinds of peer are open for a moment after a restart too, from the time
+that the new Ze has its rules in until the tunnel is up: a peer that names no networks, and one in
+transport mode. [Name the networks](#traffic-of-a-tunnel-that-is-down) of a peer where you can.
+
+Your own `policy` entries stay during a restart, so a `bypass` for your SSH session goes on
+working. An XFRM interface drops what is routed into it.
+
+When a stop could not remove a rule of an earlier Ze, the log names the rule and the command
+`sudo ze ipsec hold remove`.
+
+When you add `vpn ipsec` while the kernel still has the rules of an earlier Ze, and the commit is
+refused because another new plugin fails to start, those rules are back as they were, and the old
+tunnels drop their traffic.
+<!-- source: internal/component/ike/engine/engine_end.go -- rulesAtEnd, leaveSPD, takeOldRulesOut -->
+<!-- source: internal/component/ike/dataplane/leave_rules_linux.go -- LeaveRules, LeaveOldRules, StopLeavesRules -->
+<!-- test: internal/component/ike/engine/engine_end_test.go TestHowTheEngineEnds, TestUnannouncedEndIsAWarning -->
+
+**When no tunnel starts.** Ze starts no tunnel before it has dealt with the rules from before. Until
+then it refuses a commit that changes `vpn ipsec`, and tries again every 10 seconds. You can always
+run `delete vpn ipsec` and `commit`, to run this Ze without IPsec. You need no
+restart of Ze once the cause is gone, except to give it a capability. `ze show doctor` reports
+`doctor-ipsec-takeover-waits` with one of these messages:
+
+| The message starts with | What is true now, and what to do |
+|---|---|
+| `Ze cannot read the IPsec rules of the Linux kernel` | Ze put no rule in, and cannot tell whether old ones are there. When there are none, all traffic leaves in the clear, that of the tunnels too. Most often Ze runs without `CAP_NET_ADMIN`. Run the command that the finding gives |
+| `Ze starts no IPsec tunnel, because another Ze uses the IPsec rules of this Linux kernel` | The message names that process. Only one Ze can run IPsec in a network namespace. This one changes no rule of the other one, and until that one ends nothing protects the traffic of the tunnels in this configuration, unless a rule of the other one names it. Stop one of the two, or delete `vpn ipsec` in this one. When you stop the other one, this one starts its tunnels by itself. A restart of the other one counts as its end: this one can take over, and the other one then waits |
+| `an IPsec rule of an earlier Ze still lets packets pass` | The kernel refuses to remove that rule. The old rules still drop the traffic of the tunnels. Run the `ip xfrm policy delete` command that the finding gives |
+
+`doctor-ipsec-spd-undo-incomplete` is less urgent: the kernel keeps another old rule or key. The
+tunnels work beside it, and the finding gives the command that removes it.
+
+**A second Ze under an account of its own** is not recognized: when the first Ze runs neither as
+root, nor as the user `ze`, nor as the user of the second one, the second one takes its rules
+for old ones and removes them. Run IPsec from one Ze in each network namespace.
+<!-- source: internal/component/ike/dataplane/takeover_linux.go -- rulesInUseLocked, kernelNotListedError, kernelInUseError, kernelPassStaysError -->
+<!-- source: internal/component/ike/dataplane/rules_sign_linux.go -- describeHolder -->
+<!-- test: internal/component/ike/dataplane/takeover_in_use_linux_test.go TestTakeoverWaitsBesideARunningZe -->
+
 ### Rules that a killed Ze leaves in the Linux kernel
 
-A Ze that was killed leaves its IPsec rules in the kernel. They go on dropping the traffic of its
-tunnels, so that none of it leaves without protection, and with `unmatched discard` all other
-traffic that no entry lets pass. When Ze starts again with `vpn ipsec`, it puts its own rules over
-them. When it does not, `sudo ze doctor` reports `doctor-ipsec-old-rules-kept`:
+A Ze that was killed leaves its IPsec rules in the kernel, and so does one that
+[restarts](#when-ze-restarts-or-stops) and does not come back. They go on dropping the traffic of
+its tunnels, so that none of it leaves without protection, and with `unmatched discard` all other
+traffic that no entry lets pass. When Ze starts again with `vpn ipsec`, it takes them over, and
+removes those that its configuration does not have, such as the rule of a peer that you deleted
+meanwhile. When it does not, `sudo ze doctor` reports `doctor-ipsec-old-rules-kept`:
 
 | What you want | What to do |
 |---|---|
@@ -1589,8 +1649,8 @@ the kernel, lets the kernel forward again, and lists what went. It works while Z
 it leaves the policies of OSPFv3 and those of other programs, with one exception:
 
 - **Run it before you start another IPsec program.** When that program writes a policy over a
-  rule of the killed Ze, the kernel still marks the policy as one of Ze's. The command, and the
-  removal of the Ze package, then remove it.
+  rule of the killed Ze, the kernel still marks the policy as one of Ze's. The command, the
+  removal of the Ze package, and the next start of Ze with `vpn ipsec` can then remove it.
 - **With `unmatched discard`, run it from the console.** When it stops half way,
   because the kernel refuses a step or after 4 seconds of work, the `bypass` for your SSH
   session can be gone while the other rules still drop. The same command goes on with the rest.
@@ -1618,11 +1678,6 @@ sudo ip xfrm policy deleteall
 sudo ip xfrm state deleteall
 sudo ip xfrm policy setdefault fwd accept
 ```
-
-One case is left for `ip`. When you deleted a peer from the configuration while Ze was dead, and
-Ze runs again with other tunnels, the rule of the deleted peer still drops its traffic.
-`show vpn ipsec dataplane policy` lists it with the role `unknown`. Remove it with its own two
-prefixes: `sudo ip xfrm policy delete src 10.1.0.0/16 dst 10.2.0.0/16 dir out`.
 <!-- source: internal/component/ike/cmd/hold_remove.go -- runHoldRemove, holdRemoveRefusal, writeRemovedText -->
 <!-- source: internal/component/ike/dataplane/kernel_rules_linux.go -- RemoveKernelRules, checkOldKernelRules -->
 <!-- test: internal/component/ike/dataplane/kernel_rules_integration_linux_test.go TestHoldRemoveTakesZesOwnAlone -->
@@ -2394,9 +2449,11 @@ those, the fix `ze doctor` names is needed. It restarts Ze: with
 then a start of ze the way it was started.
 
 On the VPP backend Ze tries again in the same way. While `vpn ipsec interface` names
-an interface that VPP does not have yet, each try looks for that interface first. When VPP
-does not let Ze take over the rules of a Ze that was killed, each try repeats that takeover,
-and no tunnel starts before it succeeds ([When Ze restarts and VPP does not](vpp.md#when-ze-restarts-and-vpp-does-not)).
+an interface that VPP does not have yet, each try looks for that interface first.
+
+On both backends, when Ze cannot take over the rules of an earlier Ze yet, each try repeats that
+takeover, and no tunnel starts before it succeeds ([on the Linux kernel](#when-ze-restarts-or-stops),
+[on VPP](vpp.md#when-ze-restarts-and-vpp-does-not)).
 
 **When Ze holds the discard back.** A commit can be refused at the catch-all
 while Ze still tries to install the one from the start. That commit has already
@@ -2422,7 +2479,7 @@ What happens in each situation:
 | A build off Linux, or a kernel without XFRM | Refused at commit; a start runs without the entry and reports it, as in the row above | A commit is refused; a start runs without the entry, logs it at Error and `ze doctor` reports it. Fix: run Ze on a Linux kernel with XFRM (`CONFIG_XFRM_USER`) |
 | No dataplane loaded (the daemon logged that the load failed) | Refused at commit, and a start fails: the configure step returns the error | The apply fails, at start too. Fix: the cause the daemon logged |
 | The install itself fails when the configuration is applied, which includes a daemon without `CAP_NET_ADMIN`: it can open the XFRM socket, so the commit check passes, and the kernel refuses the install | A commit fails with the error and is not reported applied. A start installs every entry the kernel accepts, logs the failure at Error, and `ze doctor` reports that the default discard is not in force | Same as `discard`, the finding naming the bypass entry. Fix: the one for the kernel's answer, in the table below |
-| Before the first configuration is applied, and after the engine stops | The IPsec engine holds no SPD entry and no SA, so it is not acting as an IPsec implementation and no packet is looked up in an SPD of its own; the kernel passes traffic as it does with no IPsec configured. Three exceptions: an entry the engine could not remove on stop keeps the catch-all beneath it (the warning names both), a Ze that was killed or crashed removed nothing, so its entries stay in force in the kernel or in VPP ([how to remove them](#rules-that-a-killed-ze-leaves-in-the-linux-kernel)), and OSPFv3 authentication with manual keys installs its own SAs, protocol 89 PROTECT policies, and per-interface `ospf-catch-all` `DISCARD` entries | Same |
+| Before the first configuration is applied, and after Ze stops | The IPsec engine holds no SPD entry and no SA, so it is not acting as an IPsec implementation and no packet is looked up in an SPD of its own; the kernel passes traffic as it does with no IPsec configured. Three exceptions: an entry the engine could not remove on stop keeps the catch-all beneath it (the warning names both), the entries of a Ze that [restarts](#when-ze-restarts-or-stops), was killed or crashed stay in force in the kernel or in VPP until the next Ze has its own in ([how to remove them](#rules-that-a-killed-ze-leaves-in-the-linux-kernel)), and OSPFv3 authentication with manual keys installs its own SAs, protocol 89 PROTECT policies, and per-interface `ospf-catch-all` `DISCARD` entries | Same |
 
 A start of Ze and a later commit install the entries in a different order:
 

@@ -418,6 +418,12 @@ func prepareScenario(root string, source interoplab.ScenarioSource, state *scena
 	if err != nil {
 		return fail(err)
 	}
+	zeArguments := append(interoplab.TUNDeviceArguments(), interoplab.NetSysctlWriteArguments()...)
+	zeCommand := []string{"start", "/etc/ze/ze.conf"}
+	if scenarioCheckers[source.Name].restartsZe {
+		zeArguments = append(zeArguments, "--entrypoint", "tini")
+		zeCommand = []string{"--", "sh", "-c", restartingZe}
+	}
 	peers = append(peers, interoplab.PeerConfig{
 		Name:      zePeer,
 		Container: containers.ze,
@@ -438,9 +444,9 @@ func prepareScenario(root string, source interoplab.ScenarioSource, state *scena
 		// scenario's ze holds the host's /dev/net/tun, and /proc/sys writable
 		// under the generic lab profile, which confines the writes to its own
 		// network namespace.
-		Arguments:       append(interoplab.TUNDeviceArguments(), interoplab.NetSysctlWriteArguments()...),
+		Arguments:       zeArguments,
 		AppArmorProfile: interoplab.NetSysctlAppArmorProfileName,
-		Command:         []string{"start", "/etc/ze/ze.conf"},
+		Command:         zeCommand,
 	})
 	return interoplab.PreparedScenario{Peers: peers, Cleanup: cleanup}, nil
 }

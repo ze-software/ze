@@ -1599,8 +1599,10 @@ func removeChildSAKeeping(child *ChildSA, dp dataplane.Dataplane, log *slog.Logg
 	// and innerSelectorRegistry.retryStranded removes them and releases it later.
 	releaseInnerRecord(child, dp, left, log)
 	child.Clear()
+	// "Asked out", because a dataplane that leaves its rules at this end (RulesLeaver) keeps them
+	// and answers no error.
 	log.Info("child-sa: removed", "in-spi", child.InboundSPI, "out-spi", child.OutboundSPI,
-		"policies-removed", len(outbound)+len(inbound) != 0)
+		"policies-asked-out", len(outbound)+len(inbound) != 0)
 }
 
 // releaseInnerRecord releases child's cross-peer record when every policy it installed

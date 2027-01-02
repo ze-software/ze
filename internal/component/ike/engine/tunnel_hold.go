@@ -232,10 +232,18 @@ func (s *ikeEngineState) installHolds(dp dataplane.Dataplane, cfg *ipsec.IPsecCo
 	return added, refused
 }
 
-// installHoldsForReload is installHolds for a commit: one refused hold refuses it. The
+// installHoldsForReload is installHolds for a commit: one refused hold refuses it, and so does
+// an old entry that stays and lets packets pass (removeOldPasses). The
 // caller MUST call undoHolds when the apply is refused, by this call or a later step. The
 // caller holds applyMu.
 func (s *ikeEngineState) installHoldsForReload(dp dataplane.Dataplane, cfg *ipsec.IPsecConfig) error {
+	// A configuration without IPsec starts no tunnel that could meet such an entry, so an operator
+	// can always delete `vpn ipsec`. The settlement then tries the entry again.
+	if !isEmptyIPsecConfig(cfg) {
+		if err := removeOldPasses(dp); err != nil {
+			return err
+		}
+	}
 	_, refused := s.installHolds(dp, cfg)
 	if len(refused) == 0 {
 		s.holdRefused = nil
@@ -266,13 +274,19 @@ func (s *ikeEngineState) undoHolds(dp dataplane.Dataplane, refusedBefore map[hol
 
 // installHoldsAtStart is installHolds for the start, which nothing refuses, and for each
 // timed retry after it: a refused hold is recorded for `ze doctor` and the next retry. Its
-// Error line is written when the refusal is new or its cause changed. The caller holds
-// applyMu.
+// Error line is written when the refusal is new or its cause changed.
+//
+// A hold that waits for the takeover is no refusal: the old tunnel entry drops its traffic, and
+// recordTakeoverRefusal says why it waits. The pass that ends the wait installs it. The caller
+// holds applyMu.
 func (s *ikeEngineState) installHoldsAtStart(dp dataplane.Dataplane, cfg *ipsec.IPsecConfig) {
 	added, refused := s.installHolds(dp, cfg)
 	before := s.holdRefused
 	s.holdRefused = nil
 	for _, key := range sortedHolds(refused) {
+		if takeoverWaits(refused[key]) {
+			continue
+		}
 		refusal := holdRefusal(key, refused[key], "")
 		if !sameSPDRefusalCause(before[key], refusal) {
 			s.log.LogAttrs(context.Background(), slog.LevelError, "ike: "+refusal.Problem(),

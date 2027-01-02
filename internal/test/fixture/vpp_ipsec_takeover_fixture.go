@@ -164,20 +164,29 @@ func (rig *vppTakeoverRig) end() {
 	os.RemoveAll(rig.dir) //nolint:errcheck // fixture scratch cleanup
 }
 
-// startAndKill starts the first ze, waits for its rules in VPP, and kills it alone.
-func (rig *vppTakeoverRig) startAndKill(ctx context.Context) error {
+// startFirst starts the first ze, and waits for its rules in VPP.
+func (rig *vppTakeoverRig) startFirst(ctx context.Context) (*fixtureProcess, error) {
 	const firstReady = "ready-first"
 	first, err := rig.start(ctx, firstReady)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !waitForFile(ctx, filepath.Join(rig.dir, firstReady), WaitAttempts(30, 100*time.Millisecond, 300), 100*time.Millisecond) {
-		return fmt.Errorf("the first ze did not finish its start: %s", first.output.String())
+		return nil, fmt.Errorf("the first ze did not finish its start: %s", first.output.String())
 	}
 	if rig.stubPID, err = waitStubPID(ctx, rig.bundle.pidFile); err != nil {
-		return err
+		return nil, err
 	}
 	if err := rig.awaitRules(ctx, first, "the first ze"); err != nil {
+		return nil, err
+	}
+	return first, nil
+}
+
+// startAndKill is startFirst, and then kills that ze alone.
+func (rig *vppTakeoverRig) startAndKill(ctx context.Context) error {
+	first, err := rig.startFirst(ctx)
+	if err != nil {
 		return err
 	}
 
@@ -216,6 +225,7 @@ func (rig *vppTakeoverRig) start(ctx context.Context, readyName string) (*fixtur
 		envReadyFile:        filepath.Join(rig.dir, readyName),
 		vppEnvXDGDataHome:   rig.dir,
 		envLogVPP:           logLevelInfo,
+		"ze.log.ike":        logLevelInfo, // vppIPsecRestartDriver reads the line of the takeover.
 		envLogBGP:           logLevelWarn,
 		envLogStderrEnabled: valueTrue,
 		envLogDestination:   "",

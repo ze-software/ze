@@ -524,16 +524,24 @@ Restart VPP with the command that the message gives, at a quiet time.
 <!-- test: internal/component/vpp/runningvpp_test.go TestVPPWithoutAReadableRecordIsStillOurs -->
 <!-- test: internal/component/vpp/runningvpp_test.go TestOwnerlessVPPIsAdopted, TestSilentVPPIsEndedAfterTheLimits, TestOldVPPTakesNoTimeFromTheStart -->
 
-**IPsec comes back by itself after a Ze that was killed or crashed.** This concerns
-`vpn ipsec backend vpp`. VPP keeps the IPsec rules and keys of the earlier Ze, so the tunnels
-carry traffic until the next Ze starts. That Ze then does this:
+**IPsec comes back by itself when VPP ran on.** This concerns `vpn ipsec backend vpp`, after a Ze
+that was killed or crashed, after `ze request restart` with systemd, and after
+`ze request plugin restart ike` or a failure of that plugin. VPP keeps the IPsec rules and keys of
+the earlier Ze, so the tunnels carry traffic until the next IPsec engine starts. That engine then
+does this:
 
 1. It leaves the rules in force, and adds an entry that drops the traffic of each tunnel.
 2. It removes the old rules and keys.
 3. It brings the tunnels up again. Each dropping entry goes when its tunnel is up.
 
 Traffic of a tunnel is lost for those seconds. It does not leave in the clear. In our test on
-a real VPP, the tunnel was back 3 and 4 seconds after the start of Ze.
+a real VPP, after a kill, the tunnel was back 3 and 4 seconds after the start of Ze.
+
+When Ze stops, it leaves the rules in VPP too, because VPP ends at the same stop and forwards
+nothing afterwards. If VPP still runs after a stop of Ze with systemd, its rules go on dropping
+traffic. End it with `sudo systemctl stop ze-vpp@<release>.service`.
+<!-- source: internal/component/ike/dataplane/vpp_leave_rules.go -- LeaveRules, StopLeavesRules -->
+<!-- source: internal/component/ike/engine/engine_end.go -- rulesAtEnd -->
 
 | `ze show doctor` reports | What it means |
 |--------------------------|---------------|

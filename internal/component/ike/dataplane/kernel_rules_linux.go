@@ -1,5 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- "Rules that no IPsec of this ze uses"
 // Related: policy_index_linux.go -- the mark that says whose a policy is
+// Related: takeover_linux.go -- the next engine, which takes the same rules over
 // Related: rules_sign_linux.go -- the sign that says whether an engine uses them
 // Related: forward_template_linux.go -- asksForSA, which tells what passes from what protects
 // Related: register_kernel_rules_linux.go -- the registration of the doctor check
@@ -194,30 +195,42 @@ func (r *RemovedRules) takePolicies(limit workTime, policies []netlink.XfrmPolic
 }
 
 func (r *RemovedRules) takeSAsOf(limit workTime, tunnels []netlink.XfrmPolicy) error {
-	if len(tunnels) == 0 {
-		return nil
-	}
-	states, err := xfrmStateList(netlink.FAMILY_ALL)
+	states, err := sasOfTunnels(tunnels)
 	if err != nil {
-		return fmt.Errorf("list the kernel's SAs: %w", err)
+		return err
 	}
 	for i := range states {
 		s := &states[i]
-		for j := range tunnels {
-			if !tunnelEntryNames(&tunnels[j], s) {
-				continue
-			}
-			if err := limit.left(); err != nil {
-				return err
-			}
-			if err := deleteKernelSA(s); err != nil {
-				return err
-			}
-			r.SAs = append(r.SAs, saInfoFromState(s))
-			break
+		if err := limit.left(); err != nil {
+			return err
 		}
+		if err := deleteKernelSA(s); err != nil {
+			return err
+		}
+		r.SAs = append(r.SAs, saInfoFromState(s))
 	}
 	return nil
+}
+
+// sasOfTunnels lists the SAs that one of the tunnel entries names.
+func sasOfTunnels(tunnels []netlink.XfrmPolicy) ([]netlink.XfrmState, error) {
+	if len(tunnels) == 0 {
+		return nil, nil
+	}
+	states, err := xfrmStateList(netlink.FAMILY_ALL)
+	if err != nil {
+		return nil, fmt.Errorf("list the kernel's SAs: %w", err)
+	}
+	var named []netlink.XfrmState
+	for i := range states {
+		for j := range tunnels {
+			if tunnelEntryNames(&tunnels[j], &states[i]) {
+				named = append(named, states[i])
+				break
+			}
+		}
+	}
+	return named, nil
 }
 
 func deleteKernelSA(s *netlink.XfrmState) error {

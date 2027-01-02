@@ -142,6 +142,8 @@ func (d *takeoverDP) Holds() (waiting []dataplane.TunnelHold, left []dataplane.L
 	return d.holding, d.stuck
 }
 
+func (d *takeoverDP) RemoveOldPasses() error { return nil }
+
 func (d *takeoverDP) SettleOldRules() dataplane.OldRules {
 	d.note("settle")
 	return d.outcome

@@ -1465,6 +1465,7 @@ and that would look like cleartext.
 | `vpp-forwards-without-ze` | `ze` gets `SIGKILL` while a ping runs through each tunnel. No ping is lost, VPP is the same process, and new packets cross both ways |
 | `ipsec-after-ze-killed` | A new `ze` starts beside that VPP on the same configuration (below) |
 | `ipsec-after-ze-killed-beside-entries` | The same once more, with the four operator entries. This check kills `ze` itself. It runs only when the one before it passed |
+| `ipsec-plugin-restart` | `ze request plugin restart ike` under traffic in both tunnels, with `unmatched bypass`. The IPsec tunnel comes back with new SAs in the same VPP process, and no packet of a protected network is on the cable in the clear. It runs only when the two before it passed |
 | `crypto-handler` | On a CPU with AES instructions VPP does not use OpenSSL for AES-GCM of any key size that ESP can use, for encryption and decryption, and for packets in one buffer and in a chain. A missing row or another layout of `show crypto handlers` fails. It is the last check, so its failure hides no other |
 
 The limits of `vpp-forwards-without-ze`:
@@ -1495,6 +1496,13 @@ The check fails for as long as `ze` does not take over the SPD of the `ze` that 
 VPP takes one SPD for each interface and refuses the second one. The report says so, with the
 message of `ze`. No run has reached this check yet.
 
+**A restart of the plugin (`ipsec-plugin-restart`).** VPP forwards on while the plugin `ike` is
+away, so its rules have to stay in VPP until the next engine has its own in. The check reuses
+the steps above: the pings and the capture run to the end, the tunnel has to have new SAs within
+60 s, VPP is the same process and holds one SPD and the two new SAs alone, and the capture
+decides. It needs no systemd. `ze request restart` beside a VPP in its systemd unit has no check
+yet. No run has reached this check yet.
+
 `./le test deployment vpp scenario vpp-memory-without-readlink` is the run that shows
 what an unanswered `readlink` does. Its `ze` embeds a copy of the library in which one
 letter of the exported name `readlink` is changed, so the call goes to the C library.
@@ -1503,6 +1511,7 @@ passes when `ze` refuses that VPP under `doctor-vpp-module-missing`, names every
 and runs on.
 
 <!-- source: internal/le/test/deployment/vppevidencememory.go -- runMemoryTunnels, prove, forwardsWithoutZe, runMemoryWithoutReadlink -->
+<!-- source: internal/le/test/deployment/vppevidencepluginrestart.go -- pluginRestarts, judgePluginRestart -->
 <!-- source: internal/le/test/deployment/vppevidencememoryreturn.go -- zeComesBack, zeComesBackBesideEntries, comeBack, triesEachEntry, memoryOperatorEntries -->
 <!-- source: internal/le/test/deployment/vppevidencememoryreturnjudge.go -- spdConflictFault, tunnelBackFault, oneSPDFault, tunnelSAsOnlyFault, returnWireFault, sharedGroupPosition, skippedEntryFault -->
 <!-- source: internal/le/test/deployment/vppevidencememorybuild.go -- runFromMemory, memoryContainerSpec, hideReadlink -->
@@ -4094,6 +4103,42 @@ clear packets. It also prints Ze's XFRM policies.
 <!-- source: internal/le/interoplab/ipsec/hubspoke.go -- checkHubSpokeNoCleartextLeak, requireHubDelivery, hubPhase, hubSend, hubSpokeAProbe, judgeHubSightings, installHubCounters -->
 <!-- source: test/interop-ipsec/scenarios/hub-spoke-down-no-cleartext-leak/ -- the default configuration -->
 <!-- test: internal/le/interoplab/ipsec/hubspoke_test.go TestJudgeHubSightings, TestHoldsTemplateComparesTheWholeLine -->
+
+### A planned restart under traffic
+
+Two scenarios ask whether a restart sends the traffic of a tunnel in the clear
+([the rules that outlive ze](../ike/ipsec-8-ikev2-child-xfrm.md#the-rules-that-outlive-ze)).
+They use the networks and the counters of the scenarios above. Ze initiates one tunnel to the
+peer `branch`. An OSPFv3 entry with IPsec stands beside the tunnel, because both plugins write
+their policies through one backend. No run of either is recorded yet.
+
+| Scenario | The configuration of Ze |
+|----------|-------------------------|
+| `planned-restart-no-cleartext-leak` | `unmatched bypass`, so a packet that no rule stops leaves in the clear and is counted |
+| `planned-restart-unmatched-discard-no-cleartext-leak` | The default, `unmatched discard`. The forwarding default of the kernel is blocked too, so what the next Ze finds and gives back is different |
+
+One checker serves both. Ze itself and a host of its LAN each send ten echoes a second from
+before the first restart to the end. Then:
+
+| Step | What must be true |
+|------|-------------------|
+| `ze request plugin restart ike` | The tunnel is back with new SAs within 90 s and carries the packets of both senders. The OSPFv3 SA and policy are still there. No packet was clear |
+| `ze request restart` | The same for the tunnel, and no packet was clear. Between the two processes the kernel held the tunnel entry, and no SA of the tunnel |
+| The control: Ze is killed, and `ze ipsec hold remove` runs | The same counter sees clear packets within 10 s. So a zero before means that none was clear |
+
+Both restarts run before anything is judged, so a red carries both. The run prints the time from
+each command until the tunnel was back.
+
+**How Ze is started again.** No systemd runs in the container. A shell loop (`restartingZe`) does
+what systemd does for `ze.service`: when Ze exits with status 75, it writes down what
+`ip xfrm state` and `ip xfrm policy` list, waits 3 seconds, and starts Ze again. After any other
+end it keeps the container, because the network namespace and its rules would end with it. A
+scenario asks for the loop with `restartsZe` in `scenarioCheckers`.
+
+<!-- source: internal/le/interoplab/ipsec/plannedrestart.go -- checkPlannedRestartNoCleartextLeak, restartingZe, watchRestart, betweenTwoEngines, requireClearWithoutRules -->
+<!-- source: internal/le/interoplab/ipsec/checkers.go -- scenarioCheck.restartsZe -->
+<!-- source: test/interop-ipsec/scenarios/planned-restart-no-cleartext-leak/ze.conf -- unmatched bypass, and the OSPFv3 entry -->
+<!-- test: internal/le/interoplab/ipsec/plannedrestart_test.go TestJudgeRestarts, TestTunnelReplaced, TestJudgeBetween, TestRestartingZeKnowsTheStatus -->
 
 ### Address-group traffic selectors (RFC 7296)
 

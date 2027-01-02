@@ -627,6 +627,9 @@ func installEachSPDPolicy(dp dataplane.Dataplane, next map[string]ipsec.SPDPolic
 			continue
 		}
 		outcome.add(undoSPDInstall(dp, held.installed, written, held.diverged, log))
+		if takeoverWaits(refusal) {
+			continue // No refusal: the old rules decide until the takeover is done (entriesWait).
+		}
 		if !sameSPDRefusalCause(held.refused[name], refusal) {
 			log.LogAttrs(context.Background(), slog.LevelError, "ike: "+refusal.Problem(),
 				refusal.LogAttrs(slog.String("code", codeDoctorIPsecSPDInstallRefused))...)
