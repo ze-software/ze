@@ -309,7 +309,10 @@ func checkProduct(ctx context.Context, check *interoplab.CheckContext, mode mech
 	if err := waitProductEmpty(ctx, lab, access, namespace); err != nil {
 		return err
 	}
-	return productRoutesGone(ctx, lab, reusedLinks)
+	if err := productRoutesGone(ctx, lab, reusedLinks); err != nil {
+		return err
+	}
+	return checkProductMRU(ctx, check, device, access, namespace)
 }
 
 // prepareProduct prepares the Linux side of the VPP container and writes
@@ -359,6 +362,12 @@ func prepareProduct(ctx context.Context, check *interoplab.CheckContext, mode me
 }
 
 func dialProduct(ctx context.Context, lab interoplab.CheckerLab, device, password string, index int) error {
+	return dialProductMRU(ctx, lab, device, password, index, "1492")
+}
+
+// dialProductMRU dials as dialProduct does, with mru as the MRU the subscriber
+// asks Ze to respect.
+func dialProductMRU(ctx context.Context, lab interoplab.CheckerLab, device, password string, index int, mru string) error {
 	if _, err := query(ctx, lab, clientPeer, "rm", "-f", productLog(index), productLog(index)+".done", productLog(index)+".pid"); err != nil {
 		return err
 	}
@@ -367,7 +376,7 @@ func dialProduct(ctx context.Context, lab interoplab.CheckerLab, device, passwor
 		"pppoe-host-uniq", productHostUniq(index),
 		pppdNoAuthOption, "refuse-pap", "refuse-eap", "refuse-mschap", "refuse-mschap-v2",
 		"noipdefault", pppdNoDefaultRoute, pppdNoACCompOption, pppdNoPCompOption, pppdNoCCPOption, pppdNoVJOption, "noipv6",
-		mtuToken, "1492", pppdMRUOption, "1492", pppdMaxFailOption, "1", pppdNoDetachOption, pppdDebugOption, pppdLogfileOption, productLog(index)}
+		mtuToken, "1492", pppdMRUOption, mru, pppdMaxFailOption, "1", pppdNoDetachOption, pppdDebugOption, pppdLogfileOption, productLog(index)}
 	return lab.ExecDetached(ctx, clientPeer, arguments, nil)
 }
 

@@ -883,6 +883,20 @@ IPCP success.
 <!-- source: internal/le/test/deployment/vpppppoe/product_check.go -- checkProduct, waitProductEmpty, productRoutesGone -->
 <!-- source: internal/le/test/deployment/vpppppoe/product_state.go -- productAuth -->
 
+Each single-client topology ends with a dial whose pppd asks for an MRU of
+1400. Here Ze sets the session MTU from that MRU, and no `vppctl` command
+writes it. The traffic host sends 1400 and 1401 octets without Don't Fragment,
+then 1401 and 1400 with it. A capture on the subscriber's PPP interface must
+show 1400 octets whole, 1401 octets as fragments of at most 1400, no packet for
+the refused 1401, and 1400 octets whole. The ping of the refused size must name
+an MTU of 1400. The earlier probes teach the traffic host that path MTU, so the
+checker replaces its route and reads that no MTU is left before it sends.
+This result is not RFC evidence: a tag under `internal/le/test/` is not read.
+On 2 January 2027 the plain, named-namespace and VLAN topologies passed, in a guest on
+Ze's kernel. VPP cut the packet of 1401 octets without Don't Fragment, refused the one
+with it, and carried 1400 octets whole.
+<!-- source: internal/le/test/deployment/vpppppoe/product_mru.go -- checkProductMRU, routeProductMRU, sendProductMRU, productMRUPackets -->
+
 The hundred-client topology uses one independent client container with a
 hundred macvlan devices and distinct locally administered unicast MACs.
 All hundred sessions must have unique native identities and negotiated peer

@@ -2,6 +2,28 @@
   {
     "rid": "RFC1332-2.1-4",
     "polarity": "negative",
+    "unit": "internal/component/iface/rfc1332_pppoe_client_mtu_integration_linux_test.go::TestRFC1332ClientDoesNotFragmentWhatFits",
+    "unit-sha": "7327cfbcae69f8c0",
+    "claim-sha": "9f48c70094586b3e",
+    "route": "mutant",
+    "producer": "internal/component/iface/pppoe_client.go::runSession",
+    "producer-sha": "471cd80462e51ce0",
+    "break": "line 441: \"c.native.SetMTU(ctx, mtuApplied)\" -\u003e \"c.native.SetMTU(ctx, mtuApplied-20)\""
+  },
+  {
+    "rid": "RFC1332-2.1-4",
+    "polarity": "positive",
+    "unit": "internal/component/iface/rfc1332_pppoe_client_mtu_integration_linux_test.go::TestRFC1332ClientFragmentsAboveTheServersMRU",
+    "unit-sha": "8c3d44ba6c807ba4",
+    "claim-sha": "17bf60d8c3c4ccfe",
+    "route": "mutant",
+    "producer": "internal/component/iface/pppoe_client.go::runSession",
+    "producer-sha": "471cd80462e51ce0",
+    "break": "line 424: \"int(sess.NegMTU)\" -\u003e \"max(int(sess.NegMTU), 1492)\""
+  },
+  {
+    "rid": "RFC1332-2.1-4",
+    "polarity": "negative",
     "unit": "internal/component/l2tp/rfc1332_mtu_integration_linux_test.go::TestRFC1332DatagramThatFitsIsNotFragmented",
     "unit-sha": "fb3ff2bc9cb01c01",
     "claim-sha": "9547405624032dd7",

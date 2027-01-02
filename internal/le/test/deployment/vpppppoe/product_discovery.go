@@ -67,7 +67,9 @@ func finishProductDiscovery(ctx context.Context, lab interoplab.CheckerLab, sess
 // in the directory that peer writes it to. The stem is internal, never a
 // user-provided path or a process-name selector.
 func joinProductCapture(ctx context.Context, lab interoplab.CheckerLab, peer, dir, stem string) (string, error) {
-	if stem != "product-cp" && stem != "product-discovery" && stem != "product-capacity" {
+	switch stem {
+	case "product-cp", "product-discovery", "product-capacity", productMRUCapture:
+	default:
 		return "", errors.New("unknown product capture")
 	}
 	prefix := dir + "/" + stem

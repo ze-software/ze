@@ -1,6 +1,28 @@
 [
   {
     "rid": "RFC1332-2.1-3",
+    "polarity": "negative",
+    "unit": "internal/component/iface/rfc1332_pppoe_client_mtu_integration_linux_test.go::TestRFC1332ClientSendsNothingAboveTheServersMRU",
+    "unit-sha": "dd1985cc90e4f33a",
+    "claim-sha": "fa7f965074e0c0c9",
+    "route": "mutant",
+    "producer": "internal/component/iface/pppoe_client.go::runSession",
+    "producer-sha": "471cd80462e51ce0",
+    "break": "line 424: \"int(sess.NegMTU)\" -\u003e \"max(int(sess.NegMTU), 1492)\""
+  },
+  {
+    "rid": "RFC1332-2.1-3",
+    "polarity": "negative",
+    "unit": "internal/component/iface/rfc1332_pppoe_client_mtu_test.go::TestRFC1332RenegotiatedClientAsksForTheNewMTU",
+    "unit-sha": "4b492b55cb6156d5",
+    "claim-sha": "53be45b4933e97e1",
+    "route": "mutant",
+    "producer": "internal/component/iface/pppoe_client.go::runSession",
+    "producer-sha": "471cd80462e51ce0",
+    "break": "line 515: \"c.native.SetMTU(ctx, mtu)\" -\u003e \"c.native.SetMTU(ctx, mtuApplied)\""
+  },
+  {
+    "rid": "RFC1332-2.1-3",
     "polarity": "positive",
     "unit": "internal/component/l2tp/ppp/rfc1332_mtu_test.go::TestIPMTUInstalledFromNegotiatedMRU",
     "unit-sha": "f75f6b995ab6b166",
@@ -9,6 +31,17 @@
     "producer": "internal/component/l2tp/ppp/session_run.go::activateNetwork",
     "producer-sha": "464d06ca2e2054fb",
     "break": "line 1027: \"s.dataplane.SetMTU(int(mtu))\" -\u003e \"s.dataplane.SetMTU(int(MaxFrameLen))\""
+  },
+  {
+    "rid": "RFC1332-2.1-3",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/pppoe/dataplane/vpp/rfc1332_mtu_test.go::TestRFC1332VPPIsAskedForTheNegotiatedMTU",
+    "unit-sha": "7c711845753b6597",
+    "claim-sha": "41ffe365710c72de",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoe/dataplane/vpp/session.go::SetMTU",
+    "producer-sha": "a58566ce2361e212",
+    "break": "line 154: \"s.identity.NativeIndex, mtu\" -\u003e \"s.identity.NativeIndex, 1492\""
   },
   {
     "rid": "RFC1332-2.1-3",
