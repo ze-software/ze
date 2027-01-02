@@ -179,10 +179,8 @@ type remoteConfirmState struct {
 	// daemon reported the window open on this stream, so its end is news.
 	monitored bool
 	seen      bool
-	// heartbeatsElsewhere says that heartbeats were missing here when the last push
-	// arrived. The push shows that the connection works, so the heartbeats go to
-	// another session, or the daemon needs no more of them.
-	heartbeatsElsewhere bool
+	// apply is the watched commit number of an open monitored commit, 0 for none.
+	apply uint64
 }
 
 // drawnAsMonitored says that the message area draws the window as this user's
@@ -218,6 +216,7 @@ type remoteConfirmStreamPayload struct {
 	Line         string `json:"line"`
 	Own          bool   `json:"own"`
 	Monitored    bool   `json:"monitored"`
+	Apply        uint64 `json:"apply"`
 	KeepFailed   bool   `json:"keep-failed"`
 }
 
@@ -366,7 +365,7 @@ func (c *remoteConfirmTracker) applyPayloadLocked(raw json.RawMessage) {
 	c.state.line = payload.Line
 	c.state.own = payload.Own
 	c.state.monitored = payload.Monitored
-	c.state.heartbeatsElsewhere = c.readHeartbeat().Losses > 0
+	c.state.apply = payload.Apply
 	if payload.Pending {
 		c.state.seen = true
 		c.state.endStatus = ""

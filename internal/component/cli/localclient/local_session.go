@@ -167,7 +167,11 @@ func RunLocalInteractiveSession(ctx context.Context, creds sshclient.Credentials
 func heartbeatReading(responder *sshclient.HeartbeatResponder) func() cli.HeartbeatReading {
 	return func() cli.HeartbeatReading {
 		state := responder.State()
-		return cli.HeartbeatReading{Losses: state.Losses, LossLimit: state.Timing.LossLimit()}
+		return cli.HeartbeatReading{
+			Apply:     state.Apply,
+			Losses:    state.Losses,
+			LossLimit: state.Timing.LossLimit(),
+		}
 	}
 }
 

@@ -1758,7 +1758,10 @@ request/response grammar (`#<id> <method> [<json>]`, `#<id> ok [<json>]`,
   whose window it is. When the window ends, `line` says how: its deadline
   reverted it, or another session closed it. `monitored` says that the open window
   is a `commit monitored`, which its owner does not have to confirm, and
-  `confirm-monitored` says the same in the `hello` answer. `keep-failed` says that the
+  `confirm-monitored` says the same in the `hello` answer. `apply` carries the
+  watched commit number (`confirm.HeartbeatStatus.Apply`) of an open monitored
+  commit so `ze cli` compares it against its connection's heartbeat apply number
+  instead of guessing ownership. `keep-failed` says that the
   period of a monitored commit ended well and that the store did not let Ze make the
   change permanent: the window is still `pending`, and `line` says what to type.
 - **What other sessions did:** the client opens the `editor` stream when it

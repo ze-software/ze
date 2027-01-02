@@ -70,10 +70,12 @@ func TestSessionLearnsThatTheWindowIsMonitored(t *testing.T) {
 	assert.True(t, owner.Pending)
 	assert.True(t, owner.Own)
 	assert.True(t, owner.Monitored)
+	assert.NotZero(t, owner.Apply)
 	assert.Contains(t, owner.Line, "s left, "+contract.MonitoredHeartbeatOK)
 	_, other := open("saver")
 	assert.True(t, other.Monitored)
 	assert.False(t, other.Own)
+	assert.Equal(t, owner.Apply, other.Apply)
 	assert.Contains(t, other.Line, "A monitored commit by admin is pending")
 
 	require.NoError(t, window.Accept("admin"))
@@ -84,5 +86,6 @@ func TestSessionLearnsThatTheWindowIsMonitored(t *testing.T) {
 	_, confirmed := open("admin")
 	assert.True(t, confirmed.Pending)
 	assert.False(t, confirmed.Monitored)
+	assert.Zero(t, confirmed.Apply)
 	require.NoError(t, window.Accept("admin"))
 }

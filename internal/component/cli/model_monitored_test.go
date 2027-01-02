@@ -121,7 +121,7 @@ func TestMessageLineShowsHeartbeat(t *testing.T) {
 	})
 
 	t.Run("ze cli", func(t *testing.T) {
-		reading := HeartbeatReading{LossLimit: 3}
+		reading := HeartbeatReading{Apply: 7, LossLimit: 3}
 		now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
 		tracker := newRemoteConfirmTracker(t.Context(), nil, nil)
 		tracker.heartbeat = func() HeartbeatReading { return reading }
@@ -135,7 +135,7 @@ func TestMessageLineShowsHeartbeat(t *testing.T) {
 		}
 		m := Model{remoteConfirm: tracker, statusMessage: "committed"}
 		pending := remoteConfirmStreamPayload{
-			Pending: true, RemainingSec: 42, Own: true, Monitored: true,
+			Pending: true, RemainingSec: 42, Own: true, Monitored: true, Apply: 7,
 			DeadlineUnix: now.Add(time.Hour).Unix(), // the clock of the router is an hour off
 			Line:         "Monitored commit: 42s left, heartbeat lost 1 of 3",
 		}
@@ -158,11 +158,29 @@ func TestMessageLineShowsHeartbeat(t *testing.T) {
 		assert.True(t, view.losing)
 		assert.True(t, view.startedHere)
 
-		// A push proves that the connection works, so the heartbeats go elsewhere.
+		// A push for the same Apply during local loss still keeps ownership here.
 		push(pending)
 		view, open = m.monitoredView()
 		require.True(t, open)
-		assert.Equal(t, pending.Line, view.line)
+		assert.True(t, view.losing)
+		assert.True(t, view.startedHere)
+
+		// A new monitored commit on another session (Apply: 8) is NOT owned by this
+		// session even if this session still holds stale Apply: 7 with Losses: 0.
+		other := pending
+		other.Apply = 8
+		reading.Losses = 0
+		push(other)
+		view, open = m.monitoredView()
+		require.True(t, open)
+		assert.Equal(t, other.Line, view.line)
+		assert.True(t, view.losing)
+		assert.False(t, view.startedHere)
+
+		reading.Losses = 2
+		view, open = m.monitoredView()
+		require.True(t, open)
+		assert.Equal(t, other.Line, view.line)
 		assert.True(t, view.losing)
 		assert.False(t, view.startedHere)
 
@@ -317,13 +335,13 @@ func TestQuitQuestionDuringMonitoredCommit(t *testing.T) {
 // PREVENTS: a question that only the sessions of the daemon ask.
 func TestQuitQuestionInLocalClient(t *testing.T) {
 	backend := newRemoteViewsMockBackend()
-	raw, err := json.Marshal(remoteConfirmStreamPayload{Pending: true, RemainingSec: 60, Own: true, Monitored: true})
+	raw, err := json.Marshal(remoteConfirmStreamPayload{Pending: true, RemainingSec: 60, Own: true, Monitored: true, Apply: 1})
 	require.NoError(t, err)
 	backend.initialConf = raw
 	sess, err := NewRemoteModelSession(t.Context(), openTestProtocolPair(t, backend), RemoteSessionOptions{
 		Mode:           "operational",
 		SchemaCacheDir: t.TempDir(),
-		Heartbeat:      func() HeartbeatReading { return HeartbeatReading{LossLimit: 3} },
+		Heartbeat:      func() HeartbeatReading { return HeartbeatReading{Apply: 1, LossLimit: 3} },
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sess.Close() })
@@ -345,6 +363,42 @@ func TestQuitQuestionInLocalClient(t *testing.T) {
 	backend.mu.Lock()
 	defer backend.mu.Unlock()
 	assert.Equal(t, "commit accept", backend.confirmActioned)
+}
+
+// TestQuitInAnotherLocalClientSessionDoesNotAsk verifies that a second `ze cli`
+// session of the same user carrying an earlier Apply reading quits immediately
+// without falsely claiming ownership of a newer monitored commit.
+//
+// VALIDATES: Apply matching on remoteConfirmTracker.monitoredView prevents false
+// ownership across two `ze cli` sessions of the same user.
+// PREVENTS: a stale HeartbeatReading (Losses: 0, older Apply) masking losses or
+// triggering the quit prompt on another session.
+func TestQuitInAnotherLocalClientSessionDoesNotAsk(t *testing.T) {
+	backend := newRemoteViewsMockBackend()
+	raw, err := json.Marshal(remoteConfirmStreamPayload{
+		Pending: true, RemainingSec: 60, Own: true, Monitored: true, Apply: 2,
+		Line: "Monitored commit: 60s left, heartbeat ok",
+	})
+	require.NoError(t, err)
+	backend.initialConf = raw
+	sess, err := NewRemoteModelSession(t.Context(), openTestProtocolPair(t, backend), RemoteSessionOptions{
+		Mode:           "operational",
+		SchemaCacheDir: t.TempDir(),
+		Heartbeat:      func() HeartbeatReading { return HeartbeatReading{Apply: 1, LossLimit: 3} },
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sess.Close() })
+
+	m := sess.Model()
+	require.NoError(t, sess.confirm.Open(t.Context(), 60, 0))
+	backend.awaitOpen(t, protocol.StreamKindConfirm)
+	view, open := m.monitoredView()
+	require.True(t, open)
+	assert.False(t, view.startedHere)
+
+	next, _ := m.exitSession(false)
+	assert.True(t, mustModel(t, next).quitting)
+	assert.Empty(t, mustModel(t, next).question)
 }
 
 // monitoredHelloBackend is a daemon whose hello says that a monitored commit is open.

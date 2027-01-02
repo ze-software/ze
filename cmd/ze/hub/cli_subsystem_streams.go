@@ -399,6 +399,9 @@ type confirmStreamPayload struct {
 	// Monitored says that the open window is a monitored commit, which its owner
 	// does not have to confirm.
 	Monitored bool `json:"monitored,omitempty"`
+	// Apply is the watched commit number of an open monitored commit
+	// (confirm.HeartbeatStatus.Apply), 0 when the window is not monitored.
+	Apply uint64 `json:"apply,omitempty"`
 	// KeepFailed says that the period of a monitored commit ended well and that the
 	// store did not let Ze make the change permanent. Line then says what to type.
 	KeepFailed bool `json:"keep-failed,omitempty"`
@@ -475,6 +478,7 @@ func (v *confirmWindowView) snapshotJSON() ([]byte, error) {
 			payload.User = status.User
 			payload.Own = status.User == v.viewer
 			payload.Monitored = status.Monitored
+			payload.Apply = status.Heartbeat.Apply
 			payload.KeepFailed = status.KeepFailed != nil
 		}
 		if hasNews {

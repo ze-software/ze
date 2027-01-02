@@ -80,12 +80,15 @@ area and for the question at quit. It is read at each redraw.
 | `ze cli` that made the commit | Its own count of the losses, and the `confirm` stream for the window and the seconds | The local countdown, which needs no router |
 | Another `ze cli` of the same user | The line of the daemon in the `confirm` stream | The same countdown |
 
-- **Who counts.** Heartbeats reach only the connection of the session that made the
-  commit. A push of the `confirm` stream that arrives while heartbeats are missing
-  shows that the connection works, so they go to another session, and the line of the
-  daemon is drawn.
-- **Who is asked at quit.** `ze cli` asks when the heartbeats reach it. `ze ssh`
-  compares the apply number of its own commit with the one that is watched.
+- **Who counts.** Heartbeats carry the apply number of the monitored commit they watch,
+  and the `confirm` stream carries the same `apply` number for the open window. A
+  `ze cli` session counts losses locally only when its last heartbeat carries that
+  exact `apply` number; every other session of the same user draws the line of the
+  daemon.
+- **Who is asked at quit.** Both `ze cli` and `ze ssh` compare the apply number of the
+  open monitored commit against the one on their own session (`HeartbeatReading.Apply`
+  vs `confirm` stream `apply` in `ze cli`, `WindowWatch.started` vs
+  `HeartbeatStatus.Apply` in `ze ssh`).
 - **The end.** How a monitored or a confirmed window ended is held apart from the
   answers of commands (`windowOutcome`), because nobody typed a command for it. It takes
   the first message line over an error, and the error, also a newer one, takes the second.

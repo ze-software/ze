@@ -24,9 +24,10 @@ import (
 const monitoredPollInterval = time.Second
 
 // HeartbeatReading is what a client that draws its own screen knows of the heartbeats
-// of its connection. LossLimit is 0 until a heartbeat has arrived.
+// of its connection. Apply and LossLimit are 0 until a heartbeat has arrived.
 type HeartbeatReading struct {
-	Losses    uint8 // heartbeats in a row that did not arrive
+	Apply     uint64 // commit number carried by the last heartbeat
+	Losses    uint8  // heartbeats in a row that did not arrive
 	LossLimit uint8
 }
 
@@ -79,9 +80,10 @@ func (m Model) monitoredView() (monitoredView, bool) {
 }
 
 // monitoredView is Model.monitoredView for `ze cli`. The heartbeats reach the
-// connection of the session that made the commit and no other, so a session that hears
-// them counts the losses itself, also while it is cut off. Every other session of the
-// user reads the daemon's line.
+// connection of the session that made the commit and no other, so `ze cli`
+// compares reading.Apply with state.apply (matching `ze ssh`): only the session
+// receiving heartbeats for the open commit counts losses locally (also while cut
+// off) and asks on quit. Every other session of the same user reads the daemon's line.
 func (c *remoteConfirmTracker) monitoredView() (monitoredView, bool) {
 	if c == nil {
 		return monitoredView{}, false
@@ -93,12 +95,9 @@ func (c *remoteConfirmTracker) monitoredView() (monitoredView, bool) {
 	left := max(state.deadline.Sub(c.now()), 0)
 	view := monitoredView{secondsLeft: int64(left.Round(time.Second) / time.Second)}
 	reading := c.readHeartbeat()
-	heard := reading.LossLimit > 0
-	if reading.Losses > 0 && state.heartbeatsElsewhere {
-		heard = false
-	}
+	ownedHere := state.apply != 0 && reading.Apply == state.apply && reading.LossLimit > 0
 	switch {
-	case heard:
+	case ownedHere:
 		view.startedHere = true
 		view.losing = reading.Losses > 0
 		view.line = contract.MonitoredPending(view.secondsLeft, reading.Losses, reading.LossLimit)

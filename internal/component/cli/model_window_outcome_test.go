@@ -301,7 +301,7 @@ func TestMonitoredCommitReplacesTheCountdown(t *testing.T) {
 
 	t.Run("ze cli", func(t *testing.T) {
 		tracker := newRemoteConfirmTracker(t.Context(), nil, nil)
-		tracker.heartbeat = func() HeartbeatReading { return HeartbeatReading{LossLimit: 3} }
+		tracker.heartbeat = func() HeartbeatReading { return HeartbeatReading{Apply: 1, LossLimit: 3} }
 		pushConfirm(t, tracker, remoteConfirmStreamPayload{Pending: true, RemainingSec: 300, Own: true})
 		m := Model{remoteConfirm: tracker}
 		require.NotNil(t, m.handleRemoteConfirmCountdown())
@@ -309,7 +309,7 @@ func TestMonitoredCommitReplacesTheCountdown(t *testing.T) {
 		answered := m
 		answered.statusMessage = "2 sessions"
 
-		pushConfirm(t, tracker, remoteConfirmStreamPayload{Pending: true, RemainingSec: 60, Own: true, Monitored: true})
+		pushConfirm(t, tracker, remoteConfirmStreamPayload{Pending: true, RemainingSec: 60, Own: true, Monitored: true, Apply: 1})
 		require.NotNil(t, m.handleRemoteConfirmCountdown())
 		line1, _ := plainLines(&m)
 		assert.Contains(t, line1, "► Monitored commit: ")
@@ -330,7 +330,7 @@ func TestMonitoredCommitReplacesTheCountdown(t *testing.T) {
 // PREVENTS: "heartbeat ok" with 0 seconds left, for ever, over a commit that is stuck.
 func TestKeepThatFailedInLocalClient(t *testing.T) {
 	tracker := newRemoteConfirmTracker(t.Context(), nil, nil)
-	tracker.heartbeat = func() HeartbeatReading { return HeartbeatReading{LossLimit: 3} }
+	tracker.heartbeat = func() HeartbeatReading { return HeartbeatReading{Apply: 1, LossLimit: 3} }
 	failed := remoteConfirmStreamPayload{
 		Pending: true, Own: true, Monitored: true, KeepFailed: true,
 		Line: "Connectivity held, but the monitored commit by alice could not be made permanent: the disk is read-only.",
@@ -345,7 +345,7 @@ func TestKeepThatFailedInLocalClient(t *testing.T) {
 	next, _ := m.quitSession()
 	assert.True(t, mustModel(t, next).quitting)
 
-	pushConfirm(t, tracker, remoteConfirmStreamPayload{Pending: true, RemainingSec: 60, Own: true, Monitored: true})
+	pushConfirm(t, tracker, remoteConfirmStreamPayload{Pending: true, RemainingSec: 60, Own: true, Monitored: true, Apply: 1})
 	require.NotNil(t, m.handleRemoteConfirmCountdown())
 	line1, line2 = plainLines(&m)
 	assert.Equal(t, "Error: no such peer", line1)
