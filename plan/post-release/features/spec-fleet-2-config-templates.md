@@ -2,13 +2,13 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Priority | P3 |
 | Subsystem | fleet |
 | Release reason | Adds a capability absent from the supported release; existing supported behavior and its obligations remain required. |
 | Depends | spec-fleet-1-device-registry (closed 2026-11-25; documented in `docs/architecture/fleet-config.md`, "Device registry"). Package 11 alone also needs spec-fleet-ui-2-estate-tree-and-device-tables (closed 2026-12-29; documented in `docs/architecture/fleet-interface.md` and `docs/guide/fleet-interface.md`), which creates the registration slots of the three web parts |
 | Phase | 2/10 of plan/post-release/features/spec-fleet-0-umbrella.md |
-| Updated | 2026-12-27 |
+| Updated | 2026-12-30 |
 
 ## Post-Compaction Recovery
 
@@ -1354,6 +1354,32 @@ Each package is one agent run of at most about 60 tool calls. Package 11 waits f
 | 11 | Web parts: register `AssignmentPart`, `DeviceConfigPart` and `TemplatePart` over the commands of package 9 | AC-14 (web parts) | `source_test.go` | 9, and the part slots of fleet-ui-2 |
 
 The masks come before the model on purpose: no build ever accepts a template that a display would print with its secrets.
+
+### State of the packages on 2027-01-02
+
+Read from the commits and from which planned tests exist.
+
+| Package | State |
+|---------|-------|
+| 1 | Landed: `c3f0076f49`, `9bff46dce6`, `8f2de7c638` |
+| 2 | Landed: `782ca421aa`, `9bff46dce6`, `8f2de7c638`. No test is named `TestTemplateRefusalHidesSource`: find the test that covers AC-25, or write it |
+| 3 | Support bundle and the structured diff landed: `396e18a4bd`, `8f2de7c638`. The dump, the offline inspection, the running configuration and the text diff are written and NOT committed, see below |
+| 12 | The validator landed: `8f2de7c638`. Two of its test files and its page text are written and NOT committed, see below |
+| 13 | Landed: `9bff46dce6`, with its tests |
+| 14 | Landed: `b174b9942c` |
+| 15 | `TestFirstStartWaits` is committed, and `9bff46dce6` hardened the first start. Check AC-28 against the code before calling it landed |
+| 16, 17 | Not started |
+| 4 to 11 | Not started. No YANG list holds a template or a group yet, so an operator can use nothing of this spec today |
+
+**Uncommitted work of packages 3 and 12**, written 2026-12-28 by a session that has ended. It is in the shared checkout and nowhere else:
+
+- `internal/component/config/cli/cmd_diff.go`, `cmd_dump.go`, `running_rpc.go`, `running_rpc_test.go` (modified)
+- `internal/component/config/cli/template_mask_test.go`, `internal/component/config/cli/cmd_validate_template_test.go`, `internal/component/cli/template_check_test.go` (untracked)
+- `docs/architecture/config/tokenizer.md` (modified)
+
+Their tests, and the existing tests of `show config running`, passed on 2027-01-02.
+
+**Next step:** read those eight files and commit them. Then packages 16 and 17, which are independent of each other, then package 4.
 
 The package that makes a page wrong corrects it in the same change (`ai/rules/documentation.md`). "Files to Modify" names the package beside each page. Each such edit is one section or one table, and counts in that package's 60 calls.
 
