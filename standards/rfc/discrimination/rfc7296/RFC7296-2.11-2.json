@@ -36,12 +36,23 @@
     "rid": "RFC7296-2.11-2",
     "polarity": "positive",
     "unit": "internal/component/ike/engine/rfc7296_handshake_reply_test.go::TestRFC7296HandshakeResponsesReachTheRequestSource",
-    "unit-sha": "9a5665b90e2cb118",
-    "claim-sha": "e2ea5bc50f2cbc4b",
+    "unit-sha": "683330559adac8f2",
+    "claim-sha": "0b50de278e344ff5",
     "route": "mutant",
-    "producer": "internal/component/ike/engine/responder.go::handleResponderInbound",
-    "producer-sha": "63e52b8d91d492f6",
-    "break": "line 66: \"pkt.RemoteAddr\" -\u003e \"sa.remoteUDPAddr()\""
+    "producer": "internal/component/ike/engine/eap_auth.go::sendReplyFrom",
+    "producer-sha": "eeca5f85ea8d9f32",
+    "break": "line 133: \"return tr.SendFrom(data, local, remote)\" -\u003e \"to := copyUDPAddr(remote); if data[18] == wire.ExchangeIKEAuth { to.Port = int(transport.IKEPort) }; return tr.SendFrom(data, local, to)\""
+  },
+  {
+    "rid": "RFC7296-2.11-2",
+    "polarity": "positive",
+    "unit": "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswersWithInvalidIKESPI",
+    "unit-sha": "cfc751654dd73d4c",
+    "claim-sha": "362a0cd5e13c23e2",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/notify_error.go::sendInvalidIKESPI",
+    "producer-sha": "4a0ec2c35b4758dc",
+    "break": "line 337: \"tr.SendFrom(out, pkt.LocalAddr, pkt.RemoteAddr)\" -\u003e \"func() error { to := copyUDPAddr(pkt.RemoteAddr); to.Port = int(transport.IKEPort); return tr.SendFrom(out, pkt.LocalAddr, to) }()\""
   },
   {
     "rid": "RFC7296-2.11-2",

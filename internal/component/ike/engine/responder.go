@@ -5,6 +5,7 @@
 package engine
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -68,7 +69,7 @@ func (ps *PeerSession) handleResponderInbound(sa *SA, msg *wire.Message, pkt tra
 	case StateSAInitReceived:
 		switch msg.Header.ExchangeType {
 		case wire.ExchangeIKESAInit:
-			resendResponderSAInit(sa, tr, pkt.RemoteAddr, log)
+			resendResponderSAInit(sa, pkt.Data, tr, pkt.RemoteAddr, log)
 		case wire.ExchangeIKEAuth:
 			ps.handleAuthRequest(sa, msg, pkt.Data, tr, pkt.RemoteAddr, log)
 		}
@@ -197,7 +198,11 @@ func replayCachedResponse(sa *SA, msg *wire.Message, pkt transport.Packet, tr *t
 // send the IKE_SA_INIT response. Mirrors handleSAInitResponse (initiator).
 // RFC 7296 Section 1.2, Section 2.7.
 func handleSAInitRequest(sa *SA, msg *wire.Message, rawMsg []byte, tr *transport.UDPTransport, remote *net.UDPAddr, log *slog.Logger) {
-	sa.InitiatorSAInitMsg = append([]byte(nil), rawMsg...)
+	// tryResponderSAInit stored these octets before it published the SA. Writing them again
+	// would race the other receive loop, which compares them (SATable.lookupSAInitRequest).
+	if !bytes.Equal(sa.InitiatorSAInitMsg, rawMsg) {
+		sa.InitiatorSAInitMsg = bytes.Clone(rawMsg)
+	}
 
 	var remoteSA *wire.PayloadSA
 	var remoteKE *wire.PayloadKE
@@ -350,10 +355,23 @@ func handleSAInitRequest(sa *SA, msg *wire.Message, rawMsg []byte, tr *transport
 		"ispi", SPIHex(sa.InitiatorSPI), "rspi", SPIHex(sa.ResponderSPI))
 }
 
-// resendResponderSAInit replays the cached IKE_SA_INIT response for a retransmitted
-// request (the initiator did not receive our first response). RFC 7296 Section 2.3.
-func resendResponderSAInit(sa *SA, tr *transport.UDPTransport, remote *net.UDPAddr, log *slog.Logger) {
+// resendResponderSAInit replays the cached IKE_SA_INIT response when request is the
+// IKE_SA_INIT this SA answered: the initiator did not receive the first response. Any other
+// datagram draws nothing.
+//
+// RFC 7296 Section 2.1: "The responder MUST never retransmit a response unless it receives a
+// retransmission of the request." And: "A retransmission from the initiator MUST be bitwise
+// identical to the original request." Nothing authenticates an IKE_SA_INIT, so the octets
+// are the only evidence. A header alone could otherwise draw the whole response to an
+// address its sender chose.
+func resendResponderSAInit(sa *SA, request []byte, tr *transport.UDPTransport, remote *net.UDPAddr, log *slog.Logger) {
 	if len(sa.ResponderSAInitMsg) == 0 {
+		return
+	}
+	if !bytes.Equal(request, sa.InitiatorSAInitMsg) {
+		log.Debug("ike: IKE_SA_INIT differs from the one this half-open SA answered, dropped",
+			"peer", sa.PeerName, "src", remote, "ispi", SPIHex(sa.InitiatorSPI))
+		countErrorNotifySuppressed("sa-init-not-a-repeat")
 		return
 	}
 	// refuse-by-default: guards handleResponderInbound -- unauthenticated IKE_SA_INIT reply resend failure is best-effort because the initiator retransmits

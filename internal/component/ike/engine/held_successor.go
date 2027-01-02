@@ -87,6 +87,12 @@ func (ps *PeerSession) handleHeldSuccessorInbound(sa *SA, msg *wire.Message, pkt
 		// if the Message ID and cryptographic checksum were valid", which errInnerParse,
 		// the only error openProtected returns, proves.
 		ps.respondInnerParseError(sa, msg, err, tr, log)
+		// RFC 7296 Section 2.23 asks for "a packet whose integrity protection validates",
+		// not for payloads that parse. Without an answer a replay of this request would pass
+		// the window again, so it moves nothing.
+		if sa.hasAnswered(msg.Header.MessageID) {
+			sa.adoptAuthenticatedEndpoint(pkt.RemoteAddr, pkt.NATT, log)
+		}
 		ps.dropDeadHeldSuccessor(sa, table, log)
 		return true
 	}

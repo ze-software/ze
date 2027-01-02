@@ -58,18 +58,46 @@ func hrpMapped(t *testing.T) (*transport.UDPTransport, *net.UDPAddr) {
 	return source, nttPeerAddr(t, source)
 }
 
-// deliver hands raw to Ze as the dispatch goroutine does: an IKE_SA_INIT that names no SA
-// goes through the admission of a configured peer, and the rest goes to the SA.
+// deliver hands raw to Ze as a datagram that came from the address from.
 func (r *hrpRig) deliver(t *testing.T, raw []byte, from *net.UDPAddr) {
 	t.Helper()
-	pkt := transport.Packet{Data: raw, RemoteAddr: from, LocalAddr: nttPeerAddr(t, r.ze)}
+	r.dispatch(t, transport.Packet{Data: raw, RemoteAddr: from, LocalAddr: nttPeerAddr(t, r.ze)})
+}
+
+// dispatch hands pkt to Ze as the dispatch goroutine does: an IKE_SA_INIT that names no SA
+// goes through the admission of a configured peer, and the rest goes to the SA.
+func (r *hrpRig) dispatch(t *testing.T, pkt transport.Packet) {
+	t.Helper()
 	if sa := r.ps.getSA(); sa != nil {
 		handleInbound(sa, pkt, r.table, r.ze, slogutil.DiscardLogger())
 		return
 	}
 	if !tryResponderSAInit(pkt, r.ini.InitiatorSPI, [8]byte{}, r.table, r.ze, slogutil.DiscardLogger()) {
-		t.Fatalf("Ze did not take the IKE_SA_INIT from %v", from)
+		t.Fatalf("Ze did not take the IKE_SA_INIT from %v", pkt.RemoteAddr)
 	}
+}
+
+// receive hands raw to Ze through deliverDatagram, where both receive loops of Ze hand over
+// a datagram. That function finds the SA itself, by the SPIs of the header.
+func (r *hrpRig) receive(t *testing.T, raw []byte, from *net.UDPAddr) {
+	t.Helper()
+	pkt := transport.Packet{Data: raw, RemoteAddr: from, LocalAddr: nttPeerAddr(t, r.ze)}
+	limiter := newOutboundNotifyLimiter(unprotectedNotifyRate, unprotectedNotifyBurst)
+	deliverDatagram(pkt, [8]byte(raw[0:8]), [8]byte(raw[8:16]), false, r.table, r.ze, limiter, slogutil.DiscardLogger())
+}
+
+// translatedAuth is an IKE_AUTH request of the initiator that says no NAT is on the path:
+// its NO_NATS_ALLOWED names the configured address and port. From any other source, Ze
+// refuses it with UNEXPECTED_NAT_DETECTED before it reads the rest.
+func (r *hrpRig) translatedAuth(t *testing.T) []byte {
+	t.Helper()
+	tuple := mbNoNATs(nttPeerAddr(t, r.loopback), nttPeerAddr(t, r.ze))
+	raw, err := buildEncryptedMessageEx(r.ini,
+		[]wire.PayloadEntry{mbNotify(wire.NotifyNoNATsAllowed, tuple)}, 1, wire.ExchangeIKEAuth, initiatorFlag(r.ini))
+	if err != nil {
+		t.Fatalf("build the IKE_AUTH request: %v", err)
+	}
+	return raw
 }
 
 // initiatorReads gives the initiator Ze's latest response and answers its next request.
@@ -139,8 +167,8 @@ func (r *hrpRig) ask(t *testing.T, raw []byte, exchange uint8, msgID uint32) []b
 // whose peer is configured at another port answers at the port this request came from,
 // where no earlier request came from, with each of these responses: the COOKIE challenge, the refusal of an IKE_SA_INIT, the
 // IKE_SA_INIT response, its repeat, the IKE_AUTH response, its repeat, the refusal of an
-// IKE_AUTH, the first EAP request, a later EAP round, and the first of two authentication
-// rounds.
+// IKE_AUTH with AUTHENTICATION_FAILED and with UNEXPECTED_NAT_DETECTED, the first EAP
+// request, a later EAP round, and each of two authentication rounds.
 func TestRFC7296HandshakeResponsesReachTheRequestSource(t *testing.T) {
 	peerIP := net.IPv4(127, 0, 0, 1).String()
 	psk := maAuth(nil, nil)
@@ -211,6 +239,17 @@ func TestRFC7296HandshakeResponsesReachTheRequestSource(t *testing.T) {
 		}
 	})
 
+	t.Run("IKE_AUTH refusal for a translated address", func(t *testing.T) {
+		admitWithoutCookieChallenge(t)
+		r := hrpStart(t, peerIP, testIKEGroup(), psk, psk)
+		first, _ := hrpMapped(t)
+		r.authRequest(t, first)
+		got := r.ask(t, r.translatedAuth(t), wire.ExchangeIKEAuth, 1)
+		if types := errNotifyIn(t, r.ini, got); len(types) != 1 || types[0] != wire.NotifyUnexpectedNATDetected {
+			t.Errorf("the response carries the notifies %v, want UNEXPECTED_NAT_DETECTED alone", types)
+		}
+	})
+
 	t.Run("EAP", func(t *testing.T) {
 		admitWithoutCookieChallenge(t)
 		autLoadPKI(t)
@@ -235,4 +274,199 @@ func TestRFC7296HandshakeResponsesReachTheRequestSource(t *testing.T) {
 			t.Errorf("the SA is %v after the first round, want it to wait for the second", got)
 		}
 	})
+
+	t.Run("second of two authentication rounds", func(t *testing.T) {
+		admitWithoutCookieChallenge(t)
+		r := hrpStart(t, peerIP, testIKEGroup(), maAuth(maIniLocal(), nil), maAuth(nil, maRespRemote()))
+		first, firstAddr := hrpMapped(t)
+		r.deliver(t, r.authRequest(t, first), firstAddr)
+		if got := r.ps.getSA().State; got != StateAuthReceived {
+			t.Fatalf("setup: the SA is %v after the first round, want it to wait for the second", got)
+		}
+		r.ask(t, r.initiatorReads(t), wire.ExchangeIKEAuth, 2)
+		if got := r.ps.getSA().State; got != StateEstablished {
+			t.Errorf("the SA is %v after the second round, want established", got)
+		}
+	})
+}
+
+// hrpHalfOpen is a rig whose IKE_SA_INIT Ze answered, with that response. The request came
+// from first, and it entered through receive.
+func hrpHalfOpen(t *testing.T) (r *hrpRig, first *transport.UDPTransport, answer []byte) {
+	t.Helper()
+	admitWithoutCookieChallenge(t)
+	psk := maAuth(nil, nil)
+	r = hrpStart(t, net.IPv4(127, 0, 0, 1).String(), testIKEGroup(), psk, psk)
+	first, firstAddr := hrpMapped(t)
+	r.receive(t, r.ini.InitiatorSAInitMsg, firstAddr)
+	return r, first, hrpResponse(t, first, wire.ExchangeIKESAInit, 0)
+}
+
+// VALIDATES: the same IKE_SA_INIT again draws the same response again, and opens no second SA.
+// PREVENTS: a comparison with the stored request that refuses the repeat of a peer whose
+// first response was lost. That peer could then never finish its handshake.
+//
+// METHOD: both copies enter through deliverDatagram. The second one comes from another
+// port, because a repeat has to be the same from the IKE header on and not in its UDP header.
+//
+// RFC requirement: RFC7296-2.1-3 positive -- RFC 7296 Section 2.1: "The responder MUST never
+// retransmit a response unless it receives a retransmission of the request." The octets of
+// the IKE_SA_INIT that opened a half-open SA, received again from another port, draw the
+// first IKE_SA_INIT response there, byte for byte. Ze still holds one SA.
+func TestRFC7296RepeatedSAInitDrawsTheSameResponse(t *testing.T) {
+	r, _, answer := hrpHalfOpen(t)
+	source, from := hrpMapped(t)
+	r.receive(t, r.ini.InitiatorSAInitMsg, from)
+	if got := hrpResponse(t, source, wire.ExchangeIKESAInit, 0); !bytes.Equal(got, answer) {
+		t.Error("the response to the repeated IKE_SA_INIT is not the first one")
+	}
+	if got := r.table.Len(); got != 1 {
+		t.Errorf("Ze holds %d SAs after the repeat, want 1", got)
+	}
+}
+
+// hrpOtherNonce is the IKE_SA_INIT of the rig with one octet of its nonce changed.
+func hrpOtherNonce(t *testing.T, r *hrpRig) []byte {
+	t.Helper()
+	raw := bytes.Clone(r.ini.InitiatorSAInitMsg)
+	at := bytes.Index(raw, r.ini.LocalNonce)
+	if at < 0 {
+		t.Fatal("setup: the IKE_SA_INIT does not hold the initiator's nonce")
+	}
+	raw[at] ^= 0xff
+	return raw
+}
+
+// hrpBareHeader is an IKE_SA_INIT request of 28 octets, with the initiator SPI of the rig.
+func hrpBareHeader(_ *testing.T, r *hrpRig) []byte {
+	return ntfRequest(r.ini.InitiatorSPI, [8]byte{}, wire.ExchangeIKESAInit, 0, false)
+}
+
+// VALIDATES: an IKE_SA_INIT that is not the one a half-open SA answered draws nothing, also
+// when it carries the SPIs of that SA.
+// PREVENTS: a header of 28 octets with a known SPI drawing the whole IKE_SA_INIT response to
+// an address its sender chose, and a second initiator reading a response to another nonce.
+//
+// METHOD: each request enters through deliverDatagram from a port of its own. Ze's own
+// socket then writes a sentinel to that port and to the port of the first request, and the
+// sentinel is the first datagram read there. The intact repeat from the same port is the
+// control: it is answered. One octet of the nonce is all that tells the two apart in the
+// first two cases. A request without a responder SPI is judged where Ze looks for its SA. One
+// with the responder SPI of the SA reaches that SA, which judges it.
+//
+// RFC requirement: RFC7296-2.1-3 negative -- RFC 7296 Section 2.1: "The responder MUST never
+// retransmit a response unless it receives a retransmission of the request." An IKE_SA_INIT
+// request with the initiator SPI of a half-open SA and another nonce, and a bare IKE_SA_INIT
+// header with that SPI, are not that retransmission. Each draws no datagram at the port it
+// came from, and none at the port of the first request, with a responder SPI of zero and with
+// the responder SPI of the SA. The half-open SA stays, and the first request repeated from
+// the same port then draws the first response.
+func TestRFC7296AnotherSAInitWithTheSameSPIDrawsNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		build   func(t *testing.T, r *hrpRig) []byte
+		bothSPI bool
+	}{
+		{"another nonce", hrpOtherNonce, false},
+		{"another nonce, with both SPIs of the SA", hrpOtherNonce, true},
+		{"a bare header", hrpBareHeader, false},
+		{"a bare header, with both SPIs of the SA", hrpBareHeader, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, first, answer := hrpHalfOpen(t)
+			sa := r.ps.getSA()
+			raw := tc.build(t, r)
+			if tc.bothSPI {
+				copy(raw[8:16], sa.ResponderSPI[:])
+			}
+			source, from := hrpMapped(t)
+			r.receive(t, raw, from)
+			if got := imiDrain(t, source, r.ze, from, tc.name); len(got) != 0 {
+				t.Errorf("%s: %d datagrams went to its source %v, want none", tc.name, len(got), from)
+			}
+			if got := imiDrain(t, first, r.ze, nttPeerAddr(t, first), tc.name); len(got) != 0 {
+				t.Errorf("%s: %d datagrams went to the source of the first request, want none", tc.name, len(got))
+			}
+			if r.ps.getSA() != sa || sa.State != StateSAInitReceived {
+				t.Errorf("%s: the half-open SA did not stay as it was (state %v)", tc.name, sa.State)
+			}
+
+			r.receive(t, r.ini.InitiatorSAInitMsg, from)
+			if got := hrpResponse(t, source, wire.ExchangeIKESAInit, 0); !bytes.Equal(got, answer) {
+				t.Error("control: the intact repeat did not draw the first response")
+			}
+		})
+	}
+}
+
+// VALIDATES: a second initiator that chose the SPI of an established SA is served, and a
+// late repeat of the IKE_SA_INIT that opened that SA draws nothing.
+// PREVENTS: a lookup by initiator SPI alone. It gave the second initiator's request to the
+// first one's SA, which dropped it, for as long as that SA lived.
+//
+// RFC 7296 Section 2.1: "It is not sufficient to use the initiator's SPI and/or IP address to
+// differentiate between these three cases because two different peers behind a single NAT
+// could choose the same initiator SPI. Instead, a robust responder will do the IKE SA lookup
+// using the whole packet, its hash, or the Ni payload."
+//
+// METHOD: the first initiator completes its handshake, and the session then holds its SA as
+// the owner loop does. The second one has the same address and the same initiator SPI. Its
+// IKE_SA_INIT and its IKE_AUTH enter through deliverDatagram, and each response is read at
+// the port that request came from.
+//
+// SCOPE: one address is one configured peer, and a peer has one half-open handshake at a
+// time. A second initiator at that address is therefore served once the first is done.
+func TestRFC7296SecondInitiatorWithTheSameSPIIsServed(t *testing.T) {
+	r, first, _ := hrpHalfOpen(t)
+	firstAddr := nttPeerAddr(t, first)
+	r.receive(t, r.initiatorReads(t), firstAddr)
+	hrpResponse(t, first, wire.ExchangeIKEAuth, 1)
+	owned := r.ps.getSA()
+	if owned.State != StateEstablished {
+		t.Fatalf("setup: the first SA is %v, want established", owned.State)
+	}
+	// What runResponder and the owner loop do when they adopt the SA.
+	r.ps.supersede = make(chan struct{}, 1)
+	r.ps.responderBusy.Store(false)
+	r.ps.ownedSA.Store(owned)
+
+	other, err := newInitiatorSA("ze", r.ini.PeerCfg, testIKEGroup(), testESPGroup())
+	if err != nil {
+		t.Fatalf("newInitiatorSA: %v", err)
+	}
+	other.InitiatorSPI = r.ini.InitiatorSPI
+	otherTable := NewSATable()
+	otherTable.Insert(other)
+	other.InitiatorSAInitMsg = buildSAInitRequest(other, testIKEGroup())
+	other.State = StateSAInitSent
+
+	source, from := hrpMapped(t)
+	r.receive(t, other.InitiatorSAInitMsg, from)
+	answer := hrpResponse(t, source, wire.ExchangeIKESAInit, 0)
+	hdr := parseMsg(t, answer).Header
+	if hdr.InitiatorSPI != other.InitiatorSPI || hdr.ResponderSPI == owned.ResponderSPI {
+		t.Errorf("the response names the SPIs %x and %x, want the initiator's %x and not the first SA's %x",
+			hdr.InitiatorSPI, hdr.ResponderSPI, other.InitiatorSPI, owned.ResponderSPI)
+	}
+
+	// Two SAs now share the initiator SPI, and each repeat belongs to one of them.
+	r.receive(t, other.InitiatorSAInitMsg, from)
+	if got := hrpResponse(t, source, wire.ExchangeIKESAInit, 0); !bytes.Equal(got, answer) {
+		t.Error("the repeat of the second initiator's IKE_SA_INIT did not draw its own response")
+	}
+	r.receive(t, r.ini.InitiatorSAInitMsg, firstAddr)
+	if got := imiDrain(t, first, r.ze, firstAddr, "a late repeat"); len(got) != 0 {
+		t.Errorf("a repeat of the IKE_SA_INIT of an established SA drew %d datagrams, want none", len(got))
+	}
+
+	handleInbound(other, transport.Packet{Data: answer}, otherTable, nil, slogutil.DiscardLogger())
+	r.receive(t, other.LastSentMsg, from)
+	hrpResponse(t, source, wire.ExchangeIKEAuth, 1)
+	second := r.ps.getPendingSA()
+	if second == nil || second.State != StateEstablished {
+		t.Fatal("the second initiator's IKE_AUTH did not establish an SA")
+	}
+	if r.ps.getSA() != owned || owned.State != StateEstablished {
+		t.Error("the second initiator's handshake changed the first SA")
+	}
 }

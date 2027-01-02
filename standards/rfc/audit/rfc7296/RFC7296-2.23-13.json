@@ -1,15 +1,23 @@
 {
-  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 7296 Section 2.23: when a validated packet with another address or port is found, a host with no MOBIKE and not behind a NAT 'SHOULD send all packets (including retransmission packets) to the IP address and port in the validated packet, and SHOULD store this as the new address and port combination for the SA'. Proven for a new request that handleOwnedInbound accepts: the endpoint moves, later sends resolve to it, it stays behind a NAT and with MOBIKE, and a forgery at the next or at the answered Message ID moves nothing and counts one drop each, while the intact packet moves it. MISSING: the same update on a held successor (handleHeldSuccessorInbound, held_successor.go). Without its adoptAuthenticatedEndpoint call the successor keeps the old endpoint, and no test tagged for this row goes red. SHORT OF THE SHOULD, read in the code: two validated packets do not move the endpoint. handleOwnedInbound answers a request that authenticates and does not parse before it reaches the adoption, and returns from its inboundInvalid arm on an authenticated INFORMATIONAL response, such as the answer to a liveness probe, without adopting its source. The earlier verdict did not look at these three. The next accepted request still moves the endpoint, so the effect is a delay. Smallest test: a liveness request from a second port on the held successor of erpHeld, without NAT or MOBIKE, that requires the stored endpoint to move.",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 7296 Section 2.23: when a validated packet with another address or port is found, a host with no MOBIKE and not behind a NAT 'SHOULD send all packets (including retransmission packets) to the IP address and port in the validated packet, and SHOULD store this as the new address and port combination for the SA'. The open cases of the last verdict are closed. On a held successor a liveness request and a refused request each move the stored endpoint. On an owned SA a request that authenticates and does not parse, and the answer to Ze's outstanding liveness request, each move it, and Ze's next own request is read at the new port and not at the old one. The records remove followPeer at each of those two places. The negatives: an answer already taken, received again with no request outstanding and with a later one outstanding, moves nothing although it passes its integrity check; behind a NAT and with MOBIKE nothing moves; a forgery moves nothing. So does the repeat of the refused request. Limits, each narrower than the SHOULD and each for the reason the section gives, that only a new packet may move the endpoint: a response that authenticates and does not parse, and a request Ze could not answer, move nothing because a replay of them would pass the window again; and a first answer that arrives after another message moved the endpoint does not move it, so a peer that moved twice is followed at its next request. The test of that last case carries no tag, which is right.",
   "requirement_sha": "30832c57d544ba5c",
   "tests": {
-    "internal/component/ike/engine/rfc7296_dynamic_update_test.go::TestRFC7296ValidatedPacketDoesNotMoveTheSAOutsideTheRow": "999bc4e0b6651e29",
-    "internal/component/ike/engine/rfc7296_dynamic_update_test.go::TestRFC7296ValidatedPacketFromANewEndpointMovesTheSA": "999bc4e0b6651e29",
-    "internal/component/ike/engine/rfc7296_natt_test.go::TestNattUnauthenticatedPacketDoesNotMoveTheEndpoint": "7038ac17929a1b50"
+    "internal/component/ike/engine/rfc7296_dynamic_update_test.go::TestRFC7296LivenessAnswerMovesTheEndpoint": "dd33460ef972fb83",
+    "internal/component/ike/engine/rfc7296_dynamic_update_test.go::TestRFC7296RefusedRequestMovesTheEndpoint": "dd33460ef972fb83",
+    "internal/component/ike/engine/rfc7296_dynamic_update_test.go::TestRFC7296ReplayedAnswerDoesNotMoveTheEndpoint": "dd33460ef972fb83",
+    "internal/component/ike/engine/rfc7296_dynamic_update_test.go::TestRFC7296ValidatedPacketDoesNotMoveTheSAOutsideTheRow": "dd33460ef972fb83",
+    "internal/component/ike/engine/rfc7296_dynamic_update_test.go::TestRFC7296ValidatedPacketFromANewEndpointMovesTheSA": "dd33460ef972fb83",
+    "internal/component/ike/engine/rfc7296_dynamic_update_test.go::TestRFC7296ValidatedPacketMovesAHeldSuccessor": "dd33460ef972fb83",
+    "internal/component/ike/engine/rfc7296_natt_test.go::TestNattUnauthenticatedPacketDoesNotMoveTheEndpoint": "a0ce5b1a8d5b76be"
   },
   "units": {
+    "internal/component/ike/engine/rfc7296_dynamic_update_test.go::TestRFC7296LivenessAnswerMovesTheEndpoint": "a4a46cf919084776",
+    "internal/component/ike/engine/rfc7296_dynamic_update_test.go::TestRFC7296RefusedRequestMovesTheEndpoint": "ba851d979cb2e6c9",
+    "internal/component/ike/engine/rfc7296_dynamic_update_test.go::TestRFC7296ReplayedAnswerDoesNotMoveTheEndpoint": "dee6e9dfe96e41b2",
     "internal/component/ike/engine/rfc7296_dynamic_update_test.go::TestRFC7296ValidatedPacketDoesNotMoveTheSAOutsideTheRow": "a38d66c259de5d5f",
     "internal/component/ike/engine/rfc7296_dynamic_update_test.go::TestRFC7296ValidatedPacketFromANewEndpointMovesTheSA": "28c201ae027cddf5",
+    "internal/component/ike/engine/rfc7296_dynamic_update_test.go::TestRFC7296ValidatedPacketMovesAHeldSuccessor": "a646e539af72959d",
     "internal/component/ike/engine/rfc7296_natt_test.go::TestNattUnauthenticatedPacketDoesNotMoveTheEndpoint": "99ee6961a6464a2d"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

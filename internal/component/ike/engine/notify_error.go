@@ -330,8 +330,11 @@ func sendInvalidIKESPI(
 		// RFC 3948 Section 2.2: IKE on port 4500 carries the four-octet non-ESP marker.
 		out = transport.AddNonESPMarker(out)
 	}
+	// RFC 7296 Section 2.11: "It MUST specify the address and port at which the request was
+	// received as the source address and port in the response." The socket can be bound to
+	// every address, and the kernel's route would then pick the source.
 	// refuse-by-default: guards answerOutOfSA -- unauthenticated out-of-SA INVALID_IKE_SPI send failures are counted via countErrorNotifySuppressed and dropped
-	if err := tr.Send(out, pkt.RemoteAddr); err != nil {
+	if err := tr.SendFrom(out, pkt.LocalAddr, pkt.RemoteAddr); err != nil {
 		log.Debug("ike: send INVALID_IKE_SPI failed", "src", pkt.RemoteAddr, "error", err)
 		countErrorNotifySuppressed("send-failed")
 		return

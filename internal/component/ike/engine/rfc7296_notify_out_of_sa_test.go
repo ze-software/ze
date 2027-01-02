@@ -83,6 +83,10 @@ func ntfEmit(t *testing.T, req []byte, natT bool) []byte {
 // payload, of type INVALID_IKE_SPI, with an empty SPI field and no Notification Data.
 // RFC requirement: RFC7296-2.21.4-4 negative -- a request the emitter refuses to answer
 // yields no payload at all, so the Notify is present only when the emitter ran.
+// RFC requirement: RFC7296-2.11-2 positive -- RFC 7296 Section 2.11: an implementation
+// "MUST respond to the address and port from which the request was received." The response
+// to a request that names an IKE SA Ze does not hold is read at the address and port of that
+// request, which is a loopback port the system chose and not 500 or 4500.
 func TestNtfOutOfSAAnswersWithInvalidIKESPI(t *testing.T) {
 	ispi, rspi := ntfSPI(0x11), ntfSPI(0x91)
 	got := ntfEmit(t, ntfRequest(ispi, rspi, wire.ExchangeInformational, 7, false), false)

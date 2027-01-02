@@ -135,6 +135,9 @@ func erpHeld(t *testing.T) *erpRig {
 	_, _, gw, held, table := heldInitiatorSuccessor(t)
 	r := erpSockets(t)
 	r.peer, r.sa = gw, held
+	// The endpoint is stored by hand, so that the setup does not rest on the adoption that
+	// some tests of this rig check.
+	held.peerEndpoint = copyUDPAddr(r.storedAddr)
 	r.deliver = func(raw []byte, from *net.UDPAddr) {
 		handleInbound(held, r.packet(t, raw, from), table, r.ze, slogutil.DiscardLogger())
 	}
@@ -199,8 +202,8 @@ func erpRepeatUnsupported(t *testing.T, r *erpRig) (raw, cached []byte) {
 	return raw, cached
 }
 
-// erpOwnedCases are the requests on an owned SA that Ze answers without taking their
-// source as the peer's new endpoint.
+// erpOwnedCases are the requests on an owned SA that Ze answers before it takes their
+// source as the peer's new endpoint, or without taking it.
 func erpOwnedCases() []erpCase {
 	return []erpCase{
 		{name: "a repeated request", rig: erpOwned, request: erpRepeat},

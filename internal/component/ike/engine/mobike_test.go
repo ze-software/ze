@@ -468,6 +468,12 @@ func TestMobikeNoNATsIPv4Tuple(t *testing.T) {
 // RFC requirement: RFC4555-3.9-4 positive -- the rejected notification cannot override
 // the actual request tuple, including the source selected on a wildcard UDP socket.
 // MUTATION: send a NO_NATS rejection using sendRaw instead of the received tuple.
+//
+// RFC requirement: RFC7296-2.11-3 positive -- RFC 7296 Section 2.11: "It MUST specify the
+// address and port at which the request was received as the source address and port in the
+// response." Ze's socket is bound to 0.0.0.0, and the established MOBIKE SA sends from
+// 127.0.0.1. The refusal of a request sent to 127.0.0.2, and the response to its repeat, each
+// come from 127.0.0.2 and the port of that socket.
 func TestMobikeNoNATsReplyUsesReceivedDestination(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("explicit wildcard UDP source selection requires Linux IP_PKTINFO")
@@ -1947,6 +1953,13 @@ func TestMobikeUpdateRefusedForTransportChildAfterIKERekey(t *testing.T) {
 // draws no datagram before the sentinel, raises established-unauthenticated by exactly
 // one and leaves the SA established; the genuine retransmission then draws the cached
 // response byte for byte.
+//
+// RFC requirement: RFC7296-2.1-3 negative -- RFC 7296 Section 2.1: "The responder MUST never
+// retransmit a response unless it receives a retransmission of the request." On an
+// established MOBIKE SA, the answered request with the last octet of its checksum changed is
+// not that retransmission: it draws no datagram before the sentinel.
+// RFC requirement: RFC7296-2.1-3 positive -- on an established MOBIKE SA, the same octets as
+// the answered request draw the cached response byte for byte.
 func TestMobikeRetransmitArmCountsUnprotectedMessage(t *testing.T) {
 	log := slogutil.DiscardLogger()
 	f := mbInitiator(t)

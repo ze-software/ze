@@ -69,8 +69,9 @@ the responder or EAP server is absent.
 6. **Inbound dispatch.** `dispatchInbound`/`dispatchNATTInbound` (`engine/register.go`,
    `engine/register.go`) read `UDPTransport.Recv()` (`udp.go`, `udp.go`),
    token-bucket rate-limit at 100 pkt/s burst 200 (`engine/register.go`), validate
-   the IKE major version and non-zero initiator SPI, and look the SA up by SPI pair
-   or by initiator SPI alone (`table.go`, `table.go`). NAT-T packets are first
+   the IKE major version and non-zero initiator SPI, and look the SA up by SPI pair, or,
+   for an IKE_SA_INIT request with no responder SPI, by the whole request
+   (`lookupDatagram`, `lookupSAInitRequest`, `table.go`). NAT-T packets are first
    passed through `StripNonESPMarker`/`IsNATKeepalive` (`engine/register.go`,
    `engine/register.go`, `nat.go`, `nat.go`). No SATable match → `tryResponderSAInit`
    creates a responder SA if the packet is an unsolicited IKE_SA_INIT request from a
@@ -192,7 +193,9 @@ the responder or EAP server is absent.
     (`established.go`, `established.go`), which removes the XFRM SA/policy
     pair (`removeChildSA`, `child.go`) and emits `child-down`/route-remove.
     Engine-wide shutdown (`p.Run` returns) stops every `PeerSession`, closes both
-    UDP transports, and calls `dataplane.CloseBackend()` (`engine/register.go`).
+    UDP transports, and calls `dataplane.CloseBackend()` (`engine/register.go`). How the
+    engine ends decides what stays (`rulesAtEnd`, `engine/engine_end.go`): at a restart the
+    policies stay for the next engine, and on Linux only the SAs go.
 
 ## Key files
 | File | Role |

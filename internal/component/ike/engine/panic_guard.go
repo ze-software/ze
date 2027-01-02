@@ -60,7 +60,7 @@ func deliverDatagram(pkt transport.Packet, iSPI, rSPI [8]byte, natt bool, table 
 ) {
 	defer ikePanics().inbound.Contain(describeDatagram(pkt, iSPI, rSPI), nil)
 
-	sa := table.lookupInbound(iSPI, rSPI)
+	sa := table.lookupDatagram(iSPI, rSPI, pkt.Data)
 	if sa != nil {
 		routeInbound(sa, pkt, table, tr, log)
 		return

@@ -1,6 +1,39 @@
 [
   {
     "rid": "RFC7296-2.23-13",
+    "polarity": "positive",
+    "unit": "internal/component/ike/engine/rfc7296_dynamic_update_test.go::TestRFC7296LivenessAnswerMovesTheEndpoint",
+    "unit-sha": "5fece855a8f1bb9e",
+    "claim-sha": "3bb41c6603a92106",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/inbound.go::handleOwnedInbound",
+    "producer-sha": "1d81b386160ee0e2",
+    "break": "line 206: \"ps.followPeer(sa, pkt, dp, log)\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC7296-2.23-13",
+    "polarity": "positive",
+    "unit": "internal/component/ike/engine/rfc7296_dynamic_update_test.go::TestRFC7296RefusedRequestMovesTheEndpoint",
+    "unit-sha": "76ccd3078c14ad06",
+    "claim-sha": "1526e495d9fb74ef",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/inbound.go::handleOwnedInbound",
+    "producer-sha": "1d81b386160ee0e2",
+    "break": "line 288: \"ps.followPeer(sa, pkt, dp, log)\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC7296-2.23-13",
+    "polarity": "negative",
+    "unit": "internal/component/ike/engine/rfc7296_dynamic_update_test.go::TestRFC7296ReplayedAnswerDoesNotMoveTheEndpoint",
+    "unit-sha": "99e086935508d71c",
+    "claim-sha": "60dc89b8af9cb663",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/inbound.go::handleOwnedInbound",
+    "producer-sha": "1d81b386160ee0e2",
+    "break": "line 193: \"sa.requestOutstanding \u0026\u0026 sa.requestMsgID == msg.Header.MessageID\" -\u003e \"true\""
+  },
+  {
+    "rid": "RFC7296-2.23-13",
     "polarity": "negative",
     "unit": "internal/component/ike/engine/rfc7296_dynamic_update_test.go::TestRFC7296ValidatedPacketDoesNotMoveTheSAOutsideTheRow",
     "unit-sha": "c686dcd35f116254",
@@ -20,6 +53,17 @@
     "producer": "internal/component/ike/engine/sa.go::adoptAuthenticatedEndpoint",
     "producer-sha": "142d234e21a24324",
     "break": "line 822: \"if sameUDPEndpoint(sa.peerEndpoint, observed) {\" -\u003e \"if sameUDPEndpoint(sa.peerEndpoint, observed) || observed != nil {\""
+  },
+  {
+    "rid": "RFC7296-2.23-13",
+    "polarity": "positive",
+    "unit": "internal/component/ike/engine/rfc7296_dynamic_update_test.go::TestRFC7296ValidatedPacketMovesAHeldSuccessor",
+    "unit-sha": "376e1b42fee1d019",
+    "claim-sha": "8a848af528d40253",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/sa.go::adoptAuthenticatedEndpoint",
+    "producer-sha": "22f6856e9fe64464",
+    "break": "line 827: \"sameUDPEndpoint(sa.peerEndpoint, observed)\" -\u003e \"sameUDPEndpoint(sa.peerEndpoint, observed) || observed != nil\""
   },
   {
     "rid": "RFC7296-2.23-13",

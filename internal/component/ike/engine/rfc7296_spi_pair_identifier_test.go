@@ -1,9 +1,13 @@
 // Design: docs/architecture/ike/ipsec-7-ikev2-engine.md -- IKE SA table
-// Related: table.go -- SATable.lookupInbound, the mapping both receive loops use
+// Related: table.go -- SATable.lookupDatagram, the mapping both receive loops use, and lookupInbound
 
 package engine
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/ze-software/ze/internal/component/ike/wire"
+)
 
 // spiidFixture is a table holding two established SAs that share one initiator SPI
 // (the responder chose different SPIs) and a half-open initiator SA whose responder SPI
@@ -39,13 +43,17 @@ func spiidTable(t *testing.T) *spiidFixture {
 // identifier: an incoming packet reaches the IKE SA its SPI pair names.
 // PREVENTS: a packet reaching an IKE SA its pair does not name.
 //
-// METHOD: SATable.lookupInbound, which both receive loops call, is asked for each pair.
+// METHOD: both receive loops call SATable.lookupDatagram. It finds the SA of a request to
+// start an IKE SA by the octets of that request, and asks SATable.lookupInbound for every
+// other message. So lookupInbound is asked for each pair here, and lookupDatagram for the
+// repeated IKE_SA_INIT request.
 //
 // RFC requirement: RFC7296-2.6-1 positive -- two IKE SAs sharing the initiator SPI are
 // each reached by their own full SPI pair; an IKE_SA_INIT response, which carries the
 // responder's newly chosen SPI, reaches the half-open SA whose responder SPI is still zero;
 // and a retransmitted IKE_SA_INIT request, whose responder SPI is zero ("the remote SPI
-// value is not yet known by the sender"), reaches the SA of its initiator SPI.
+// value is not yet known by the sender"), reaches the SA that has its initiator SPI and holds
+// the same octets as the request that opened it.
 func TestRFC7296IKESPIPairIdentifiesTheIKESA(t *testing.T) {
 	f := spiidTable(t)
 	tbl, shared, first, second, halfOpen, a, b, c := f.tbl, f.shared, f.first, f.second, f.halfOpen, f.a, f.b, f.c
@@ -60,10 +68,12 @@ func TestRFC7296IKESPIPairIdentifiesTheIKESA(t *testing.T) {
 		t.Errorf("an IKE_SA_INIT response for the half-open SA reached %v, want SA c", got)
 	}
 	responder := &SA{InitiatorSPI: [8]byte{0x77, 7, 7, 7, 7, 7, 7, 7}, ResponderSPI: response, PeerName: "responder"}
+	responder.InitiatorSAInitMsg = ntfRequest(responder.InitiatorSPI, [8]byte{}, wire.ExchangeIKESAInit, 0, false)
 	if !tbl.Insert(responder) {
 		t.Fatal("inserting the responder SA: duplicate SPI pair")
 	}
-	if got := tbl.lookupInbound(responder.InitiatorSPI, [8]byte{}); got != responder {
+	repeat := ntfRequest(responder.InitiatorSPI, [8]byte{}, wire.ExchangeIKESAInit, 0, false)
+	if got := tbl.lookupDatagram(responder.InitiatorSPI, [8]byte{}, repeat); got != responder {
 		t.Errorf("a retransmitted IKE_SA_INIT request (zero responder SPI) reached %v, want the responder SA", got)
 	}
 }

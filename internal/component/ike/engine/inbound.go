@@ -188,14 +188,24 @@ func (ps *PeerSession) handleOwnedInbound(sa *SA, pkt transport.Packet, tr *tran
 			if sa.mobike.pending != nil && sa.mobike.pending.msgID == msg.Header.MessageID {
 				return ps.handleMobikeResponse(sa, inner, msg.Header.MessageID, dp, tr, log)
 			}
-			if sa.requestOutstanding && sa.requestMsgID == msg.Header.MessageID {
+			// Read before the window frees below. Only the first copy of an answer finds its
+			// request outstanding, so answersRequest also says that the packet is new.
+			answersRequest := sa.requestOutstanding && sa.requestMsgID == msg.Header.MessageID
+			if answersRequest {
 				observeMobikeNATMapping(sa, inner)
 			}
 			// Release site one of two, after authentication. RFC 7296 §2.3: this
 			// answer completes a request that left no pendingRekey, so the window
 			// it holds frees here and nowhere else.
 			sa.answerAuthenticatedResponse(msg.Header.MessageID)
-			return ownedOutcome{dpdResp: true, dpdRespMsgID: msg.Header.MessageID}
+			out := ownedOutcome{dpdResp: true, dpdRespMsgID: msg.Header.MessageID}
+			// RFC 7296 Section 2.23: "dynamic address update should only be done in response
+			// to a new packet; otherwise, an attacker can revert the addresses with old
+			// replayed packets." A replayed answer is authenticated too, and is not new.
+			if answersRequest {
+				out.reestablish = ps.followPeer(sa, pkt, dp, log)
+			}
+			return out
 		}
 		// RFC 7296 Section 2.3: an out-of-window REQUEST draws an INVALID_MESSAGE_ID.
 		// The notification is not an answer to this request. It is a new INFORMATIONAL
@@ -247,6 +257,10 @@ func (ps *PeerSession) handleOwnedInbound(sa *SA, pkt transport.Packet, tr *tran
 	if err != nil {
 		// openProtected returns an error only marked errInnerParse, so the integrity check
 		// verified. RFC 7296 Section 3.1 forbids answering a response at all.
+		//
+		// The source of such a response is not adopted. The rekey it answers stays pending, so
+		// every replay of it passes the window again, and RFC 7296 Section 2.23 has the
+		// endpoint follow a new packet alone.
 		if isResponse {
 			sa.countPeerMalformedMessage()
 			log.Warn("ike: response authenticated but its payloads do not parse, dropped",
@@ -260,7 +274,18 @@ func (ps *PeerSession) handleOwnedInbound(sa *SA, pkt transport.Packet, tr *tran
 		// ID equals sa.ExpectedMsgID, and errInnerParse is set only after decryptSKPayload
 		// verified the integrity check.
 		ps.respondInnerParseError(sa, &msg, err, tr, log)
-		return ownedOutcome{}
+		if sa.State == StateDead {
+			return ownedOutcome{}
+		}
+		if !sa.hasAnswered(msg.Header.MessageID) {
+			// No answer was built, so a replay of this request would pass the window again.
+			// RFC 7296 Section 2.23 has the endpoint follow a new packet alone.
+			return ownedOutcome{}
+		}
+		// The request is new and passed its integrity check, which is all RFC 7296 Section
+		// 2.23 asks of the packet that moves the endpoint. It is answered first, because a
+		// Child SA that cannot follow the peer ends the IKE SA.
+		return ownedOutcome{reestablish: ps.followPeer(sa, pkt, dp, log)}
 	}
 	if !isResponse && sa.mobike.enabled {
 		if notify := validateMobikeRequest(sa, inner, pkt.RemoteAddr, pkt.LocalAddr); notify != 0 {
@@ -292,21 +317,19 @@ func (ps *PeerSession) handleOwnedInbound(sa *SA, pkt transport.Packet, tr *tran
 	// applied the Message ID window. Both preconditions of adoptAuthenticatedEndpoint
 	// therefore hold HERE and nowhere earlier in this function.
 	//
-	// The inboundRetransmit arm answers a repeat, which the window already passed. The
-	// inboundInvalid arm decrypts a response the window already refused, which RFC
-	// 7296 Section 2.23 calls out as replayable.
+	// Two places above adopt for themselves: a request whose payloads do not parse, and the
+	// answer to an outstanding INFORMATIONAL request of Ze's own. The inboundRetransmit arm
+	// answers a repeat, which the window already passed, so it adopts nothing. Neither does
+	// any other message of the inboundInvalid arm: RFC 7296 Section 2.23 has an old replayed
+	// packet move nothing.
 	//
 	// This is not what sends the response to the address and port the request came from:
 	// the reply tuple recorded at the top does that (RFC 7296 Section 2.11), also when the
 	// source is not adopted here. The endpoint stored here is where the requests of Ze's
 	// own go from now on, and the Child SAs with them. An UNAUTHENTICATED datagram never
 	// reaches this line, so it never moves the peer.
-	oldEndpoint := sa.peerEndpoint
-	if sa.adoptAuthenticatedEndpoint(pkt.RemoteAddr, pkt.NATT, log) {
-		// The installed Child SAs still encapsulate to the old endpoint. RFC 3948 Section 2.1
-		if out := ps.rebindChildSAs(sa, dp, oldEndpoint, log); out.reestablish {
-			return out
-		}
+	if ps.followPeer(sa, pkt, dp, log) {
+		return ownedOutcome{reestablish: true}
 	}
 
 	// RFC 7296 Section 3.10.1: an unrecognized notify that is neither an error in a
@@ -326,6 +349,34 @@ func (ps *PeerSession) handleOwnedInbound(sa *SA, pkt transport.Packet, tr *tran
 	}
 	out.peerAlive = true
 	return out
+}
+
+// followPeer takes the source of pkt as the peer's endpoint, and moves the installed Child
+// SAs when that changed it. It reports whether the IKE SA MUST be closed and set up again,
+// because a Child SA cannot follow the peer.
+//
+// The caller MUST have met both conditions of adoptAuthenticatedEndpoint: pkt passed its
+// integrity check, and it is new, so no replay reaches this. RFC 7296 Section 2.23.
+//
+// A response can be new and still be older than what Ze knows. The peer answers from one
+// port, the NAT moves it, and its next request overtakes that answer. The answer would then
+// turn the SA back to the port the peer left. So a response moves nothing once another
+// message has moved the endpoint since Ze sent the request it answers.
+//
+// Owner-loop state only, under childLifecycleMu.
+func (ps *PeerSession) followPeer(sa *SA, pkt transport.Packet, dp dataplane.Dataplane, log *slog.Logger) bool {
+	isResponse := pkt.Data[19]&wire.FlagResponse != 0
+	if isResponse && sa.endpointMovedSinceRequest {
+		log.Debug("ike: late response, its source is not adopted because the peer's endpoint moved after the request was sent",
+			"peer", sa.PeerName, "stored", sa.peerEndpoint, "observed", pkt.RemoteAddr)
+		return false
+	}
+	oldEndpoint := sa.peerEndpoint
+	if !sa.adoptAuthenticatedEndpoint(pkt.RemoteAddr, pkt.NATT, log) {
+		return false
+	}
+	// The installed Child SAs still encapsulate to the old endpoint. RFC 3948 Section 2.1
+	return ps.rebindChildSAs(sa, dp, oldEndpoint, log).reestablish
 }
 
 // errInnerParse marks a failure to parse the encrypted content of a message whose SK

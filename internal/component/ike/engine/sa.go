@@ -163,6 +163,10 @@ type SA struct {
 	requestOutstanding bool
 	requestMsgID       uint32
 	requestSentAt      time.Time
+	// endpointMovedSinceRequest says that a message of the peer moved peerEndpoint after
+	// the request above was sent. The answer to that request can have left the peer before
+	// that message did, so it moves the endpoint no more (followPeer, inbound.go).
+	endpointMovedSinceRequest bool
 
 	// requestMsg is the datagram of the request holding the window above, kept so the
 	// owner loop can repeat it under its OWN Message ID (RFC 7296 Section 2.1).
@@ -817,6 +821,7 @@ func (sa *SA) adoptAuthenticatedEndpoint(observed *net.UDPAddr, arrivedOnNATT bo
 	}
 	if sa.peerEndpoint == nil {
 		sa.peerEndpoint = copyUDPAddr(observed)
+		sa.endpointMovedSinceRequest = true
 		return false
 	}
 	if sameUDPEndpoint(sa.peerEndpoint, observed) {
@@ -842,6 +847,7 @@ func (sa *SA) adoptAuthenticatedEndpoint(observed *net.UDPAddr, arrivedOnNATT bo
 	log.Info("ike: peer endpoint moved, adopting the address of the validated packet",
 		"peer", sa.PeerName, "old", sa.peerEndpoint, "new", observed)
 	sa.peerEndpoint = copyUDPAddr(observed)
+	sa.endpointMovedSinceRequest = true
 	return true
 }
 

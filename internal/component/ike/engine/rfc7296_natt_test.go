@@ -269,10 +269,8 @@ func TestNattUnauthenticatedPacketDoesNotMoveTheEndpoint(t *testing.T) {
 // address and port in the response."
 //
 // SCOPE: this proves the PORT half. The source ADDRESS half is not proven here, and
-// it is not claimed. Both listeners bind the wildcard by default (register.go). On a
-// multi-homed host the route table picks the source address, and no sender reads
-// pkt.LocalAddr. That gap is recorded for the owner as OR-WP8-1 in
-// docs/architecture/ike/rfcgate-1b-rfc7296-pilot.md.
+// it is not claimed. TestRFC7296HandshakeResponsesLeaveFromTheRequestDestination
+// (rfc7296_reply_address_linux_test.go) has it, on a socket bound to the wildcard.
 //
 // BOTH directions are asserted. A test that checked only the 4500 case passes for an
 // implementation that always answers from 4500, which breaks the row the other way.
@@ -313,6 +311,8 @@ func TestNattReplyLeavesFromTheArrivalSocket(t *testing.T) {
 		sa.IsInitiator = false
 		sa.State = StateSAInitReceived
 		sa.ResponderSAInitMsg = body
+		// The stored request is the datagram delivered below, so that one is its repeat.
+		sa.InitiatorSAInitMsg = make([]byte, 28)
 		sa.bindSockets(ikeTr, nattTr)
 
 		// Anti-vacuity: the WRONG socket is reachable from this SA. sendPath answers with

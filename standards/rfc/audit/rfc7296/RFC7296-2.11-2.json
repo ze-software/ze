@@ -1,13 +1,14 @@
 {
-  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 7296 Section 2.11: an implementation 'MUST respond to the address and port from which the request was received.' No defect found for the destination. Proven on an established SA: sendRaw takes the source of the request for every response, adopted or not, for a new request, a repeat, a refused one, behind a NAT, with MOBIKE and on a held successor, with a sentinel that shows silence at the stored endpoint, and by address as well as port in the Linux file. Proven before the SA: COOKIE, NO_PROPOSAL_CHOSEN, the IKE_SA_INIT response and its repeat, the IKE_AUTH response and its repeat, AUTHENTICATION_FAILED, two EAP rounds and the first of two authentication rounds. MISSING: three places that pass the source themselves and are reached by no test tagged for this row. (1) respondAuthError (responder.go) sends every IKE_AUTH error but AUTHENTICATION_FAILED. (2) The StateAuthReceived arm of handleResponderInbound hands the source to handleResponderAuthRound for the second authentication round; the handshake test stops after the first. (3) sendInvalidIKESPI (notify_error.go) answers a request that names no SA. The configured endpoint in place of the source at (1) or (2), or port 500 at (3), leaves every tagged test green. Smallest closure: two more cases in TestRFC7296HandshakeResponsesReachTheRequestSource (the second round, and an IKE_AUTH refused with another notify than AUTHENTICATION_FAILED), and this row's tag on TestNtfOutOfSAAnswersWithInvalidIKESPI, which already reads the answer at the source.",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 7296 Section 2.11: an implementation 'MUST respond to the address and port from which the request was received.' The three places that the last verdict named are closed. An IKE_AUTH refused with UNEXPECTED_NAT_DETECTED goes through respondAuthError, the second of two authentication rounds goes through handleResponderAuthRound, and each response is read at the port that request alone came from. The INVALID_IKE_SPI answer to a request that names no SA is read at the source of that request, and its record sends it to port 500. Proven before: COOKIE, NO_PROPOSAL_CHOSEN, the IKE_SA_INIT response and its repeat, the IKE_AUTH response and its repeat, AUTHENTICATION_FAILED, two EAP rounds, and on an established SA a new request, a repeat and a refused one, behind a NAT, with MOBIKE and on a held successor. A sentinel shows silence at the stored endpoint, and the Linux file tells by the address as well as the port. The senders were listed again: every response leaves through sendRaw, sendReplyFrom or sendInvalidIKESPI, and each has a record that breaks its destination. INVALID_KE_PAYLOAD shares sendSAInitNotify with the tested refusal.",
   "requirement_sha": "0d57af8ddbfd3571",
   "tests": {
-    "internal/component/ike/engine/rfc7296_established_reply_test.go::TestRFC7296EstablishedResponseFollowsTheRequest": "28a130a18d64a6e0",
-    "internal/component/ike/engine/rfc7296_established_reply_test.go::TestRFC7296EstablishedResponseIsNotSentToTheStoredEndpoint": "28a130a18d64a6e0",
-    "internal/component/ike/engine/rfc7296_established_reply_test.go::TestRFC7296UnadoptedSourceStillGetsTheResponse": "28a130a18d64a6e0",
-    "internal/component/ike/engine/rfc7296_handshake_reply_test.go::TestRFC7296HandshakeResponsesReachTheRequestSource": "359b4678fd49eb5b",
-    "internal/component/ike/engine/rfc7296_reply_address_linux_test.go::TestRFC7296AuthResponseDoesNotReachTheConfiguredAddress": "938fce9976a421a8",
-    "internal/component/ike/engine/rfc7296_reply_address_linux_test.go::TestRFC7296ReplyGoesToTheRequestAddressNotTheConfiguredOne": "938fce9976a421a8",
+    "internal/component/ike/engine/rfc7296_established_reply_test.go::TestRFC7296EstablishedResponseFollowsTheRequest": "0aec79a4c080b2bf",
+    "internal/component/ike/engine/rfc7296_established_reply_test.go::TestRFC7296EstablishedResponseIsNotSentToTheStoredEndpoint": "0aec79a4c080b2bf",
+    "internal/component/ike/engine/rfc7296_established_reply_test.go::TestRFC7296UnadoptedSourceStillGetsTheResponse": "0aec79a4c080b2bf",
+    "internal/component/ike/engine/rfc7296_handshake_reply_test.go::TestRFC7296HandshakeResponsesReachTheRequestSource": "8ae2c9092bc8485d",
+    "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswersWithInvalidIKESPI": "d50da61ecf1acefd",
+    "internal/component/ike/engine/rfc7296_reply_address_linux_test.go::TestRFC7296AuthResponseDoesNotReachTheConfiguredAddress": "686a9357c736684e",
+    "internal/component/ike/engine/rfc7296_reply_address_linux_test.go::TestRFC7296ReplyGoesToTheRequestAddressNotTheConfiguredOne": "686a9357c736684e",
     "internal/component/ike/engine/rfc7296_reply_port_test.go::TestRFC7296ReplyDoesNotGoToTheConfiguredEndpoint": "de4aec54cfdc24a6",
     "internal/component/ike/engine/rfc7296_reply_port_test.go::TestRFC7296ReplyLandsOnTheRequestSourcePort": "de4aec54cfdc24a6"
   },
@@ -15,11 +16,12 @@
     "internal/component/ike/engine/rfc7296_established_reply_test.go::TestRFC7296EstablishedResponseFollowsTheRequest": "a94c912a33c15621",
     "internal/component/ike/engine/rfc7296_established_reply_test.go::TestRFC7296EstablishedResponseIsNotSentToTheStoredEndpoint": "f3ebec7d522d382e",
     "internal/component/ike/engine/rfc7296_established_reply_test.go::TestRFC7296UnadoptedSourceStillGetsTheResponse": "35026110f30ad26d",
-    "internal/component/ike/engine/rfc7296_handshake_reply_test.go::TestRFC7296HandshakeResponsesReachTheRequestSource": "b873908db5089837",
+    "internal/component/ike/engine/rfc7296_handshake_reply_test.go::TestRFC7296HandshakeResponsesReachTheRequestSource": "f3e128606ed465a3",
+    "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswersWithInvalidIKESPI": "b4824227e3d6f7a2",
     "internal/component/ike/engine/rfc7296_reply_address_linux_test.go::TestRFC7296AuthResponseDoesNotReachTheConfiguredAddress": "b1d9e3b01a2b7589",
     "internal/component/ike/engine/rfc7296_reply_address_linux_test.go::TestRFC7296ReplyGoesToTheRequestAddressNotTheConfiguredOne": "cadcd085c4dcbe75",
     "internal/component/ike/engine/rfc7296_reply_port_test.go::TestRFC7296ReplyDoesNotGoToTheConfiguredEndpoint": "59e6f5b8c876f596",
     "internal/component/ike/engine/rfc7296_reply_port_test.go::TestRFC7296ReplyLandsOnTheRequestSourcePort": "612fb69fb7fad033"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

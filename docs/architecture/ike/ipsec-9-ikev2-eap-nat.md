@@ -435,8 +435,9 @@ is installed.
 
 A NAT can re-map the peer to a new public port, or a new address, after the IKE SA
 is up: its binding times out on a quiet tunnel, or it restarts. The peer's next
-authenticated, in-window message (on a quiet tunnel, its DPD) then arrives from
-the new endpoint. With MOBIKE not negotiated and this node not behind a NAT,
+authenticated, in-window message (on a quiet tunnel, its DPD or its answer to
+Ze's) then arrives from the new endpoint.
+With MOBIKE not negotiated and this node not behind a NAT,
 `adoptAuthenticatedEndpoint` adopts it (RFC 7296 Section 2.23: such a node
 "SHOULD send all packets (including retransmission packets) to the IP address and
 port in the validated packet,") and reports the move. The installed Child SAs
@@ -466,13 +467,26 @@ Adoption decides where Ze's own requests and ESP go. It does not decide where a
 response goes. RFC 7296 Section 2.11: an implementation "MUST respond to the address
 and port from which the request was received." On an established SA Ze sends every
 response to the source of its request, from the address and port the request arrived
-on, also when it does not adopt that source. Ze answers three kinds of request without
+on, also when it does not adopt that source. Ze answers two kinds of request without
 an adoption:
 
 - a repeated request, such as the one a peer sends from its new port because the
   answer to the first one went to a binding the NAT has lost
 - a new request while this node is behind a NAT, or with MOBIKE
-- a request that authenticates and whose payloads do not parse
+
+A message moves the endpoint when it passed its integrity check and is new. RFC 7296
+Section 2.23: "dynamic address update should only be done in response to a new packet;
+otherwise, an attacker can revert the addresses with old replayed packets." The Message
+ID says which message is new:
+
+| Message that passed its integrity check | Moves the endpoint | Why |
+|-----------------------------------------|--------------------|-----|
+| A request at the next expected Message ID | Yes | It is new |
+| The same, when its payloads do not parse and the SA stays | Yes, once Ze has answered it | The RFC asks for a good checksum, not for payloads Ze understands. A request Ze could not answer stays expected, so a replay of it would pass too |
+| The answer to a request of Ze's own that is still outstanding | Yes | The first copy ends the request, so a replay finds none outstanding |
+| The same, when the endpoint moved after Ze sent the request | No | The answer can have left before the peer moved, and would turn the SA back (`followPeer`) |
+| A repeat, or any other message outside the window | No | It can be a replay |
+| An answer to a rekey whose payloads do not parse | No | The rekey stays pending, so a replay of that answer would pass too |
 
 `handleOwnedInbound` records the source, the arrival address and the arrival socket
 while it handles the request, and `sendRaw` reads that tuple for a message with the
@@ -495,7 +509,8 @@ often. With MOBIKE, every repeat on an
 owned SA authenticates, and one whose payloads do not parse draws nothing, because Ze
 cannot check its `NO_NATS_ALLOWED`.
 
-<!-- source: internal/component/ike/engine/inbound.go -- handleOwnedInbound -->
+<!-- source: internal/component/ike/engine/inbound.go -- handleOwnedInbound, followPeer -->
+<!-- source: internal/component/ike/engine/held_successor.go -- handleHeldSuccessorInbound -->
 <!-- source: internal/component/ike/engine/established.go -- sendRaw -->
 <!-- source: internal/component/ike/engine/responder.go -- replayCachedResponse -->
 <!-- source: internal/component/ike/engine/rebind.go -- rebindChildSAs -->

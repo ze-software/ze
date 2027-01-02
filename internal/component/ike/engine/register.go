@@ -20,7 +20,6 @@ import (
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/component/ike/ipsec"
 	"github.com/ze-software/ze/internal/component/ike/transport"
-	"github.com/ze-software/ze/internal/component/ike/wire"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
@@ -1198,15 +1197,8 @@ func matchResponderPeer(remoteAddr *net.UDPAddr) *PeerSession {
 // consumed (accepted or deliberately dropped as an unconfigured/duplicate attempt).
 // RFC 7296 Section 1.2, Section 2.6.
 func tryResponderSAInit(pkt transport.Packet, iSPI, rSPI [8]byte, table *SATable, tr *transport.UDPTransport, log *slog.Logger) bool {
-	// Header: [18]=exchange type, [19]=flags. Must be an IKE_SA_INIT request with a
-	// zero responder SPI (a fresh initiation, not a retransmit of a known SA).
-	if len(pkt.Data) < 20 {
-		return false
-	}
-	if pkt.Data[18] != wire.ExchangeIKESAInit || pkt.Data[19]&wire.FlagResponse != 0 {
-		return false
-	}
-	if rSPI != ([8]byte{}) {
+	// Must be a fresh initiation. A retransmit of one Ze holds never reaches here.
+	if !opensIKESA(pkt.Data, rSPI) {
 		return false
 	}
 	ps := matchResponderPeer(pkt.RemoteAddr)
@@ -1283,6 +1275,9 @@ func tryResponderSAInit(pkt transport.Packet, iSPI, rSPI [8]byte, table *SATable
 		// A remote-address written as a name then reaches the NAT_DETECTION payloads and
 		// the Child SA as an address (cycleRemoteAddress, cycle_addr.go).
 		sa.cycleRemote = append(net.IP(nil), pkt.RemoteAddr.IP...)
+		// Before Insert publishes the SA: a repeat is known by these octets, and the other
+		// receive loop can compare them at once (SATable.lookupSAInitRequest).
+		sa.InitiatorSAInitMsg = append([]byte(nil), pkt.Data...)
 		if usesAutoLocal(sa.PeerCfg) && pkt.LocalAddr != nil && !pkt.LocalAddr.IP.IsUnspecified() {
 			sa.cycleLocal = append(net.IP(nil), pkt.LocalAddr.IP...)
 		}

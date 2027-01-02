@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/ike/ipsec"
 	"github.com/ze-software/ze/internal/component/ike/transport"
 	"github.com/ze-software/ze/internal/component/ike/wire"
 	"github.com/ze-software/ze/internal/core/slogutil"
@@ -161,6 +162,213 @@ func TestRFC7296ForgedRepeatFromAnotherAddressDrawsNothing(t *testing.T) {
 			r.source = mbTransport(t, "127.0.0.2:"+strconv.Itoa(r.storedAddr.Port), false)
 			r.sourceAddr = nttPeerAddr(t, r.source)
 			erpForgedRepeat(t, r)
+		})
+	}
+}
+
+// anyAddress gives the rig a socket of Ze that is bound to every address, as Ze's NAT-T
+// socket is when its peers share it, and returns where the peer sends. The address is not the
+// configured one and not the one the kernel takes for a datagram to 127.0.0.1.
+func (r *hrpRig) anyAddress(t *testing.T) *net.UDPAddr {
+	t.Helper()
+	r.ze = mbTransport(t, "0.0.0.0:0", false)
+	return &net.UDPAddr{IP: net.IPv4(127, 0, 0, 2), Port: nttPort(t, r.ze)}
+}
+
+// hrpFrom reads the response at source and requires dest as its source address and port.
+func hrpFrom(t *testing.T, source *transport.UDPTransport, dest *net.UDPAddr) []byte {
+	t.Helper()
+	answer := mbReceive(t, source)
+	if answer.RemoteAddr == nil {
+		t.Fatal("the response has no source address")
+	}
+	if !sameUDPEndpoint(answer.RemoteAddr, dest) {
+		t.Errorf("the response came from %v, and the request was sent to %v", answer.RemoteAddr, dest)
+	}
+	return answer.Data
+}
+
+// askAt sends raw to dest from a port of its own, hands Ze the packet its socket read, and
+// reads the response to the request of exchange and msgID.
+func (r *hrpRig) askAt(t *testing.T, dest *net.UDPAddr, raw []byte, exchange uint8, msgID uint32) []byte {
+	t.Helper()
+	source, _ := hrpMapped(t)
+	if err := source.Send(raw, dest); err != nil {
+		t.Fatalf("send the request to %v: %v", dest, err)
+	}
+	pkt := mbReceive(t, r.ze)
+	mbEndpoint(t, pkt.LocalAddr, dest)
+	r.dispatch(t, pkt)
+	got := hrpFrom(t, source, dest)
+	hdr := parseMsg(t, got).Header
+	if hdr.Flags&wire.FlagResponse == 0 || hdr.ExchangeType != exchange || hdr.MessageID != msgID {
+		t.Errorf("read exchange %d, Message ID %d, flags %#x, want the response to exchange %d with %d",
+			hdr.ExchangeType, hdr.MessageID, hdr.Flags, exchange, msgID)
+	}
+	return got
+}
+
+// VALIDATES: during the handshake, each response leaves from the address the request was
+// sent to, when Ze's socket is bound to every address.
+// PREVENTS: a responder on a router with several addresses whose answers leave from the one
+// the kernel's route picks. A NAT drops them, and so does a peer that checks the source.
+//
+// METHOD: every request crosses a real socket to 127.0.0.2. The peer is at 127.0.0.1, so a
+// response with no source of its own leaves from 127.0.0.1, which is also the configured
+// local address. The packet Ze's socket read is the one it handles, so the arrival address
+// comes from the kernel and not from the test.
+//
+// RFC requirement: RFC7296-2.11-3 positive -- RFC 7296 Section 2.11: "It MUST specify the
+// address and port at which the request was received as the source address and port in the
+// response." Ze's socket is bound to 0.0.0.0, and each request is sent to 127.0.0.2. Each of
+// these responses has 127.0.0.2 and the port of that socket as its source: the COOKIE
+// challenge, the refusal of an IKE_SA_INIT, the IKE_SA_INIT response, its repeat, the IKE_AUTH
+// response, its repeat, the refusal of an IKE_AUTH with AUTHENTICATION_FAILED and with
+// UNEXPECTED_NAT_DETECTED, the first EAP request, a later EAP round, and each of two
+// authentication rounds.
+func TestRFC7296HandshakeResponsesLeaveFromTheRequestDestination(t *testing.T) {
+	peerIP := net.IPv4(127, 0, 0, 1).String()
+	psk := maAuth(nil, nil)
+	const saInit, auth = wire.ExchangeIKESAInit, wire.ExchangeIKEAuth
+
+	t.Run("COOKIE challenge", func(t *testing.T) {
+		resetCookieSecret(t)
+		withCookieThreshold(t, 0)
+		r := hrpStart(t, peerIP, testIKEGroup(), psk, psk)
+		got := r.askAt(t, r.anyAddress(t), r.ini.InitiatorSAInitMsg, saInit, 0)
+		if notifyOf(parseMsg(t, got).Payloads, wire.NotifyCookie) == nil {
+			t.Error("the response carries no COOKIE, so this is not the challenge")
+		}
+	})
+
+	t.Run("IKE_SA_INIT refusal", func(t *testing.T) {
+		admitWithoutCookieChallenge(t)
+		offer := testIKEGroup()
+		offer.Proposals[0].Hash = ipsec.HashSHA512
+		r := hrpStart(t, peerIP, offer, psk, psk)
+		got := r.askAt(t, r.anyAddress(t), r.ini.InitiatorSAInitMsg, saInit, 0)
+		if notifyOf(parseMsg(t, got).Payloads, wire.NotifyNoProposalChosen) == nil {
+			t.Error("the response carries no NO_PROPOSAL_CHOSEN, so this is not the refusal")
+		}
+	})
+
+	t.Run("pre-shared key", func(t *testing.T) {
+		admitWithoutCookieChallenge(t)
+		r := hrpStart(t, peerIP, testIKEGroup(), psk, psk)
+		dest := r.anyAddress(t)
+		t.Run("IKE_SA_INIT response", func(t *testing.T) {
+			r.askAt(t, dest, r.ini.InitiatorSAInitMsg, saInit, 0)
+		})
+		request := r.initiatorReads(t)
+		t.Run("repeated IKE_SA_INIT", func(t *testing.T) {
+			r.askAt(t, dest, r.ini.InitiatorSAInitMsg, saInit, 0)
+		})
+		t.Run("IKE_AUTH response", func(t *testing.T) { r.askAt(t, dest, request, auth, 1) })
+		if got := r.ps.getSA().State; got != StateEstablished {
+			t.Fatalf("the SA is %v after IKE_AUTH, want established", got)
+		}
+		t.Run("repeated IKE_AUTH", func(t *testing.T) { r.askAt(t, dest, request, auth, 1) })
+	})
+
+	t.Run("IKE_AUTH refusal", func(t *testing.T) {
+		admitWithoutCookieChallenge(t)
+		other := maAuth(nil, nil)
+		other.PSK = "another-secret"
+		r := hrpStart(t, peerIP, testIKEGroup(), psk, other)
+		dest := r.anyAddress(t)
+		r.askAt(t, dest, r.ini.InitiatorSAInitMsg, saInit, 0)
+		got := r.askAt(t, dest, r.initiatorReads(t), auth, 1)
+		if types := errNotifyIn(t, r.ini, got); len(types) != 1 || types[0] != wire.NotifyAuthenticationFailed {
+			t.Errorf("the response carries the notifies %v, want AUTHENTICATION_FAILED alone", types)
+		}
+	})
+
+	t.Run("IKE_AUTH refusal for a translated address", func(t *testing.T) {
+		admitWithoutCookieChallenge(t)
+		r := hrpStart(t, peerIP, testIKEGroup(), psk, psk)
+		dest := r.anyAddress(t)
+		r.askAt(t, dest, r.ini.InitiatorSAInitMsg, saInit, 0)
+		r.initiatorReads(t)
+		got := r.askAt(t, dest, r.translatedAuth(t), auth, 1)
+		if types := errNotifyIn(t, r.ini, got); len(types) != 1 || types[0] != wire.NotifyUnexpectedNATDetected {
+			t.Errorf("the response carries the notifies %v, want UNEXPECTED_NAT_DETECTED alone", types)
+		}
+	})
+
+	t.Run("EAP", func(t *testing.T) {
+		admitWithoutCookieChallenge(t)
+		autLoadPKI(t)
+		eapAuth := ipsec.AuthConfig{
+			Mode: ipsec.AuthEAPMSCHAPv2, PSK: "eap-pass", Certificate: autCertName, CACertificate: autCAName,
+		}
+		r := hrpStart(t, peerIP, testIKEGroup(), eapAuth, eapAuth)
+		dest := r.anyAddress(t)
+		r.askAt(t, dest, r.ini.InitiatorSAInitMsg, saInit, 0)
+		opening := eaprtxReadRequest(t, r.ini, r.askAt(t, dest, r.initiatorReads(t), auth, 1))
+		later := eaprtxReadRequest(t, r.ini, r.askAt(t, dest, r.initiatorReads(t), auth, 2))
+		if later.Identifier == opening.Identifier {
+			t.Error("the second response repeats the first EAP request, so it is not a later round")
+		}
+	})
+
+	t.Run("two authentication rounds", func(t *testing.T) {
+		admitWithoutCookieChallenge(t)
+		r := hrpStart(t, peerIP, testIKEGroup(), maAuth(maIniLocal(), nil), maAuth(nil, maRespRemote()))
+		dest := r.anyAddress(t)
+		r.askAt(t, dest, r.ini.InitiatorSAInitMsg, saInit, 0)
+		r.askAt(t, dest, r.initiatorReads(t), auth, 1)
+		if got := r.ps.getSA().State; got != StateAuthReceived {
+			t.Fatalf("the SA is %v after the first round, want it to wait for the second", got)
+		}
+		r.askAt(t, dest, r.initiatorReads(t), auth, 2)
+		if got := r.ps.getSA().State; got != StateEstablished {
+			t.Errorf("the SA is %v after the second round, want established", got)
+		}
+	})
+}
+
+// VALIDATES: the INVALID_IKE_SPI answer leaves from the address the request was sent to, when
+// Ze's socket is bound to every address.
+// PREVENTS: a peer that holds an SA Ze has lost not hearing so from a router with several
+// addresses, and waiting for its own liveness check to fail.
+//
+// METHOD: as in the test for the handshake, with a request that names an SA Ze does not hold
+// and an empty SA table. It runs on the plain socket and on the NAT-T one.
+//
+// RFC requirement: RFC7296-2.11-3 positive -- RFC 7296 Section 2.11: "It MUST specify the
+// address and port at which the request was received as the source address and port in the
+// response." Ze's socket is bound to 0.0.0.0. A request that names an IKE SA Ze does not hold
+// is sent to 127.0.0.2, and its INVALID_IKE_SPI response has 127.0.0.2 and the port of that
+// socket as its source, on the plain IKE socket and on the NAT-T socket.
+func TestRFC7296OutOfSAResponseLeavesFromTheRequestDestination(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		natt bool
+	}{{"the IKE socket", false}, {"the NAT-T socket", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			ze := mbTransport(t, "0.0.0.0:0", tc.natt)
+			source := mbTransport(t, "127.0.0.1:0", tc.natt)
+			dest := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 2), Port: nttPort(t, ze)}
+			ispi, rspi := ntfSPI(0x12), ntfSPI(0x92)
+			raw := ntfRequest(ispi, rspi, wire.ExchangeInformational, 7, false)
+			if tc.natt {
+				raw = transport.AddNonESPMarker(raw)
+			}
+			if err := source.Send(raw, dest); err != nil {
+				t.Fatalf("send the request to %v: %v", dest, err)
+			}
+			pkt := mbReceive(t, ze)
+			mbEndpoint(t, pkt.LocalAddr, dest)
+			limiter := newOutboundNotifyLimiter(unprotectedNotifyRate, unprotectedNotifyBurst)
+			deliverDatagram(pkt, ispi, rspi, tc.natt, NewSATable(), ze, limiter, slogutil.DiscardLogger())
+
+			answer := parseMsg(t, hrpFrom(t, source, dest))
+			if answer.Header.Flags&wire.FlagResponse == 0 {
+				t.Errorf("the datagram is not a response (flags %#x)", answer.Header.Flags)
+			}
+			if notifyOf(answer.Payloads, wire.NotifyInvalidIKESPI) == nil {
+				t.Error("the response carries no INVALID_IKE_SPI")
+			}
 		})
 	}
 }

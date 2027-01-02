@@ -247,20 +247,50 @@ Linux XFRM symbols.
 
 **An incoming packet reaches the IKE SA its full SPI pair names, and no other.**
 RFC 7296 Section 2.6 makes the two header SPIs the connection identifier, so
-both receive loops map a packet through `SATable.lookupInbound`. One half of
-the pair decides only where a zero SPI says the other is not yet known: a
-retransmitted IKE_SA_INIT request (zero responder SPI) reaches the SA of its
-initiator SPI, and an IKE_SA_INIT response reaches the half-open SA still
-indexed under a zero responder SPI. A non-zero pair that names no SA reaches
-none, even when its initiator SPI matches an established SA; it takes the
-out-of-SA path.
+both receive loops map a packet through `SATable.lookupDatagram`. One half of
+the pair decides only where a zero SPI says the other is not yet known: an
+IKE_SA_INIT response reaches the half-open SA still indexed under a zero
+responder SPI. A non-zero pair that names no SA reaches none, even when its
+initiator SPI matches an established SA; it takes the out-of-SA path.
 
-<!-- source: internal/component/ike/engine/table.go -- lookupInbound -->
+**An IKE_SA_INIT request reaches the SA it opened, and no other.** Such a request
+carries a zero responder SPI, and RFC 7296 Section 2.1 says that the initiator's
+SPI is then "not sufficient", because two peers can choose the same one. Ze keeps
+the request that opened each SA and compares the whole packet
+(`lookupSAInitRequest`):
+
+| The request | What Ze does |
+|-------------|--------------|
+| The same octets as the request of a half-open SA | It sends the same response again |
+| The same octets as the request of an SA that is past IKE_SA_INIT | It drops the request |
+| Other octets, with the initiator SPI of an SA Ze started itself | It drops the request |
+| Other octets, also with an initiator SPI that a peer's SA uses | It takes the request as a new one (`tryResponderSAInit`) |
+
+An IKE_SA_INIT that carries both SPIs of a half-open SA reaches that SA by its
+SPIs. `resendResponderSAInit` compares it in the same way, and one that differs
+draws nothing. A header of 28 octets can therefore not draw the whole response to
+an address its sender chose.
+
+Two limits stay. Ze finds the peer of a new IKE_SA_INIT by its source address, and
+a peer has one half-open handshake at a time. A second initiator behind the same
+NAT is thus the same peer to Ze. While the first handshake is open, its request opens
+no SA. At the COOKIE threshold, which the first handshake already reaches when
+`cookie-threshold` is 0 or 1, a request without a valid cookie draws a COOKIE challenge.
+Any other request is dropped. Its next repeat is accepted once the first handshake is
+done. When it authenticates with a Child SA, its SA replaces the first one, as any
+second SA of one peer does.
+
+<!-- source: internal/component/ike/engine/table.go -- lookupDatagram, lookupSAInitRequest, lookupInbound -->
+<!-- source: internal/component/ike/engine/responder.go -- resendResponderSAInit -->
+<!-- source: internal/component/ike/engine/register.go -- tryResponderSAInit, matchResponderPeer -->
+<!-- test: internal/component/ike/engine/rfc7296_handshake_reply_test.go -- TestRFC7296RepeatedSAInitDrawsTheSameResponse, TestRFC7296AnotherSAInitWithTheSameSPIDrawsNothing, TestRFC7296SecondInitiatorWithTheSameSPIIsServed -->
 
 **A request that names no IKE SA, from a peer that holds one, is reported to
 that peer over its SA.** On the out-of-SA path a request that is not an
 IKE_SA_INIT can draw the unprotected INVALID_IKE_SPI that RFC 7296 Section
-2.21.4 permits. The same section adds that a node receiving a suspicious message
+2.21.4 permits. That answer leaves from the address and port the request reached,
+as every other response does (RFC 7296 Section 2.11). Section 2.21.4 adds
+that a node receiving a suspicious message
 from an address "with which it has an IKE SA SHOULD send an IKE Notify payload in
 an IKE INFORMATIONAL exchange over that SA". The dispatch goroutine therefore
 also hands the datagram to the session whose configured remote, or whose SA's

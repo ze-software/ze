@@ -135,6 +135,7 @@ func (sa *SA) reserveRequestWindow() bool {
 	sa.requestOutstanding = true
 	sa.requestMsgID = sa.NextMsgID
 	sa.requestSentAt = time.Now()
+	sa.endpointMovedSinceRequest = false
 	return true
 }
 
@@ -294,6 +295,13 @@ func recordPeerWindowSize(sa *SA, notify *wire.PayloadNotify) error {
 	}
 	sa.PeerWindowSize = window
 	return nil
+}
+
+// hasAnswered reports whether the response cached for retransmission answers the request
+// msgID. The expected Message ID moves on only when a response is cached, so a request Ze
+// could not answer stays at the expected one, and a replay of it is taken as new again.
+func (sa *SA) hasAnswered(msgID uint32) bool {
+	return sa.lastResponseSet && sa.lastResponseID == msgID
 }
 
 // inboundClass classifies an established-SA message against the RFC 7296 §2.3

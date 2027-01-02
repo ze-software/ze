@@ -2,7 +2,12 @@
 // RFC: standards/rfc/short/rfc7296.md -- IKE SA identified by SPI pair (Section 2.6)
 package engine
 
-import "sync"
+import (
+	"bytes"
+	"sync"
+
+	"github.com/ze-software/ze/internal/component/ike/wire"
+)
 
 // SATable is a concurrent-safe map of IKE SAs indexed by SPI pair.
 type SATable struct {
@@ -49,10 +54,68 @@ func (t *SATable) Lookup(initiator, responder [8]byte) *SA {
 	return t.bySPI[key]
 }
 
+// opensIKESA reports whether data is a request to start an IKE SA: an IKE_SA_INIT request
+// that names no responder SPI. RFC 7296 Section 3.1: the Exchange Type is header octet 18,
+// and the flags are octet 19.
+func opensIKESA(data []byte, responder [8]byte) bool {
+	if len(data) < 20 {
+		return false
+	}
+	if data[18] != wire.ExchangeIKESAInit {
+		return false
+	}
+	if data[19]&wire.FlagResponse != 0 {
+		return false
+	}
+	return responder == [8]byte{}
+}
+
+// lookupDatagram maps the datagram data, whose header names the SPI pair, to its IKE SA, or
+// nil when it belongs to none. Both receive loops call it, through deliverDatagram. A
+// request to start an IKE SA is found by its octets, and every other message by its SPIs.
+func (t *SATable) lookupDatagram(initiator, responder [8]byte, data []byte) *SA {
+	if opensIKESA(data, responder) {
+		return t.lookupSAInitRequest(initiator, data)
+	}
+	return t.lookupInbound(initiator, responder)
+}
+
+// lookupSAInitRequest returns the SA that request opened, or nil when request is a new one.
+//
+// RFC 7296 Section 2.1: "It is not sufficient to use the initiator's SPI and/or IP address
+// to differentiate between these three cases because two different peers behind a single NAT
+// could choose the same initiator SPI. Instead, a robust responder will do the IKE SA lookup
+// using the whole packet, its hash, or the Ni payload." So this compares the whole packet.
+//
+// An SA that Ze itself initiated keeps its SPI: a request that carries it is answered as that
+// SA, which drops it. Ze's own IKE_SA_INIT, sent back to it, therefore opens no handshake.
+//
+// A responder SA's InitiatorSAInitMsg MUST be set before Insert publishes it, and not
+// written again, because the two receive loops read it here under the table lock alone.
+func (t *SATable) lookupSAInitRequest(initiator [8]byte, request []byte) *SA {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	var own *SA
+	for _, sa := range t.bySPI {
+		if sa.InitiatorSPI != initiator {
+			continue
+		}
+		if sa.IsInitiator {
+			own = sa
+			continue
+		}
+		if bytes.Equal(sa.InitiatorSAInitMsg, request) {
+			return sa
+		}
+	}
+	return own
+}
+
 // lookupInbound maps an incoming IKE packet's header SPI pair to its IKE SA, or nil
-// when the pair names no SA. Both receive loops call it. A zero SPI on either side of
-// the pair is the only case that matches on one half: the packet's (a retransmitted
-// IKE_SA_INIT request) or the table's (a half-open SA meeting its IKE_SA_INIT response).
+// when the pair names no SA. lookupDatagram calls it. A zero SPI on either side of
+// the pair is the only case that matches on one half: the packet's (an IKE_SA_INIT response
+// that refuses, sent again after the SA learned its responder SPI) or the table's (a half-open
+// SA meeting its IKE_SA_INIT response). An IKE_SA_INIT request never reaches it.
 func (t *SATable) lookupInbound(initiator, responder [8]byte) *SA {
 	// RFC 7296 Section 2.6: "The initial two eight-octet fields in the header, called
 	// the "IKE SPIs", are used as a connection identifier at the beginning of IKE
