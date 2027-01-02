@@ -159,6 +159,7 @@ func runChecksWithDaemon(configPath string, useDaemonStore bool) (diags []diagno
 		TargetStoreInspectErr: targetErr,
 		ConfigDir:             resolve.StoreDir(configPath),
 		Platform:              platform,
+		DaemonConfig:          useDaemonStore && configPath == "" && daemonState != nil && daemonState.hasStore,
 	}
 	diags = append(diags, runDoctorChecks(doctorCheckPhasePreConfig, baseCtx)...)
 
@@ -245,7 +246,7 @@ func runChecksWithDaemon(configPath string, useDaemonStore bool) (diags []diagno
 		TargetStore:           targetStore,
 		TargetStoreInspectErr: targetErr,
 		Platform:              platform,
-		DaemonConfig:          useDaemonStore && configPath == "" && daemonState != nil && daemonState.hasStore,
+		DaemonConfig:          baseCtx.DaemonConfig,
 	}
 
 	if !useDaemonStore {

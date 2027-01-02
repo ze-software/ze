@@ -1,6 +1,8 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- XFRM kernel backend
 // RFC: standards/rfc/short/rfc4303.md -- ESP SA parameters
 // Related: policy_owner.go -- who owns a policy selector, since the kernel cannot say
+// Related: policy_index_linux.go -- the index that marks a policy as one of Ze's IPsec
+// Related: rules_sign_linux.go -- the sign that an engine uses the rules
 
 //go:build linux
 
@@ -70,6 +72,13 @@ type xfrmBackend struct {
 	// without this a second peer on the same selector would replace the first peer's
 	// policy instead of being refused. See SPParams.Owner.
 	policies policyOwners
+
+	// indexes gives each policy of IPsec the index that marks it as Ze's (writePolicyLocked).
+	indexes policyIndexes
+
+	// sign says to the rest of the host that an IPsec engine uses the rules (SignRules). It is
+	// nil for a backend that OSPFv3 alone loaded.
+	sign *RulesSign
 
 	// migrationCleanup holds alternate SAD identities after a failed rollback
 	// whose delete also failed. Ordinary Child SA teardown retries these entries.
@@ -690,7 +699,7 @@ func (b *xfrmBackend) InstallPolicy(p SPParams) error {
 	if err != nil {
 		return err
 	}
-	if err := xfrmPolicyUpdate(pol); err != nil {
+	if err := b.writePolicyLocked(pol, p.Role); err != nil {
 		// Undo only a record this call CREATED. When the selector was already this
 		// owner's -- a Child SA rekey re-installing it -- the kernel still holds the
 		// earlier policy, so forgetting the record here would let the next foreign peer
@@ -763,7 +772,7 @@ func (b *xfrmBackend) RemovePolicyParams(p SPParams) error {
 		if buildErr != nil {
 			return buildErr
 		}
-		return xfrmPolicyUpdate(nextPol)
+		return b.writePolicyLocked(nextPol, next.Role)
 	})
 	if handled {
 		if err == nil {
@@ -1153,7 +1162,7 @@ func unixOrZero(sec uint64) time.Time {
 }
 
 func (b *xfrmBackend) ListPolicies() ([]PolicyInfo, error) {
-	policies, err := xfrmPolicyList(netlink.FAMILY_ALL)
+	policies, err := listKernelPolicies()
 	if err != nil {
 		return nil, fmt.Errorf("xfrm: policy list: %w", err)
 	}
@@ -1278,6 +1287,11 @@ func zeXFRMMode(kernelMode uint8) (uint8, bool) {
 func (b *xfrmBackend) Close() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	// The sign goes last, as the rules that it speaks for went before.
+	defer func() {
+		b.sign.Close()
+		b.sign = nil
+	}()
 	return b.espForms.Close()
 }
 

@@ -1121,6 +1121,39 @@ func TestAbortedUpgradeTouchesNoVPPFolder(t *testing.T) {
 	}
 }
 
+// VALIDATES: spec-ipsec-rules-outlive-a-planned-restart, "The command": a removal takes the
+// IPsec rules of a ze that was killed out of the kernel, after it stopped ze.service, and goes
+// on when that fails. An upgrade leaves them for the next ze.
+// PREVENTS: a host without ze that drops traffic by the rules of ze.
+func TestPackageRemovalTakesTheIPsecRulesOut(t *testing.T) {
+	const command = "ze ipsec hold remove"
+	if script := PackageMaintainerScripts().PreRemove; !strings.Contains(script, "\"$ZE_BIN\" ipsec hold remove || true\n") {
+		t.Error("the removal hides the list of the rules that went")
+	}
+	sb := newScriptSandbox(t, true)
+	sb.mustRun("preremove", "remove")
+	calls := sb.calls()
+	stop, remove := strings.Index(calls, "systemctl stop ze.service"), strings.Index(calls, command)
+	if stop < 0 || remove < stop {
+		t.Errorf("the removal did not run %q after the stop of ze.service:\n%s", command, calls)
+	}
+
+	sb.clearCalls()
+	sb.mustRun("preremove", "upgrade", "26.49.71")
+	if strings.Contains(sb.calls(), command) {
+		t.Errorf("an upgrade took the IPsec rules out:\n%s", sb.calls())
+	}
+
+	sb.clearCalls()
+	if err := os.WriteFile(filepath.Join(sb.mockState, "fail-ze"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sb.mustRun("preremove", "0")
+	if !strings.Contains(sb.calls(), "systemctl disable ze.service") {
+		t.Errorf("a refusal of ze stopped the removal:\n%s", sb.calls())
+	}
+}
+
 // VALIDATES: spec-vpp-embedded-runtime AC-35: a removal stops the active VPP
 // unit, returns the cards, deletes VPP's run and log folders and keeps /etc/ze.
 // PREVENTS: VPP or its cards left behind by a removal.

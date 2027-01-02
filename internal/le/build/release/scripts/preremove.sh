@@ -8,6 +8,7 @@ set -eu
 ETC_UNIT="/etc/systemd/system/ze.service"
 SYSTEMD_RUN_DIR="/run/systemd/system"
 VPP_CARD_HELPER="/usr/lib/ze/vpp-cards"
+ZE_BIN="/usr/bin/ze"
 
 is_digits() {
   case "${1:-}" in
@@ -66,6 +67,10 @@ if [ "$is_remove" -eq 1 ] && [ -d "$SYSTEMD_RUN_DIR" ] && command -v systemctl >
     "$VPP_CARD_HELPER" stop >/dev/null 2>&1 || true
   fi
   systemctl stop ze.service >/dev/null 2>&1 || true
+  # A ze that was killed leaves its IPsec rules in the kernel, where they drop traffic.
+  # It lists what went. It refuses while another ze uses them, and watches for 5 seconds first
+  # whether one does. The removal goes on either way.
+  "$ZE_BIN" ipsec hold remove || true
   if ! is_unit_masked; then
     systemctl disable ze.service >/dev/null 2>&1 || true
   fi

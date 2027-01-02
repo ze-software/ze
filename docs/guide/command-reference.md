@@ -5021,6 +5021,23 @@ ze uninstall local --purge           # remove the config directory and database
 <!-- source: internal/plugins/local/cmd_uninstall.go -- cmdUninstall -->
 <!-- source: internal/plugins/systemd/ -- unit removal -->
 
+### ze ipsec
+
+`sudo ze ipsec hold remove` takes the IPsec rules of a killed Ze out of the Linux kernel. It
+changes nothing while an IPsec engine uses them, and names that process. When there are rules and
+no engine is seen, it watches for 5 seconds whether one appears before it removes them. `'|' json`, `yaml`
+and `table` show the list of what went.
+
+| Exit code | Meaning |
+|-----------|---------|
+| 0 | The rules are gone, or there were none |
+| 1 | It refused, or it failed |
+| 2 | The pipe failed after the removal |
+| 3 | The save failed after the removal |
+
+See [Rules that a killed Ze leaves in the Linux kernel](ipsec.md#rules-that-a-killed-ze-leaves-in-the-linux-kernel).
+<!-- source: internal/component/ike/cmd/hold_remove.go -- runHoldRemove -->
+
 ### ze kernel
 
 Load the Linux kernel modules declared by in-use features in the configuration

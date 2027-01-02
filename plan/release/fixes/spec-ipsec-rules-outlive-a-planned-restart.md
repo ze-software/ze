@@ -10,9 +10,9 @@
 | RFC gaps | - |
 | Depends | `spec-ipsec-hold-before-delivery` (the holds, on `main` since `67e2b236cf`) |
 | Split from | `spec-ipsec-tunnel-traffic-never-in-clear` |
-| Phase | - |
+| Phase | 1 written on 2027-01-01. A-1 is confirmed on Ze's kernel 7.4 on 2027-01-02 (`TestPolicyIndexSurvivesInTheKernel`), and the other runs of phase 1 are owed. 2 not begun |
 | Handoff | - |
-| Updated | 2027-01-01 |
+| Updated | 2027-01-02 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -86,7 +86,7 @@ Thomas was asked about exactly this restart beside VPP, and answered (voice-tran
 | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | The rules that outlive ze | `internal/component/ike` | "Removes each old entry that nobody asked for: what lets packets pass first, then the tunnel entries, then what drops." | agrees | The same order on Linux |
 | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Rules that no IPsec of this ze uses | `internal/component/ike` | "Ze does not remove them, because it cannot be certain that the operator wants no tunnel any" | agrees | The same on Linux. A person removes them with the command |
 | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | `internal/component/ike` | "On Linux v7.3 an outbound XFRM policy with a template and without an SA drops the packet, and counts XfrmOutNoStates." | agrees | So the SAs can go at the exit, and the tunnel entries then drop |
-| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | `internal/component/ike` | "Linux v7.3 gives a new XFRM policy the index that its writer asks for, and another one when that index is in use. A policy that replaces another one keeps the index of the first. The kernel refuses an index whose low bits name another direction." | agrees | The mark. Read and not run, so phase 1 runs it first (A-1) |
+| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | `internal/component/ike` | "Linux v7.3 gives a new XFRM policy the index that its writer asks for, and another one when that index is in use. A policy that replaces another one keeps the index of the first. The kernel refuses an index whose low bits name another direction." | agrees | The mark. Read in v7.3, and confirmed by a test on Ze's kernel 7.4 (A-1) |
 | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | `internal/component/ike` | "XFRM policies of Linux v7.3 belong to the network namespace and not to the process that wrote them, so they stay when it ends. A policy that is set on a socket goes with the socket." | agrees | The rules stay without an engine |
 | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | `internal/component/ike` | "On Linux v7.3 a UNIX socket with an abstract name belongs to its network namespace. One socket of a type can have the name there, and the name is free when that socket closes. The bind asks for no privilege, and a program that connects to a listening one can read the user and the process that listen." | agrees | The sign that an engine uses the rules |
 | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | `internal/component/ike` | "In VPP v26.06, `ipsec_add_del_policy` enforces `ipsec_sa_find_and_lock(policy->sa_id)` on a `PROTECT` add (returning `VNET_API_ERROR_SYSCALL_ERROR_1`, -11, when the referenced SA is absent) and returns `VNET_API_ERROR_UNIMPLEMENTED` (-9) on an `IPSEC_API_SPD_ACTION_RESOLVE` add." | agrees | In VPP a tunnel entry needs its SA, so there the SAs stay with the rules |
@@ -217,9 +217,9 @@ So dropping is what happens when nobody said otherwise, and the plugin server ne
 
 Each policy of the IPsec engine gets an index in a range of its own, and the kernel keeps it. OSPFv3 entries keep the index that the kernel gives. The next index is above the highest one that the kernel lists in the range. An SA carries no mark: it is an old one when a tunnel entry in the range names its endpoints, its protocol and its reqid.
 
-**The sign.** An engine with the kernel backend listens on a UNIX socket with an abstract name, which the kernel keeps for each network namespace, as it keeps the policies. The command takes the same socket and holds it until it is done. An engine that finds it taken waits up to 5 seconds, then goes on and logs it, so that no other user of the host can stop IPsec with that name. The doctor asks for the sign alone. Beside a holder that is neither root nor the user of Ze, the command refuses too, and names that process and its user. The doctor then says that it cannot tell whether an engine uses the rules, and names the same two.
+**The sign.** An engine with the kernel backend listens on a UNIX socket with an abstract name, which the kernel keeps for each network namespace, as it keeps the policies. The command takes the same socket and holds it until it is done. An engine that finds it taken waits up to 5 seconds, then goes on without it and logs it, so that no other user of the host can stop IPsec with that name. From then on it tries every second until it has it, and logs that too. The doctor asks for the sign alone. Beside a holder that is neither root nor the user of Ze, the command refuses too, and names that process and its user. The doctor then says that it cannot tell whether an engine uses the rules, and names the same two.
 
-**The command.** `sudo ze ipsec hold remove` removes every policy and SA of Ze's IPsec from the kernel, in the order of the settlement below, sets the forwarding default to accept, and lists what went. It works with Ze stopped, and beside a Ze whose IPsec does not run on the kernel. When the sign is taken, it changes nothing, and names the process. For an engine it also names the commit to make. The removal of the package runs it after it stopped `ze.service`, as one line of its script.
+**The command.** `sudo ze ipsec hold remove` removes every policy and SA of Ze's IPsec from the kernel, in the order of the settlement below, sets the forwarding default to accept, and lists what went. The SAs go before the tunnel entries that name them, and the forwarding default changes before the last round, so that a run that the kernel stops half way leaves something that the next run finds. Without a policy in the range the default stays as it is, because nothing then says that the value is Ze's. It works with Ze stopped, and beside a Ze whose IPsec does not run on the kernel. When the sign is taken, it changes nothing, and names the process. For an engine it also names the commit to make. When the kernel has rules and nobody holds the sign, the command first watches the name for 5 seconds, and says so before. Only when nobody takes it in that time does it take the sign itself, and list the rules again. The reason: an engine can run without the sign for a moment, when another program had the name at its start and has just ended. Without rules the command answers at once. Once it has the sign, the command works for at most 4 seconds, which is less than the 5 for which a starting engine waits. So it never takes out a rule of an engine that started meanwhile. When the time is over, it stops half way, says what went and that the rest still drops, and gives the sign back. The same command then goes on with the rest. The removal of the package runs it after it stopped `ze.service`, as one line of its script.
 
 ### The takeover on Linux (phase 2)
 
@@ -268,11 +268,11 @@ No message of a protocol and no JSON key changes. The index of a kernel policy, 
 
 | ID | Assumption / Risk | Basis / Early signal | Validation / Mitigation | Status |
 |----|-------------------|----------------------|-------------------------|--------|
-| A-1 | The kernel keeps a chosen index, also through a replacement | Facts of `ipsec-8`, read | `TestPolicyIndexSurvivesInTheKernel`, before any code stands on it. When it fails, the design is judged again | unvalidated |
+| A-1 | The kernel keeps a chosen index, also through a replacement | Facts of `ipsec-8`, read | `TestPolicyIndexSurvivesInTheKernel`, on Ze's kernel 7.4 on 2027-01-02 | confirmed |
 | A-2 | Both restarts leak today, on both dataplanes | The code | The lab scenario and the VPP check, red before phase 2 | unvalidated |
 | A-3 | The drain reaches `ike` before its connection closes, and a restart of the plugin sends neither drain nor `bye` | `vpp` relies on the first. The second was read in the plugin server | `TestHowTheEngineEnds` | unvalidated |
 | R-1 | The next engine never comes, and a router with `unmatched discard` stays shut | SSH does not answer | The operator's own `bypass` stays too, as while Ze ran. `ze doctor` and the command | open |
-| R-2 | Ze removes a policy of another program | A strongSwan beside Ze loses a rule | The range (AC-1). When Ze replaces such a policy, the kernel keeps its index. It then stays | open |
+| R-2 | Ze removes a policy of another program | A strongSwan beside Ze loses a rule | The range (AC-1). When Ze replaces such a policy, the kernel keeps its index. It then stays. The other direction: a program that writes over a policy of Ze's keeps the index of Ze's. The command then removes that policy (AC-1), and the settlement of phase 2 has the same effect when no new rule has its selector. So the help and the guide say to run the command before another IPsec program starts | open |
 | R-3 | Tests that close the connection expect an empty SPD | Red tests | They announce the stop that they mean, or go to the test judge with this spec as the source | open |
 
 ## Wiring Test
@@ -288,8 +288,8 @@ No message of a protocol and no JSON key changes. The index of a kernel policy, 
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | `sudo ze ipsec hold remove` after a kill, beside policies of another program and of OSPFv3 | The kernel has no policy of Ze's IPsec and no SA that one of them names, it forwards by default, and the traffic follows the routes. The answer lists what went | The policies of the others. An SA that no policy names, from a kill between two installs: nothing says whose it is |
-| AC-2 | The same command while an engine uses the kernel in this network namespace, also one of another configuration folder. And a start of IPsec while the command works | It changes nothing, and names the process and the commit. The start has its rules in afterwards | In another network namespace the command works: the rules there are others. Beside a program of another user that holds the name it refuses too, and names that process and its user |
+| AC-1 | `sudo ze ipsec hold remove` after a kill, beside policies of another program and of OSPFv3 | The kernel has no policy of Ze's IPsec and no SA that one of them names, it forwards by default, and the traffic follows the routes. The answer lists what went. It can take 5 seconds longer, and the command says what it waits for. When the 4 seconds are over, the answer says what went, the rest still drops, and the same command goes on. The help and the guide say to run the command before another IPsec program starts | The policies of the others. An SA that no policy names, from a kill between two installs: nothing says whose it is. Gone as well: a policy that another program wrote over one of Ze's, with the same selector. It keeps Ze's index, and the kernel does not say who wrote it. The answer lists it |
+| AC-2 | The same command while an engine uses the kernel in this network namespace, also one of another configuration folder, and one that started while another program had the name, when that program has just ended. And a start of IPsec while the command works | It changes nothing, and names the process and the commit. The start has its rules in afterwards | In another network namespace the command works: the rules there are others. Beside a program of another user that holds the name it refuses too, and names that process and its user |
 | AC-3 | The kernel has rules of Ze's IPsec, and no engine uses them: Ze is stopped, or runs without IPsec on the kernel | They stay. `sudo ze doctor` and `ze show doctor` report `doctor-ipsec-old-rules-kept`, and give the start of Ze or the correction of `vpn ipsec` first, and the command second. Without `sudo`, `ze doctor` says that it cannot read them | All of them, until a person decides |
 | AC-4 | A restart on Linux, with a host behind Ze sending to a tunnel that is up, under both values of `unmatched` | The traffic is dropped from the first step of the exit until the tunnel carries it again. Between the two engines `ip xfrm state` lists no SA of Ze | Traffic that no tunnel names is treated as while Ze runs. Once the next engine has applied, a tunnel without a hold is in the row of the table of moments for its kind: the sibling specs own them |
 | AC-5 | A restart on VPP, `ze request restart` with systemd | The SPD stays bound, and the traffic is carried or dropped until the new tunnel carries it. Then no old SA is left | As AC-4 |
@@ -304,14 +304,24 @@ No message of a protocol and no JSON key changes. The index of a kernel policy, 
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestPolicyIndexSurvivesInTheKernel` (`dataplane`, integration) | A-1: chosen, in use, kept through a replacement | |
-| `TestHoldRemoveTakesZesOwnAlone` (`dataplane`, integration) | AC-1 | |
-| `TestHoldRemoveRefusesBesideTheEngine` (`internal/component/ike/cmd`, integration) | AC-2, with two network namespaces, and with a holder of another user, which is refused and named | |
+| `TestPolicyIndexSurvivesInTheKernel` (`dataplane`, integration) | A-1: chosen, in use, kept through a replacement | passed on Ze's kernel 7.4, 2027-01-02 |
+| `TestHoldRemoveTakesZesOwnAlone` (`dataplane`, integration) | AC-1, and that a removal without rules does not wait | written |
+| `TestHoldRemoveTakesAPolicyWrittenOverOneOfZe` (`dataplane`, integration) | AC-1, the opposite case: it goes, and the answer lists it | written |
+| `TestRemovalAndTheForwardingDefault` (`dataplane`) | AC-1: a kernel without that request, and a refusal of it, after which the next run still finds a rule | written |
+| `TestRemovalStopsAtItsLimit` (`dataplane`) | AC-1, when the 4 seconds are over: the answer has what went, nothing more changes in the kernel, and the sign is free for the next run | written |
+| `TestHoldRemoveAnswersWhatWent`, `TestHoldRemoveSaysThatItWaits` (`internal/component/ike/cmd`) | AC-1: the list, and the line about the 5 seconds | written |
+| `TestPackageRemovalTakesTheIPsecRulesOut` (`internal/le/build/release`) | The line in the package script | written |
+| `TestHoldRemoveRefusesBesideTheEngine` (`internal/component/ike/cmd`, integration) | AC-2, with two network namespaces, and with a holder of another user, which is refused and named | written |
+| `TestHoldRemoveRefusesWhenTheEngineTakesTheSignMeanwhile` (`internal/component/ike/cmd`, integration) | AC-2: the engine started beside another program with the name, which has just ended | written |
+| `TestHoldRemoveSaysWhyItRefuses` (`internal/component/ike/cmd`) | AC-2: the words of each refusal | written |
+| `TestEngineGetsTheSignAfterTheOtherHolder`, `TestCloseEndsTheTriesForTheSign` (`dataplane`) | AC-2: the tries of an engine without the sign, and their end | written |
+| `TestEngineWaitsForTheRemoval` (`dataplane`, integration) | AC-2: a start while the command works | written |
+| `TestLoadGivesTheSignToTheBackend`, `TestBackendSwitchWaitsBeforeTheOldRulesGo` (`engine`) | AC-2: the engine hands the sign on, and waits for it while the old rules stand | written |
 | `TestDoctorReportsKernelRulesThatNobodyUses` (`dataplane`) | AC-3, with the sign and without, and without the right to read | |
-| `TestHowTheEngineEnds` (`engine`) | Each row of "How the engine ends" for both backends, and that the SAs go on Linux. AC-10: no drain, no `bye` and never in service leaves no rule, and with old rules found they stay | |
+| `TestHowTheEngineEnds` (`engine`) | Each row of "How the engine ends" for both backends, and that the SAs go on Linux. AC-10: no drain, no `bye` and never in service leaves no rule, and with old rules found they stay. A failed listing of the old rules, followed by an end before the engine was in service, leaves everything | |
 | `TestLinuxTakeover` (`dataplane`, integration) | AC-4, AC-8: the SAs of a kill before the first rule, a hold with the old selector, and the forwarding default | |
 | `TestSettlementRemovesWhatPassesFirst` (`dataplane`) | AC-6: the recorded order of the three rounds, and round 1 before the first new hold | |
-| `TestLinuxTakeoverWaits` (`engine`) | AC-7: each list and the delete refused, the words for a missing `CAP_NET_ADMIN`, a commit meanwhile, and the retry | |
+| `TestLinuxTakeoverWaits` (`engine`) | AC-7: each list and the delete refused, the words for a missing `CAP_NET_ADMIN`, a commit meanwhile, and the retry. The delete refused in round 1, beside one old tunnel and one new one: the hold of the old one waits, that of the new one goes in, and no peer starts | |
 
 ### Functional Tests (when operator-facing)
 | Test | Location | End-User Scenario | Status |
@@ -407,6 +417,7 @@ Each phase lands alone, with its pages.
 ## Known Limitations
 - **`systemctl restart ze`, and so each upgrade of a package, is an announced stop on Linux.** The rules go, and the traffic leaves in the clear until the new Ze has applied. `spec-ipsec-stop-and-route-based-tunnels` owns it.
 - **A tunnel without a hold,** once the next engine has applied and until the tunnel is up: unnamed, in transport mode, route-based, or on VPP under `unmatched bypass` where no old rule tells its traffic. The sibling specs own them.
+- **A commit that deletes `vpn ipsec` and is refused after the plugins committed** takes the rules out until the earlier configuration is applied again. Until then tunnel traffic can leave in the clear. That is a defect, and `spec-ipsec-tunnel-traffic-never-in-clear` owns it (phase "Refused commits", AC-4). Its A-3 assumes that the engine gets `config-complete` before its process ends. In `internal/component/plugin/server/reload.go`, `stopCollectedProcesses` runs after the transaction committed and sends `bye` with the reason `removed`, so the process ends first. The author of that spec has to check it.
 - **`ze uninstall all` and `ze uninstall systemd` do not run the command.** They reach IPsec only through a registration that does not exist yet, and `spec-ipsec-tunnel-traffic-never-in-clear` adds it. After a kill with no start since, run `sudo ze ipsec hold remove` first. Without Ze on the host: `sudo ip xfrm policy deleteall`, `sudo ip xfrm state deleteall` and `sudo ip xfrm policy setdefault fwd accept`, which also delete what another program has there.
 
 ## RFC Documentation (Scope: protocol)

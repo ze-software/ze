@@ -1521,6 +1521,61 @@ that a route-based backup would carry, and a question to a name server behind th
 <!-- source: internal/component/ike/ipsec/validate.go -- spdRankMin, ValidatePolicyOrder -->
 <!-- source: internal/component/ike/dataplane/dataplane.go -- PriorityChildSA -->
 
+### Rules that a killed Ze leaves in the Linux kernel
+
+A Ze that was killed leaves its IPsec rules in the kernel. They go on dropping the traffic of its
+tunnels, so that none of it leaves without protection, and with `unmatched discard` all other
+traffic that no entry lets pass. When Ze starts again with `vpn ipsec`, it puts its own rules over
+them. When it does not, `sudo ze doctor` reports `doctor-ipsec-old-rules-kept`:
+
+| What you want | What to do |
+|---|---|
+| The tunnels | `sudo systemctl start ze`. When Ze runs without `vpn ipsec` because of a mistake in it, correct it and commit |
+| The traffic without protection | `sudo ze ipsec hold remove` |
+
+`ze ipsec hold remove` takes every IPsec policy of Ze and the keys that one of them names out of
+the kernel, lets the kernel forward again, and lists what went. It works while Ze is stopped, and
+it leaves the policies of OSPFv3 and those of other programs, with one exception:
+
+- **Run it before you start another IPsec program.** When that program writes a policy over a
+  rule of the killed Ze, the kernel still marks the policy as one of Ze's. The command, and the
+  removal of the Ze package, then remove it.
+- **With `unmatched discard`, run it from the console.** When it stops half way,
+  because the kernel refuses a step or after 4 seconds of work, the `bypass` for your SSH
+  session can be gone while the other rules still drop. The same command goes on with the rest.
+
+```text
+$ sudo ze ipsec hold remove
+The kernel holds IPsec rules of Ze. Ze now watches for 5 seconds whether an IPsec engine uses them, and removes them if none does.
+removed policy out discard 10.1.0.0/16 -> 10.2.0.0/16
+The kernel now forwards what no policy names. Before, it dropped that.
+The traffic that these rules named now follows the routes, without protection.
+```
+
+| What you see | Why, and what to do |
+|---|---|
+| `The kernel holds no IPsec rules of Ze. Nothing was changed.` | There is nothing to remove. The exit code is 0 |
+| `the IPsec rules stay in the kernel, because process 812 (ze) of user ze uses them` | An IPsec engine runs in this network namespace. To end IPsec, run `delete vpn ipsec` and `commit` in that Ze, which then removes the rules itself. The exit code is 1 |
+| `... because Ze cannot tell whether process 977 (python3) of user mallory uses them` | Another user's program has the name by which an engine says that it uses the rules. Find out what it is, stop it, and run the command again. The exit code is 1 |
+
+Add `'|' json`, `yaml` or `table` for the list in another form. The removal of the Ze package
+runs the command for you. `ze uninstall` does not, so run it first. On a host without Ze, these
+three commands do the same, and also delete what another program has there:
+
+```sh
+sudo ip xfrm policy deleteall
+sudo ip xfrm state deleteall
+sudo ip xfrm policy setdefault fwd accept
+```
+
+One case is left for `ip`. When you deleted a peer from the configuration while Ze was dead, and
+Ze runs again with other tunnels, the rule of the deleted peer still drops its traffic.
+`show vpn ipsec dataplane policy` lists it with the role `unknown`. Remove it with its own two
+prefixes: `sudo ip xfrm policy delete src 10.1.0.0/16 dst 10.2.0.0/16 dir out`.
+<!-- source: internal/component/ike/cmd/hold_remove.go -- runHoldRemove, holdRemoveRefusal, writeRemovedText -->
+<!-- source: internal/component/ike/dataplane/kernel_rules_linux.go -- RemoveKernelRules, checkOldKernelRules -->
+<!-- test: internal/component/ike/dataplane/kernel_rules_integration_linux_test.go TestHoldRemoveTakesZesOwnAlone -->
+
 ### ICMP error messages
 
 An ICMP error reports a packet, and its own headers name the router that sent
@@ -2278,7 +2333,7 @@ What happens in each situation:
 | A build off Linux, or a kernel without XFRM | Refused at commit; a start runs without the entry and reports it, as in the row above | A commit is refused; a start runs without the entry, logs it at Error and `ze doctor` reports it. Fix: run Ze on a Linux kernel with XFRM (`CONFIG_XFRM_USER`) |
 | No dataplane loaded (the daemon logged that the load failed) | Refused at commit, and a start fails: the configure step returns the error | The apply fails, at start too. Fix: the cause the daemon logged |
 | The install itself fails when the configuration is applied, which includes a daemon without `CAP_NET_ADMIN`: it can open the XFRM socket, so the commit check passes, and the kernel refuses the install | A commit fails with the error and is not reported applied. A start installs every entry the kernel accepts, logs the failure at Error, and `ze doctor` reports that the default discard is not in force | Same as `discard`, the finding naming the bypass entry. Fix: the one for the kernel's answer, in the table below |
-| Before the first configuration is applied, and after the engine stops | The IPsec engine holds no SPD entry and no SA, so it is not acting as an IPsec implementation and no packet is looked up in an SPD of its own; the kernel passes traffic as it does with no IPsec configured. Three exceptions: an entry the engine could not remove on stop keeps the catch-all beneath it (the warning names both), a Ze that was killed or crashed removed nothing, so its entries stay in force in the kernel or in VPP, and OSPFv3 authentication with manual keys installs its own SAs, protocol 89 PROTECT policies, and per-interface `ospf-catch-all` `DISCARD` entries | Same |
+| Before the first configuration is applied, and after the engine stops | The IPsec engine holds no SPD entry and no SA, so it is not acting as an IPsec implementation and no packet is looked up in an SPD of its own; the kernel passes traffic as it does with no IPsec configured. Three exceptions: an entry the engine could not remove on stop keeps the catch-all beneath it (the warning names both), a Ze that was killed or crashed removed nothing, so its entries stay in force in the kernel or in VPP ([how to remove them](#rules-that-a-killed-ze-leaves-in-the-linux-kernel)), and OSPFv3 authentication with manual keys installs its own SAs, protocol 89 PROTECT policies, and per-interface `ospf-catch-all` `DISCARD` entries | Same |
 
 A start of Ze and a later commit install the entries in a different order:
 
@@ -3690,6 +3745,7 @@ and carries no traffic.
 | `show vpn ipsec dataplane drift` | Child SAs the engine expects that the kernel does not hold. Exits non-zero on drift |
 | `show system drift \| limit subsystem ipsec` | The same comparison as a status with findings. Exits zero on drift |
 | `clear vpn ipsec sa all`, `clear vpn ipsec sa peer <name>` | Tear down and re-establish every SA, or one peer's. The bare `clear vpn ipsec sa` is refused and names both forms. Both forms refuse when no IKEv2 engine is running |
+| `sudo ze ipsec hold remove` | On the host itself: take the rules of a killed Ze out of the Linux kernel. See [Rules that a killed Ze leaves in the Linux kernel](#rules-that-a-killed-ze-leaves-in-the-linux-kernel) |
 | `monitor vpn ipsec` | Stream `sa-up`, `sa-down`, `child-up`, `child-down`, and `child-rekey` lifecycle events. Subscribes before `vpn ipsec` starts so operators can capture initial `sa-up` events |
 | `show pki certificates` | List loaded certificates with expiry information |
 

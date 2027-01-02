@@ -431,6 +431,29 @@ func (s *ikeEngineState) applyConfig(cfg *ipsec.IPsecConfig, phase applyPhase) e
 	return nil
 }
 
+// awaitRulesSignFn is dataplane.AwaitRulesSign. A test replaces it to see when an engine waits.
+var awaitRulesSignFn = dataplane.AwaitRulesSign
+
+// loadBackend makes the named backend the active one for this engine, and gives it sign, which
+// says to the host that an engine uses the rules. sign is what awaitRulesSignFn answered for
+// name, before the first rule goes in. When another process had the sign, it goes on trying for
+// it by itself. The close of the backend ends it.
+//
+// OSPFv3 loads a backend without this, because its entries are not those of IPsec.
+func loadBackend(name string, sign *dataplane.RulesSign) error {
+	if err := dataplane.Load(name); err != nil {
+		sign.Close()
+		return err
+	}
+	signer, ok := dataplane.Get().(dataplane.RulesSigner)
+	if !ok {
+		sign.Close()
+		return nil
+	}
+	signer.SignRules(sign)
+	return nil
+}
+
 // loadedBackendName returns the backend name currently owned by this engine
 // state, or empty when no backend has been loaded yet.
 func (s *ikeEngineState) loadedBackendName() string {
@@ -465,6 +488,9 @@ func (s *ikeEngineState) applyReloadWithBackendSwitch(cfg *ipsec.IPsecConfig, wa
 	prevBackend := s.loadedBackend
 	prevCfg := s.applied
 
+	// The wait for the sign is over before the old rules go, because nothing stands in their
+	// place until the new ones are in.
+	sign := awaitRulesSignFn(wantName, dataplane.RulesSignWait)
 	s.teardownForBackendSwitchLocked()
 	if s.loadedBackend != "" {
 		if err := dataplane.CloseBackend(); err != nil {
@@ -474,7 +500,7 @@ func (s *ikeEngineState) applyReloadWithBackendSwitch(cfg *ipsec.IPsecConfig, wa
 		s.loadedBackend = ""
 	}
 
-	if err := dataplane.Load(wantName); err != nil {
+	if err := loadBackend(wantName, sign); err != nil {
 		switchErr := fmt.Errorf("ike: switch dataplane backend to %q: %w", wantName, err)
 		if restoreErr := s.restoreBackendLocked(prevBackend, prevCfg); restoreErr != nil {
 			return errors.Join(switchErr, restoreErr)
@@ -541,12 +567,13 @@ func (s *ikeEngineState) teardownForBackendSwitchLocked() {
 }
 
 // restoreBackendLocked reloads prevBackend and re-applies prevCfg after a
-// failed reload backend switch. Caller holds applyMu.
+// failed reload backend switch. It does not wait for the sign, because no rule is in force
+// until it is done: the sign goes on trying meanwhile. Caller holds applyMu.
 func (s *ikeEngineState) restoreBackendLocked(prevBackend string, prevCfg *ipsec.IPsecConfig) error {
 	if prevBackend == "" {
 		return nil
 	}
-	if err := dataplane.Load(prevBackend); err != nil {
+	if err := loadBackend(prevBackend, awaitRulesSignFn(prevBackend, 0)); err != nil {
 		s.log.Error("ike: rollback reload of previous dataplane backend failed",
 			"code", codeDoctorIPsecSPDUndoIncomplete, "backend", prevBackend, "error", err)
 		return fmt.Errorf("restore previous dataplane backend %q: %w", prevBackend, err)

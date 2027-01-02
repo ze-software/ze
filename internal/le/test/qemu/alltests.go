@@ -373,6 +373,7 @@ var integrationPackages = []string{
 	// subsume siblings that optionalPackages already names separately.
 	"./cmd/ze/hub",
 	"./internal/chaos/peer",
+	"./internal/component/ike/cmd",
 	"./internal/component/ike/dataplane",
 	"./internal/component/ike/engine",
 	"./internal/component/l2tp",

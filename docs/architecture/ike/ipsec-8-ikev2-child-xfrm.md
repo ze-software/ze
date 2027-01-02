@@ -53,6 +53,10 @@ VPP.
 | strongSwan 6.1.0 installs a trap policy for a configured Child SA that has no SA, at a rank behind that of a tunnel. Its trap manager takes the trap policies out when it is flushed. | https://github.com/strongswan/strongswan 6.1.0 src/libcharon/sa/child_sa.c install_policies, https://github.com/strongswan/strongswan 6.1.0 src/libcharon/sa/trap_manager.c flush, https://github.com/strongswan/strongswan 6.1.0 src/libcharon/plugins/kernel_netlink/kernel_netlink_ipsec.c get_priority | verified: read these functions in the strongSwan 6.1.0 source. Not run | 2027-01-01 |
 | When strongSwan 6.1.0 moves the policies of a tunnel to another address, it puts a drop policy in first. | https://github.com/strongswan/strongswan 6.1.0 src/libcharon/sa/child_sa.c update | verified: read this function in the strongSwan 6.1.0 source. Its comment gives the reason as avoiding traffic leaks. Not run | 2027-01-01 |
 | strongSwan 6.1.0 has a mode drop for a configured Child SA, which installs a block policy behind the tunnels and the traps. | https://github.com/strongswan/strongswan 6.1.0 src/libcharon/sa/shunt_manager.c install_shunt_policy | verified: read this function in the strongSwan 6.1.0 source. Not run | 2027-01-01 |
+| On Linux v7.4 an XFRM policy in FWD whose one template is optional, in tunnel mode, for ESP, with no reqid, no SPI and no source address accepts a packet that came in the clear, and a packet that came out of one tunnel-mode ESP SA, whichever SA that is. The kernel does not compare the destination of such a template. Ze's patches leave this comparison as it is. | https://github.com/torvalds/linux v7.4 net/xfrm/xfrm_policy.c __xfrm_policy_check xfrm_policy_ok xfrm_state_ok secpath_has_nontransport, https://github.com/torvalds/linux v7.4 include/net/xfrm.h xfrm_state_addr_cmp, deploy/kernel/runtime/patches/0003-xfrm-state-scope.patch | verified: read these functions in the Linux v7.4 source, and the hunks of the patch in `__xfrm_policy_check`. Not run | 2027-01-01 |
+| Linux v7.4 refuses an optional tunnel-mode template in OUT, and takes it in IN and FWD. | https://github.com/torvalds/linux v7.4 net/xfrm/xfrm_user.c validate_tmpl | verified: read this function in the Linux v7.4 source. Not run | 2027-01-01 |
+| In the FWD check of Linux v7.4, the interface index of a policy selector is compared with the interface that the packet will leave on. Nothing compares the one that it came in on. So the index cannot tell a packet out of an SA from one of the LAN that leaves on the same interface. | https://github.com/torvalds/linux v7.4 net/xfrm/xfrm_policy.c __xfrm_decode_session __xfrm4_selector_match __xfrm6_selector_match xfrm_policy_match, https://github.com/torvalds/linux v7.4 include/net/xfrm.h xfrm4_policy_check xfrm6_policy_check | verified: read these functions in the Linux v7.4 source. Only the reverse check reads the incoming interface, and the FWD check is not one. Not run | 2027-01-01 |
+| strongSwan 6.1.0 installs a forward entry for the outbound selectors of a tunnel only with `policies_fwd_out = yes`, and the default is no. The entry has no template, and one rank step behind a tunnel entry with equally long prefixes. Longer prefixes come first, so the forward entry of one tunnel can come before the inbound entry of another. Linux then refuses what the other one brought. | https://github.com/strongswan/strongswan 6.1.0 src/libcharon/sa/child_sa.c install_policies_outbound, https://github.com/strongswan/strongswan 6.1.0 src/libcharon/plugins/kernel_netlink/kernel_netlink_ipsec.c get_priority add_policy_internal, https://github.com/strongswan/strongswan 6.1.0 src/swanctl/swanctl.opt policies_fwd_out | verified: read these functions and the option in the strongSwan 6.1.0 source. The last sentence follows from `__xfrm_policy_check` of Linux v7.4. Not run | 2027-01-01 |
 
 ## Redistribution source identity
 
@@ -2110,9 +2114,127 @@ nobody confirmed leaves the list of old SAs when a new SA gets its number (`allo
 <!-- test: internal/component/ike/dataplane/vpp_takeover_test.go TestRefusedMoveKeepsTheOldInterfaceJudged, TestAcceptedMoveReleasesTheOldInterface, TestReplayReleasesNoInterface, TestKilledMoveLeavesTwoInterfaces -->
 <!-- test: internal/component/ike/dataplane/vpp_takeover_test.go TestTakeoverUsesZesOwnSPD, TestTakeoverRefusesBesideAnotherSPD, TestKilledTakeoverIsRepeated, TestLostConnectionStartsTheTakeoverAgain, TestRefusedHoldAfterARefusedCommitWaits, TestLiveSAIsNotDeletedAsAnOldOne -->
 
+### Whose a policy of the kernel is
+
+The kernel stores no writer with a policy, and a policy outlives the process that wrote it. But
+it lets the writer choose the index of a policy, and keeps that index. So each policy of Ze's
+IPsec gets an index from 1000000000 to 1999999999 (`PolicyIndexFirst`, `PolicyIndexLast`). The
+kernel counts its own indexes up from 8, so the two do not meet. The low three bits of an index
+are the direction, so Ze counts in steps of 8.
+
+| What happens | The index |
+|---|---|
+| Ze writes its first policy | Ze lists the kernel once, and starts above the highest index of the range |
+| A policy of Ze replaces another one of Ze (a rekey, a hold in the place of its tunnel) | The index of the first stays, which is one of Ze |
+| A policy of Ze replaces that of another program on the same selector | The index of the other program stays. The command below does not see such a policy |
+| Another program updates the policy of a killed ze, on the same selector | The index of Ze stays, so the policy of that program looks like Ze's. The command below, and the removal of the package, take it out. So run the command **before** you start another IPsec program |
+| The range is used up | Ze lists the kernel again, and starts from the front past each index in use |
+
+An entry of OSPFv3 goes through the same backend and gets no index of the range
+(`markedRole` asks for the role). The OSPF plugin owns it, and removing it would end the
+authentication of OSPFv3 and not that of a tunnel. So the command below leaves it.
+
+The two ends of the range stay as they are in later releases, because the next ze can be
+another release.
+
+**An SA has no mark.** Nothing in it is free for Ze to choose: its SPI comes from a draw or from
+the peer. An SA is Ze's when a tunnel entry of the range names its two endpoints, its protocol,
+its mode, its reqid and its if_id. In transport mode the entry has no endpoints, and its
+selector names the two hosts (`tunnelEntryNames`).
+<!-- source: internal/component/ike/dataplane/policy_index_linux.go -- PolicyIndexIsZes, policyIndexes, markedRole, writePolicyLocked -->
+<!-- source: internal/component/ike/dataplane/kernel_rules_linux.go -- findKernelRules, tunnelEntryNames -->
+<!-- test: internal/component/ike/dataplane/policy_index_integration_linux_test.go TestPolicyIndexSurvivesInTheKernel, TestBackendMarksItsIPsecPoliciesAlone -->
+<!-- test: internal/component/ike/dataplane/kernel_rules_linux_test.go TestPolicyIndexGoesAroundPastThoseInUse -->
+
+### The sign that an engine uses the rules
+
+An engine with the kernel backend listens on the abstract UNIX socket `@ze-ipsec-kernel-rules`
+from the load of the backend to its close (`SignRules`). The kernel keeps such a name for each
+network namespace, as it keeps the policies, and frees it when the process ends, also when it
+was killed. So a ze of another configuration folder is found too, and one in another network
+namespace is not. OSPFv3 alone loads the backend without the sign.
+
+| Who | What it does with the sign |
+|---|---|
+| The command below | When it is taken, the command changes nothing. When there are rules and nobody has it, the command first watches for 5 seconds whether somebody takes it (`RulesWatch`), and then changes nothing either. Otherwise it takes the sign, and holds it until it is done |
+| An engine that starts | Takes it before its first rule. When it is taken, the engine waits up to 5 seconds, then goes on without it and logs a warning. So no other user of the host can stop IPsec by taking the name |
+| An engine without the sign | Tries again every second until it has it or its backend closes, and logs when it has it. The goroutine belongs to the sign (`RulesSign.run`), so nothing else in the engine can make it late |
+| A commit that changes `vpn ipsec backend` to the kernel | Waits for it while the old rules still stand |
+| `ze doctor` | Asks who has it, and takes nothing |
+
+**An engine can run without the sign for a moment:** another process had it at the start, and ends.
+A removal at that moment would take the rules of a running engine, and the traffic would leave
+in the clear. So the command watches longer than the engine needs to take the sign, and the
+traffic is dropped for these 5 seconds more.
+
+**A removal gives way to an engine that starts.** It works with the sign for 4 seconds at most
+(`rulesWorkMax`), and looks at the clock before each change of the kernel. The engine waits for
+5 seconds, so it gets the sign before it gives up, and writes its first rule after the last
+delete. A removal that stops so answers as after a refusal half way: what went, and that the same
+command goes on with the rest. What is left still drops.
+
+The bind asks for no privilege, so the name alone proves nothing. The kernel says which process
+and user listen (`SO_PEERCRED`). A holder that is root, the user `ze`, the user in `ze.user` or
+the user who asks is taken for a Ze. Beside any other one the command refuses too, and the
+doctor says that it cannot tell. Both name the process and its user.
+
+| Case | What happens |
+|---|---|
+| An engine runs as a user that is none of these four, for example a ze that somebody started by hand from another account | It counts as any other program: the command refuses, and names it |
+| A program binds the name and does not listen | The command cannot take the name, so it refuses and can name nobody. The doctor can connect to nobody, so it sees no holder and reports the rules as unused |
+<!-- source: internal/component/ike/dataplane/rules_sign_linux.go -- takeRulesSign, findRulesHolder, watchRulesSign, describeHolder, AwaitRulesSign, RulesSign.run -->
+<!-- source: internal/component/ike/engine/apply.go -- loadBackend, applyReloadWithBackendSwitch -->
+<!-- test: internal/component/ike/engine/rules_sign_test.go TestBackendSwitchWaitsBeforeTheOldRulesGo -->
+<!-- test: internal/component/ike/dataplane/kernel_rules_linux_test.go TestEngineGetsTheSignAfterTheOtherHolder, TestCloseEndsTheTriesForTheSign, TestRemovalStopsAtItsLimit -->
+<!-- test: internal/component/ike/dataplane/kernel_rules_integration_linux_test.go TestEngineWaitsForTheRemoval -->
+<!-- test: internal/component/ike/cmd/hold_remove_integration_linux_test.go TestHoldRemoveRefusesBesideTheEngine, TestHoldRemoveRefusesWhenTheEngineTakesTheSignMeanwhile -->
+
 ### Rules that no IPsec of this ze uses
 
-When the next ze runs no IPsec on VPP, nobody takes the old rules over. `vpn ipsec` was deleted,
+**On the Linux kernel** the rules of a ze that was killed stay in force. The next ze writes its
+own over those with the same selector. Nobody owns the others, and nobody owns any while ze is
+stopped or runs without IPsec on the kernel. They then drop traffic without an engine. Ze leaves
+them alone, for the reason given for VPP below.
+
+The check `ipsec-old-kernel-rules` reports them as `doctor-ipsec-old-rules-kept`, in `ze doctor`
+and in `ze show doctor`, when the range has a policy and nobody has the sign. It runs before the configuration is read,
+because the runtime checks run in a daemon alone. It gives the start
+of ze, or the correction of `vpn ipsec`, first, and the command second. Without the right to
+read the policies `ze doctor` says so, with severity `info`, and names `sudo ze doctor`. A daemon
+without that right says nothing here, because the person who asks it cannot give it the right.
+
+`sudo ze ipsec hold remove` takes the rules out. It needs no daemon and reads no configuration
+(`RemoveKernelRules`):
+
+| Order | What goes | Why then |
+|---|---|---|
+| 1 | The policies that let packets pass | A packet must not meet one after the entry that stood before it left |
+| 2 | The SAs that a tunnel entry names | Without its SA the entry drops. Without the entry nothing says any more that the SA is Ze's |
+| 3 | The tunnel entries | |
+| 4 | The forwarding default of the namespace becomes `accept` | The rules that are left lead a second run here when this fails |
+| 5 | The policies that drop | |
+
+The first refusal of the kernel ends it, with the list of what went. The same command goes on
+with the rest. Under `unmatched discard` that can close the operator's own way in: his `bypass`
+went in round 1, and the final entry still drops. So the help and the guide name the console.
+The answer says when the forwarding default changed (`forwarding-default`). A kernel that does
+not know the request for it forwards by default, so the command goes on. A policy or an SA that is not there any more counts as gone. When the range has
+no policy, the command changes nothing, the forwarding default included, because nothing then
+says that the value is Ze's. An SA that no policy names stays: a kill between two installs
+leaves one, and nothing says whose it is.
+
+The removal of the `.deb` or `.rpm` package runs the command after it stopped `ze.service`, and
+goes on when it refuses. An upgrade does not run it.
+<!-- source: internal/component/ike/dataplane/kernel_rules_linux.go -- RemoveKernelRules, checkOldKernelRules -->
+<!-- source: internal/component/ike/dataplane/register_kernel_rules_linux.go -- init -->
+<!-- source: internal/component/ike/cmd/hold_remove.go -- runHoldRemove, holdRemoveRefusal -->
+<!-- source: internal/le/build/release/scripts/preremove.sh -- ze ipsec hold remove -->
+<!-- test: internal/component/ike/dataplane/kernel_rules_integration_linux_test.go TestHoldRemoveTakesZesOwnAlone, TestHoldRemoveTakesAPolicyWrittenOverOneOfZe -->
+<!-- test: internal/component/ike/dataplane/kernel_rules_linux_test.go TestRemovalAndTheForwardingDefault, TestDoctorReportsKernelRulesThatNobodyUses, TestDoctorReportsNoRulesOfAnEngineThatStarts -->
+<!-- test: internal/component/ike/cmd/hold_remove_test.go TestHoldRemoveAnswersWhatWent, TestHoldRemoveChangesNothingOnAMistake, TestHoldRemoveSaysWhyItRefuses -->
+<!-- test: internal/le/build/release/scripts_test.go TestPackageRemovalTakesTheIPsecRulesOut -->
+
+**On VPP:** when the next ze runs no IPsec on VPP, nobody takes the old rules over. `vpn ipsec` was deleted,
 or names another `backend`, or the start left it out because of a mistake in it. Ze then leaves
 the rules alone. They judge packets until somebody takes them over or VPP ends, so the traffic
 of the old tunnels does not leave in the clear, and other traffic there can be dropped.
@@ -2223,12 +2345,14 @@ into that tunnel, or is dropped when there is none. It never leaves in the clear
 **A hold outlives a killed `ze`,** as every kernel entry does. The next start takes over the
 holds of the peers it has. When the peer was deleted from the configuration before that start,
 nobody owns its hold, and it drops that traffic until the router starts again.
-`show vpn ipsec dataplane policy` lists it at priority 4294967291 with the role `unknown`, and
-this command removes it, with its own two prefixes:
+`show vpn ipsec dataplane policy` lists it at priority 4294967291 with the role `unknown`.
+`ze doctor` does not report it while the engine runs, because the sign says that the rules are
+in use. Two ways remove it:
 
-```sh
-sudo ip xfrm policy delete src 10.0.0.0/8 dst 10.1.0.0/16 dir out
-```
+| The way | What it costs |
+|---|---|
+| `sudo ip xfrm policy delete src 10.0.0.0/8 dst 10.1.0.0/16 dir out`, with its own two prefixes | Nothing. The tunnels run on |
+| `sudo systemctl stop ze`, `sudo ze ipsec hold remove`, `sudo systemctl start ze` | The traffic of every tunnel leaves without protection until ze is back |
 
 **What a commit says.** All of it is a function of the configuration. VPP has the last row
 alone.
@@ -2354,8 +2478,10 @@ priority, so it serves a gate and a bypass decision alike. Ze sets
 and its FWD decision, and requires bit 7 as it requires bits 5 and 6. Two routes
 were set aside: not projecting a bypass into a FWD gate where it would cover
 Child SA traffic (it narrows what an operator entry decides), and a template on
-the gate (the kernel's `xfrm_state_ok` needs an exact tunnel destination, which
-a gate does not have). The bit 7 hunk sits in `__xfrm_policy_check` just before
+the gate. The reason given then, that `xfrm_state_ok` needs an exact tunnel
+destination, is wrong for Linux v7.4: it compares the source address of a template
+alone, and only when the template has one (Facts above). The decision stands, and
+the gates carry no template. The bit 7 hunk sits in `__xfrm_policy_check` just before
 the stock `xfrm_in_fwd_icmp` call: a payload policy it finds replaces the
 bypass, and an error whose payload selects no policy keeps the bypass's verdict.
 The kernel reads the flag there on a FWD allow alone, so `spdTransitPolicies`

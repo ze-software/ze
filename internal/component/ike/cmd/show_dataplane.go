@@ -74,7 +74,7 @@ func init() {
 
 	command.RegisterShape([]string{cmdShowVPNIPsecDataplanePolicy}, command.ShapeTab)
 	command.RegisterColumns([]string{cmdShowVPNIPsecDataplanePolicy}, command.ColumnOrder{
-		fieldDirection, "action", fieldSrc, fieldDst, "src-port", "dst-port", "upper-proto",
+		fieldDirection, fieldAction, fieldSrc, fieldDst, "src-port", "dst-port", "upper-proto",
 		"priority", "spd", "role", jsonKeyMode, jsonKeyIfID, "if-index", fieldReqID,
 		fieldTunnelSrc, fieldTunnelDst, "owner", "owner-known",
 		"icmp-error-return", "icmp-error-yield", "icmp-error-payload",
@@ -266,6 +266,7 @@ const (
 	// fieldDirection, fieldEncryption and fieldIntegrity are row keys the SA,
 	// policy and Child SA shapes share with their column orders.
 	fieldDirection  = "direction"
+	fieldAction     = responseKeyAction
 	fieldEncryption = "encryption"
 	fieldIntegrity  = "integrity"
 	// fieldSrc and fieldDst are the SA and policy endpoint keys, which the

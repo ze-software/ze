@@ -219,18 +219,20 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	},
 	{
 		Code:  codeDoctorIPsecOldRulesKept,
-		Title: "VPP holds IPsec rules of Ze that no IPsec of this ze uses",
-		Description: "VPP runs on when ze is killed, and keeps the IPsec rules of that ze. The next ze takes " +
-			"them over when it runs `vpn ipsec` with `backend vpp`. Here it does not: `vpn ipsec` is absent, or " +
-			"names another backend, or this start left it out because of a mistake in it. Ze leaves the rules " +
-			"alone, because it cannot be certain that you want no tunnel any more. Meanwhile they judge every " +
-			"packet on the interface that they were made for. The traffic of the old tunnels does not leave in " +
-			"the clear, and other traffic there can be dropped. If you want the tunnels on VPP, correct " +
-			"`vpn ipsec` and commit, or edit the file and run `ze signal reload`: Ze then takes the rules over. " +
-			"Do not restart Ze or VPP before that. A stop of either ends the rules, and the traffic of the " +
-			"tunnels can leave in the clear. If you want no IPsec on VPP, restart VPP with the command that the " +
-			"finding gives. That removes the rules, and ends the traffic through VPP until it is back.",
-		Examples: []string{exampleDoctorJSON, "ze show diagnostic doctor-ipsec-old-rules-kept"},
+		Title: "The host holds IPsec rules of Ze that no IPsec engine uses",
+		Description: "The Linux kernel and VPP keep the IPsec rules of a ze that was killed. The next ze takes " +
+			"them over when it runs `vpn ipsec` on the same backend. Here nobody uses them: ze is stopped, or " +
+			"`vpn ipsec` is absent, or names another backend, or this start left it out because of a mistake in it. " +
+			"Ze leaves the rules alone, because it cannot be certain that you want no tunnel any more. Meanwhile they " +
+			"decide about packets. The traffic of the old tunnels does not leave in the clear, and other traffic can be " +
+			"dropped. If you want the tunnels, start ze, or correct `vpn ipsec` and commit, or edit the file and run " +
+			"`ze signal reload`. If you want no IPsec on the Linux kernel, `sudo ze ipsec hold remove` takes the rules " +
+			"out, and the traffic then leaves without protection. On VPP, do not restart Ze or VPP while you want the " +
+			"tunnels, because that ends the rules. If you want no IPsec there, restart VPP with the command that the " +
+			"finding gives. That ends the traffic through VPP until it is back. The finding also says when Ze cannot " +
+			"read the rules of the kernel, which needs root, and when another program has the name by which an engine " +
+			"says that it uses them.",
+		Examples: []string{exampleDoctorJSON, RemoveKernelRulesCommand, "ze show diagnostic doctor-ipsec-old-rules-kept"},
 	},
 }
 

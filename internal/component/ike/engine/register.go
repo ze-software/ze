@@ -681,7 +681,7 @@ func runEngine(conn net.Conn) int {
 			return
 		}
 
-		if err := dataplane.Load(wantName); err != nil {
+		if err := loadBackend(wantName, awaitRulesSignFn(wantName, dataplane.RulesSignWait)); err != nil {
 			log.Warn("ike: dataplane load failed, SA installation disabled", "backend", wantName, "error", err)
 		} else {
 			state.loadedBackend = wantName
