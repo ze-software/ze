@@ -365,3 +365,82 @@ func TestCacheBoundsItsMemory(t *testing.T) {
 		t.Errorf("an empty cache counts %d octets", c.octets)
 	}
 }
+
+// VALIDATES: an answer larger than the cache's memory bound is not stored and
+// evicts no existing entries from the cache.
+// PREVENTS: a single oversized answer flushing a small cache completely while
+// put reports true.
+func TestCacheRefusesOversizedEntryWithoutFlushing(t *testing.T) {
+	const limit = 10
+	c := newLRU(limit)
+	now := time.Unix(1000, 0)
+
+	for i := range 5 {
+		name := "keep" + strconv.Itoa(i) + ".example."
+		rr := mustRR(name + " 300 IN A 192.0.2.1")
+		if !c.put(&cacheEntry{key: keyOf(name, dns.TypeA, dns.ClassINET), rrs: []dns.RR{rr}, rank: rankAnswer, stored: now, ttl: 300}, now) {
+			t.Fatalf("failed to store small entry %s", name)
+		}
+	}
+	octetsBefore := c.octets
+
+	// Build an entry whose cost exceeds limit*entryOctetsMean (20 KiB).
+	huge := make([]string, 200)
+	for i := range huge {
+		huge[i] = strings.Repeat("x", 250)
+	}
+	oversized := &cacheEntry{
+		key:    keyOf("huge.example.", dns.TypeTXT, dns.ClassINET),
+		rrs:    []dns.RR{&dns.TXT{Hdr: dns.RR_Header{Name: "huge.example.", Rrtype: dns.TypeTXT, Class: dns.ClassINET, Ttl: 60}, Txt: huge}},
+		rank:   rankAnswer,
+		stored: now,
+		ttl:    60,
+	}
+	if c.put(oversized, now) {
+		t.Fatal("oversized entry reported stored")
+	}
+	if c.size() != 5 || c.octets != octetsBefore {
+		t.Fatalf("cache size/octets changed to %d/%d, want 5/%d", c.size(), c.octets, octetsBefore)
+	}
+	for i := range 5 {
+		name := "keep" + strconv.Itoa(i) + ".example."
+		if _, _, ok := c.get(keyOf(name, dns.TypeA, dns.ClassINET), now); !ok {
+			t.Errorf("existing entry %s was evicted by oversized entry", name)
+		}
+	}
+
+	// An oversized lower-ranked reply preserves a live higher-ranked entry under the same key.
+	authKey := keyOf("auth.example.", dns.TypeA, dns.ClassINET)
+	authEntry := &cacheEntry{key: authKey, rrs: []dns.RR{mustRR("auth.example. 300 IN A 192.0.2.10")}, rank: rankAnswerAuthoritative, stored: now, ttl: 300}
+	if !c.put(authEntry, now) {
+		t.Fatal("failed to store authoritative entry")
+	}
+	lowOversized := &cacheEntry{
+		key:    authKey,
+		rrs:    []dns.RR{&dns.TXT{Hdr: dns.RR_Header{Name: "auth.example.", Rrtype: dns.TypeTXT, Class: dns.ClassINET, Ttl: 60}, Txt: huge}},
+		rank:   rankAnswer,
+		stored: now,
+		ttl:    60,
+	}
+	if held := c.store(lowOversized, now); held != authEntry {
+		t.Fatalf("store returned %v, want preserved authoritative entry", held)
+	}
+
+	// An oversized equal-or-higher-ranked reply removes the stale entry without touching others.
+	highOversized := &cacheEntry{
+		key:    authKey,
+		rrs:    []dns.RR{&dns.TXT{Hdr: dns.RR_Header{Name: "auth.example.", Rrtype: dns.TypeTXT, Class: dns.ClassINET, Ttl: 60}, Txt: huge}},
+		rank:   rankAnswerAuthoritative,
+		stored: now,
+		ttl:    60,
+	}
+	if held := c.store(highOversized, now); held != nil {
+		t.Fatalf("store returned %v, want nil", held)
+	}
+	if _, _, ok := c.get(authKey, now); ok {
+		t.Error("replaced entry remained cached after oversized higher-ranked reply")
+	}
+	if c.size() != 5 {
+		t.Errorf("cache size = %d, want 5 kept entries", c.size())
+	}
+}

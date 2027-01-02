@@ -207,8 +207,9 @@ func (c *lru) put(e *cacheEntry, now time.Time) bool {
 // store is put, answering the entry the cache holds for e's key afterward:
 // e when it was stored, the live higher-ranked entry that kept its place
 // when e was ignored, and nil when the cache stores nothing for e (a limit
-// of zero, or a TTL of zero). The held entry is immutable, so its records
-// may be read after the lock is released.
+// of zero, a TTL of zero, or an entry larger than the cache's memory bound).
+// The held entry is immutable, so its records may be read after the lock is
+// released.
 func (c *lru) store(e *cacheEntry, now time.Time) *cacheEntry {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -227,8 +228,12 @@ func (c *lru) store(e *cacheEntry, now time.Time) *cacheEntry {
 		}
 		c.removeLocked(old)
 	}
+	cost := costOf(e)
+	if cost > c.limit*entryOctetsMean {
+		return nil
+	}
 	e.elem = c.order.PushFront(e)
-	e.cost = costOf(e)
+	e.cost = cost
 	c.octets += e.cost
 	c.entries[e.key] = e
 	c.evictLocked()
