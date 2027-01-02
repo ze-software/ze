@@ -514,34 +514,38 @@ func (w *wireTraffic) evidence() string {
 func parseWireTraffic(output string) wireTraffic {
 	var wire wireTraffic
 	for line := range strings.Lines(output) {
-		line = strings.TrimSpace(line)
-		packet := wirePacketRe.FindStringSubmatch(line)
-		if packet == nil {
-			continue
-		}
-		source, rest := packet[1], packet[3]
-		if wireInnerAddressRe.MatchString(line) {
-			wire.addClear(source, line)
-			continue
-		}
-		if strings.HasPrefix(rest, wireESPPrefix) {
-			countWirePacket(source, &wire.ESPOut, &wire.ESPIn)
-			continue
-		}
-		if strings.HasPrefix(rest, wireESPInUDPPrefix) {
-			wire.ESPInUDP++
-			countWirePacket(source, &wire.ESPOut, &wire.ESPIn)
-			continue
-		}
-		if strings.HasSuffix(source, "."+memoryWGPort) {
-			countWirePacket(source, &wire.WireGuardOut, &wire.WireGuardIn)
-			continue
-		}
-		if len(wire.OtherLines) < wireOtherLinesMax {
-			wire.OtherLines = append(wire.OtherLines, line)
-		}
+		wire.add(strings.TrimSpace(line))
 	}
 	return wire
+}
+
+// add counts one packet, as tcpdump prints it without a time.
+func (w *wireTraffic) add(line string) {
+	packet := wirePacketRe.FindStringSubmatch(line)
+	if packet == nil {
+		return
+	}
+	source, rest := packet[1], packet[3]
+	if wireInnerAddressRe.MatchString(line) {
+		w.addClear(source, line)
+		return
+	}
+	if strings.HasPrefix(rest, wireESPPrefix) {
+		countWirePacket(source, &w.ESPOut, &w.ESPIn)
+		return
+	}
+	if strings.HasPrefix(rest, wireESPInUDPPrefix) {
+		w.ESPInUDP++
+		countWirePacket(source, &w.ESPOut, &w.ESPIn)
+		return
+	}
+	if strings.HasSuffix(source, "."+memoryWGPort) {
+		countWirePacket(source, &w.WireGuardOut, &w.WireGuardIn)
+		return
+	}
+	if len(w.OtherLines) < wireOtherLinesMax {
+		w.OtherLines = append(w.OtherLines, line)
+	}
 }
 
 // vppWireGuardNames answers the WireGuard interfaces that `show interface` lists,

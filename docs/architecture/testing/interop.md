@@ -1499,8 +1499,8 @@ away, so its rules have to stay in VPP until the next engine has its own in. The
 the steps above: the pings and the capture run to the end, the tunnel has to have new SAs within
 60 s, VPP is the same process and holds one SPD and the two new SAs alone, and the capture
 decides. It needs no systemd. Before Ze kept its rules in VPP, two clear packets were on the
-cable. With them the check passed on 2 January 2027. `ze request restart` beside a VPP in its
-systemd unit has no check yet.
+cable. With them the check passed on 2 January 2027. `ze request restart` needs the guest with
+systemd ([below](#a-tunnel-around-a-restart-of-ze-with-systemd-vpp-unit)).
 
 `./le test deployment vpp scenario vpp-memory-without-readlink` is the run that shows
 what an unanswered `readlink` does. Its `ze` embeds a copy of the library in which one
@@ -1515,6 +1515,58 @@ and runs on.
 <!-- source: internal/le/test/deployment/vppevidencememoryreturnjudge.go -- spdConflictFault, tunnelBackFault, oneSPDFault, tunnelSAsOnlyFault, returnWireFault, sharedGroupPosition, skippedEntryFault -->
 <!-- source: internal/le/test/deployment/vppevidencememorybuild.go -- runFromMemory, memoryContainerSpec, hideReadlink -->
 <!-- source: internal/le/test/deployment/vppevidencememoryjudge.go -- memoryStartFault, vppFilesOnDisk, parseVPPCryptoHandlers, cryptoHandlerFault, wireEncryptedFault, killTimeFault -->
+
+### A tunnel around a restart of Ze with systemd (`vpp-unit`)
+
+**Status, 2027-01-02:** not run yet.
+
+With systemd, VPP has a unit of its own and runs on when Ze restarts. A container has no
+systemd, so `./le test qemu vpp-unit` asks the question in a guest. For each distribution it
+boots one more guest from the clean image, before the guest of its other checks. So a failure
+there cannot hide these checks, and their verdict is printed at once. `guest debian` or
+`guest ubuntu` takes one distribution. No option selects the IPsec checks alone.
+
+| Check | What happens to Ze |
+|-------|--------------------|
+| `ipsec-after-planned-restart-systemd` | `ze request restart`. Ze ends with status 75 and systemd starts it again, after the 5 s of `RestartSec` |
+| `ipsec-after-ze-killed-systemd` | `SIGKILL`. systemd starts Ze again after the same time |
+
+The networks, the addresses, the configuration of Ze with `unmatched bypass`, and the judges of
+the SPD and the SAs are those of the lab above, without WireGuard. This is different:
+
+| In the guest | Why |
+|--------------|-----|
+| Ze is the DEB package: `ze.service` as the user `ze`, and VPP from memory in `ze-vpp@<release>.service` | It is what an operator has |
+| The peer is the strongSwan of the distribution, in the namespace `ipsec-peer` | The guest runs the kernel of its distribution. Ze installs no Child SA in a kernel without `XFRMA_ZE_CAPS`, so a second Ze cannot be the peer |
+| A last outbound policy of the peer drops what it would send to the LAN outside the tunnel | An answer of the peer to a clear packet would count as a second leak. Each clear packet of a protected network comes from VPP |
+| `tcpdump`, strongSwan and `polkitd` come from the package archive | The images lack some of them. The guest needs the network for it |
+
+Each check does this:
+
+1. The tunnel is up and answers 5 of 5 pings.
+2. The capture of the cable starts. Then two pings of 10 packets a second run from the LAN until
+   the end: one through the tunnel, and the control to `10.151.9.2`, which no tunnel covers.
+3. Ze ends. The guest writes down when the command began, when the process was gone, and when
+   systemd had the next one.
+4. The tunnel has to have two new SAs within 90 s, and answer 5 of 5 pings. VPP has to be the
+   same process all the time.
+5. VPP holds one SPD, bound to `tap52` alone, and the two new SAs and no other. `show doctor`
+   reports no conflict.
+6. The capture is judged, also when an earlier step failed. A clear packet of a protected network
+   is named first, with the count, and with its time after the command.
+
+The control decides whether the capture proves anything. While no Ze runs, it has to show at
+least 5 control packets each way, and never 2 s without one from VPP. Otherwise VPP forwarded
+nothing, or the capture had stopped, and the check fails with "the check proves nothing".
+
+The checks do not prove that no packet of the tunnel is lost: the report says how many ESP
+packets crossed while no Ze ran. They also say nothing about a restart of VPP or a network card.
+
+<!-- source: internal/le/test/qemu/vppunitipsec.go -- proveVPPUnitIPsec, setUp, restart, comesBack -->
+<!-- source: internal/le/test/qemu/vppunit.go -- runOneVPPUnitGuest, inVPPUnitGuest -->
+<!-- source: internal/le/test/deployment/vppevidenceguest.go -- GuestTunnel -->
+<!-- source: internal/le/test/deployment/vppevidenceguestjudge.go -- WireFault, readGuestWire, controlFault -->
+<!-- test: internal/le/test/deployment/vppevidenceguest_test.go TestGuestWireNamesEachLeakWithItsTime, TestGuestWireNeedsItsControl -->
 
 ## Real VPP failure lifecycle and FRR interop proofs (`vpp-lifecycle`)
 

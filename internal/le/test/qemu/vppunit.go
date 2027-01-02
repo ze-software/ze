@@ -1,5 +1,6 @@
 // Design: docs/research/vpp-deployment-reference.md -- systemd template unit, polkit template rule, hugepages, and /dev/vhost-net ACL proof.
 // Overview: actions.go -- `test qemu vpp-unit` action table entry reaching runVPPUnitHere.
+// Detail: vppunitipsec.go -- an IPsec tunnel around a planned restart and a kill of ze, in a guest of its own.
 // Related: debianguest.go -- Debian 13 pinned cloud image and ensureDebianImage cache helper.
 
 package testqemu
@@ -340,14 +341,48 @@ func (r *Run) runOneVPPUnitGuest(ctx context.Context, guest, archivePath string,
 		imagePath = p
 	}
 
+	// The IPsec checks boot first, in a guest of their own, so no other failure hides them.
+	var ipsec []DebianCheckReport
+	err := r.inVPPUnitGuest(ctx, vppUnitGuestSpec{
+		name: vppUnitVerb + "-ipsec-" + guest, label: label, image: imagePath, limit: vppUnitIPsecWorkLimit,
+	}, func(workCtx context.Context, session dockerLabSession, _ *dockerLabVM) error {
+		ipsec = r.proveVPPUnitIPsec(workCtx, session, debs.debNew)
+		return nil
+	})
+	if err != nil {
+		if stopped := ctx.Err(); stopped != nil {
+			return nil, stopped
+		}
+		ipsec = []DebianCheckReport{{Name: vppUnitIPsecSetup, Verdict: RunVerdictFail, Reason: err.Error()}}
+	}
+
+	report := &VPPUnitGuestReport{Guest: label, Image: imagePath, Verdict: RunVerdictFail}
+	err = r.inVPPUnitGuest(ctx, vppUnitGuestSpec{
+		name: vppUnitVerb + "-" + guest, label: label, image: imagePath, limit: vppUnitWorkLimit,
+	}, func(workCtx context.Context, session dockerLabSession, vm *dockerLabVM) error {
+		report.Accelerator, report.Console = vm.accelerator, vm.console
+		return r.runVPPUnitChecks(workCtx, session, guest, archivePath, manifest, debs, report)
+	})
+	addVPPUnitIPsec(report, ipsec)
+	return report, err
+}
+
+// vppUnitGuestSpec is one guest to boot from a fresh copy of image. limit bounds the work in it.
+type vppUnitGuestSpec struct {
+	name, label, image string
+	limit              time.Duration
+}
+
+// inVPPUnitGuest boots the guest, runs work in it, and removes it.
+func (r *Run) inVPPUnitGuest(ctx context.Context, spec vppUnitGuestSpec, work func(context.Context, dockerLabSession, *dockerLabVM) error) error {
 	vm, dir, err := r.prepareGuest(ctx, guestSeed{
-		name: vppUnitVerb + "-" + guest, system: label, image: imagePath, cidata: vppUnitCidata,
+		name: spec.name, system: spec.label, image: spec.image, cidata: vppUnitCidata,
 	})
 	if dir != "" {
 		defer r.ops.FS.RemoveAll(dir) //nolint:errcheck // per-run directory
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	vm.imageFormat = "qcow2"
 	vm.serialConsole = true
@@ -357,7 +392,7 @@ func (r *Run) runOneVPPUnitGuest(ctx context.Context, guest, archivePath string,
 
 	stop, err := r.dockerLabBoot(vm, dir)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer stop()
 
@@ -365,22 +400,12 @@ func (r *Run) runOneVPPUnitGuest(ctx context.Context, guest, archivePath string,
 	bootCtx, cancelBoot := context.WithTimeout(ctx, vppUnitBootWait)
 	defer cancelBoot()
 	if err := session.waitSSH(bootCtx, vppUnitBootWait); err != nil {
-		return nil, dockerLabBootFailure(err, dir, vm.console)
+		return dockerLabBootFailure(err, dir, vm.console)
 	}
 
-	workCtx, cancelWork := context.WithTimeout(ctx, vppUnitWorkLimit)
+	workCtx, cancelWork := context.WithTimeout(ctx, spec.limit)
 	defer cancelWork()
-	report := &VPPUnitGuestReport{
-		Guest:       label,
-		Image:       imagePath,
-		Accelerator: vm.accelerator,
-		Console:     vm.console,
-		Verdict:     RunVerdictFail,
-	}
-	if err := r.runVPPUnitChecks(workCtx, session, guest, archivePath, manifest, debs, report); err != nil {
-		return report, err
-	}
-	return report, nil
+	return work(workCtx, session, &vm)
 }
 
 func vppUnitCidata(instanceID, publicKey string, _ []dockerLabShare) []cidataFile {
@@ -1227,6 +1252,24 @@ func (r *Run) buildVPPUnitDebPackages(ctx context.Context, entry appliance.VPPBu
 	return vppUnitDebPair{debOld: debOld, debNew: debNew}, nil
 }
 
+// streamGuestFile hands body to command, which writes it into the guest as remotePath.
+func (r *Run) streamGuestFile(ctx context.Context, session dockerLabSession, command, remotePath string, body []byte) error {
+	uploadRes, err := r.runCommand(ctx, commandSpec{
+		Name:     sshProgram,
+		Args:     append(session.args(), command),
+		Env:      r.ops.Environ(),
+		Stdin:    bytes.NewReader(body),
+		OwnGroup: true,
+	})
+	if err != nil {
+		return fmt.Errorf("stream %s to guest: %w", remotePath, err)
+	}
+	if uploadRes.Code != 0 {
+		return fmt.Errorf("write %s exited %d: %s", remotePath, uploadRes.Code, strings.TrimSpace(uploadRes.Stderr))
+	}
+	return nil
+}
+
 func (r *Run) verifyDebPackageLifecycle(ctx context.Context, session dockerLabSession, manifest *programbundle.Manifest, debs vppUnitDebPair, report *VPPUnitGuestReport) error {
 	nonDPDK, err := vppUnitNonDPDKPlugins(manifest)
 	if err != nil {
@@ -1236,20 +1279,7 @@ func (r *Run) verifyDebPackageLifecycle(ctx context.Context, session dockerLabSe
 	conf := buildVPPUnitStartupConfAt(path.Join(programbundle.MemoryRoot, manifest.PluginDir), nonDPDK)
 
 	uploadGuestFile := func(remotePath string, body []byte) error {
-		uploadRes, err := r.runCommand(ctx, commandSpec{
-			Name:     sshProgram,
-			Args:     append(session.args(), "cat >"+shellQuote(remotePath)),
-			Env:      r.ops.Environ(),
-			Stdin:    bytes.NewReader(body),
-			OwnGroup: true,
-		})
-		if err != nil {
-			return fmt.Errorf("stream %s to guest: %w", remotePath, err)
-		}
-		if uploadRes.Code != 0 {
-			return fmt.Errorf("write %s exited %d: %s", remotePath, uploadRes.Code, strings.TrimSpace(uploadRes.Stderr))
-		}
-		return nil
+		return r.streamGuestFile(ctx, session, "cat >"+shellQuote(remotePath), remotePath, body)
 	}
 
 	debOldPath := "/dev/shm/ze-" + vppUnitRelease + ".deb"
@@ -1258,27 +1288,8 @@ func (r *Run) verifyDebPackageLifecycle(ctx context.Context, session dockerLabSe
 		_, _ = session.remote(ctx, "rm -f "+debOldPath+" "+debNewPath+" /tmp/ze-dpkg.out", nil)
 	}()
 
-	dpkgHelper := `run_dpkg() {
-  _d_tries=0
-  while true; do
-    _d_rc=0
-    sudo DEBIAN_FRONTEND=noninteractive dpkg "$@" >/tmp/ze-dpkg.out 2>&1 || _d_rc=$?
-    if [ "$_d_rc" -eq 0 ]; then
-      cat /tmp/ze-dpkg.out
-      return 0
-    fi
-    if grep -qiE "frontend lock|status database is locked" /tmp/ze-dpkg.out && [ "$_d_tries" -lt 15 ]; then
-      _d_tries=$((_d_tries + 1))
-      sleep 2
-      continue
-    fi
-    cat /tmp/ze-dpkg.out
-    return "$_d_rc"
-  done
-}`
-
 	installCmd := `set -e
-` + dpkgHelper + `
+` + vppUnitDpkgHelper + `
 sudo systemctl stop apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service unattended-upgrades.service >/dev/null 2>&1 || true
 sudo apt-get clean >/dev/null 2>&1 || true
 sudo rm -rf /var/lib/apt/lists/*
@@ -1311,7 +1322,7 @@ echo DEB_INSTALL_VPP_OK`
 	// An upgrade deletes the ze that VPP was started from. VPP runs on, because its
 	// files are in memory, and nothing of the package touches it.
 	upgradeCmd := `set -e
-` + dpkgHelper + `
+` + vppUnitDpkgHelper + `
 old_pid=$(systemctl show --property=MainPID --value ze-vpp@` + vppUnitRelease + `.service)
 run_dpkg -i ` + debNewPath + `
 rm -f ` + debNewPath + `
@@ -1341,12 +1352,7 @@ echo DEB_NEXT_RELEASE_OK`
 	// killed ze leave the process, and the next ze uses it. VPP runs again at the end, so
 	// the removal of the package still has one to stop.
 	stopWithZeCmd := `set -e
-unit=ze-vpp@` + vppUnitNextRel + `.service
-conf=/run/ze-vpp-stop/candidate.conf
-cd /
-as_ze() { sudo -u ze -- env ZE_CONFIG_DIR=/etc/ze HOME=/etc/ze XDG_RUNTIME_DIR=/run/ze "$@"; }
-vpp_pid() { systemctl show --property=MainPID --value $unit; }
-ze_pid() { systemctl show --property=MainPID --value ze.service; }
+` + vppUnitZeHelpers + `conf=/run/ze-vpp-stop/candidate.conf
 fail() { echo "FAIL:$1"; as_ze ze show vpp 2>&1 | head -30; sudo journalctl -u ze.service --no-pager -n 30; sudo journalctl -u "$unit" --no-pager -n 30; sudo tail -n 40 /run/ze-vpp/vpp-output /var/log/ze-vpp/vpp.log; sudo cat /run/ze-vpp/startup.conf; free -m; exit 1; }
 used() {
   for _i in $(seq 1 120); do
@@ -1390,7 +1396,7 @@ sudo rm -r /run/ze-vpp-stop
 echo VPP_STOPS_WITH_ZE`
 
 	removeCmd := `set -e
-` + dpkgHelper + `
+` + vppUnitDpkgHelper + `
 run_dpkg -r ze
 if systemctl is-active --quiet ze-vpp@` + vppUnitNextRel + `.service; then echo VPP_STILL_ACTIVE; exit 1; fi
 for p in /run/ze-vpp /var/log/ze-vpp /run/ze-vpp-cards /usr/lib/ze; do

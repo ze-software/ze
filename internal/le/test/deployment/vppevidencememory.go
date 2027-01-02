@@ -792,7 +792,7 @@ func (m *memoryTunnels) startCapture(phase string) error {
 	// Without --immediate-mode the kernel keeps the last packets back for up to a second,
 	// and a capture that ends sooner has never seen them.
 	command, err := m.watch("tcpdump> ", vppPeerReadyLine, []string{"ip", ipNetns, fwWaitIPExec, ipsecTunnelNSWire,
-		"tcpdump", "--immediate-mode", "-i", ipsecTunnelWanHostIf, "-n", "-U", "-Z", "root", "-w", file})
+		tcpdumpProgram, "--immediate-mode", "-i", ipsecTunnelWanHostIf, "-n", "-U", "-Z", "root", "-w", file})
 	if err != nil {
 		return err
 	}
@@ -806,7 +806,7 @@ func (m *memoryTunnels) startCapture(phase string) error {
 // read ends the capture, which writes out its last packets, and reads it.
 func (c *wireCapture) read() (wireTraffic, error) {
 	c.stop()
-	text, err := c.lab.read("tcpdump", "-n", "-t", "-r", c.file)
+	text, err := c.lab.read(tcpdumpProgram, "-n", "-t", "-r", c.file)
 	if err != nil {
 		return wireTraffic{}, err
 	}

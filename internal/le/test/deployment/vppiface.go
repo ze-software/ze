@@ -119,9 +119,10 @@ const (
 	zeFolderVariable = "ZE_FOLDER"
 	// sleepForever is the argument of sleep in a container that only waits for
 	// the commands of a proof.
-	sleepForever = "infinity"
-	sleepProgram = "sleep"
-	catProgram   = "cat"
+	sleepForever   = "infinity"
+	sleepProgram   = "sleep"
+	catProgram     = "cat"
+	tcpdumpProgram = "tcpdump"
 	// entrypointFlag and dockerPlatformFlag are the docker run flags shared by
 	// standalone and BGP lab containers.
 	entrypointFlag     = "--entrypoint"
