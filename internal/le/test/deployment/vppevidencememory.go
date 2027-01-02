@@ -344,7 +344,11 @@ func (m *memoryTunnels) readStartFiles() (*memoryStartFiles, error) {
 
 // read runs a command of the lab whose failure gives no verdict.
 func (m *memoryTunnels) read(argv ...string) (string, error) {
-	text, ok := m.containerText(m.container, argv...)
+	return m.readWithin(vppctlTimeout, argv...)
+}
+
+func (m *memoryTunnels) readWithin(limit time.Duration, argv ...string) (string, error) {
+	text, ok := m.containerTextWithin(limit, m.container, nil, argv...)
 	if !ok {
 		return "", errors.New(tbDetail("the lab: ", strings.Join(argv, " "), ": ", strings.TrimSpace(text)))
 	}
@@ -359,10 +363,14 @@ func (m *memoryTunnels) vppStartTime() (string, error) {
 	return processStartTime(stat)
 }
 
+// memoryHashTimeout bounds the hash of every file of the container. ze alone is
+// some hundred megabytes, and a shared server reads them slowly.
+const memoryHashTimeout = 5 * time.Minute
+
 // noFileOnDisk hashes every file of the container, so a file of VPP is found under
 // any name. A file that ze renames while it is read fails one pass, not three.
 func (m *memoryTunnels) noFileOnDisk() (VPPCheck, error) {
-	listing, err := m.read("sh", "-c", `for pass in 1 2 3; do
+	listing, err := m.readWithin(memoryHashTimeout, "sh", "-c", `for pass in 1 2 3; do
 find / \( -path /proc -o -path /sys -o -path /dev -o -path /run/netns \) -prune -o -type f -exec sha256sum {} + && exit 0
 done; exit 1`)
 	if err != nil {

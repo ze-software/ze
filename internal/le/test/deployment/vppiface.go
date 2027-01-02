@@ -713,10 +713,16 @@ func (v *vppIface) containerText(container string, argv ...string) (string, bool
 
 // containerTextWith is containerText with an environment for the command.
 func (v *vppIface) containerTextWith(container string, environ []interoplab.EnvironmentVariable, argv ...string) (string, bool) {
+	return v.containerTextWithin(vppctlTimeout, container, environ, argv...)
+}
+
+// containerTextWithin is containerTextWith with a limit of its own, for a command
+// whose work grows with the container.
+func (v *vppIface) containerTextWithin(limit time.Duration, container string, environ []interoplab.EnvironmentVariable, argv ...string) (string, bool) {
 	var output textbuf.Buffer
 	_, err := v.Docker.ExecAttached(v.ctx, interoplab.ContainerExec{
 		Container: container, Command: argv, Environment: environ,
-		Stdout: &output, Stderr: &output, Timeout: vppctlTimeout,
+		Stdout: &output, Stderr: &output, Timeout: limit,
 	})
 	if err != nil {
 		var tb textbuf.Buffer
