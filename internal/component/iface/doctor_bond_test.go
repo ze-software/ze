@@ -33,12 +33,12 @@ func bondTree(leaves map[string]string, members []string, backend string) *confi
 func withNilBackend(t *testing.T) {
 	t.Helper()
 	backendsMu.Lock()
-	prev := activeBackend
-	activeBackend = nil
+	prev := loadActiveBackend()
+	storeActiveBackendLocked(nil, "")
 	backendsMu.Unlock()
 	t.Cleanup(func() {
 		backendsMu.Lock()
-		activeBackend = prev
+		storeExactActiveBackendLocked(prev)
 		backendsMu.Unlock()
 	})
 }

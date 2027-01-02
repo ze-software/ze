@@ -204,23 +204,18 @@ func ResolvePreparedAccess(ctx context.Context, required, name string) (*Prepare
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	backendsMu.Lock()
-	generation := activeBackendGeneration
-	backendsMu.Unlock()
+	generation := loadActiveBackend().generation
 	backend, binding, err := ResolveBackend(required, name)
 	if err != nil {
 		return nil, err
 	}
-	backendsMu.Lock()
-	if activeBackendGeneration != generation {
-		backendsMu.Unlock()
+	stateAfterResolve := loadActiveBackend()
+	if stateAfterResolve.generation != generation {
 		return nil, errors.New("interface backend generation changed before native access capture")
 	}
-	if activeBackendName != required {
-		backendsMu.Unlock()
+	if stateAfterResolve.name != required {
 		return nil, errors.New("interface backend selection changed before native access capture")
 	}
-	backendsMu.Unlock()
 	var native preparedNativeAccess
 	if provider, ok := backend.(NativeVLANProvider); ok {
 		lease, captureErr := provider.CaptureNativeVLAN(ctx, binding)
@@ -258,10 +253,9 @@ func ResolvePreparedAccess(ctx context.Context, required, name string) (*Prepare
 	} else {
 		native = unavailablePreparedNativeAccess{cause: fmt.Errorf("%w: backend %q provides no native VLAN custody", ErrNativeAccessUnsupported, required)}
 	}
-	backendsMu.Lock()
-	generationChanged := activeBackendGeneration != generation
-	selectionChanged := activeBackendName != required
-	backendsMu.Unlock()
+	stateAfterCapture := loadActiveBackend()
+	generationChanged := stateAfterCapture.generation != generation
+	selectionChanged := stateAfterCapture.name != required
 	if generationChanged {
 		return nil, errors.Join(errors.New("interface backend generation changed while capturing original access"), native.close())
 	}

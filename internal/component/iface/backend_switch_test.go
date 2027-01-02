@@ -28,14 +28,14 @@ func newSwitchRouter(t *testing.T) (r *windowRouter, other *ruleKernel) {
 	other = newRuleKernel(t)
 	backendsMu.Lock()
 	first, hadFirst := backends["test"]
-	name := activeBackendName
+	previous := loadActiveBackend()
 	backends["test"] = func() (Backend, error) { return r.k, nil }
 	backends[switchedName] = func() (Backend, error) { return other, nil }
 	backendsMu.Unlock()
 	t.Cleanup(func() {
 		backendsMu.Lock()
 		defer backendsMu.Unlock()
-		activeBackendName = name
+		storeExactActiveBackendLocked(previous)
 		delete(backends, switchedName)
 		delete(backends, "test")
 		if hadFirst {

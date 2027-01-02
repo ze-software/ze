@@ -125,11 +125,8 @@ func wrapInterfaceErr(name string, err error) error {
 	return fmt.Errorf("interface %q: %w", name, err)
 }
 
-// backendGenerationChanged reports whether activeBackendGeneration advanced
-// since generation was captured.
+// backendGenerationChanged reports whether activeBackend.Load().generation
+// advanced since generation was captured.
 func backendGenerationChanged(generation uint64) bool {
-	backendsMu.Lock()
-	changed := activeBackendGeneration != generation
-	backendsMu.Unlock()
-	return changed
+	return loadActiveBackend().generation != generation
 }

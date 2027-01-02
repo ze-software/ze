@@ -294,7 +294,7 @@ func TestListingFromBeforeALinkEventWritesNothing(t *testing.T) {
 		commit:     func() { noteLinkDevice("new0") },
 	}
 	backendsMu.Lock()
-	activeBackend = overtaken
+	storeActiveBackendLocked(overtaken, "")
 	backendsMu.Unlock()
 	tracker := newRateTracker()
 

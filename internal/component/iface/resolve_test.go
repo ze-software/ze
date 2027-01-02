@@ -133,14 +133,13 @@ func withResolveBackend(t *testing.T, b Backend) {
 func withResolveBackendName(t *testing.T, name string, b Backend) {
 	t.Helper()
 	backendsMu.Lock()
-	prev, prevName := activeBackend, activeBackendName
-	activeBackend, activeBackendName = b, name
-	activeBackendGeneration++
+	prev := loadActiveBackend()
+	storeActiveBackendLocked(b, name)
 	backendsMu.Unlock()
 	t.Cleanup(func() {
 		backendsMu.Lock()
-		activeBackend, activeBackendName = prev, prevName
-		activeBackendGeneration++
+		storeExactActiveBackendLocked(prev)
+		bumpActiveBackendGenerationLocked()
 		backendsMu.Unlock()
 	})
 }
@@ -420,9 +419,7 @@ func TestBindEventsDeliversRemappedEvent(t *testing.T) {
 	r.bindEvents(bus)
 
 	// Pre-seed a cache entry for the logical name so we can prove invalidation.
-	backendsMu.Lock()
-	gen := activeBackendGeneration
-	backendsMu.Unlock()
+	gen := loadActiveBackend().generation
 	r.mu.Lock()
 	r.cache["uplink"] = cachedBinding{binding: Binding{ifindex: 99, OsName: "eth0"}, generation: gen}
 	r.mu.Unlock()
@@ -939,5 +936,104 @@ func TestBindingCarriesControlDevice(t *testing.T) {
 	}})
 	if _, err := ResolveLinuxControl("eth0"); err == nil {
 		t.Fatal("expected non-kernel backend without LinuxControlBackend to refuse")
+	}
+}
+
+type blockingReloadBackend struct {
+	fakeBackend
+	appeared []string
+}
+
+func (*blockingReloadBackend) SetPortBindingState([]string, []AbsentPortSpec) {}
+
+func (b *blockingReloadBackend) TakeAppearedPort(name string) bool {
+	b.appeared = append(b.appeared, name)
+	return false
+}
+
+// VALIDATES: spec-vpp-link-follows-the-cable AC-20 -- link-event subscribers
+// read active backend state without waiting for backendsMu during a reload.
+// PREVENTS: deadlock between a backend reload holding backendsMu while joining
+// the monitor and an interface event firing onLinkEvent or EventCreated.
+func TestReloadDoesNotWaitForAnInterfaceEvent(t *testing.T) {
+	const firstName = "test-reload-first"
+	const secondName = "test-reload-second"
+	first := &blockingReloadBackend{}
+	first.ifaces = map[string]fakeIface{"eth0": {name: "eth0", index: 5, state: LinkStateUp}}
+	reloadEntered := make(chan struct{})
+	releaseReload := make(chan struct{})
+
+	backendsMu.Lock()
+	prevFirst, hadFirst := backends[firstName]
+	prevSecond, hadSecond := backends[secondName]
+	backends[firstName] = func() (Backend, error) { return first, nil }
+	backends[secondName] = func() (Backend, error) {
+		close(reloadEntered)
+		<-releaseReload
+		return &fakeBackend{}, nil
+	}
+	backendsMu.Unlock()
+	t.Cleanup(func() {
+		select {
+		case <-releaseReload:
+		default:
+			close(releaseReload)
+		}
+		_ = CloseBackend()
+		backendsMu.Lock()
+		if hadFirst {
+			backends[firstName] = prevFirst
+		} else {
+			delete(backends, firstName)
+		}
+		if hadSecond {
+			backends[secondName] = prevSecond
+		} else {
+			delete(backends, secondName)
+		}
+		backendsMu.Unlock()
+	})
+
+	if err := LoadBackend(firstName); err != nil {
+		t.Fatalf("load first: %v", err)
+	}
+	r := freshResolver()
+	bus := newEmitBus()
+	r.bindEvents(bus)
+	bus.Subscribe(ifaceevents.Namespace, ifaceevents.EventCreated, func(payload any) {
+		if data, ok := payload.(string); ok {
+			handleInterfaceCreatedEvent(data, nil, nil, nil, nil)
+		}
+	})
+
+	reloadDone := make(chan error, 1)
+	go func() {
+		reloadDone <- LoadBackend(secondName)
+	}()
+	<-reloadEntered
+
+	eventsDone := make(chan struct{})
+	go func() {
+		defer close(eventsDone)
+		_, _ = bus.Emit(ifaceevents.Namespace, ifaceevents.EventUp, `{"name":"eth0","index":5}`)
+		_, _ = bus.Emit(ifaceevents.Namespace, ifaceevents.EventCreated, `{"name":"eth1","index":6}`)
+	}()
+
+	select {
+	case <-eventsDone:
+	case <-time.After(300 * time.Millisecond):
+		close(releaseReload)
+		if err := <-reloadDone; err != nil {
+			t.Errorf("load second: %v", err)
+		}
+		t.Fatal("interface events blocked on backendsMu while LoadBackend held it")
+	}
+
+	close(releaseReload)
+	if err := <-reloadDone; err != nil {
+		t.Fatalf("load second: %v", err)
+	}
+	if len(first.appeared) != 1 || first.appeared[0] != "eth1" {
+		t.Fatalf("appeared = %v, want [eth1] on first backend", first.appeared)
 	}
 }

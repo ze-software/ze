@@ -36,7 +36,7 @@ import (
 // hint -- any create/up/down monitor event for the device drops the entry, so
 // the next Resolve re-reads the kernel and a deleted device never returns a
 // stale ifindex (RTM_DELLINK arrives as a down event, monitor_linux.go).
-// cachedBinding pairs a resolved Binding with the activeBackendGeneration that
+// cachedBinding pairs a resolved Binding with the active backend generation that
 // produced it so a concurrent LoadBackend or CloseBackend can never serve a
 // stale binding from an earlier backend.
 type cachedBinding struct {
@@ -233,13 +233,10 @@ func (r *resolver) resolveCaptured(name string) (Backend, string, Binding, uint6
 	}
 	b := bindingFromInfo(name, info.OsName, backendName, info)
 
-	backendsMu.Lock()
-	if activeBackendGeneration != generation {
-		backendsMu.Unlock()
+	if loadActiveBackend().generation != generation {
 		return nil, "", Binding{}, 0, fmt.Errorf("iface: backend %q changed while resolving %q; retry after interface reload completes", backendName, name)
 	}
 	r.publish(name, cachedBinding{binding: b, generation: generation}, changes)
-	backendsMu.Unlock()
 	return backend, backendName, b, generation, nil
 }
 
@@ -605,9 +602,8 @@ func (r *resolver) subscribe(name string) (<-chan LinkEvent, func()) {
 // under another name is of before the rename, so it goes too. It goes before the names are
 // listed: a mac/match name whose device was renamed then gets the event.
 func (r *resolver) onLinkEvent(kernelName string, kind LinkEventKind, index int) {
-	backendsMu.Lock()
-	backendName, generation := activeBackendName, activeBackendGeneration
-	backendsMu.Unlock()
+	state := loadActiveBackend()
+	backendName, generation := state.name, state.generation
 
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -23,15 +23,14 @@ func (*exactResolveBackend) Close() error                                  { ret
 func withExactResolveBackends(t *testing.T, factories map[string]func() (Backend, error)) {
 	t.Helper()
 	backendsMu.Lock()
-	previous, previousName := activeBackend, activeBackendName
+	previous := loadActiveBackend()
 	for name := range factories {
 		if _, exists := backends[name]; exists {
 			backendsMu.Unlock()
 			t.Fatalf("test backend %q already registered", name)
 		}
 	}
-	activeBackend, activeBackendName = nil, ""
-	activeBackendGeneration++
+	storeActiveBackendLocked(nil, "")
 	maps.Copy(backends, factories)
 	backendsMu.Unlock()
 	previousResolver := globalResolver
@@ -44,8 +43,8 @@ func withExactResolveBackends(t *testing.T, factories map[string]func() (Backend
 		for name := range factories {
 			delete(backends, name)
 		}
-		activeBackend, activeBackendName = previous, previousName
-		activeBackendGeneration++
+		storeExactActiveBackendLocked(previous)
+		bumpActiveBackendGenerationLocked()
 		backendsMu.Unlock()
 		globalResolver = previousResolver
 	})

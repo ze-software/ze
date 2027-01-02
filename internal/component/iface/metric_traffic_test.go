@@ -339,12 +339,12 @@ func TestListingFailureMarksUnreadable(t *testing.T) {
 	require.InDelta(t, 90, lines.bytesIn(t, "wan0", ""), 0, "the traffic of the time between is missing")
 
 	backendsMu.Lock()
-	activeBackend = nil
+	storeActiveBackendLocked(nil, "")
 	backendsMu.Unlock()
 	tracker.collect()
 	require.Equal(t, stateUnreadable, scrapeTraffic(t).state(t, "wan0", ""))
 	backendsMu.Lock()
-	activeBackend = stub
+	storeActiveBackendLocked(stub, "")
 	backendsMu.Unlock()
 
 	notRead := card("eth0", 2, 0)
@@ -389,7 +389,7 @@ func TestListingFromBeforeACommitWritesNothing(t *testing.T) {
 				commit:     func() { commit(wanConfig()) },
 			}
 			backendsMu.Lock()
-			activeBackend = overtaken
+			storeActiveBackendLocked(overtaken, "")
 			backendsMu.Unlock()
 			tracker := newRateTracker()
 

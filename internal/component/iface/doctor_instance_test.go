@@ -92,15 +92,15 @@ func (k *doctorKernel) addRules(v6 bool, rules ...InstalledRule) {
 func useAsRunning(t *testing.T, backend Backend, cfg *ifaceConfig) {
 	t.Helper()
 	backendsMu.Lock()
-	previous := activeBackend
-	activeBackend = backend
+	previous := loadActiveBackend()
+	storeActiveBackendLocked(backend, "")
 	backendsMu.Unlock()
 	running := runningConfig.Load()
 	runningConfig.Store(cfg)
 	t.Cleanup(func() {
 		runningConfig.Store(running)
 		backendsMu.Lock()
-		activeBackend = previous
+		storeExactActiveBackendLocked(previous)
 		backendsMu.Unlock()
 	})
 }

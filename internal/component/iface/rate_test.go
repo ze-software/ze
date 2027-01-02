@@ -27,12 +27,12 @@ func withStubBackend(t *testing.T, ifs []InterfaceInfo) (*stubBackend, func()) {
 	t.Helper()
 	stub := &stubBackend{interfaces: ifs}
 	backendsMu.Lock()
-	prev := activeBackend
-	activeBackend = stub
+	prev := loadActiveBackend()
+	storeActiveBackendLocked(stub, "")
 	backendsMu.Unlock()
 	return stub, func() {
 		backendsMu.Lock()
-		activeBackend = prev
+		storeExactActiveBackendLocked(prev)
 		backendsMu.Unlock()
 	}
 }

@@ -527,9 +527,7 @@ type ifaceConformanceHarness struct {
 	stateMu           sync.Mutex
 	stateData         map[string][]byte
 	origBackends      map[string]func() (Backend, error)
-	origActiveBackend Backend
-	origActiveName    string
-	origActiveGen     uint64
+	origActiveState   *activeBackendState
 	origTracker       *rateTracker
 	origPPPoE         *pppoeClientSet
 	origRA            *dnssource.Follower
@@ -547,17 +545,14 @@ func newIfaceConformanceHarness() *ifaceConformanceHarness {
 
 	backendsMu.Lock()
 	origBackends := maps.Clone(backends)
-	origActiveBackend := activeBackend
-	origActiveName := activeBackendName
-	origActiveGen := activeBackendGeneration
+	origActiveState := activeBackend.Load()
 	backends = map[string]func() (Backend, error){
 		conformanceIfaceBackendName: func() (Backend, error) {
 			return fake, nil
 		},
 	}
-	activeBackend = nil
-	activeBackendName = ""
-	activeBackendGeneration++
+	bumpActiveBackendGenerationLocked()
+	storeExactActiveBackendLocked(activeBackendState{generation: loadActiveBackend().generation})
 	backendsMu.Unlock()
 
 	origTracker := globalTracker.Swap(nil)
@@ -595,9 +590,7 @@ func newIfaceConformanceHarness() *ifaceConformanceHarness {
 		done:              make(chan int, 1),
 		stateData:         make(map[string][]byte),
 		origBackends:      origBackends,
-		origActiveBackend: origActiveBackend,
-		origActiveName:    origActiveName,
-		origActiveGen:     origActiveGen,
+		origActiveState:   origActiveState,
 		origTracker:       origTracker,
 		origPPPoE:         origPPPoE,
 		origRA:            origRA,
@@ -846,9 +839,7 @@ func (h *ifaceConformanceHarness) Close() error {
 
 		backendsMu.Lock()
 		backends = h.origBackends
-		activeBackend = h.origActiveBackend
-		activeBackendName = h.origActiveName
-		activeBackendGeneration = h.origActiveGen
+		activeBackend.Store(h.origActiveState)
 		backendsMu.Unlock()
 	})
 	return h.closeErr

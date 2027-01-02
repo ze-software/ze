@@ -221,12 +221,12 @@ func TestShowInterfaceBondJSON(t *testing.T) {
 		},
 	}
 	backendsMu.Lock()
-	prev := activeBackend
-	activeBackend = stub
+	prev := loadActiveBackend()
+	storeActiveBackendLocked(stub, "")
 	backendsMu.Unlock()
 	t.Cleanup(func() {
 		backendsMu.Lock()
-		activeBackend = prev
+		storeExactActiveBackendLocked(prev)
 		backendsMu.Unlock()
 	})
 

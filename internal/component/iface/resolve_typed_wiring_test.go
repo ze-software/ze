@@ -78,7 +78,7 @@ func (b *typedControlBackend) LinuxControlDevice(index int) (LinuxControlDevice,
 func withTypedResolveBackends(t *testing.T, factories map[string]func() (Backend, error)) {
 	t.Helper()
 	backendsMu.Lock()
-	prevBackend, prevName := activeBackend, activeBackendName
+	prevState := loadActiveBackend()
 	saved := make(map[string]func() (Backend, error), len(factories))
 	had := make(map[string]bool, len(factories))
 	for name, fn := range factories {
@@ -88,8 +88,7 @@ func withTypedResolveBackends(t *testing.T, factories map[string]func() (Backend
 		}
 		backends[name] = fn
 	}
-	activeBackend, activeBackendName = nil, ""
-	activeBackendGeneration++
+	storeActiveBackendLocked(nil, "")
 	backendsMu.Unlock()
 
 	prevResolver := globalResolver
@@ -105,8 +104,8 @@ func withTypedResolveBackends(t *testing.T, factories map[string]func() (Backend
 				delete(backends, name)
 			}
 		}
-		activeBackend, activeBackendName = prevBackend, prevName
-		activeBackendGeneration++
+		storeExactActiveBackendLocked(prevState)
+		bumpActiveBackendGenerationLocked()
 		backendsMu.Unlock()
 		globalResolver = prevResolver
 	})

@@ -469,6 +469,43 @@ func subscribeReconcileOnReady(bus ze.EventBus, connected, reconnected, adopted 
 // runEngine is the engine-mode entry point for the interface plugin.
 // It uses the SDK 5-stage protocol to receive configuration, starts
 // the kernel interface monitor, and blocks until shutdown.
+// handleInterfaceCreatedEvent wakes macvlan reconciliation, late-port apply,
+// and named-instance membership tracking on an EventCreated bus notification
+// without acquiring backendsMu.
+func handleInterfaceCreatedEvent(
+	data string,
+	activeCfg *atomic.Pointer[ifaceConfig],
+	registryReconcileCh chan<- struct{},
+	vppReconcileCh chan<- struct{},
+	members *memberKeeper,
+) {
+	var ev struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal([]byte(data), &ev); err != nil {
+		return
+	}
+	if ev.Name == "" {
+		return
+	}
+	if registryReconcileCh != nil && isRegisteredMacvlanParent(ev.Name) {
+		nonBlockingNotify(registryReconcileCh)
+	}
+	if tracker, ok := GetBackend().(AbsentPortTracker); ok && tracker.TakeAppearedPort(ev.Name) {
+		if activeCfg != nil {
+			if cfg := activeCfg.Load(); cfg != nil && cfg.Backend == vppBackendName {
+				oweLatePortApply(cfg)
+				if vppReconcileCh != nil {
+					nonBlockingNotify(vppReconcileCh)
+				}
+			}
+		}
+	}
+	if members != nil {
+		members.created(ev.Name)
+	}
+}
+
 func runEngine(conn net.Conn) int {
 	log := loggerPtr.Load()
 	log.Debug("interface plugin starting")
@@ -1162,21 +1199,7 @@ func runEngine(conn net.Conn) int {
 				// parent exists (holo bug 12: fire-and-forget create replaced by an
 				// event-driven retry). No I/O in the handler -- it only signals.
 				eb.Subscribe(ifaceevents.Namespace, ifaceevents.EventCreated, events.AsString(func(data string) {
-					var ev struct {
-						Name string `json:"name"`
-					}
-					if err := json.Unmarshal([]byte(data), &ev); err == nil && ev.Name != "" {
-						if isRegisteredMacvlanParent(ev.Name) {
-							nonBlockingNotify(registryReconcileCh)
-						}
-						if tracker, ok := GetBackend().(AbsentPortTracker); ok && tracker.TakeAppearedPort(ev.Name) {
-							if cfg := activeCfg.Load(); cfg != nil && cfg.Backend == vppBackendName {
-								oweLatePortApply(cfg)
-								nonBlockingNotify(vppReconcileCh)
-							}
-						}
-						members.created(ev.Name)
-					}
+					handleInterfaceCreatedEvent(data, &activeCfg, registryReconcileCh, vppReconcileCh, members)
 				})),
 			)
 

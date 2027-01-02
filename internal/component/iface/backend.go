@@ -505,22 +505,49 @@ var backendsMu sync.Mutex
 // RegisterBackend calls in init() from backend packages.
 var backends = map[string]func() (Backend, error){}
 
-// activeBackend is the currently loaded backend. Set by LoadBackend
-// during OnConfigure. Nil until a backend is loaded.
-var activeBackend Backend
+// activeBackendState holds the currently loaded backend together with its
+// registered name and monotonic generation as one immutable snapshot. Readers
+// load the pointer without backendsMu so interface event subscribers never wait
+// on a reload; writers serialize changes under backendsMu.
+type activeBackendState struct {
+	backend    Backend
+	name       string
+	generation uint64
+}
 
-// activeBackendName is the registered name of the currently loaded backend
-// (e.g. "kernel" or "vpp"). Set by LoadBackend alongside activeBackend and
-// cleared by CloseBackend. Empty when no backend is loaded. Exposed via
-// ActiveBackendName so a consumer that resolves logical names for a specific
-// data plane (e.g. the VPP static backend) can confirm the active iface
-// backend matches its data plane before trusting a resolved index.
-var activeBackendName string
+// activeBackend holds the current activeBackendState snapshot. Nil until
+// LoadBackend installs a backend (and cleared by CloseBackend).
+var activeBackend atomic.Pointer[activeBackendState]
 
-// activeBackendGeneration changes on every successful replacement or close,
-// even when a registered factory returns the same owner again. Guarded by
-// backendsMu; an exact-backend read uses it to refuse a result crossing reload.
-var activeBackendGeneration uint64
+func loadActiveBackend() activeBackendState {
+	snap := activeBackend.Load()
+	if snap == nil {
+		return activeBackendState{}
+	}
+	return *snap
+}
+
+func storeActiveBackendLocked(b Backend, name string) {
+	nextGen := loadActiveBackend().generation + 1
+	activeBackend.Store(&activeBackendState{
+		backend:    b,
+		name:       name,
+		generation: nextGen,
+	})
+}
+
+func storeExactActiveBackendLocked(state activeBackendState) {
+	activeBackend.Store(&activeBackendState{
+		backend:    state.backend,
+		name:       state.name,
+		generation: state.generation,
+	})
+}
+
+func bumpActiveBackendGenerationLocked() {
+	cur := loadActiveBackend()
+	storeActiveBackendLocked(cur.backend, cur.name)
+}
 
 // RegisterBackend registers a backend factory under the given name.
 // Called from init() in backend packages (e.g., ifacenetlink).
@@ -593,15 +620,13 @@ func loadBackendLocked(name string) error {
 	}
 	// An unconfirmed native close MUST retain the same selected owner. The
 	// replacement is unpublished and MUST be closed on this refusal.
-	prev := activeBackend
+	prev := loadActiveBackend().backend
 	if prev != nil {
 		if closeErr := prev.Close(); closeErr != nil {
 			return errors.Join(fmt.Errorf("iface: close previous backend while selecting %q: %w", name, closeErr), b.Close())
 		}
 	}
-	activeBackend = b
-	activeBackendName = name
-	activeBackendGeneration++
+	storeActiveBackendLocked(b, name)
 	return nil
 }
 
@@ -628,50 +653,43 @@ func backendFactoryLocked(name string) (func() (Backend, error), error) {
 
 // GetBackend returns the active backend, or nil if none loaded.
 func GetBackend() Backend {
-	backendsMu.Lock()
-	defer backendsMu.Unlock()
-	return activeBackend
+	return loadActiveBackend().backend
 }
 
 // RequireActiveBackend returns the existing owner only when its registered name
-// matches name. Name and owner are observed under one lock; a reload cannot mix
-// one generation's name with another generation's backend. It never loads a
-// substitute. Safe for concurrent use; the existing reload lifecycle may close
-// the returned backend after this snapshot, so this does not extend its lease.
+// matches name. Name and owner are read from one immutable snapshot without
+// backendsMu; a reload cannot mix one generation's name with another
+// generation's backend. It never loads a substitute. Safe for concurrent use;
+// the existing reload lifecycle may close the returned backend after this
+// snapshot, so this does not extend its lease.
 func RequireActiveBackend(name string) (Backend, error) {
-	backendsMu.Lock()
-	defer backendsMu.Unlock()
-	return requireActiveBackendLocked(name)
+	return requireBackendState(loadActiveBackend(), name)
 }
 
-// errBackendMismatch marks a requireActiveBackendLocked refusal when the active
+// errBackendMismatch marks a requireBackendState refusal when the active
 // backend is absent or has another registered name.
 var errBackendMismatch = errors.New("backend mismatch")
 
 // captureActiveBackend observes the active backend, its registered name, and
-// its generation atomically under backendsMu. Returns ErrNoBackendLoaded when
-// no backend is active. Safe for concurrent use; the returned snapshot does
-// not extend the backend's lifetime.
+// its generation from one atomic snapshot. Returns ErrNoBackendLoaded when no
+// backend is active. Safe for concurrent use; the returned snapshot does not
+// extend the backend's lifetime.
 func captureActiveBackend() (Backend, string, uint64, error) {
-	backendsMu.Lock()
-	b, name, gen := activeBackend, activeBackendName, activeBackendGeneration
-	backendsMu.Unlock()
-	if b == nil {
+	state := loadActiveBackend()
+	if state.backend == nil {
 		return nil, "", 0, ErrNoBackendLoaded
 	}
-	return b, name, gen, nil
+	return state.backend, state.name, state.generation, nil
 }
 
-// requireActiveBackendLocked requires backendsMu held by the caller, so a
-// consumer can capture the corresponding generation in the same observation.
-func requireActiveBackendLocked(name string) (Backend, error) {
-	if activeBackendName != name {
-		return nil, fmt.Errorf("iface: active backend %q does not match required backend %q (%w)", activeBackendName, name, errBackendMismatch)
+func requireBackendState(state activeBackendState, name string) (Backend, error) {
+	if state.name != name {
+		return nil, fmt.Errorf("iface: active backend %q does not match required backend %q (%w)", state.name, name, errBackendMismatch)
 	}
-	if activeBackend == nil {
+	if state.backend == nil {
 		return nil, fmt.Errorf("iface: required backend %q is not loaded (%w)", name, errBackendMismatch)
 	}
-	return activeBackend, nil
+	return state.backend, nil
 }
 
 // EnsureBackend loads the build-time default backend when none is loaded, so a
@@ -689,7 +707,7 @@ func requireActiveBackendLocked(name string) (Backend, error) {
 func EnsureBackend() error {
 	backendsMu.Lock()
 	defer backendsMu.Unlock()
-	if activeBackend != nil {
+	if loadActiveBackend().backend != nil {
 		return nil
 	}
 	name := DefaultBackendName()
@@ -707,9 +725,7 @@ func EnsureBackend() error {
 // programmed into VPP as a sw_if_index. Companion to DefaultBackendName (the
 // build-time fallback); this reports what is actually loaded now.
 func ActiveBackendName() string {
-	backendsMu.Lock()
-	defer backendsMu.Unlock()
-	return activeBackendName
+	return loadActiveBackend().name
 }
 
 // CloseBackend shuts down the active backend and clears it.
@@ -717,14 +733,14 @@ func CloseBackend() error {
 	backendsMu.Lock()
 	defer backendsMu.Unlock()
 
-	if activeBackend == nil {
+	cur := loadActiveBackend().backend
+	// refuse-by-default: guards LoadBackend -- no active backend means nothing to close
+	if cur == nil {
 		return nil
 	}
-	if err := activeBackend.Close(); err != nil {
+	if err := cur.Close(); err != nil {
 		return err
 	}
-	activeBackend = nil
-	activeBackendName = ""
-	activeBackendGeneration++
+	storeActiveBackendLocked(nil, "")
 	return nil
 }

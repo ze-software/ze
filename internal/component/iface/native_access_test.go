@@ -283,14 +283,14 @@ func TestPreparedAccessBackendCloseFailureKeepsOriginalSelection(t *testing.T) {
 	if err := LoadBackend(name); err != nil {
 		t.Fatal(err)
 	}
-	before := activeBackendGeneration
+	before := loadActiveBackend().generation
 	if err := LoadBackend(name); !errors.Is(err, cause) {
 		t.Fatalf("replacement close cause: %v", err)
 	}
 	if GetBackend() != old {
 		t.Fatal("replacement displaced an unconfirmed native owner")
 	}
-	if activeBackendGeneration != before {
+	if loadActiveBackend().generation != before {
 		t.Fatal("replacement advanced an unconfirmed native generation")
 	}
 	if next.closes != 1 {
@@ -302,7 +302,7 @@ func TestPreparedAccessBackendCloseFailureKeepsOriginalSelection(t *testing.T) {
 	if GetBackend() != old {
 		t.Fatal("shutdown forgot an unconfirmed native owner")
 	}
-	if activeBackendGeneration != before {
+	if loadActiveBackend().generation != before {
 		t.Fatal("shutdown advanced an unconfirmed native generation")
 	}
 	old.closeCause = nil

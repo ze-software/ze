@@ -107,8 +107,8 @@ func takeBackend(name string) error {
 
 // stopActiveMonitor ends the monitor of the active backend, and waits for its end. It MUST run
 // before LoadBackend or CloseBackend, with no lock of this package held. Both close the backend
-// under backendsMu, the close waits for the monitor, and the monitor calls subscribers that take
-// backendsMu. A backend without a running monitor does nothing.
+// under backendsMu, the close waits for the monitor, and subscribers read the active backend
+// atomically without backendsMu. A backend without a running monitor does nothing.
 func stopActiveMonitor() {
 	if b := GetBackend(); b != nil {
 		b.StopMonitor()

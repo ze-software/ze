@@ -200,12 +200,12 @@ func TestInstanceMetricFollowsTheTables(t *testing.T) {
 	}
 	in(1001, 1001, "eth0", "dum0")
 	backendsMu.Lock()
-	previous := activeBackend
-	activeBackend = backend
+	previous := loadActiveBackend()
+	storeActiveBackendLocked(backend, "")
 	backendsMu.Unlock()
 	t.Cleanup(func() {
 		backendsMu.Lock()
-		activeBackend = previous
+		storeExactActiveBackendLocked(previous)
 		backendsMu.Unlock()
 	})
 	settleMetricObjects(instancesConfig(t, instance("red", 1001, "eth0", "dum0")))
@@ -259,13 +259,13 @@ func TestListingBeforeTheFirstConfiguration(t *testing.T) {
 			configured := listedInterfaces
 			listedInterfaces = newInterfaceListing()
 			backendsMu.Lock()
-			previous := activeBackend
-			activeBackend = backend
+			previous := loadActiveBackend()
+			storeActiveBackendLocked(backend, "")
 			backendsMu.Unlock()
 			t.Cleanup(func() {
 				listedInterfaces = configured
 				backendsMu.Lock()
-				activeBackend = previous
+				storeExactActiveBackendLocked(previous)
 				backendsMu.Unlock()
 			})
 			require.NotPanics(t, newRateTracker().collect)
@@ -291,12 +291,12 @@ func TestRemovingAllNamedInstancesClearsTableFailure(t *testing.T) {
 	require.NoError(t, backend.EnsureInstanceTable(1001, "red"))
 	backend.ifTable4["eth0"], backend.ifTable6["eth0"] = 1001, 1001
 	backendsMu.Lock()
-	previous := activeBackend
-	activeBackend = backend
+	previous := loadActiveBackend()
+	storeActiveBackendLocked(backend, "")
 	backendsMu.Unlock()
 	t.Cleanup(func() {
 		backendsMu.Lock()
-		activeBackend = previous
+		storeExactActiveBackendLocked(previous)
 		backendsMu.Unlock()
 	})
 

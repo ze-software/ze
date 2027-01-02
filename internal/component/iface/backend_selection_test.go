@@ -9,11 +9,11 @@ import "testing"
 // an absent or mismatched backend refuses without loading a substitute.
 func TestRequireActiveBackend(t *testing.T) {
 	backendsMu.Lock()
-	previous, previousName := activeBackend, activeBackendName
+	previous := loadActiveBackend()
 	backendsMu.Unlock()
 	t.Cleanup(func() {
 		backendsMu.Lock()
-		activeBackend, activeBackendName = previous, previousName
+		storeExactActiveBackendLocked(previous)
 		backendsMu.Unlock()
 	})
 	want := &fakeBackend{}
@@ -28,7 +28,7 @@ func TestRequireActiveBackend(t *testing.T) {
 		{},
 	} {
 		backendsMu.Lock()
-		activeBackend, activeBackendName = state.backend, state.name
+		storeActiveBackendLocked(state.backend, state.name)
 		backendsMu.Unlock()
 		got, err := RequireActiveBackend("test-required")
 		if state.accepted {

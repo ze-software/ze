@@ -88,13 +88,13 @@ func installIndependentBackendFactory(t *testing.T, factory func() (Backend, err
 	t.Helper()
 	active := &independentBackend{}
 	backendsMu.Lock()
-	previous, previousName, previousGeneration := activeBackend, activeBackendName, activeBackendGeneration
-	activeBackend, activeBackendName, activeBackendGeneration = active, "independent-test-active", 73
+	previous := loadActiveBackend()
+	storeExactActiveBackendLocked(activeBackendState{backend: active, name: "independent-test-active", generation: 73})
 	backendsMu.Unlock()
 	t.Cleanup(func() {
 		backendsMu.Lock()
 		delete(backends, t.Name())
-		activeBackend, activeBackendName, activeBackendGeneration = previous, previousName, previousGeneration
+		storeExactActiveBackendLocked(previous)
 		backendsMu.Unlock()
 	})
 	if err := RegisterBackend(t.Name(), factory); err != nil {
@@ -107,7 +107,8 @@ func assertIndependentBackendSelection(t *testing.T, active *independentBackend)
 	t.Helper()
 	backendsMu.Lock()
 	defer backendsMu.Unlock()
-	if activeBackend != active || activeBackendName != "independent-test-active" || activeBackendGeneration != 73 || active.closes != 0 {
-		t.Fatalf("active owner changed: owner=%v name=%s generation=%d closes=%d", activeBackend, activeBackendName, activeBackendGeneration, active.closes)
+	cur := loadActiveBackend()
+	if cur.backend != active || cur.name != "independent-test-active" || cur.generation != 73 || active.closes != 0 {
+		t.Fatalf("active owner changed: owner=%v name=%s generation=%d closes=%d", cur.backend, cur.name, cur.generation, active.closes)
 	}
 }

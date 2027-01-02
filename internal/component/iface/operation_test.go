@@ -500,12 +500,12 @@ func TestIfaceConfigureOperationDeclaresTheAddressingItCreates(t *testing.T) {
 func installBackend(t *testing.T, b Backend) {
 	t.Helper()
 	backendsMu.Lock()
-	previous := activeBackend
-	activeBackend = b
+	previous := loadActiveBackend()
+	storeActiveBackendLocked(b, "")
 	backendsMu.Unlock()
 	t.Cleanup(func() {
 		backendsMu.Lock()
-		activeBackend = previous
+		storeExactActiveBackendLocked(previous)
 		backendsMu.Unlock()
 	})
 }

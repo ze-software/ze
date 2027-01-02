@@ -103,6 +103,13 @@ func snapshotRecoveryDoctorStatus() recoveryDoctorStatus {
 	return st
 }
 
+// IsWithdrawn reports whether VPP recovery has withdrawn dataplane readiness
+// after exceeding the recovery deadline or crash-loop limit and has not yet
+// recovered.
+func IsWithdrawn() bool {
+	return snapshotRecoveryDoctorStatus().withdrawn
+}
+
 func syncRecoveryReportWarning(st recoveryDoctorStatus, now time.Time) {
 	diag, detail, ok := formatRecoveryDoctorDiagnostic(st, now)
 	if !ok {

@@ -1198,6 +1198,7 @@ func (m *VPPManager) runLifecycleWithOps(ctx context.Context, confPath string, o
 
 	var (
 		withdrawn           bool
+		wasWithdrawn        bool
 		withdrawReason      string
 		recoveryDeadline    time.Time
 		lossSince           time.Time
@@ -1384,6 +1385,7 @@ func (m *VPPManager) runLifecycleWithOps(ctx context.Context, confPath string, o
 			}
 		}
 
+		wasWithdrawn = withdrawn
 		if withdrawn {
 			if withdrawReason == vppevents.WithdrawReasonCrashLoop {
 				waitDur := history.returnWait.startStabilizing(ops.now(), timing)
@@ -1400,12 +1402,14 @@ func (m *VPPManager) runLifecycleWithOps(ctx context.Context, confPath string, o
 			}
 			withdrawn = false
 			withdrawReason = ""
-			m.emitEvent(vppevents.EventRecovered)
 		}
 
 		lossSince = time.Time{}
 		recoveryNextAttempt = time.Time{}
 		setState(LifecycleReady)
+		if wasWithdrawn {
+			m.emitEvent(vppevents.EventRecovered)
+		}
 		history.logs.recordRecovered(lg, "vpp: dataplane ready")
 
 		// Stage 2: Ready watch loop (also resets return-wait once 10 minutes up).

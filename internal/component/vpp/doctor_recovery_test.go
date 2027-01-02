@@ -548,3 +548,175 @@ func TestDoctorVPPRecoveryRunOnceAndStopped(t *testing.T) {
 		t.Fatalf("after shutdown: diags = %+v, want nil", diags)
 	}
 }
+
+// VALIDATES: spec-vpp-link-follows-the-cable AC-18 -- IsWithdrawn reports true
+// from before EventWithdrawn through the stabilizing wait, clears before
+// EventRecovered is delivered, and clears on manager shutdown.
+// PREVENTS: a newly started interface monitor racing between withdrawal and
+// recovery and staying silent forever.
+func TestWithdrawnIsPublishedForTheWholeWait(t *testing.T) {
+	t.Cleanup(clearRecoveryDoctorStatus)
+	clearRecoveryDoctorStatus()
+
+	s := RecoverySettings{
+		AliveTime:    2,
+		VerifyTime:   5,
+		Deadline:     10,
+		LongReadTime: 10,
+		CrashLoop:    CrashLoopSettings{Count: 2, Window: 60},
+	}
+	m := newLifecycleTestManager(t, s)
+	clock := newFakeLifecycleClock(time.Unix(30000, 0))
+
+	var sawWithdrawn atomic.Bool
+	var withdrawnAtWithdrawn atomic.Bool
+	var withdrawnAtReconnected atomic.Bool
+	withdrawnAtRecovered := atomic.Bool{}
+	withdrawnAtRecovered.Store(true)
+	gotWithdrawnEv := make(chan struct{})
+	gotReconnectedEv := make(chan struct{})
+	gotRecoveredEv := make(chan struct{})
+	stabilizingEntered := make(chan struct{})
+	releaseStabilizing := make(chan struct{})
+
+	prevBus := getEventBus()
+	t.Cleanup(func() { setVPPEventBus(prevBus) })
+	setVPPEventBus(runtimeStatsTestBus{emit: func(ns, ev string, _ any) {
+		if ns != vppevents.Namespace {
+			return
+		}
+		switch ev {
+		case vppevents.EventWithdrawn:
+			sawWithdrawn.Store(true)
+			withdrawnAtWithdrawn.Store(IsWithdrawn())
+			select {
+			case <-gotWithdrawnEv:
+			default:
+				close(gotWithdrawnEv)
+			}
+		case vppevents.EventReconnected:
+			if sawWithdrawn.Load() {
+				withdrawnAtReconnected.Store(IsWithdrawn())
+				select {
+				case <-gotReconnectedEv:
+				default:
+					close(gotReconnectedEv)
+				}
+			}
+		case vppevents.EventRecovered:
+			withdrawnAtRecovered.Store(IsWithdrawn())
+			select {
+			case <-gotRecoveredEv:
+			default:
+				close(gotRecoveredEv)
+			}
+		}
+	}})
+
+	lease1, _ := newSignalTestLease(t, 8201)
+	lease2, _ := newSignalTestLease(t, 8202)
+	loss1 := make(chan error, 1)
+	var starts atomic.Int32
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() {
+		done <- m.runLifecycleWithOps(ctx, "", lifecycleOps{
+			now: clock.Now,
+			waitDuration: func(waitCtx context.Context, d time.Duration) error {
+				if snapshotRecoveryDoctorStatus().state == LifecycleStabilizing {
+					select {
+					case <-stabilizingEntered:
+					default:
+						close(stabilizingEntered)
+					}
+					select {
+					case <-releaseStabilizing:
+					case <-waitCtx.Done():
+						return waitCtx.Err()
+					}
+					clock.Advance(d)
+					return nil
+				}
+				if d <= 0 {
+					d = time.Millisecond
+				}
+				clock.Advance(d)
+				return nil
+			},
+			startVPP: func(_ context.Context, _ string, readyEvent string) (*activeVPPInstance, error) {
+				n := starts.Add(1)
+				if n == 1 {
+					m.emitEvent(readyEvent)
+					m.ready = true
+					m.notifyStartup(nil)
+					return &activeVPPInstance{lease: lease1, exited: make(chan error, 1), lossCh: loss1}, nil
+				}
+				if !sawWithdrawn.Load() {
+					return nil, errors.New("restart failed before withdrawal")
+				}
+				m.emitEvent(readyEvent)
+				m.ready = true
+				m.notifyStartup(nil)
+				return &activeVPPInstance{lease: lease2, exited: make(chan error, 1), lossCh: make(chan error, 1)}, nil
+			},
+			reconnectSameProcess: func(context.Context, *ProcessLease) (*ProcessLease, *runtimeStats, <-chan error, error) {
+				return nil, nil, nil, errors.New("verify failed")
+			},
+			checkRecoveryEnd: func(context.Context, *activeVPPInstance) (bool, string) { return false, "" },
+		})
+	}()
+
+	waitUntilCondition(t, func() bool { return starts.Load() >= 1 && snapshotRecoveryDoctorStatus().state == LifecycleReady })
+	loss1 <- &connectionLossError{cause: vppevents.LossCauseAliveTest, err: context.DeadlineExceeded}
+
+	select {
+	case <-gotWithdrawnEv:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for EventWithdrawn")
+	}
+	if !withdrawnAtWithdrawn.Load() {
+		t.Fatal("IsWithdrawn() was false when EventWithdrawn was delivered")
+	}
+
+	select {
+	case <-gotReconnectedEv:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for EventReconnected")
+	}
+	if !withdrawnAtReconnected.Load() {
+		t.Fatal("IsWithdrawn() was false when EventReconnected was delivered")
+	}
+
+	select {
+	case <-stabilizingEntered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for LifecycleStabilizing")
+	}
+	if !IsWithdrawn() {
+		t.Fatal("IsWithdrawn() became false during LifecycleStabilizing wait")
+	}
+	close(releaseStabilizing)
+
+	select {
+	case <-gotRecoveredEv:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for EventRecovered")
+	}
+	if withdrawnAtRecovered.Load() {
+		t.Fatal("IsWithdrawn() was still true when EventRecovered was delivered")
+	}
+	if IsWithdrawn() {
+		t.Fatal("IsWithdrawn() remained true after EventRecovered")
+	}
+
+	cancel()
+	if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("runLifecycleWithOps error: %v", err)
+	}
+	if IsWithdrawn() {
+		t.Fatal("IsWithdrawn() remained true after manager stop")
+	}
+}

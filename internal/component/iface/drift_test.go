@@ -21,23 +21,18 @@ func setupIfaceDriftBackend(t *testing.T, b Backend) {
 
 	backendsMu.Lock()
 	prevBackends := maps.Clone(backends)
-	prevActive := activeBackend
-	prevName := activeBackendName
-	prevGen := activeBackendGeneration
-	activeBackend = b
+	prevActive := loadActiveBackend()
 	if b == nil {
-		activeBackendName = ""
+		storeActiveBackendLocked(nil, "")
 	} else {
-		activeBackendName = "drift-test"
+		storeActiveBackendLocked(b, "drift-test")
 	}
 	backendsMu.Unlock()
 
 	t.Cleanup(func() {
 		backendsMu.Lock()
 		backends = prevBackends
-		activeBackend = prevActive
-		activeBackendName = prevName
-		activeBackendGeneration = prevGen
+		storeExactActiveBackendLocked(prevActive)
 		backendsMu.Unlock()
 	})
 }

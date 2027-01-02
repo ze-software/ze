@@ -965,6 +965,11 @@ Its per-subscriber sends stay non-blocking, so a subscriber that falls behind
 loses an event rather than stalling the read loop. WHICH event it loses is the
 guarantee. `sendLatest` discards the OLDEST event buffered for that subscriber
 and delivers the new one, so the state an interface ENDED in always arrives.
+
+Both link-event paths (`onLinkEvent` and the `EventCreated` subscriber that
+wakes late-port reconciliation) read the active backend, its name, and its
+generation from one atomic state value without acquiring `backendsMu`, so a
+link event waits for no backend reload.
 The subscriber is then late by the middle of a burst, and never left believing
 the wrong final state. Each discard is counted in `ze_interface_events_total`
 with `about="link"` and `result="resolver-dropped"`. A subscriber of a unit, such

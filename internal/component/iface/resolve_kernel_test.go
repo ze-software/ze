@@ -69,7 +69,7 @@ func TestResolveLinuxIndexAsksTheBackend(t *testing.T) {
 	t.Run("in Linux", func(t *testing.T) {
 		backendsMu.Lock()
 		prevFactory, hadFactory := backends[kernelBackendName]
-		prevBackend, prevName := activeBackend, activeBackendName
+		prevState := loadActiveBackend()
 		backends[kernelBackendName] = func() (Backend, error) { return fake, nil }
 		backendsMu.Unlock()
 		t.Cleanup(func() {
@@ -80,8 +80,8 @@ func TestResolveLinuxIndexAsksTheBackend(t *testing.T) {
 			} else {
 				delete(backends, kernelBackendName)
 			}
-			activeBackend, activeBackendName = prevBackend, prevName
-			activeBackendGeneration++
+			storeExactActiveBackendLocked(prevState)
+			bumpActiveBackendGenerationLocked()
 			backendsMu.Unlock()
 		})
 		require.NoError(t, LoadBackend(kernelBackendName))

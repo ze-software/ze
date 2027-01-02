@@ -23,10 +23,9 @@ func ResolveForBackend(required, name string) (Binding, error) {
 // Neither result extends that owner's lifetime after this call returns.
 // Safe for concurrent use.
 func ResolveBackend(required, name string) (Backend, Binding, error) {
-	backendsMu.Lock()
-	backend, err := requireActiveBackendLocked(required)
-	generation := activeBackendGeneration
-	backendsMu.Unlock()
+	state := loadActiveBackend()
+	backend, err := requireBackendState(state, required)
+	generation := state.generation
 	if err != nil {
 		return nil, Binding{}, err
 	}
@@ -37,9 +36,7 @@ func ResolveBackend(required, name string) (Backend, Binding, error) {
 	if info == nil {
 		return nil, Binding{}, fmt.Errorf("iface: backend %q returned no link readback for %q", required, name)
 	}
-	backendsMu.Lock()
-	defer backendsMu.Unlock()
-	if activeBackendGeneration != generation {
+	if loadActiveBackend().generation != generation {
 		return nil, Binding{}, fmt.Errorf("iface: backend %q changed while resolving %q; retry after interface reload completes", required, name)
 	}
 	globalResolver.recordBinding(name, info.OsName)
