@@ -1,0 +1,206 @@
+# Test: a VRRP group follows its network card
+#
+# QUESTION: a commit adds the group `gateway` on `lan` while the card of `lan` is missing. The
+# card comes, goes, and comes back as another device of the kernel. Does the group hear the
+# other router of the network after each arrival, with no commit, and does `show doctor` name
+# the group while the card is missing?
+# WHY NOT A UNIT TEST: the question is a chain of a kernel event, the interface component that
+# reads it and makes the macvlan, and the sockets of VRRP on that macvlan. The unit tests have a
+# fake in the place of two of the three.
+#
+# VALIDATES: spec-vrrp-follows-a-commit AC-5, AC-6 and AC-17.
+# PREVENTS:  a router that is deaf on a card that came back, and declares itself Active beside
+#            the router that is.
+#
+# Method: the network is a bridge in a namespace, where a second Ze is Active with priority 200.
+# A card is one end of a veth pair with the MAC address of the `mac match`, so the same card
+# comes back, and not another one. Its far end is a port of that bridge. The port `spare` keeps
+# the bridge up while the card is missing. `last-advertisement-source` has the address of the
+# other router only when this router heard it, and a group that is built again starts without it.
+#
+# The test switches each card on by hand. Whether Ze does that for a card that appears is the
+# work of plan/release/fixes/spec-iface-apply-on-device-appear.md, and not of VRRP.
+#
+# RED before the fix: step 24. Nobody looked at the group when its card went, so no finding came.
+# Without the steps 24 and 32, step 34 is red after some seconds: the group stays on the sockets
+# of the first card, hears nobody, and is `master`. Step 21 can be green without the watch,
+# because the retry of a group that failed found the first card.
+#
+# CHECK ON THE FIRST RUN: the other router takes its bridge with `os-name`, as an `ethernet`
+# interface. If step 9 fails, the log of `other` says why.
+#
+# RUN: ./le test qemu ci test test/vrrp/vrrp-card-replaced.ci
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+
+option=needs-linux:caps=net-admin,sys-admin,net-raw:daemon=root
+# Two daemons in one network namespace delete the macvlans of each other.
+option=exclusive:group=iface-owned-macvlan
+option=timeout:value=150s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.vrrp:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=other/other.conf:terminator=EOF_OTHER
+interface {
+	backend kernel;
+	ethernet lan {
+		os-name segment;
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.252/24 ];
+				vrrp {
+					group gateway {
+						vrid 10;
+						virtual-address [ 192.0.2.1 ];
+						priority 200;
+						advertise-interval-milliseconds 1000;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_OTHER
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet lan {
+		mac {
+			match 02:00:00:5e:30:01;
+		}
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.251/24 ];
+			}
+		}
+	}
+}
+EOF_CONF
+
+# The same, with the group.
+tmpfs=group.conf:terminator=EOF_GROUP
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet lan {
+		mac {
+			match 02:00:00:5e:30:01;
+		}
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.251/24 ];
+				vrrp {
+					group gateway {
+						vrid 10;
+						virtual-address [ 192.0.2.1 ];
+						priority 100;
+						advertise-interval-milliseconds 1000;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_GROUP
+
+# The network, and its other router.
+cmd=foreground:seq=1:exec=ip netns add zevcr$PORT:exit=0
+cmd=foreground:seq=2:exec=ip -n zevcr$PORT link set dev lo up:exit=0
+cmd=foreground:seq=3:exec=ip -n zevcr$PORT link add name segment type bridge:exit=0
+cmd=foreground:seq=4:exec=ip -n zevcr$PORT link add name spare type dummy:exit=0
+cmd=foreground:seq=5:exec=ip -n zevcr$PORT link set dev spare master segment:exit=0
+cmd=foreground:seq=6:exec=ip -n zevcr$PORT link set dev spare up:exit=0
+cmd=foreground:seq=7:exec=ip -n zevcr$PORT link set dev segment up:exit=0
+cmd=background:seq=8:exec=ip netns exec zevcr$PORT env ZE_CONFIG_DIR=other XDG_DATA_HOME=other XDG_RUNTIME_DIR=other ze start other/other.conf:name=other:ready=Ze running.
+reject=stderr:pattern=panic
+# The address is there only while the other router is Active.
+cmd=foreground:seq=9:exec=le test fixture iface/await-output 15 zv4- ip -n zevcr$PORT -4 -o address show to 192.0.2.1/32:exit=0
+
+# Ze starts without the card of `lan`, and a commit adds the group.
+cmd=foreground:seq=10:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=11:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+cmd=foreground:seq=12:exec=le test fixture plugin/bus-sighup-reload group.conf ze-bgp.conf group.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload group.conf applied
+cmd=foreground:seq=13:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-vrrp-group-waiting "gateway (VRID 10) on lan unit 0 does not run: lan has no network card":exit=0
+
+# The card comes.
+cmd=foreground:seq=14:exec=ip link add name enp3s0 address 02:00:00:5e:30:01 type veth peer name host0:exit=0
+cmd=foreground:seq=15:exec=ip link set dev host0 netns zevcr$PORT:exit=0
+cmd=foreground:seq=16:exec=ip -n zevcr$PORT link set dev host0 master segment:exit=0
+cmd=foreground:seq=17:exec=ip -n zevcr$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=18:exec=ip address replace 192.0.2.251/24 dev enp3s0:exit=0
+cmd=foreground:seq=19:exec=ip link set dev enp3s0 up:exit=0
+cmd=foreground:seq=21:exec=le test fixture iface/await-output 5 192.0.2.252 ze cli -c "show vrrp | json compact":exit=0
+cmd=foreground:seq=22:exec=le test fixture daemon/await-absent doctor-vrrp-group-waiting "show doctor | json":exit=0
+
+# The card is pulled out. Its far end goes with it, and so does the macvlan.
+cmd=foreground:seq=23:exec=ip link delete dev enp3s0:exit=0
+cmd=foreground:seq=24:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-vrrp-group-waiting "gateway (VRID 10) on lan unit 0 does not run: lan has no network card":exit=0
+
+# It comes back, and the kernel gives it another number.
+cmd=foreground:seq=25:exec=ip link add name enp3s0 address 02:00:00:5e:30:01 type veth peer name host1:exit=0
+cmd=foreground:seq=26:exec=ip link set dev host1 netns zevcr$PORT:exit=0
+cmd=foreground:seq=27:exec=ip -n zevcr$PORT link set dev host1 master segment:exit=0
+cmd=foreground:seq=28:exec=ip -n zevcr$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=29:exec=ip address replace 192.0.2.251/24 dev enp3s0:exit=0
+cmd=foreground:seq=30:exec=ip link set dev enp3s0 up:exit=0
+# The old instance still has the address of the last advertisement that it heard, so that is
+# read after the finding is gone: the group then has its device on the new card.
+cmd=foreground:seq=32:exec=le test fixture daemon/await-absent doctor-vrrp-group-waiting "show doctor | json":exit=0
+cmd=foreground:seq=33:exec=le test fixture iface/await-output 5 192.0.2.252 ze cli -c "show vrrp | json compact":exit=0
+cmd=foreground:seq=34:exec=le test fixture runner/run-to-file stdout state.json run ze cli -c "show vrrp | json compact":exit=0
+expect=file:path=state.json:contains=backup
+# One macvlan, and it is on the card that is there. A pattern on stdout would read the output
+# of every step, so the answer goes to a file. ip -o gives each device one line, and awk fails
+# when the group has another number of them.
+cmd=foreground:seq=35:exec=le test fixture runner/run-to-file stdout macvlan.txt run ip -o link show type macvlan:exit=0
+expect=file:path=macvlan.txt:contains=@enp3s0
+expect=file:path=macvlan.txt:contains=00:00:5e:00:01:0a
+cmd=foreground:seq=36:exec=awk "/zv4-/ { n++ } END { exit n != 1 }" macvlan.txt:exit=0
+
+cmd=stop:seq=37:name=daemon:signal=term
+cmd=stop:seq=38:name=other:signal=term
+cmd=foreground:seq=39:exec=ip netns delete zevcr$PORT:exit=0
