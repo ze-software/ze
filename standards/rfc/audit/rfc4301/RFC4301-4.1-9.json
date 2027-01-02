@@ -2,8 +2,8 @@
   "note": "Re-judged 2026-11-19 after 3977cef525 (AC-21). RFC 4301 Section 4.1: \"The receiver MUST process the packets from the different SAs without prejudice.  These requirements apply to both transport and tunnel mode SAs.\" The stale unit TestRFC4301BoundarySADEntryCarriesWhatTheKernelLooksUp now builds its two SAs with boundaryInboundSA (Dir SADirIn, ReplayWin 64) because xfrmStateFromParams refuses a window on an outbound state; its assertions (two distinct SAD entries, each its own SPI, same selector) are unchanged. TestRFC4301ParallelSAsWithOneSelectorAreEachReceived and TestRFC4301ParallelSAsAreHeldToTheOneSharedPolicy are unchanged since the last judgement: two tunnel Child SAs with one selector, first/second/first all delivered; an outside-source packet on each SA is refused at the SA selector (XfrmInStateMismatch +1 per SA, both SPD counters unchanged). parallelChildPair still never builds two transport-mode SAs, so the transport half of the sentence is not exercised. Verdict stays weak; a transport counterpart is owed.",
   "requirement_sha": "9155c82e5e69deae",
   "tests": {
-    "internal/component/ike/dataplane/rfc4301_boundary_linux_test.go::TestRFC4301BoundarySADEntryCarriesWhatTheKernelLooksUp": "668eee61429b2524",
-    "internal/component/ike/dataplane/rfc4301_boundary_linux_test.go::TestRFC4301BoundarySADEntryIsRefusedRatherThanInstalledWrong": "668eee61429b2524",
+    "internal/component/ike/dataplane/rfc4301_boundary_linux_test.go::TestRFC4301BoundarySADEntryCarriesWhatTheKernelLooksUp": "d68865d342aca822",
+    "internal/component/ike/dataplane/rfc4301_boundary_linux_test.go::TestRFC4301BoundarySADEntryIsRefusedRatherThanInstalledWrong": "d68865d342aca822",
     "internal/component/ike/engine/rfc4301_parallel_sa_linux_test.go::TestRFC4301ParallelSAsAreHeldToTheOneSharedPolicy": "8ec62110b70b7e71",
     "internal/component/ike/engine/rfc4301_parallel_sa_linux_test.go::TestRFC4301ParallelSAsWithOneSelectorAreEachReceived": "8ec62110b70b7e71"
   },
