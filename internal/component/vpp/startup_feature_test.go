@@ -280,3 +280,32 @@ func TestStartupFeatureFlagsNeedSection(t *testing.T) {
 		t.Fatal("flags without a section were accepted")
 	}
 }
+
+// TestARemovedVPPBlockMeansNoVPP proves that a commit that removes the vpp block is read as a
+// config without VPP, and that a section of another shape is still refused.
+//
+// PREVENTS: "config section missing 'vpp' root" for an operator who moves the router from VPP to
+// the kernel by deleting the block, found by TestVRRPFollowsTheCardBackToLinux.
+// MUTATION: call ParseConfigSection for an empty section in parseStartupSections.
+func TestARemovedVPPBlockMeansNoVPP(t *testing.T) {
+	for _, data := range []string{"", "{}"} {
+		settings, present, err := parseVPPTransaction([]sdk.ConfigSection{
+			{Root: "vpp", Data: data},
+			{Root: "interface", Data: `{"interface":{"backend":"kernel"}}`},
+		})
+		if err != nil {
+			t.Errorf("section %q: %v", data, err)
+			continue
+		}
+		if !present {
+			t.Errorf("section %q: the commit does not reach VPP, so VPP would go on", data)
+			continue
+		}
+		if settings.Enabled {
+			t.Errorf("section %q: VPP is still wanted", data)
+		}
+	}
+	if _, _, err := parseVPPTransaction([]sdk.ConfigSection{{Root: "vpp", Data: `{"not-vpp":{}}`}}); err == nil {
+		t.Error("a section with another root is accepted")
+	}
+}

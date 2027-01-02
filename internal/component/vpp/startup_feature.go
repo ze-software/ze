@@ -302,6 +302,14 @@ func parseStartupSections(sections []sdk.ConfigSection, features []startupFeatur
 	roots := make(map[string]any, len(sections))
 	for _, section := range sections {
 		if section.Root == componentVPP {
+			written, err := hasRootJSON(section.Data)
+			if err != nil {
+				return nil, fmt.Errorf("vpp: parse wrapped config: %w", err)
+			}
+			// A commit that removes the vpp block sends its root empty: no VPP is wanted.
+			if !written {
+				continue
+			}
 			parsed, err := ParseConfigSection(section.Data)
 			if err != nil {
 				return nil, err
