@@ -260,7 +260,7 @@ func TestZeVPPOutsideUnitIsUsedUntilFailure(t *testing.T) {
 		APISocket: apiSock,
 		LCP:       LCPSettings{Enabled: false},
 	}
-	readyCh := make(chan error, 1)
+	readyCh := make(chan startupSignal, 1)
 	manager := NewVPPManagerCommand(settings, dir, nil)
 	manager.unitName = "ze-vpp@26.50.31.service"
 	manager.manifestSHA256 = wantDigest
@@ -276,9 +276,9 @@ func TestZeVPPOutsideUnitIsUsedUntilFailure(t *testing.T) {
 	}()
 
 	select {
-	case err := <-readyCh:
-		if err != nil {
-			t.Fatalf("outside-unit VPP startup failed: %v", err)
+	case sig := <-readyCh:
+		if sig != (startupReady{}) {
+			t.Fatalf("outside-unit VPP startup failed: %#v", sig)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for outside-unit VPP readiness")
@@ -306,7 +306,7 @@ func TestZeVPPOutsideUnitIsUsedUntilFailure(t *testing.T) {
 	}
 
 	// Step 2: recovery iteration starts ze-vpp@26.50.31.service and clears warning.
-	ready2 := make(chan error, 1)
+	ready2 := make(chan startupSignal, 1)
 	manager.startup = ready2
 	runCtx2, cancel2 := context.WithCancel(t.Context())
 	done2 := make(chan error, 1)
@@ -314,9 +314,9 @@ func TestZeVPPOutsideUnitIsUsedUntilFailure(t *testing.T) {
 		done2 <- manager.runOnceSystemdUnit(runCtx2)
 	}()
 	select {
-	case err := <-ready2:
-		if err != nil {
-			t.Fatalf("unit recovery startup failed: %v", err)
+	case sig := <-ready2:
+		if sig != (startupReady{}) {
+			t.Fatalf("unit recovery startup failed: %#v", sig)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for recovered unit readiness")

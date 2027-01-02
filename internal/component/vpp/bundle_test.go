@@ -220,8 +220,8 @@ func TestLeavingVPPForgetsItsStart(t *testing.T) {
 	setupTestRunDir(t, runDir)
 	stored := []string{vppStartModulesFile, vppStartCheckFile, vppStartRefusalFile}
 
-	lc := newVPPLifecycle(t.Context(), func(ctx context.Context, _ *VPPSettings, _ *startupRequirements, _ bool, ready chan<- error) error {
-		ready <- nil
+	lc := newVPPLifecycle(t.Context(), func(ctx context.Context, _ *VPPSettings, _ *startupRequirements, _ bool, ready chan<- startupSignal) error {
+		ready <- startupReady{}
 		<-ctx.Done()
 		return nil
 	})
@@ -254,14 +254,14 @@ func TestLeavingVPPForgetsItsStart(t *testing.T) {
 func TestRefusedStartAtBootIsTriedAgain(t *testing.T) {
 	t.Cleanup(clearStartRefusalReports)
 	ended := make(chan struct{})
-	lc := newVPPLifecycle(t.Context(), func(ctx context.Context, settings *VPPSettings, _ *startupRequirements, _ bool, ready chan<- error) error {
+	lc := newVPPLifecycle(t.Context(), func(ctx context.Context, settings *VPPSettings, _ *startupRequirements, _ bool, ready chan<- startupSignal) error {
 		if settings.APISocket == "/corrected" {
-			ready <- nil
+			ready <- startupReady{}
 			<-ctx.Done()
 			return nil
 		}
 		refusal := &bundleRefusalError{Code: doctorVPPMemoryShortCode, Message: "no memory", Fix: "free -m"}
-		ready <- refusal
+		ready <- startupRetrying{err: refusal}
 		<-ctx.Done()
 		close(ended)
 		return refusal
@@ -290,12 +290,12 @@ func refusingLifecycle(t *testing.T) (*vppLifecycle, func() []string) {
 	t.Cleanup(clearStartRefusalReports)
 	var mu sync.Mutex
 	var started []string
-	lc := newVPPLifecycle(t.Context(), func(ctx context.Context, settings *VPPSettings, _ *startupRequirements, _ bool, ready chan<- error) error {
+	lc := newVPPLifecycle(t.Context(), func(ctx context.Context, settings *VPPSettings, _ *startupRequirements, _ bool, ready chan<- startupSignal) error {
 		mu.Lock()
 		started = append(started, settings.APISocket)
 		mu.Unlock()
 		refusal := &bundleRefusalError{Code: doctorVPPMemoryShortCode, Message: "no memory for " + settings.APISocket, Fix: "free -m"}
-		ready <- refusal
+		ready <- startupRetrying{err: refusal}
 		<-ctx.Done()
 		return refusal
 	})
@@ -345,13 +345,13 @@ func TestRefusedCommitKeepsTheManagerThatTriesAgain(t *testing.T) {
 }
 
 func TestStartBundleRefusalDoesNotFailDaemonStart(t *testing.T) {
-	lc := newVPPLifecycle(t.Context(), func(_ context.Context, _ *VPPSettings, _ *startupRequirements, _ bool, ready chan<- error) error {
+	lc := newVPPLifecycle(t.Context(), func(_ context.Context, _ *VPPSettings, _ *startupRequirements, _ bool, ready chan<- startupSignal) error {
 		err := &bundleRefusalError{
 			Code:    doctorVPPBundleMissingCode,
 			Message: "bundle missing",
 			Fix:     "ze doctor",
 		}
-		ready <- err
+		ready <- startupFailed{err: err}
 		return err
 	})
 	t.Cleanup(func() { _ = lc.Stop() })

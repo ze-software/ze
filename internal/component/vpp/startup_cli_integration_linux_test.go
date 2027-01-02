@@ -239,7 +239,7 @@ func TestVPPManagedBootstrapRunOnceFailureWaitsBeforeRetirement(t *testing.T) {
 	})
 	manager := NewVPPManager(settings, root, child)
 	owner := manager.connector
-	startup := make(chan error, 1)
+	startup := make(chan startupSignal, 1)
 	manager.startup = startup
 	identity := make(chan int, 1)
 	entered := make(chan string, 1)

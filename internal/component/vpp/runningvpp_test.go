@@ -665,7 +665,7 @@ func TestOldVPPTakesNoTimeFromTheStart(t *testing.T) {
 				}
 				begun := time.Now()
 				var ready atomic.Int64
-				lifecycle := newVPPLifecycle(t.Context(), func(ctx context.Context, _ *VPPSettings, _ *startupRequirements, _ bool, receipt chan<- error) error {
+				lifecycle := newVPPLifecycle(t.Context(), func(ctx context.Context, _ *VPPSettings, _ *startupRequirements, _ bool, receipt chan<- startupSignal) error {
 					clock, ok := ctx.Value(startClockContextKey{}).(chan<- bool)
 					if !ok {
 						t.Error("the lifecycle gives its manager no clock")
@@ -673,11 +673,11 @@ func TestOldVPPTakesNoTimeFromTheStart(t *testing.T) {
 					rig.m.startClock = clock
 					_, err := rig.m.startVPPInstance(ctx, "", vppevents.EventConnected)
 					if !errors.Is(err, errStartAsked) {
-						receipt <- err
+						receipt <- startupFailed{err: err}
 						return err
 					}
 					ready.Store(int64(time.Since(begun)))
-					receipt <- nil
+					receipt <- startupReady{}
 					<-ctx.Done()
 					return nil
 				})

@@ -595,13 +595,13 @@ func (m *VPPManager) refusalBehind(err error, before os.FileInfo) error {
 	return refusal
 }
 
-// reportStartFailure tells the lifecycle why the first start failed, which raises
-// a refusal itself. Every later one is raised here, and logged when it differs
-// from the last.
+// reportStartFailure tells the lifecycle why a start inside the retry loop failed,
+// which raises a refusal itself. Every later one is raised here, and logged when it
+// differs from the last.
 func (m *VPPManager) reportStartFailure(err error) {
 	refusal, refused := errors.AsType[*bundleRefusalError](err)
 	first := m.startup != nil
-	m.notifyStartup(err)
+	m.notifyStartupRetry(err)
 	if !refused {
 		return
 	}
@@ -1339,11 +1339,11 @@ func (m *VPPManager) runLifecycleWithOps(ctx context.Context, confPath string, o
 		active, startErr = ops.startVPP(ctx, confPath, firstEvent)
 		if startErr != nil {
 			if ctx.Err() != nil {
-				m.reportStartFailure(startErr)
+				m.notifyStartup(startErr)
 				return errors.Join(startErr, cleanupOnExit())
 			}
 			if _, ok := errors.AsType[nativeCleanupError](startErr); ok {
-				m.reportStartFailure(startErr)
+				m.notifyStartup(startErr)
 				return startErr
 			}
 			if refusal, ok := errors.AsType[*bundleRefusalError](startErr); ok && refusal.Code == doctorVPPNotOursCode {

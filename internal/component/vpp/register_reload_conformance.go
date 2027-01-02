@@ -270,7 +270,7 @@ func (h *vppConformanceHarness) runPlugin(conn net.Conn) {
 }
 
 func runVPPConformanceManager(ctx context.Context, settings *VPPSettings, requirements *startupRequirements,
-	reconnected bool, receipt chan<- error) (failure error) {
+	reconnected bool, receipt chan<- startupSignal) (failure error) {
 	manager := NewVPPManagerCommand(settings, filepath.Dir(settings.APISocket), nil)
 	manager.requirements = requirements
 	manager.hasRunOnce = reconnected

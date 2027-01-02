@@ -222,7 +222,7 @@ func startupLifecycleTestRuntime(t *testing.T) (*vppLifecycle, <-chan *startupLi
 	ctx, cancel := context.WithCancel(context.Background())
 	runs := make(chan *startupLifecycleProbe, 8)
 	var active atomic.Int32
-	runtime := newVPPLifecycle(ctx, func(ctx context.Context, settings *VPPSettings, requirements *startupRequirements, _ bool, receipt chan<- error) error {
+	runtime := newVPPLifecycle(ctx, func(ctx context.Context, settings *VPPSettings, requirements *startupRequirements, _ bool, receipt chan<- startupSignal) error {
 		if active.Add(1) != 1 {
 			t.Error("two VPP process owners overlap")
 		}
@@ -236,7 +236,11 @@ func startupLifecycleTestRuntime(t *testing.T) (*vppLifecycle, <-chan *startupLi
 		runs <- probe
 		select {
 		case err := <-probe.ready:
-			receipt <- err
+			if err == nil {
+				receipt <- startupReady{}
+			} else {
+				receipt <- startupRetrying{err: err}
+			}
 		case <-ctx.Done():
 			return nil
 		}
@@ -260,4 +264,94 @@ func startupLifecycleCall(call func() error) <-chan error {
 
 func startupLifecycleSections(name string) []sdk.ConfigSection {
 	return []sdk.ConfigSection{{Root: "vpp", Data: `{"vpp":{"enabled":"true","api-socket":"/run/` + name + `/api.sock"}}`}}
+}
+
+// VALIDATES: replace(..., retryStart: true) returns the fatal error when the
+// manager exits without entering its retry loop, even when a failure is sent on
+// ready just before done closes, while a live retry-loop signal returns nil.
+// PREVENTS: Start() returning nil with active.refused=true for an already-dead manager.
+func TestVPPReplaceRetryStartDistinguishesFatalExitFromRetryLoop(t *testing.T) {
+	settings := &VPPSettings{Enabled: true, APISocket: "/run/fatal/api.sock"}
+	want := errors.New("fatal pre-loop failure")
+
+	t.Run("exits without ready signal", func(t *testing.T) {
+		lc := newVPPLifecycle(t.Context(), func(context.Context, *VPPSettings, *startupRequirements, bool, chan<- startupSignal) error {
+			return want
+		})
+		t.Cleanup(func() { _ = lc.Stop() })
+		err := lc.replace(settings, nil, true)
+		if !errors.Is(err, want) {
+			t.Fatalf("replace(retryStart=true) = %v, want %v", err, want)
+		}
+		if lc.active != nil {
+			t.Fatalf("dead manager retained as active: %+v", lc.active)
+		}
+	})
+
+	t.Run("signals failure on ready before exit", func(t *testing.T) {
+		for range 100 {
+			exited := make(chan struct{})
+			lc := newVPPLifecycle(t.Context(), func(_ context.Context, _ *VPPSettings, _ *startupRequirements, _ bool, ready chan<- startupSignal) error {
+				defer close(exited)
+				ready <- startupFailed{err: want}
+				return want
+			})
+			err := lc.replace(settings, nil, true)
+			if !errors.Is(err, want) {
+				t.Fatalf("replace(retryStart=true) = %v, want %v", err, want)
+			}
+			<-exited
+			if lc.active != nil {
+				t.Fatalf("dead manager retained as active: %+v", lc.active)
+			}
+			if stopErr := lc.Stop(); stopErr != nil {
+				t.Fatalf("Stop: %v", stopErr)
+			}
+		}
+	})
+
+	t.Run("pre-loop VPPManager failure", func(t *testing.T) {
+		runtimeStatsTestState(t)
+		lc := newVPPLifecycle(t.Context(), func(ctx context.Context, s *VPPSettings, req *startupRequirements, reconnected bool, ready chan<- startupSignal) error {
+			mgr := NewVPPManagerCommand(&VPPSettings{Enabled: true}, t.TempDir(), nil)
+			mgr.requirements = req
+			mgr.hasRunOnce = reconnected
+			mgr.startup = ready
+			return mgr.runWithOps(ctx, managerRunOps{bindAll: mgr.dpdk.BindAll, unbindAll: mgr.dpdk.UnbindAll})
+		})
+		t.Cleanup(func() { _ = lc.Stop() })
+		err := lc.replace(settings, nil, true)
+		if err == nil {
+			t.Fatal("replace(retryStart=true) = nil for fatal pre-loop VPPManager failure")
+		}
+		if lc.active != nil {
+			t.Fatalf("dead manager retained as active: %+v", lc.active)
+		}
+	})
+
+	t.Run("retry loop stays alive and returns nil", func(t *testing.T) {
+		exited := make(chan struct{})
+		lc := newVPPLifecycle(t.Context(), func(ctx context.Context, _ *VPPSettings, _ *startupRequirements, _ bool, ready chan<- startupSignal) error {
+			defer close(exited)
+			ready <- startupRetrying{err: want}
+			<-ctx.Done()
+			return nil
+		})
+		t.Cleanup(func() { _ = lc.Stop() })
+		if err := lc.replace(settings, nil, true); err != nil {
+			t.Fatalf("replace(retryStart=true) = %v, want nil for live retry loop", err)
+		}
+		if lc.active == nil || !lc.active.refused {
+			t.Fatalf("active=%+v, want non-nil with refused=true", lc.active)
+		}
+		select {
+		case <-exited:
+			t.Fatal("retrying manager exited prematurely")
+		default:
+		}
+		if err := lc.Stop(); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
+		<-exited
+	})
 }

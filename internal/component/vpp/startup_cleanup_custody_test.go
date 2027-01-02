@@ -26,7 +26,7 @@ func TestVPPStartupCleanupRetainsOriginalBinderBeforeReplacement(t *testing.T) {
 		var starts int
 		var allowReplacement bool
 		var original *VPPManager
-		runtime := newVPPLifecycle(ctx, func(ctx context.Context, settings *VPPSettings, _ *startupRequirements, _ bool, ready chan<- error) error {
+		runtime := newVPPLifecycle(ctx, func(ctx context.Context, settings *VPPSettings, _ *startupRequirements, _ bool, ready chan<- startupSignal) error {
 			starts++
 			manager := newCleanupOutcomeManager(t)
 			if starts == 1 {
@@ -38,7 +38,7 @@ func TestVPPStartupCleanupRetainsOriginalBinderBeforeReplacement(t *testing.T) {
 			return manager.runWithOps(ctx, managerRunOps{
 				bindAll: manager.dpdk.BindAll,
 				runOnce: func(ctx context.Context, _ string) error {
-					ready <- nil
+					ready <- startupReady{}
 					<-ctx.Done()
 					return ctx.Err()
 				},
@@ -117,7 +117,7 @@ func TestVPPStartupCleanupHistoryDoesNotBlockConfirmedRestoration(t *testing.T) 
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		var starts int
-		runtime := newVPPLifecycle(ctx, func(ctx context.Context, settings *VPPSettings, _ *startupRequirements, _ bool, ready chan<- error) error {
+		runtime := newVPPLifecycle(ctx, func(ctx context.Context, settings *VPPSettings, _ *startupRequirements, _ bool, ready chan<- startupSignal) error {
 			starts++
 			current := starts
 			manager := newCleanupOutcomeManager(t)
@@ -127,7 +127,7 @@ func TestVPPStartupCleanupHistoryDoesNotBlockConfirmedRestoration(t *testing.T) 
 			return manager.runWithOps(ctx, managerRunOps{
 				bindAll: manager.dpdk.BindAll,
 				runOnce: func(ctx context.Context, _ string) error {
-					ready <- nil
+					ready <- startupReady{}
 					<-ctx.Done()
 					if current == 1 {
 						return want
@@ -189,7 +189,7 @@ func TestVPPStartupCleanupRetainsPartialInitialBind(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		var starts, childStarts int
-		runtime := newVPPLifecycle(ctx, func(ctx context.Context, settings *VPPSettings, _ *startupRequirements, _ bool, ready chan<- error) error {
+		runtime := newVPPLifecycle(ctx, func(ctx context.Context, settings *VPPSettings, _ *startupRequirements, _ bool, ready chan<- startupSignal) error {
 			starts++
 			manager := NewVPPManager(settings, confDir, "/unused/partial-bind-vpp")
 			if starts == 1 {
@@ -201,7 +201,7 @@ func TestVPPStartupCleanupRetainsPartialInitialBind(t *testing.T) {
 				},
 				runOnce: func(ctx context.Context, _ string) error {
 					childStarts++
-					ready <- nil
+					ready <- startupReady{}
 					<-ctx.Done()
 					return ctx.Err()
 				},
@@ -261,7 +261,7 @@ func TestVPPStartupCleanupKeepsChildFailureAfterDriverRestoration(t *testing.T) 
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		var starts int
-		runtime := newVPPLifecycle(ctx, func(ctx context.Context, _ *VPPSettings, _ *startupRequirements, _ bool, ready chan<- error) error {
+		runtime := newVPPLifecycle(ctx, func(ctx context.Context, _ *VPPSettings, _ *startupRequirements, _ bool, ready chan<- startupSignal) error {
 			starts++
 			if starts != 1 {
 				return errors.New("fresh manager entered after independent child cleanup failure")
@@ -271,7 +271,7 @@ func TestVPPStartupCleanupKeepsChildFailureAfterDriverRestoration(t *testing.T) 
 			return manager.runWithOps(ctx, managerRunOps{
 				bindAll: manager.dpdk.BindAll,
 				runOnce: func(ctx context.Context, _ string) error {
-					ready <- nil
+					ready <- startupReady{}
 					<-ctx.Done()
 					return nativeCleanupError{cause: want}
 				},

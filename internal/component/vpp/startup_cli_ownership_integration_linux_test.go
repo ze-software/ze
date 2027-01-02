@@ -41,7 +41,7 @@ func TestVPPManagedBootstrapBlocksServiceReady(t *testing.T) {
 		}
 	}
 	var opened, events atomic.Int32
-	startup := make(chan error, 1)
+	startup := make(chan startupSignal, 1)
 	manager.startup = startup
 	setVPPEventBus(runtimeStatsTestBus{emit: func(namespace, event string, _ any) {
 		if namespace != vppevents.Namespace {
@@ -123,9 +123,9 @@ func TestVPPManagedBootstrapBlocksServiceReady(t *testing.T) {
 		t.Fatal("managed bootstrap submitted its original file more than once")
 	}
 	select {
-	case err := <-startup:
-		if err != nil {
-			t.Fatal(err)
+	case sig := <-startup:
+		if sig != (startupReady{}) {
+			t.Fatalf("startup signal = %#v, want startupReady", sig)
 		}
 	default:
 		t.Fatal("native success never published startup receipt")

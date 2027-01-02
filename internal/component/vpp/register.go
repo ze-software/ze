@@ -255,11 +255,11 @@ func runVPPEngineWithOptions(conn net.Conn, runner vppRun, checkLiveStartMethod 
 // methods run `ze vpp bundle exec`: systemd through the unit, and Ze as its own
 // child on a host without systemd.
 func runConfiguredVPP(ctx context.Context, settings *VPPSettings, requirements *startupRequirements,
-	reconnected bool, receipt chan<- error) (failure error) {
+	reconnected bool, receipt chan<- startupSignal) (failure error) {
 	sent := false
 	defer func() {
 		if failure != nil && !sent && receipt != nil {
-			receipt <- failure
+			receipt <- startupFailed{err: failure}
 		}
 	}()
 	unitName := ""

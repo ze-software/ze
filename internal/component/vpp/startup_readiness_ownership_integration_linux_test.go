@@ -156,7 +156,7 @@ func TestVPPStartupRuntimeRejectsAPILossDuringStats(t *testing.T) {
 // initial candidate which never became ready emits no loss event.
 func TestVPPStartupReceiptAndReadinessLifetimes(t *testing.T) {
 	manager := runtimeStatsTestManager(t)
-	receipt := make(chan error, 1)
+	receipt := make(chan startupSignal, 1)
 	manager.startup = receipt
 	var events []string
 	setVPPEventBus(runtimeStatsTestBus{emit: func(_, event string, _ any) {
@@ -180,9 +180,9 @@ func TestVPPStartupReceiptAndReadinessLifetimes(t *testing.T) {
 	}
 	t.Cleanup(lease.Close)
 	select {
-	case failure := <-receipt:
-		if failure != nil {
-			t.Fatal(failure)
+	case sig := <-receipt:
+		if sig != (startupReady{}) {
+			t.Fatalf("startup signal = %#v, want startupReady", sig)
 		}
 	default:
 		t.Fatal("ready manager did not answer startup")

@@ -13,7 +13,7 @@ func TestVPPStartupSetupFailureAnswersReceipt(t *testing.T) {
 	runtimeStatsTestState(t)
 	manager := &VPPManager{settings: &VPPSettings{Stats: StatsSettings{SocketPath: "/test/stats.sock", PollInterval: 30}}}
 	manager.settings.Enabled = true
-	receipt := make(chan error, 1)
+	receipt := make(chan startupSignal, 1)
 	manager.startup = receipt
 	setVPPEventBus(runtimeStatsTestBus{emit: func(string, string, any) { t.Error("failed setup published readiness") }})
 	failure := manager.Run(t.Context())
@@ -22,8 +22,9 @@ func TestVPPStartupSetupFailureAnswersReceipt(t *testing.T) {
 	}
 	select {
 	case answered := <-receipt:
-		if !errors.Is(answered, failure) {
-			t.Fatalf("startup error=%v, want %v", answered, failure)
+		failed, ok := answered.(startupFailed)
+		if !ok || !errors.Is(failed.err, failure) {
+			t.Fatalf("startup signal=%#v, want startupFailed wrapping %v", answered, failure)
 		}
 	default:
 		t.Fatal("setup failure did not answer startup owner")

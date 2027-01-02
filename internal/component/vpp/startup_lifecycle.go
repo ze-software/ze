@@ -45,11 +45,28 @@ type vppLifecycle struct {
 	history   *lifecycleHistory
 }
 
+// startupSignal reports the outcome of a VPP manager's initial startup attempt.
+// Only startupRetrying means the manager entered its retry loop and remains alive;
+// startupFailed means startup failed fatally and the manager is exiting.
+type startupSignal interface {
+	isStartupSignal()
+}
+
+type startupReady struct{}
+
+type startupRetrying struct{ err error }
+
+type startupFailed struct{ err error }
+
+func (startupReady) isStartupSignal()    {}
+func (startupRetrying) isStartupSignal() {}
+func (startupFailed) isStartupSignal()   {}
+
 // vppRun runs one manager for its whole lifetime. It MUST check the messages of
 // requirements, not those of the settings it started with, on every VPP it
 // connects to, because Install can replace them while the manager runs.
 type vppRun func(ctx context.Context, settings *VPPSettings, requirements *startupRequirements,
-	reconnected bool, ready chan<- error) error
+	reconnected bool, ready chan<- startupSignal) error
 
 type vppLifetime struct {
 	requirements *startupRequirements
@@ -253,7 +270,7 @@ func (r *vppLifecycle) replace(settings *VPPSettings, stopVPP vppStop, retryStar
 	}
 	ctx, cancel := context.WithCancel(r.ctx)
 	done := make(chan struct{})
-	ready := make(chan error, 1)
+	ready := make(chan startupSignal, 1)
 	active := &vppLifetime{requirements: newStartupRequirements(settings), cancel: cancel, done: done}
 	r.active = active
 	runCtx := context.WithValue(ctx, lifecycleHistoryContextKey{}, r.history)
@@ -273,19 +290,32 @@ func (r *vppLifecycle) replace(settings *VPPSettings, stopVPP vppStop, retryStar
 	var oldVPPDeadline time.Time
 	for failure == nil {
 		select {
-		case failure = <-ready:
-			if failure == nil {
+		case sig := <-ready:
+			switch sig := sig.(type) {
+			case startupReady:
 				r.everReady = true
 				r.setDesiredHold(settings.HoldsLinks())
 				return nil
-			}
-			if retryStart && r.ctx.Err() == nil {
-				active.refused = true
-				if _, refused := errors.AsType[*bundleRefusalError](failure); refused {
-					return failure
+			case startupRetrying:
+				if retryStart && r.ctx.Err() == nil {
+					active.refused = true
+					if _, refused := errors.AsType[*bundleRefusalError](sig.err); refused {
+						return sig.err
+					}
+					// The manager reported the failure, and reports each later one.
+					return nil
 				}
-				// The manager reported the failure, and reports each later one.
-				return nil
+				failure = sig.err
+				if failure == nil {
+					failure = errors.New("VPP manager failed before publishing readiness")
+				}
+			case startupFailed:
+				failure = sig.err
+				if failure == nil {
+					failure = errors.New("VPP manager ended before publishing readiness")
+				}
+			default:
+				panic("BUG: vpp: unexpected startup signal")
 			}
 		case <-done:
 			failure = active.result

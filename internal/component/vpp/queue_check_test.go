@@ -226,7 +226,7 @@ func TestOptimizationLiveVerifyCarriesNoHostRead(t *testing.T) {
 		_ = c2.Close()
 	})
 	p := sdk.NewWithConn(componentVPP, c1)
-	runtime := newVPPLifecycle(context.Background(), func(context.Context, *VPPSettings, *startupRequirements, bool, chan<- error) error {
+	runtime := newVPPLifecycle(context.Background(), func(context.Context, *VPPSettings, *startupRequirements, bool, chan<- startupSignal) error {
 		return nil
 	})
 	cfgTx := newVPPConfigTx(runtime)

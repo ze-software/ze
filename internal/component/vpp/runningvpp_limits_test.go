@@ -345,7 +345,7 @@ func TestSilentVPPLogNamesTheLockHolder(t *testing.T) {
 func TestOldVPPWaitHasOneEnd(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newOldVPPRig(t)
-		lifecycle := newVPPLifecycle(t.Context(), func(ctx context.Context, _ *VPPSettings, _ *startupRequirements, _ bool, _ chan<- error) error {
+		lifecycle := newVPPLifecycle(t.Context(), func(ctx context.Context, _ *VPPSettings, _ *startupRequirements, _ bool, _ chan<- startupSignal) error {
 			clock, ok := ctx.Value(startClockContextKey{}).(chan<- bool)
 			if !ok {
 				t.Error("the lifecycle gives its manager no clock")
@@ -377,7 +377,7 @@ func TestOldVPPWaitHasOneEnd(t *testing.T) {
 func TestUnitThatDoesNotStopIsARefusal(t *testing.T) {
 	m := newLifecycleTestManager(t, testRecoverySettings())
 	t.Cleanup(clearStartRefusalReports)
-	receipt := make(chan error, 1)
+	receipt := make(chan startupSignal, 1)
 	m.startup = receipt
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -409,7 +409,12 @@ func TestUnitThatDoesNotStopIsARefusal(t *testing.T) {
 	if want := []time.Duration{time.Second, time.Second, 2 * time.Second}; !slices.Equal(pauses, want) {
 		t.Errorf("the pauses are %v, want %v", pauses, want)
 	}
-	refusal := refusalOf(t, <-receipt)
+	sig := <-receipt
+	retrying, ok := sig.(startupRetrying)
+	if !ok {
+		t.Fatalf("receipt = %#v, want startupRetrying", sig)
+	}
+	refusal := refusalOf(t, retrying.err)
 	if refusal.Code != codeDoctorVPPProcess || refusal.Fix != "systemctl status "+commitTestOldUnit {
 		t.Errorf("the plugin gets %+v", refusal)
 	}
@@ -436,8 +441,8 @@ func TestNormalStopEndsTheVPPThatWasNotUsedYet(t *testing.T) {
 			rig.m.settings.Enabled = !tc.disabled
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
-			lifecycle := newVPPLifecycle(ctx, func(ctx context.Context, _ *VPPSettings, _ *startupRequirements, _ bool, ready chan<- error) error {
-				ready <- nil
+			lifecycle := newVPPLifecycle(ctx, func(ctx context.Context, _ *VPPSettings, _ *startupRequirements, _ bool, ready chan<- startupSignal) error {
+				ready <- startupReady{}
 				<-ctx.Done()
 				return nil
 			})

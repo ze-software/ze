@@ -1420,7 +1420,7 @@ func TestPlannedRestartIsNoLoss(t *testing.T) {
 	defer cancel()
 
 	var runCount atomic.Int32
-	runtime := newVPPLifecycle(ctx, func(runCtx context.Context, settings *VPPSettings, req *startupRequirements, reconnected bool, ready chan<- error) error {
+	runtime := newVPPLifecycle(ctx, func(runCtx context.Context, settings *VPPSettings, req *startupRequirements, reconnected bool, ready chan<- startupSignal) error {
 		idx := runCount.Add(1)
 		m := newLifecycleTestManager(t, settings.Recovery)
 		m.hasRunOnce = reconnected
@@ -1623,7 +1623,7 @@ func TestReplacementDuringRecoveryStartsAsAtBoot(t *testing.T) {
 
 	var runCount atomic.Int32
 	inReconfiguring := make(chan struct{})
-	runtime := newVPPLifecycle(ctx, func(runCtx context.Context, settings *VPPSettings, req *startupRequirements, reconnected bool, ready chan<- error) error {
+	runtime := newVPPLifecycle(ctx, func(runCtx context.Context, settings *VPPSettings, req *startupRequirements, reconnected bool, ready chan<- startupSignal) error {
 		idx := runCount.Add(1)
 		m := newLifecycleTestManager(t, settings.Recovery)
 		m.hasRunOnce = reconnected

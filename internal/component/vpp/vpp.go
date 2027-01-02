@@ -181,15 +181,15 @@ type VPPManager struct {
 	settings        *VPPSettings
 	dpdk            *DPDKBinder
 	connector       *Connector
-	confDir         string       // directory to write startup.conf
-	vppCommand      []string     // the program and its arguments, up to the option before the path of startup.conf
-	unitName        string       // systemd template instance (ze-vpp@<release>.service) on systemd hosts
-	manifestSHA256  string       // expected SHA-256 of bundle manifest.json for start-record identity checks
-	startRecordPath string       // path to /run/ze-vpp/start-record
-	hasRunOnce      bool         // tracks first vs subsequent starts for connected/reconnected events
-	ready           bool         // this manager currently owns one published readiness lifetime
-	startup         chan<- error // configured before Run; one buffered startup receipt
-	loggedRefusal   string       // the last refused start in the log, so that a retry does not repeat it
+	confDir         string               // directory to write startup.conf
+	vppCommand      []string             // the program and its arguments, up to the option before the path of startup.conf
+	unitName        string               // systemd template instance (ze-vpp@<release>.service) on systemd hosts
+	manifestSHA256  string               // expected SHA-256 of bundle manifest.json for start-record identity checks
+	startRecordPath string               // path to /run/ze-vpp/start-record
+	hasRunOnce      bool                 // tracks first vs subsequent starts for connected/reconnected events
+	ready           bool                 // this manager currently owns one published readiness lifetime
+	startup         chan<- startupSignal // configured before Run; one buffered startup receipt
+	loggedRefusal   string               // the last refused start in the log, so that a retry does not repeat it
 	// startFiles is where the start command and this manager store what VPP was
 	// given and what it loaded. It is nil only for a manager whose VPP the start
 	// command did not start, which is one of a test: nothing is checked then.
@@ -365,14 +365,15 @@ func (m *VPPManager) runWithOps(ctx context.Context, ops managerRunOps) (failure
 
 	if ops.runOnce == nil {
 		err := m.runLifecycle(ctx, confPath)
-		m.notifyStartup(err)
 		if ctx.Err() != nil {
 			lg.Info("vpp: shutdown requested")
 			m.connector.Close()
 			if err == nil {
+				m.notifyStartup(ctx.Err())
 				return nil
 			}
 			if err == ctx.Err() { //nolint:errorlint // Only exact ctx.Err identity is a clean shutdown; a joined cleanup cause must survive.
+				m.notifyStartup(err)
 				return nil
 			}
 			return err
@@ -386,12 +387,16 @@ func (m *VPPManager) runWithOps(ctx context.Context, ops managerRunOps) (failure
 	var restarts int
 	for {
 		err := ops.runOnce(ctx, confPath)
-		m.notifyStartup(err)
 		if ctx.Err() != nil {
 			clearRecoveryDoctorStatus()
 			lg.Info("vpp: shutdown requested")
 			m.connector.Close()
+			if err == nil {
+				m.notifyStartup(ctx.Err())
+				return nil
+			}
 			if err == ctx.Err() { //nolint:errorlint // Only exact ctx.Err identity is a clean shutdown; a joined cleanup cause must survive.
+				m.notifyStartup(err)
 				return nil
 			}
 			return err
@@ -399,6 +404,11 @@ func (m *VPPManager) runWithOps(ctx context.Context, ops managerRunOps) (failure
 		if _, ok := errors.AsType[nativeCleanupError](err); ok {
 			m.connector.Close()
 			return err
+		}
+		if err == nil {
+			m.notifyStartupRetry(errors.New(vppProcessExitedMsg))
+		} else {
+			m.notifyStartupRetry(err)
 		}
 
 		now := recoveryDoctorNowFn()

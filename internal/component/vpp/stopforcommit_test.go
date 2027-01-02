@@ -78,7 +78,7 @@ func (h *unitHost) heap(unit string) string {
 // manage is the manager of a host with systemd: it adopts a VPP that runs, or starts
 // one, and leaves it running when it ends. A heap of "refused" ends every start after
 // VPP read it.
-func (h *unitHost) manage(ctx context.Context, settings *VPPSettings, _ *startupRequirements, _ bool, ready chan<- error) error {
+func (h *unitHost) manage(ctx context.Context, settings *VPPSettings, _ *startupRequirements, _ bool, ready chan<- startupSignal) error {
 	h.mu.Lock()
 	if _, ok := h.running[commitTestUnit]; !ok {
 		h.running[commitTestUnit] = settings.Memory.MainHeap
@@ -87,10 +87,10 @@ func (h *unitHost) manage(ctx context.Context, settings *VPPSettings, _ *startup
 	h.mu.Unlock()
 	if refused {
 		err := errors.New("VPP did not accept its heap")
-		ready <- err
+		ready <- startupFailed{err: err}
 		return err
 	}
-	ready <- nil
+	ready <- startupReady{}
 	<-ctx.Done()
 	return nil
 }
@@ -265,11 +265,11 @@ func TestStopOfZeEndsTheVPPOutsideTheUnitOfItsRelease(t *testing.T) {
 func TestBootGoesOnWhenVPPDoesNotStart(t *testing.T) {
 	setupTestRunDir(t, t.TempDir())
 	ended := make(chan string, 4)
-	lc := newVPPLifecycle(t.Context(), func(ctx context.Context, settings *VPPSettings, _ *startupRequirements, _ bool, ready chan<- error) error {
+	lc := newVPPLifecycle(t.Context(), func(ctx context.Context, settings *VPPSettings, _ *startupRequirements, _ bool, ready chan<- startupSignal) error {
 		if settings.Memory.MainHeap == "refused" {
-			ready <- errors.New("the process of VPP ended before it answered")
+			ready <- startupRetrying{err: errors.New("the process of VPP ended before it answered")}
 		} else {
-			ready <- nil
+			ready <- startupReady{}
 		}
 		<-ctx.Done()
 		ended <- settings.Memory.MainHeap
