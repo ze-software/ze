@@ -94,7 +94,7 @@ func captureProcessWitness(connection *net.UnixConn) (*processWitness, error) {
 		return nil, err
 	}
 	if captureErr != nil {
-		return nil, fmt.Errorf("vpp: cannot retain the Unix peer process; use Ze's runtime kernel with SO_PEERPIDFD and pidfs: %w", captureErr)
+		return nil, fmt.Errorf("vpp: this Linux cannot tell Ze which process is VPP, so Ze does not use VPP; boot Linux 6.9 or newer (uname -r shows the one that runs): %w", captureErr)
 	}
 	return processWitnessForPIDFD(fd)
 }
@@ -110,7 +110,7 @@ func processWitnessForPIDFD(fd int) (*processWitness, error) {
 	}
 	if failure == nil {
 		if filesystem.Type != unix.PID_FS_MAGIC {
-			failure = errors.New("vpp: Unix peer descriptor has no unique pidfs identity; use Ze's runtime kernel")
+			failure = errors.New("vpp: this Linux gives a process no identity that lasts (pidfs), so Ze cannot tell its VPP from another process and does not use it; boot Linux 6.9 or newer (uname -r shows the one that runs)")
 		}
 	}
 	if failure != nil {
