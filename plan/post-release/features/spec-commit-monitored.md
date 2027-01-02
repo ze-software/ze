@@ -40,11 +40,18 @@ Two things stay as they were:
 
 The second defect is in the risk warnings. The integration test of this work found it, and this spec fixes it. A plain remote commit that changed the route of the operator's own session got no risk warning. The data plane marks each route that Ze selected with the name of the FIB writer, and not of the protocol that owns it, so the static, OSPF, IS-IS and BGP checks each read the route as another protocol's. Now the daemon reads the owner from its Loc-RIB. This covers the four protocols, a default route, and a session in a network instance. When nobody can tell the owner, each check judges the change as if the route were its own. When the route itself was not found, OSPF and IS-IS judge each active interface, and BGP each peer, because any of them can carry the session.
 
-Three cases of the risk warnings stay uncovered:
+These cases of the risk warnings stay uncovered:
 
 - When the route lookup fails, a change to the interface that carries the session gives no warning from the interface check.
 - A route that is leaked from another network instance has no known owner, so a check in the session's instance still warns. A change in the instance that the route comes from is not judged.
 - RSVP-TE has no risk check, so a change that removes an RSVP-TE route of the session gives no warning.
+- A change to the route that resolves the next hop of the session's route, such as the OSPF route under an iBGP one, gives no warning.
+- When the next hop is the address of a BGP peer that did not give the route, BGP takes that peer for the giver, so a change to the real giver gives no warning.
+- Another value for a TCP MD5 password gives no warning, although the session ends when the other side still has the old one. Adding or removing the password gives one.
+- A change inside a filter that a BGP peer names, or to the route targets of a network instance, gives no warning.
+- A change to a block under `bgp` that a plugin owns, such as a `healthcheck` that withdraws the prefix to which the session's answers come, gives no warning.
+- A new BGP peer that later sends a better route gives no warning. Nor does a change to a static route that does not carry the session yet, such as a lower `distance` or a next hop that now works.
+- The first static route of a router that had none gives no warning, because the commit starts the static plugin and does not ask it to verify.
 
 Thomas's answers to the design questions, 2027-01-01 (typed):
 
@@ -510,7 +517,7 @@ None to add. `golang.org/x/crypto/ssh` implements RFC 4254, not Ze. The two rule
 | Direction | The daemon sends, and the client answers on the same SSH connection. The answer proves that both directions carry data. The daemon alone decides, so a cut-off client never has to act |
 | Separate from commands | The client answers from its connection handler, never from the screen or a command. A long command or an open question does not delay an answer |
 | Router setting | `system ssh heartbeat { interval; loss-limit; }` in the router's configuration, for a router behind a line that is known to be bad. 1 second and 3 by default |
-| Operator setting | The same two settings on the operator's machine, for an operator who works from a bad connection: `ze --system-ssh-heartbeat-interval 2 --system-ssh-heartbeat-loss-limit 10 cli`, then `ze.system.ssh.heartbeat.interval` and `ze.system.ssh.heartbeat.loss-limit` in the environment, then `system ssh heartbeat` in the operator's own `ze.conf`. This is the order and the file that the client already uses for its DNS servers. All three serve `ze ssh` too. A `ze.conf` that is absent sets nothing. A `ze.conf` that cannot be read or parsed, or a value there or in the environment that Ze refuses, sets nothing either, and the session opens with a warning that names the file or the variable and says that Ze does not use it. In place of a refused variable, a valid value in `ze.conf` is used, and the warning says so. The warning does not say which pair will apply, because the client does not know the router's values. The answer to the command names the values in force. The session still opens, because a broken local file must not keep an operator out of a router. An option with a bad value is refused before the connection, as every such option is. The client sends the values when it announces itself at login. A client with neither sends none, and the router's values apply |
+| Operator setting | The same two settings on the operator's machine, for an operator who works from a bad connection: `ze --system-ssh-heartbeat-interval 2 --system-ssh-heartbeat-loss-limit 10 cli`, then `ze.system.ssh.heartbeat.interval` and `ze.system.ssh.heartbeat.loss-limit` in the environment, then `system ssh heartbeat` in the operator's own `ze.conf`. This is the order and the file that the client already uses for its DNS servers. All three serve `ze ssh` too. A `ze.conf` that is absent sets nothing. A `ze.conf` that cannot be read or parsed, or a value there or in the environment that Ze refuses, sets nothing either, and the session opens with a warning that names the file or the variable and says that Ze does not use it. AC-24 names the one failure that gives no warning. In place of a refused variable, a valid value in `ze.conf` is used, and the warning says so. The warning does not say which pair will apply, because the client does not know the router's values. The answer to the command names the values in force. The session still opens, because a broken local file must not keep an operator out of a router. An option with a bad value is refused before the connection, as every such option is. The client sends the values when it announces itself at login. A client with neither sends none, and the router's values apply |
 | The value that applies | One side's pair, whole and never mixed: the pair whose interval times loss limit is longer. The loss time that Ze counts is then never shorter than either side asked for. A value that the operator did not set counts as its default, 1 or 3, in their pair. An operator who set neither has no pair, and the router's applies. When both times are equal the router's pair applies. A connection that closes ends it early, and a loss time that the SSH idle timeout would cut is refused when the command is typed. A router at 1 and 10, which is 10 seconds, with an operator at 5 and 3, which is 15 seconds, gives 5 and 3. Neither side can shorten the time that the other asked for, because a wrong rollback is the cost |
 | Interval | The time between two heartbeats |
 | Loss | An interval that ends with the heartbeat still unanswered is one loss. As many losses in a row as the loss limit mean that connectivity is lost |
@@ -668,7 +675,7 @@ None to add. `golang.org/x/crypto/ssh` implements RFC 4254, not Ze. The two rule
 | AC-21 | A command that runs longer than the loss time is typed in the monitored session | Its answer arrives, and the window counts no loss | The command and the window both go on: heartbeats do not wait for commands |
 | AC-22 | The apply takes longer than the period | The period starts when the apply has returned, and the count of losses starts there too | The full period stays available for the test of the change |
 | AC-23 | The router has interval 1 and loss limit 10, and the operator starts `ze cli` or `ze ssh` with interval 5 and loss limit 3 | The window runs with interval 5 and loss limit 3, the operator's pair, because 15 seconds is longer than the router's 10. The answer to the command names both values. With the pairs swapped between the two sides the values are the same | The router's own configuration keeps its values, because the operator's apply to their session alone |
-| AC-24 | The operator's value is not from 1 to 60, or their `ze.conf` cannot be read or parsed | A bad option is refused before the connection, naming the range. A bad value in the environment or in `ze.conf`, or a file that cannot be read, opens the session with a warning that names it and says that Ze does not use it, or that Ze uses the value in `ze.conf` in place of a refused variable. A value out of range that reaches the daemon refuses the commit, and nothing is applied | The session stays in the last two cases, because an operator must still reach the router, and the candidate stays so that they can commit it another way |
+| AC-24 | The operator's value is not from 1 to 60, or their `ze.conf` cannot be read or parsed | A bad option is refused before the connection, naming the range. A bad value in the environment or in `ze.conf`, or a file that cannot be read, opens the session with a warning that names it, gives the cause and a command that works for that failure, and says that Ze does not use it, or that Ze uses the value in `ze.conf` in place of a refused variable. When a folder stands where the file should be, the command moves it away only if the folder itself is called `ze.conf`. For any other folder, which can be the configuration folder of the router, the command names the `ze.conf` inside it instead. One failure gives no warning: the operator named no file or folder, and their account has no right to read the default one. On a router that is the router's own configuration, so they have nothing to repair. A file or a folder that they named always gives the warning when it cannot be read. A value out of range that reaches the daemon refuses the commit, and nothing is applied | The session stays in the last two cases, because an operator must still reach the router, and the candidate stays so that they can commit it another way |
 | AC-25 | The loss time that results is not shorter than the SSH idle timeout of the session's own connection, which was fixed when the SSH server started | Refused before anything applies, whatever idle timeout was committed since. The message names both times and both fixes: lower the interval or the loss limit on the side that set it, or raise the idle timeout, which applies after Ze restarts. With the idle timeout turned off there is no such bound | The candidate stays as typed, for the same reason. A loss time below the timeout is accepted, because each heartbeat renews it |
 | AC-26 | A client that announced itself never answers a heartbeat, although its connection works | The change applies, and is rolled back at the loss limit as for any loss. The session shows that the heartbeats got no answer | What the guide already lists for a revert. The session stays open, so the operator can use `commit confirmed` |
 | AC-27 | The change leaves the open session working and blocks new logins, for example a firewall rule that drops new connections to the SSH port, with interval 1 and loss limit 3 | The daemon starts the revert at the third answer that says that the new login has not worked, 3 seconds after the first answer that followed the apply, although every heartbeat is answered. The open session shows that the new login did not work and that the configuration was rolled back. A new login then works | What the guide already lists for the revert of a confirmed commit |
@@ -676,8 +683,8 @@ None to add. `golang.org/x/crypto/ssh` implements RFC 4254, not Ze. The two rule
 | AC-30 | The router answers the new login and refuses it each time, with a loss limit of 20 | The client tries 3 times and then no more. The change is rolled back at the loss limit, and the operator can log in right after the rollback with a login that the restored configuration accepts | The open session stays. Three refused logins count toward the router's limit for that address, because they were refused |
 | AC-31 | The first heartbeat after the apply is answered late, by less than the loss limit, and the new login then works within the loss limit | The change is kept: the login count starts at that answer, not at the apply | The window, which can outlast a short period until the login is decided |
 | AC-29 | The owner runs a forced monitored commit inside a window whose new login had already worked | The client logs in again after the second apply, and the window needs that login as it needed the first | The first rollback stays, as AC-14 says. The earlier login proves nothing about the second change |
-| AC-32 | A remote operator runs `commit now` for a change to the route that carries their session, and static, OSPF, IS-IS or BGP owns that route. It can be the default route, and the session can be in a network instance | The commit is refused before it applies, with a management-path risk warning that names `commit confirmed <seconds>` and `commit now force`. `commit monitored <seconds>` applies the same change | The candidate stays as typed, for the same reason. A change to a route that another protocol owns gives no warning from this protocol, because it cannot cut the session off |
-| AC-33 | The same commit, and nobody can tell which protocol owns the route: the lookup fails, an earlier run of Ze left the route, or it is leaked from another network instance | Each of the four checks judges the change as if the route were its own, so a change that could affect the session gives the warning of AC-32. When the lookup failed, OSPF and IS-IS judge each interface that is enabled and not passive, and BGP each peer, in the session's instance. The warning about an interface says that it may carry the session, and a changed OSPF area gives one warning for all of its interfaces. An interface that keeps its adjacency, or a peer that keeps its routes, gives none | The warning can be needless, because an operator can answer it with `force`, and a missing one cuts them off. A loopback session gets none, because no protocol gives it a route |
+| AC-32 | A remote operator runs `commit now` for a change to the route that carries their session, and static, OSPF, IS-IS or BGP owns that route, or adds a static route that would take the session over from any protocol. The route can be the default one, and the session can be in a network instance | The commit is refused before it applies, with a management-path risk warning that names `commit confirmed <seconds>` and `commit now force`. `commit monitored <seconds>` applies the same change | The candidate stays as typed, for the same reason. For BGP, the change can be to the peer that gave the route, top-level or grouped, to its group, to the bgp level, or to a VPN peer of the default instance when the session's instance imported the route. Any setting of BGP itself counts unless it is known to be harmless, such as a description or a new `update` block. The blocks under `bgp` that a plugin owns do not count. A change to a route that another protocol owns gives no warning from this protocol, except a new static route that covers the address of the session and is at least as specific as its route. Task lists the changes that give no warning |
+| AC-33 | The same commit, and nobody can tell which protocol owns the route: the lookup fails, an earlier run of Ze left the route, or it is leaked from another network instance | Each of the four checks judges the change as if the route were its own, so a change that could affect the session gives the warning of AC-32. When the lookup failed, OSPF and IS-IS judge each interface that is enabled and not passive, and BGP each peer and dynamic group, in the session's instance, and each VPN peer of the default instance for a session in another one. Static judges each new route that covers the address of the session. The warning about an interface or a peer says that it may carry the session, and a changed OSPF area gives one warning for all of its interfaces. An interface that keeps its adjacency, or a BGP change that is known to be harmless, gives none | The warning can be needless, because an operator can answer it with `force`, and a missing one cuts them off. A loopback session gets none, because no protocol gives it a route |
 
 ## End-to-End User Stories
 
@@ -728,9 +735,16 @@ None to add. `golang.org/x/crypto/ssh` implements RFC 4254, not Ze. The two rule
 | `TestClientAnswersHeartbeatOnly` | A-1: a success for the heartbeat, a failure for another name, over a real SSH connection | |
 | `TestHeartbeatTakesPairWithLongerDetection` | AC-23 and AC-24: router only, each side longer, equal times, one operator value set, and a value out of range | |
 | `TestOperatorHeartbeatSettings` | AC-24: option, environment, `ze.conf`, no file, and a file that cannot be read or parsed | |
+| `TestUnreadableConfigWarning`, `TestUnusableStoredConfigWarning` in `internal/component/cli/sshclient/heartbeat_warning_test.go` | AC-24: no warning for a default folder that the account may not read, a warning with its cause and a fix that works for each other failure, and a stored `ze.conf` that does not parse | |
+| `TestLocalConfigKind` in `internal/component/resolve/cli/local_config_kind_test.go` | AC-24: whether the store or a file refused, whether the operator named the place, and whether the account has no right to read it | |
+| `TestSettingsLoginWarningsSayTheCause` in `internal/component/cli/localclient/local_session_warnings_test.go` | AC-24: `ze cli` shows the cause of the warning, and the fix on the next line | |
 | `TestLossTimeBelowIdleTimeout` | AC-25: below, equal, above, the timeout turned off, and a running server whose configured timeout changed after the start. The server takes its timeout when it is made, and a reload gives a running one a source access policy and listeners alone, so the test makes those two calls. It does not run a commit: no call hands a timeout to a running server, and the sessions of a hub test come from loopback, which AC-6 refuses first | |
 | `TestMonitoredOriginPassesRiskNotLockout` | AC-19, A-4 | |
 | `TestMessageLineShowsHeartbeat` | AC-9: answered and losses, beside an error, a command's answer and a question, at full and at narrow width, with the mode line unchanged | |
+| `TestWindowOutcomeOverAnEarlierError`, `TestWindowOutcomeOverAnEarlierErrorInLocalClient` in `internal/component/cli/model_window_outcome_test.go` | AC-2 and AC-9 in `ze ssh` and in `ze cli`: how the window ended takes the first message line, and an older or a newer error the second | |
+| `TestKeepThatFailedOverAnEarlierError`, `TestKeepThatFailedInLocalClient` in the same file | AC-9 and AC-10: what failed and what to type are on the first line when the store refuses to make the change permanent | |
+| `TestOwnAcceptReplacesTheOutcome`, `TestMonitoredCommitReplacesTheCountdown` in the same file | AC-9: the answer of `commit accept` or `commit abort` takes the line from the earlier outcome, and the heartbeat takes it from "Confirm within" | |
+| `TestConfirmStreamTellsThatTheKeepFailed`, `TestEditorStreamTellsTheEndOfAWindow` in `cmd/ze/hub/cli_subsystem_window_end_test.go` | AC-9 and AC-2 at the daemon: the two streams carry a keep that failed, and how a window ended | |
 | `TestQuitQuestionDuringMonitoredCommit` | AC-10, each key | |
 | `TestQuitQuestionInLocalClient` | AC-10 in `ze cli` | |
 | `TestMonitoredWindowAcceptAndAbort` | AC-12 | |
@@ -749,6 +763,9 @@ None to add. `golang.org/x/crypto/ssh` implements RFC 4254, not Ze. The two rule
 | `TestStaticRiskJudgesTheSessionInstance`, `TestOSPFRiskJudgesTheSessionInstance`, `TestISISRiskJudgesTheSessionInstance`, `TestBGPRiskJudgesTheSessionInstance` in the same files | AC-32 in a network instance. The static one covers a failed lookup too | |
 | `TestOSPFRiskWithoutEgressJudgesEachInterface`, `TestISISRiskWithoutEgressJudgesEachCircuit`, `TestBGPRiskWithoutRouteJudgesEachPeer` in the same files | AC-33 when the lookup failed, in the default instance and in a named one: changes that must warn, and changes that must not | |
 | `TestOSPFRiskNamesTheKnownEgress`, `TestISISRiskNamesTheKnownEgress` in the same files | AC-32: the words of the warning when the egress interface is known | |
+| `TestBGPRiskJudgesEachLevelOfThePeer` in `internal/component/bgp/plugin/verify_risk_test.go` | AC-32: a change to the peer, top-level or grouped, to its group, to a dynamic group and to the bgp level, and the changes that give no warning | |
+| `TestBGPRiskJudgesTheGiverOfAnImportedRoute` in `internal/component/bgp/plugin/verify_risk_owner_test.go` | AC-32 and AC-33: a VPN peer of the default instance, for a route that the session's instance imported | |
+| `TestStaticRiskWarnsOfANewRouteThatTakesOver` in `internal/plugins/static/verify_risk_owner_test.go` | AC-32 and AC-33: a new static route that takes the session over, whatever protocol owns its route | |
 | `TestHubResolvesRouteInSessionInstance` | AC-32: the hub asks for the instance that accepted the session | |
 | `TestSessionRouteForJudgesUnknownOwner` | AC-33, the shared rule | |
 | `TestLookupAnswersMatchedRouteNetNS`, `TestVPPRouteLookupMarksSelectedRoute` | AC-32: what the kernel and VPP answer for the route | |
@@ -1051,6 +1068,8 @@ C-4 allows `ze config edit <name>` too. That is the agent's reading: it is the s
 - `8b491298c6`: the record that the `environment` block is legacy.
 - `ad4957671d`: `commit monitored`, the heartbeat on both ends, its settings, and what the operator sees.
 - `b48e9b665d`, the closure: two fixes of the window, which Run 1 of the review found (code-1 and code-2), and stricter checks in three network tests after Run 2 (ev-1, note-4 and note-5).
+- `45cfadfea8`, the repairs of Run 3 in the risk checks of BGP and static (b-1, b-2 and b-4, and the limit of b-3).
+- `ee31af7495`, the repairs of Run 3 in the editor and in the warning about `ze.conf` (a-1, a-2 and c-1).
 
 ### Bugs Found/Fixed
 - A candidate that stayed staged after a Ze defect: `TestStagedReloadRevertCanFollowADefect`, `TestMonitoredCommitStoppedInItsReloadIsUndone`.
@@ -1100,7 +1119,7 @@ C-4 allows `ze config edit <name>` too. That is the agent's reading: it is the s
 ### Tests from TDD Plan
 | Test | Status | Location | Notes |
 |------|--------|----------|-------|
-| The tests of the Unit Tests table | Done | Found by name on 2027-01-02, each in the package that its row implies | |
+| The tests of the Unit Tests table | Done | Found by name on 2027-01-02, each in the package that its row implies | The packages that were repaired after Run 3 of the review ran again, green: see "AC Verified" |
 | The 12 network tests | Done | `test/plugin/commit-monitored-*.ci` | Run again after the fixes, 1/1 PASS each: `job-q9-risk`, `job-q9-new-login-blocked`, `job-q9-kept`. Final runs of the three that Run 2 changed: `job-q11-quit`, `job-q10-route-loss`, `job-q10-long-command`, 1/1 PASS each |
 | `commit-monitored-refused.wb` | Done | `test/web/commit-monitored-refused.wb` | |
 
@@ -1125,7 +1144,7 @@ C-4 allows `ze config edit <name>` too. That is the agent's reading: it is the s
 | A good change is kept with no second command | functional | `commit-monitored-kept.ci`, `job-q9-kept` |
 | It works from `ze ssh` too | functional | `commit-monitored-ze-ssh.ci`, `job-q3-ze-ssh` |
 | `commit confirmed` is unchanged | functional | The `session-editor-commit*` tests in `job-u1-grammar`. `git show ad4957671d` edits the grammar test alone |
-| A plain commit warns before it cuts the operator's own route | functional and unit | `commit-monitored-risk.ci`, green in `job-q9-risk`. The owner tests of the four protocols, green in `job-u6-static`, `-ospf`, `-isis`, `-bgp` |
+| A plain commit warns before it cuts the operator's own route | functional and unit | `commit-monitored-risk.ci`, green in `job-q15-risk`. The owner tests of the four protocols, green in `job-u13-static`, `job-u15-bgp`, `job-u6-ospf` and `job-u6-isis` |
 
 ## Work Not Done
 
@@ -1139,9 +1158,9 @@ C-4 allows `ze config edit <name>` too. That is the agent's reading: it is the s
 
 | Field | Value |
 |-------|-------|
-| Artifact | `tmp/review/commit-monitored-de9a1fef-90c5-4747-b6fb-8caded19dfff.md` |
+| Artifact | `tmp/review/commit-monitored-de9a1fef-90c5-4747-b6fb-8caded19dfff.md`, recorded again over all files of the work |
 | `./le spec review check` | OK |
-| Rounds | 2 |
+| Rounds | 3 |
 | Reviewer lenses used | logic and wiring; security, a hostile client and lifetimes; messages, pages and evidence |
 
 ### Run 1 (2027-01-02, the closing agent, over the three commits)
@@ -1168,12 +1187,32 @@ code-1 and code-2 are settled. Run 2 found 0 BLOCKER and 1 ISSUE.
 | note-5 | NOTE | The long-command test did not check that the ping got no reply, which is what makes it outlast the loss time | `test/plugin/commit-monitored-long-command.ci` | it now waits for `"received":0` |
 | note-6 | NOTE | A hostile client can prolong its own window by a few loss times after the period. It could already do so with `force` | `watch.loginFailed`, `internal/component/config/confirm/watch.go` | recorded |
 
+### Run 3 (2027-01-02, two more readers, over the files that Run 1 and Run 2 had not read)
+Reader A (`a76d1d3d1e4b6f48d`) found 2 ISSUE, and reader B (`a12fb0af9612d4dd8`) found 4. Two other agents repaired five of them, and one is stated as a limit. A third reader (`a5e2dd5f43ff0f243`) judged the repairs. It first found 1 ISSUE (c-1) and wrote 5 notes, of which notes 2 to 4 became limits on the pages and in Task. After a second look its verdict is clean. A test judge (`ace90cbacce83aaf8`) approved the 6 changed tests, none weaker.
+
+| # | Severity | Finding | Location | Status |
+|---|----------|---------|----------|--------|
+| a-1 | ISSUE | The message line kept the error of an earlier command, so it hid how the window ended | `internal/component/cli/model_render.go` | repaired, settled |
+| a-2 | ISSUE | The warning about an unusable `ze.conf` named `ze config validate <path>`, which cannot work on a folder or on a configuration in the store, and it left out the cause | `unusableConfigWarning`, `internal/component/cli/sshclient/heartbeat_settings.go` | repaired, settled |
+| b-1 | ISSUE | The BGP risk check read keys that the schema does not have and skipped grouped peers, so real configurations got no warning | `checkBGPRiskWarnings`, `internal/component/bgp/plugin/verify_risk.go` | repaired, settled |
+| b-2 | ISSUE | A session in a network instance that uses an imported L3VPN route got no warning | `checkBGPInstanceRiskWarnings`, the same file | repaired, settled |
+| b-3 | ISSUE | A change to the route that resolves the next hop of the session's route gives no warning, and no text said so | Task, `docs/architecture/config/transaction-protocol.md`, `docs/guide/config-editor.md` | stated as a limit, settled |
+| b-4 | ISSUE | A new static route that takes the session over got no warning | `checkStaticRiskWarnings`, `internal/plugins/static/verify_risk.go` | repaired, settled |
+| c-1 | ISSUE | The repair of a-2 gave `mv` as the fix for any folder in place of the file. An operator who named the router's configuration folder as the file would have moved that folder away | `unreadableConfigFix`, `internal/component/cli/sshclient/heartbeat_settings.go` | fixed, settled |
+
 ### Findings fixed
 | # | Severity | Finding | Location | Fixed by |
 |---|----------|---------|----------|----------|
 | code-1 | ISSUE | The window that never ends | `watch.loginFailed` | Once the period is over, an answer that does not name this apply counts as "not yet", so the loss limit ends the window. `TestMonitoredWindowEndsWhenNoAnswerNamesItsApply` |
 | code-2 | ISSUE | The late notice of a closed connection | `watch.exchangeHeartbeats`, `monitoredSession.admitClient` | `Monitor.Closed` carries the end of the connection to the watch. `TestMonitoredWindowConnectionClosedBetweenHeartbeats`, `TestHeartbeatOnClosedConnection` |
 | ev-1 | ISSUE | The test that could pass by counting losses | `test/plugin/commit-monitored-quit.ci` | The daemon must log "the connection of the session closed", and never "heartbeats in a row got no answer". `job-q10-quit` then failed for a fault of the test: the terminal joined Escape to the next letter. The fixture has a new key step, `enter`, and the script presses it between the two |
+| a-1 | ISSUE | The hidden outcome | `showWindowOutcome`, `internal/component/cli/model_commit_window.go` | The outcome takes the first message line and the error the second, until the next line is entered. `TestWindowOutcomeOverAnEarlierError`, `TestWindowOutcomeOverAnEarlierErrorInLocalClient` |
+| a-2 | ISSUE | The fix that cannot work | `unreadableConfigFix`, `unusableConfigWarning` | Each kind of failure has its own fix, and the cause is shown. `TestUnreadableConfigWarning`, `TestUnusableStoredConfigWarning`, `TestSettingsLoginWarningsSayTheCause` |
+| b-1 | ISSUE | The BGP changes that were missed | `collectBGPRouteSources`, `bgpRiskLayerChanged` | Every setting of the bgp level, the group and the peer counts, except those known to be harmless. `TestBGPRiskJudgesEachLevelOfThePeer` |
+| b-2 | ISSUE | The imported route | `bgpRouteMayBeImported` | The VPN peers of the default instance are judged. `TestBGPRiskJudgesTheGiverOfAnImportedRoute` |
+| b-3 | ISSUE | The limit that was not stated | Task | Task and the two pages name it |
+| b-4 | ISSUE | The new static route | `newStaticRouteRiskWarnings` | A new route that covers the address of the session and is at least as specific as its route gives a warning. `TestStaticRiskWarnsOfANewRouteThatTakesOver` |
+| c-1 | ISSUE | The `mv` of a configuration folder | `unreadableConfigFix` | `mv` is given only for a folder that is itself called `ze.conf`. For any other folder the fix names the `ze.conf` inside it. `TestUnreadableConfigWarning` |
 
 ### Final status
 - [x] `/ze-review` returned only NOTEs (or nothing)
@@ -1189,7 +1228,7 @@ code-1 and code-2 are settled. Run 2 found 0 BLOCKER and 1 ISSUE.
 | `plan/release/fixes/spec-commit-stopped-by-a-defect-is-undone.md` | Yes | Written by this closure |
 
 ### AC Verified (grep/test)
-The logs are in `tmp/session/2027-01-01-124540/scratch`. Green after code-1 and code-2: `job-u9-confirm`, `job-u9-ssh`, `job-u9-cli`, `job-u9-hub`, and the lint runs `job-l9-internal-component-config-confirm` and `job-l9-internal-component-ssh`. With its fix taken out, each test of the two fixes fails: `TestMonitoredWindowConnectionClosedBetweenHeartbeats` in `job-red2-closed`, `TestMonitoredWindowEndsWhenNoAnswerNamesItsApply` in `job-red2-named`, and `TestHeartbeatOnClosedConnection` in `job-red2-field`. The fixes are back in place, and `job-u10-confirm` and `job-l10-confirm` are green after that. Run 2 then changed three network tests, and their final runs are `job-q11-quit`, `job-q10-route-loss` and `job-q10-long-command`.
+The logs are in `tmp/session/2027-01-01-124540/scratch`. Green after code-1 and code-2: `job-u9-confirm`, `job-u9-ssh`, `job-u9-cli`, `job-u9-hub`, and the lint runs `job-l9-internal-component-config-confirm` and `job-l9-internal-component-ssh`. With its fix taken out, each test of the two fixes fails: `TestMonitoredWindowConnectionClosedBetweenHeartbeats` in `job-red2-closed`, `TestMonitoredWindowEndsWhenNoAnswerNamesItsApply` in `job-red2-named`, and `TestHeartbeatOnClosedConnection` in `job-red2-field`. The fixes are back in place, and `job-u10-confirm` and `job-l10-confirm` are green after that. Run 2 then changed three network tests, and their final runs are `job-q11-quit`, `job-q10-route-loss` and `job-q10-long-command`. Green after the repairs of Run 3: `job-u13-bgp`, `job-u13-static`, `job-u15-bgp`, `job-u16-sshclient`, `-localclient`, `-resolve`, `-storage`, `-web`, `-hub` and `-cli`, `job-u18-sshclient` after c-1, `job-q15-risk` (1/1 PASS), and the `job-l15` and `job-l16` lint runs. With a part of the BGP repair taken out, its tests fail in `job-red3-shutdown`, `job-red3-ignored` and `job-red3-imported`.
 
 | AC ID | Claim | Fresh Evidence |
 |-------|-------|----------------|
@@ -1201,7 +1240,7 @@ The logs are in `tmp/session/2027-01-01-124540/scratch`. Green after code-1 and 
 | AC-6 | Refused from the router itself | `job-q4-refused` PASS; `TestMonitoredSessionFromRouterRefused` |
 | AC-7 | The range of the seconds | `TestParseCommitMonitored`, `TestMonitoredPeriodLongerThanLossTime` |
 | AC-8 | The router's settings with no restart | `job-q3-settings` PASS; `TestRouterHeartbeatFollowsReload` |
-| AC-9 | The message line | `TestMessageLineShowsHeartbeat`; `job-q3-ze-ssh` PASS |
+| AC-9 | The message line | `TestMessageLineShowsHeartbeat`; `job-q3-ze-ssh` PASS. The tests of `model_window_outcome_test.go` in `job-u16-cli`, and those of `cli_subsystem_window_end_test.go` in `job-u16-hub` |
 | AC-10 | The question at quit | `job-q11-quit` PASS; `TestQuitQuestionDuringMonitoredCommit`, `TestQuitQuestionInLocalClient` |
 | AC-11 | A killed client reverts at once | `job-q11-quit` PASS, which since ev-1 checks the reason of the rollback. Between two heartbeats: `TestMonitoredWindowConnectionClosedBetweenHeartbeats` in `job-u9-confirm` |
 | AC-12 | Accept and abort from any session | `job-q7-other-session` PASS; `TestMonitoredWindowAcceptAndAbort` |
@@ -1216,7 +1255,7 @@ The logs are in `tmp/session/2027-01-01-124540/scratch`. Green after code-1 and 
 | AC-21 | A long command costs no loss | `job-q10-long-command` PASS, with a loss limit of 1 |
 | AC-22 | Nothing counts during the apply | `TestMonitoredWindowCountsNothingDuringApply` |
 | AC-23 | The pair that waits longer applies | `job-q3-operator-settings` PASS; `TestHeartbeatTakesPairWithLongerDetection` |
-| AC-24 | A bad value on the operator's side | `TestOperatorHeartbeatSettings`, `TestAnnouncementOutOfRangeRefusesCommit` |
+| AC-24 | A bad value on the operator's side | `TestOperatorHeartbeatSettings`, `TestAnnouncementOutOfRangeRefusesCommit`; `TestUnreadableConfigWarning`, `TestUnusableStoredConfigWarning` in `job-u18-sshclient`, `TestLocalConfigKind` in `job-u16-resolve`, `TestSettingsLoginWarningsSayTheCause` in `job-u16-localclient` |
 | AC-25 | The idle timeout bounds the loss time | `job-q4-refused` PASS; `TestLossTimeBelowIdleTimeout` |
 | AC-26 | A client that never answers | `TestMonitoredWindowSilentClient`, `TestHeartbeatAnswersThatAreNone` |
 | AC-27 | A new login that is blocked | `job-q9-new-login-blocked` PASS; `TestMonitoredWindowNeedsNewLogin` |
@@ -1224,7 +1263,7 @@ The logs are in `tmp/session/2027-01-01-124540/scratch`. Green after code-1 and 
 | AC-29 | A forced commit needs its own login | `TestForcedCommitNeedsItsOwnLogin` |
 | AC-30 | 3 refused logins and no more | `TestClientStopsAfterRefusedLogins` |
 | AC-31 | A late first answer | `TestMonitoredWindowCountsEachHeartbeatOnce` |
-| AC-32 | The risk warning names the real owner | `job-u6-static`, `-ospf`, `-isis`, `-bgp`, `job-u5-iface`; `job-nl-guest` PASS; `job-v1-vpp-fib-route-lookup` |
+| AC-32 | The risk warning names the real owner | `job-u13-static`, `job-u15-bgp`, `job-u6-ospf`, `job-u6-isis`, `job-u5-iface`; `job-q15-risk` PASS; `job-nl-guest` PASS; `job-v1-vpp-fib-route-lookup` |
 | AC-33 | An unknown owner warns | The same unit logs, and `TestSessionRouteForJudgesUnknownOwner` in `job-r1-pkg-plugin-rpc` |
 
 ### Wiring Verified (end-to-end)
@@ -1235,7 +1274,7 @@ The logs are in `tmp/session/2027-01-01-124540/scratch`. Green after code-1 and 
 | `ze cli`, new logins are dropped | `test/plugin/commit-monitored-new-login-blocked.ci` | Yes, `job-q9-new-login-blocked`, and red in `job-red-logins` |
 | `ze ssh` | `test/plugin/commit-monitored-ze-ssh.ci` | Yes, `job-q3-ze-ssh` |
 | A client that is not Ze's, and the web editor | `test/plugin/commit-monitored-refused.ci`, `test/web/commit-monitored-refused.wb` | Yes, `job-q4-refused` and `job-u1-web-draft` |
-| `commit now` on the session's own route | `test/plugin/commit-monitored-risk.ci` | Yes, `job-q9-risk` |
+| `commit now` on the session's own route | `test/plugin/commit-monitored-risk.ci` | Yes, `job-q15-risk` |
 
 ### Assumptions Resolved
 | ID | Final Status | Evidence |
