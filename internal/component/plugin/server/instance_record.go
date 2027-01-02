@@ -24,6 +24,15 @@ func unconfigurePlugin(pm *process.ProcessManager, name string) {
 	drift.DeclarationsChanged()
 }
 
+// unconfigurePlugin drops name from pm's configured set and, when no live
+// process holds the slot, clears per-plugin metric state on s.
+func (s *Server) unconfigurePlugin(pm *process.ProcessManager, name string) {
+	unconfigurePlugin(pm, name)
+	if pm.Get(name) == nil {
+		s.pluginMetrics.dropPlugin(name)
+	}
+}
+
 // removalPendingOf reports whether a removal attempt still owns a process
 // named name: a reload removed the plugin and the removal has not settled. The
 // caller holds the transaction lock, so no removal attempt is being created

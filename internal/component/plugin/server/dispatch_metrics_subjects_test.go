@@ -148,6 +148,83 @@ func TestReplacedProcessCannotPublish(t *testing.T) {
 	require.ErrorContains(t, err, "stopped")
 }
 
+// VALIDATES: once a plugin is unconfigured, delayed metrics-publish RPCs are
+// refused without re-inserting zombie series or retaining pluginMetricSet maps.
+// PREVENTS: TOCTOU after Unconfigure returning nil and leaking zombie metrics.
+func TestUnconfiguredProcessCannotPublishOrLeak(t *testing.T) {
+	reg := metrics.NewPrometheusRegistry()
+	reg.RegisterSubjects()
+	s := metricsTestServer(t, reg)
+	pm := process.NewProcessManager([]plugin.PluginConfig{{Name: probeBlock, Run: "a program"}})
+	s.procManager.Store(pm)
+	t.Cleanup(func() { metrics.RemoveSentObjects(probeBlock) })
+
+	proc := probeProcess()
+	require.NoError(t, pm.Add(probeBlock, proc))
+	_, err := s.opMetricsPublish(t.Context(), proc, json.RawMessage(`{`+declareProbes+`,"update":[
+		{"name":"ze_probe_state","about":"reach","values":["paris"],"value":0}]}`))
+	require.NoError(t, err)
+	require.NotEmpty(t, exposition(t, reg, "ze_probe_"))
+
+	require.NoError(t, pm.Remove(probeBlock))
+	s.unconfigurePlugin(pm, probeBlock)
+	assert.Empty(t, exposition(t, reg, "ze_probe_"))
+
+	_, err = s.opMetricsPublish(t.Context(), proc, json.RawMessage(`{`+declareProbes+`,"update":[
+		{"name":"ze_probe_state","about":"reach","values":["paris"],"value":0}]}`))
+	require.ErrorContains(t, err, "no longer configured")
+	assert.Empty(t, exposition(t, reg, "ze_probe_"))
+
+	s.pluginMetrics.mu.Lock()
+	_, hasSender := s.pluginMetrics.senders[probeBlock]
+	_, hasNames := s.pluginMetrics.names[probeBlock]
+	_, hasSeries := s.pluginMetrics.series[probeBlock]
+	_, hasOctets := s.pluginMetrics.octets[probeBlock]
+	s.pluginMetrics.mu.Unlock()
+	assert.False(t, hasSender)
+	assert.False(t, hasNames)
+	assert.False(t, hasSeries)
+	assert.False(t, hasOctets)
+}
+
+// VALIDATES: a delayed publish from a replaced process is rejected before it
+// can overwrite set.senders[name], keeping the replacement process's sender and
+// Complete tracking intact.
+// PREVENTS: old-process publish clobbering the new process's SubjectSender.
+func TestDelayedOldProcessDoesNotOverwriteReplacementSender(t *testing.T) {
+	reg := metrics.NewPrometheusRegistry()
+	reg.RegisterSubjects()
+	s := metricsTestServer(t, reg)
+	pm := process.NewProcessManager([]plugin.PluginConfig{{Name: probeBlock, Run: "a program"}})
+	s.procManager.Store(pm)
+	t.Cleanup(func() { metrics.RemoveSentObjects(probeBlock) })
+
+	oldProc, liveProc := probeProcess(), probeProcess()
+	require.NoError(t, pm.Add(probeBlock, oldProc))
+	_, err := s.opMetricsPublish(t.Context(), oldProc, json.RawMessage(`{`+declareProbes+`,"update":[
+		{"name":"ze_probe_state","about":"reach","values":["lyon"],"value":0}]}`))
+	require.NoError(t, err)
+
+	require.NoError(t, pm.Add(probeBlock, liveProc))
+	_, err = s.opMetricsPublish(t.Context(), liveProc, json.RawMessage(`{`+declareProbes+`,"update":[
+		{"name":"ze_probe_state","about":"reach","values":["paris"],"value":0}]}`))
+	require.NoError(t, err)
+
+	_, err = s.opMetricsPublish(t.Context(), oldProc, json.RawMessage(`{`+declareProbes+`,"update":[
+		{"name":"ze_probe_state","about":"reach","values":["lyon"],"value":0}]}`))
+	require.ErrorContains(t, err, "another process")
+
+	s.pluginMetrics.mu.Lock()
+	kept := s.pluginMetrics.senders[probeBlock].proc
+	s.pluginMetrics.mu.Unlock()
+	require.Same(t, liveProc, kept)
+
+	_, err = s.opMetricsPublish(t.Context(), liveProc, json.RawMessage(`{"complete":[{"target":"probe","about":"reach"}]}`))
+	require.NoError(t, err)
+	assert.Contains(t, exposition(t, reg, "ze_probe_state"), `ze_probe_state{about="reach",probe="paris",state="up"} 1`)
+	assert.NotContains(t, exposition(t, reg, "ze_probe_state"), `probe="lyon"`)
+}
+
 // publishItems gives one message to the set and answers what it refused. It does
 // not apply the values, which the registry of a test does not need.
 func publishItems(t *testing.T, set *pluginMetricSet, sender *metrics.SubjectSender, in *rpc.MetricsPublishInput) []rpc.MetricRefusal {

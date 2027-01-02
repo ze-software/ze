@@ -109,18 +109,7 @@ func (s *Server) opMetricsPublish(_ context.Context, proc *process.Process, para
 	if proc == nil {
 		return nil, errors.New("metrics publish has no plugin owner")
 	}
-	var sender *metrics.SubjectSender
-	if carriesSubjects(&in) {
-		if s.holdsSubjectsOf(proc) {
-			sender = s.pluginMetrics.senderOf(proc)
-		}
-	}
-	// After the sender exists: whoever takes the process out of its place now
-	// ends that sender too (metrics.MarkSentObjectsUnreadable).
-	if err := s.refuseMetricsOf(proc); err != nil {
-		return nil, err
-	}
-	out, apply, err := s.pluginMetrics.publish(proc.Name(), sender, &in)
+	out, apply, err := s.pluginMetrics.publishForProcess(proc, &in, s.refuseMetricsOf)
 	if err != nil {
 		return nil, err
 	}
@@ -131,6 +120,25 @@ func (s *Server) opMetricsPublish(_ context.Context, proc *process.Process, para
 	return out, nil
 }
 
+// publishForProcess checks proc admission, creates or reuses proc's subject
+// sender, and applies the publish under one hold of set.mu so neither a delayed
+// old process nor a concurrent Unconfigure can race sender creation.
+func (set *pluginMetricSet) publishForProcess(
+	proc *process.Process, in *rpc.MetricsPublishInput, admit func(*process.Process) error,
+) (rpc.MetricsPublishOutput, []func(), error) {
+	set.mu.Lock()
+	defer set.mu.Unlock()
+
+	if err := admit(proc); err != nil {
+		return rpc.MetricsPublishOutput{}, nil, err
+	}
+	var sender *metrics.SubjectSender
+	if carriesSubjects(in) {
+		sender = set.senderOfLocked(proc)
+	}
+	return set.publishLocked(proc.Name(), sender, in)
+}
+
 // publish judges every item of in for owner and returns the answer and the
 // updates to apply, in order: declarations, then deletions, then updates. What
 // belongs to a subject is applied here. An error says that nothing was.
@@ -139,6 +147,12 @@ func (set *pluginMetricSet) publish(
 ) (rpc.MetricsPublishOutput, []func(), error) {
 	set.mu.Lock()
 	defer set.mu.Unlock()
+	return set.publishLocked(owner, sender, in)
+}
+
+func (set *pluginMetricSet) publishLocked(
+	owner string, sender *metrics.SubjectSender, in *rpc.MetricsPublishInput,
+) (rpc.MetricsPublishOutput, []func(), error) {
 
 	var out rpc.MetricsPublishOutput
 	if set.reg == nil {

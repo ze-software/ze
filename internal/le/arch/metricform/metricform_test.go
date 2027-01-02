@@ -504,3 +504,31 @@ func TestRegisteringMatchesTheRegistry(t *testing.T) {
 		t.Errorf("registering = %v, and metrics.Registry has %v", registering, declared)
 	}
 }
+
+// TestCheckCommitToleratesUnparseableUncarriedFile proves that an uncarried
+// empty or malformed Go file (failing parser.ParseFile before package) does not
+// panic when reading a package or matching qualified constants.
+func TestCheckCommitToleratesUnparseableUncarriedFile(t *testing.T) {
+	t.Parallel()
+	const brokenFile = "internal/plugins/fresh/broken.go"
+	const emptyFile = "internal/plugins/fresh/empty.go"
+	const validSource = "package fresh\n\nconst metricPrefix = \"ze_fresh_\"\n\nfunc f(reg registry) {\n\treg.Counter(metricPrefix+\"ok\", \"help\")\n}\n"
+	disk := map[string]string{
+		listPath:   list("ze_old_total"),
+		oldFile:    source(registersOld),
+		brokenFile: "not go syntax",
+		emptyFile:  "",
+		newFile:    validSource,
+	}
+	parent := map[string]string{
+		listPath:   list("ze_old_total"),
+		oldFile:    source(registersOld),
+		brokenFile: "not go syntax",
+		emptyFile:  "",
+	}
+	text, err := judgeChange(commitOf(t, parent, disk, []string{newFile}, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireRefusal(t, text, []string{newFile + ":6"})
+}

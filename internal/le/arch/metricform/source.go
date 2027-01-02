@@ -336,7 +336,9 @@ func (t tree) imported(file *goFile, selector *ast.SelectorExpr, depth int) (str
 
 // isNamed reports whether a file of the package has that package clause.
 func (p *goPackage) isNamed(name string) bool {
-	return slices.ContainsFunc(p.files, func(file *goFile) bool { return file.syntax.Name.Name == name })
+	return slices.ContainsFunc(p.files, func(file *goFile) bool {
+		return file.syntax != nil && file.syntax.Name != nil && file.syntax.Name.Name == name
+	})
 }
 
 // load parses the files of one directory. A file that does not parse is an
@@ -365,6 +367,9 @@ func (t tree) load(dir string) (*goPackage, error) {
 		}
 		one := &goFile{path: file, set: set, syntax: syntax}
 		loaded.files = append(loaded.files, one)
+		if syntax == nil {
+			continue
+		}
 		loaded.addConstants(one)
 	}
 	return loaded, nil
@@ -421,6 +426,9 @@ func (t tree) text(file string) (string, bool, error) {
 
 // addConstants records the constants that file declares at package level.
 func (p *goPackage) addConstants(file *goFile) {
+	if file.syntax == nil {
+		return
+	}
 	for _, declaration := range file.syntax.Decls {
 		group, ok := declaration.(*ast.GenDecl)
 		if !ok {

@@ -98,6 +98,9 @@ func (l *instanceListing) followInstances(cfg *ifaceConfig) []metrics.ObjectUse 
 	clear(l.instanceAt)
 	clear(l.instanceOfTable)
 	l.tables.wait = 0
+	if len(named) == 0 {
+		l.tables.clear()
+	}
 	for i := range named {
 		l.instanceAt[named[i].Name] = len(l.instances)
 		l.instanceOfTable[named[i].TableID] = len(l.instances)

@@ -276,3 +276,45 @@ func TestListingBeforeTheFirstConfiguration(t *testing.T) {
 		})
 	}
 }
+
+// VALIDATES: removing every named instance clears a prior table-read failure
+// and stale bindings so default stays readable with all interfaces.
+// PREVENTS: a failed VPP table read leaving default permanently unreadable
+// once named VRFs are deleted and readInstanceTables stops polling.
+func TestRemovingAllNamedInstancesClearsTableFailure(t *testing.T) {
+	isolateMetricObjects(t)
+	backend := newVPPTableFakeBackend()
+	for _, link := range instanceLinks() {
+		backend.ifaces[link.name] = link
+		backend.ifTable4[link.name], backend.ifTable6[link.name] = 0, 0
+	}
+	require.NoError(t, backend.EnsureInstanceTable(1001, "red"))
+	backend.ifTable4["eth0"], backend.ifTable6["eth0"] = 1001, 1001
+	backendsMu.Lock()
+	previous := activeBackend
+	activeBackend = backend
+	backendsMu.Unlock()
+	t.Cleanup(func() {
+		backendsMu.Lock()
+		activeBackend = previous
+		backendsMu.Unlock()
+	})
+
+	settleMetricObjects(instancesConfig(t, instance("red", 1001, "eth0")))
+	tracker := newRateTracker()
+	tracker.collect()
+
+	backend.failOn["list-bindings"] = errors.New("no answer")
+	for range listingsPerTableRead {
+		tracker.collect()
+	}
+	require.Equal(t, stateUnreadable, scrapeSubjects(t).state(t, metricTargetInstance, aboutInterfaces, networkinstance.DefaultName))
+
+	// Remove all named VRFs while backend table reads would still fail.
+	settleMetricObjects(wanConfig())
+	tracker.collect()
+	lines := scrapeSubjects(t)
+	require.Equal(t, statePresent, lines.state(t, metricTargetInstance, aboutInterfaces, networkinstance.DefaultName))
+	got := lines.number(t, "ze_network_instance_interfaces"+`{about="interfaces",network_instance="`+networkinstance.DefaultName+`"}`)
+	require.InDelta(t, float64(len(instanceLinks())), got, 0)
+}

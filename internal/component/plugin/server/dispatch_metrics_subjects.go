@@ -37,17 +37,7 @@ func (s *Server) refuseMetricsOf(proc *process.Process) error {
 	if slices.Contains(pm.ConfiguredNames(), proc.Name()) {
 		return fmt.Errorf("this process of the plugin %s is stopped", proc.Name())
 	}
-	return nil
-}
-
-// holdsSubjectsOf reports whether somebody will say when proc ends. Without
-// that, the states of its subjects would look healthy for ever.
-func (s *Server) holdsSubjectsOf(proc *process.Process) bool {
-	pm := s.procManager.Load()
-	if pm == nil {
-		return true
-	}
-	return pm.Get(proc.Name()) == proc
+	return fmt.Errorf("plugin %s is no longer configured", proc.Name())
 }
 
 // carriesSubjects reports whether a publish has an item that belongs to a
@@ -65,11 +55,17 @@ func carriesSubjects(in *rpc.MetricsPublishInput) bool {
 	return slices.ContainsFunc(in.Update, func(u rpc.MetricUpdate) bool { return u.About != "" })
 }
 
-// senderOf answers the sender of proc, and makes it with the first message that
-// carries a subject. Every later process of the same plugin gets its own.
+// senderOf answers the sender of proc, creating it under set.mu.
 func (set *pluginMetricSet) senderOf(proc *process.Process) *metrics.SubjectSender {
 	set.mu.Lock()
 	defer set.mu.Unlock()
+	return set.senderOfLocked(proc)
+}
+
+// senderOfLocked answers the sender of proc with set.mu held, creating it with
+// the first message that carries a subject. Every later process of the same
+// plugin gets its own.
+func (set *pluginMetricSet) senderOfLocked(proc *process.Process) *metrics.SubjectSender {
 	held := set.senders[proc.Name()]
 	if held.proc == proc {
 		return held.sender
@@ -80,6 +76,21 @@ func (set *pluginMetricSet) senderOf(proc *process.Process) *metrics.SubjectSend
 	sender := metrics.NewSubjectSender(proc.Name(), proc.RegistrationName())
 	set.senders[proc.Name()] = processSender{proc: proc, sender: sender}
 	return sender
+}
+
+// dropPlugin discards per-plugin tracking and any sent subject series for an
+// unconfigured plugin.
+func (set *pluginMetricSet) dropPlugin(name string) {
+	set.mu.Lock()
+	hadSender := set.senders[name].sender != nil
+	delete(set.senders, name)
+	delete(set.names, name)
+	delete(set.series, name)
+	delete(set.octets, name)
+	set.mu.Unlock()
+	if hadSender {
+		metrics.RemoveSentObjects(name)
+	}
 }
 
 // subjectUse MUST be called with set.mu held. It answers what the subjects of a

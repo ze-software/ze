@@ -25,6 +25,16 @@ type instanceTables struct {
 	of map[string]InterfaceTableBinding
 }
 
+// clear resets table-read failure, pacing, and cached bindings when no named
+// instance requires table lookups.
+func (t *instanceTables) clear() {
+	t.failed = false
+	t.wait = 0
+	clear(t.ipv4)
+	clear(t.ipv6)
+	clear(t.of)
+}
+
 // readInstanceTables asks the data plane for its tables when a reading is due. It MUST run
 // before publish, and without l.mu: the questions go to the data plane. A router with no
 // named instance has nothing to ask, because every interface is in the default one.
@@ -33,7 +43,10 @@ func (l *interfaceListing) readInstanceTables(b Backend) {
 	l.mu.Lock()
 	l.tables.used = used
 	due := false
-	if used && len(l.instances) > 1 {
+	switch {
+	case !used, len(l.instances) <= 1:
+		l.tables.clear()
+	default:
 		due = l.tables.wait == 0
 		if due {
 			// Before the questions: followInstances sets it to 0 when the configuration
@@ -55,6 +68,10 @@ func (l *interfaceListing) readInstanceTables(b Backend) {
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if len(l.instances) <= 1 {
+		l.tables.clear()
+		return
+	}
 	l.tables.failed = err != nil
 	if err != nil {
 		l.tables.wait = 0 // The next listing asks again.

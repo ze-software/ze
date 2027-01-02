@@ -852,7 +852,7 @@ func (s *Server) runPluginPhaseWithin(ctx context.Context, plugins []plugin.Plug
 			s.rollbackReplacement(proc)
 			phaseErr = errors.Join(phaseErr, err)
 			if candidateReload {
-				unconfigurePlugin(pm, proc.Name())
+				s.unconfigurePlugin(pm, proc.Name())
 				s.clearOpenPolicyOwed(proc.Name())
 				s.unmarkPluginLoaded(proc.Name())
 			} else {
