@@ -150,6 +150,7 @@ func (f *monitoredFixture) commit(period time.Duration) {
 // at waits until the given time of the test, and until nothing runs any more.
 func (f *monitoredFixture) at(elapsed time.Duration) {
 	f.t.Helper()
+	// sleep(timeout-under-test): the clock of the synctest bubble moves to this time at once.
 	time.Sleep(time.Until(f.heartbeat.start.Add(elapsed)))
 	synctest.Wait()
 }
@@ -759,6 +760,7 @@ func TestMonitoredWindowCountsNothingDuringApply(t *testing.T) {
 		slow := f.daemon.commit("v2")
 		apply := slow.Apply
 		slow.Apply = func() error {
+			// sleep(timeout-under-test): an apply longer than the period, on the clock of the bubble.
 			time.Sleep(20 * time.Second)
 			return apply()
 		}
