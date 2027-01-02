@@ -110,15 +110,17 @@ type collectorStatus struct {
 
 // bmpState holds all queryable state for the BMP plugin.
 type bmpState struct {
-	mu      sync.RWMutex
-	routers map[string]*monitoredRouter // remote addr -> router
-	peers   map[peerKey]*monitoredPeer
+	mu         sync.RWMutex
+	routers    map[string]*monitoredRouter // remote addr -> router
+	peers      map[peerKey]*monitoredPeer
+	routePeers map[peerKey]struct{} // peers admitted via RouteMonitoring without a prior PeerUp
 }
 
 func newBMPState() *bmpState {
 	return &bmpState{
-		routers: make(map[string]*monitoredRouter),
-		peers:   make(map[peerKey]*monitoredPeer),
+		routers:    make(map[string]*monitoredRouter),
+		peers:      make(map[peerKey]*monitoredPeer),
+		routePeers: make(map[peerKey]struct{}),
 	}
 }
 
@@ -163,6 +165,11 @@ func (s *bmpState) removeRouter(remote string) {
 			delete(s.peers, k)
 		}
 	}
+	for k := range s.routePeers {
+		if k.router == remote {
+			delete(s.routePeers, k)
+		}
+	}
 }
 
 // peerUp records a peer as up, with the address families its Peer Up OPEN
@@ -175,9 +182,14 @@ func (s *bmpState) peerUp(remote string, ph PeerHeader, families []family.Family
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := peerStateKey(remote, ph)
-	if _, known := s.peers[key]; !known && len(s.peers) >= monitoredPeersMax {
-		return false
+	if _, known := s.peers[key]; !known {
+		if _, routeOnly := s.routePeers[key]; !routeOnly {
+			if len(s.peers)+len(s.routePeers) >= monitoredPeersMax {
+				return false
+			}
+		}
 	}
+	delete(s.routePeers, key)
 	var b textbuf.Buffer
 	names := make([]string, 0, len(families))
 	for _, fam := range families {
@@ -201,41 +213,57 @@ func (s *bmpState) peerUp(remote string, ph PeerHeader, families []family.Family
 const monitoredPeersMax = 50_000
 
 // recordFeed notes that a Route Monitoring message of the stream ph names
-// reached the RIB for its peer, so `show bmp | peers` lists that stream's key.
-// A peer with no Peer Up has no state to note it in, and is left alone. The
-// read lock answers the common case, a stream already noted.
-func (s *bmpState) recordFeed(remote string, ph PeerHeader) {
+// reached the RIB for its peer, so `show bmp | peers` lists that stream's key,
+// and reports whether the peer fits within monitoredPeersMax. A peer without a
+// prior Peer Up still counts against monitoredPeersMax so Route Monitoring
+// cannot create unbounded per-peer RIB pools. The read lock answers the common
+// case, a stream or peer already admitted.
+func (s *bmpState) recordFeed(remote string, ph PeerHeader) bool {
 	feed := ph.ribFeed()
 	key := peerStateKey(remote, ph)
 	s.mu.RLock()
 	p, ok := s.peers[key]
-	noted := ok && p.hasFeed(feed)
-	s.mu.RUnlock()
-	if !ok {
-		return
-	}
-	if noted {
-		return
+	if ok {
+		noted := p.hasFeed(feed)
+		s.mu.RUnlock()
+		if noted {
+			return true
+		}
+	} else {
+		_, admitted := s.routePeers[key]
+		s.mu.RUnlock()
+		if admitted {
+			return true
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	p, ok = s.peers[key]
-	if !ok {
-		return
-	}
-	if p.hasFeed(feed) {
-		return
-	}
-	// Kept in feed order, so the list reads the same whatever order the
-	// streams first arrived in.
-	at := len(p.RIBFeeds)
-	for i, k := range p.RIBFeeds {
-		if k.Feed > feed {
-			at = i
-			break
+	if p, ok := s.peers[key]; ok {
+		if !p.hasFeed(feed) {
+			// Kept in feed order, so the list reads the same whatever order the
+			// streams first arrived in.
+			at := len(p.RIBFeeds)
+			for i, k := range p.RIBFeeds {
+				if k.Feed > feed {
+					at = i
+					break
+				}
+			}
+			p.RIBFeeds = slices.Insert(p.RIBFeeds, at, ribFeedKey{Feed: feed, RIBPeer: bmpFeedKey(p.RIBPeer, feed)})
 		}
+		return true
 	}
-	p.RIBFeeds = slices.Insert(p.RIBFeeds, at, ribFeedKey{Feed: feed, RIBPeer: bmpFeedKey(p.RIBPeer, feed)})
+	if _, admitted := s.routePeers[key]; admitted {
+		return true
+	}
+	if len(s.peers)+len(s.routePeers) >= monitoredPeersMax {
+		return false
+	}
+	if s.routePeers == nil {
+		s.routePeers = make(map[peerKey]struct{})
+	}
+	s.routePeers[key] = struct{}{}
+	return true
 }
 
 // peerDown marks a peer as down.
@@ -243,6 +271,7 @@ func (s *bmpState) peerDown(remote string, ph PeerHeader, reason uint8) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := peerStateKey(remote, ph)
+	delete(s.routePeers, key)
 	if p, ok := s.peers[key]; ok {
 		p.IsUp = false
 		p.Reason = reason

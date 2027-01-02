@@ -121,3 +121,41 @@ func TestProcessRouteMonitoring_ShortUpdate_Skipped(t *testing.T) {
 		t.Fatalf("injections: got %d, want 0: %+v", len(calls), calls)
 	}
 }
+
+// VALIDATES: processRouteMonitoring never calls InjectWireRoute for a new peer
+// once monitoredPeersMax peers are already recorded, while an already-known
+// peer still injects.
+// PREVENTS: Route Monitoring messages without Peer Up creating unbounded RIB
+// peer pools past monitoredPeersMax.
+func TestProcessRouteMonitoring_RefusesBeyondPeerCap(t *testing.T) {
+	rec := &injectRecorder{}
+	bp := bridgedBMPPlugin(t, rec)
+
+	known := routeMonitoringPeer()
+	if !bp.state.peerUp("10.0.0.1:1234", known, nil, nil) {
+		t.Fatal("failed to record first peer")
+	}
+	for i := uint64(1); i < monitoredPeersMax; i++ {
+		ph := known
+		ph.Distinguisher = i
+		if !bp.state.peerUp("10.0.0.1:1234", ph, nil, nil) {
+			t.Fatalf("failed to record peer %d", i)
+		}
+	}
+
+	update := make([]byte, 0, 25)
+	update = append(update, bytes.Repeat([]byte{0xff}, 16)...)
+	update = append(update, 0, 25, 2, 0x00, 0x00, 0x00, 0x02, 0xab, 0xcd)
+
+	extra := known
+	extra.Distinguisher = monitoredPeersMax + 1
+	bp.processRouteMonitoring("10.0.0.1:1234", &RouteMonitoring{Peer: extra, BGPUpdate: update})
+	if calls := rec.recorded(); len(calls) != 0 {
+		t.Fatalf("injections for excess peer: got %d, want 0", len(calls))
+	}
+
+	bp.processRouteMonitoring("10.0.0.1:1234", &RouteMonitoring{Peer: known, BGPUpdate: update})
+	if calls := rec.recorded(); len(calls) != 1 {
+		t.Fatalf("injections for known peer at cap: got %d, want 1", len(calls))
+	}
+}

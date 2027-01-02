@@ -305,3 +305,44 @@ func TestMonitoredPeersAreBounded(t *testing.T) {
 		t.Error("the places of a router that left did not come back")
 	}
 }
+
+// VALIDATES: Route Monitoring without a prior Peer Up shares the monitoredPeersMax
+// bound with Peer Up, promoting a route-only peer counts once, and removeRouter
+// returns those places.
+// PREVENTS: Route Monitoring bypassing monitoredPeersMax to allocate unbounded RIB peer pools.
+func TestRouteMonitoringPeersShareMonitoredPeersCap(t *testing.T) {
+	s := newBMPState()
+	peer := func(distinguisher uint64) PeerHeader {
+		ph := testPeerHeader()
+		ph.Distinguisher = distinguisher
+		return ph
+	}
+
+	// Fill via recordFeed alone (RouteMonitoring without PeerUp).
+	for i := range uint64(monitoredPeersMax) {
+		if !s.recordFeed("10.0.0.1:12345", peer(i)) {
+			t.Fatalf("recordFeed %d refused below bound", i)
+		}
+	}
+	if s.recordFeed("10.0.0.1:12345", peer(monitoredPeersMax)) {
+		t.Error("recordFeed past bound was admitted")
+	}
+	if s.peerUp("10.0.0.1:12345", peer(monitoredPeersMax), nil, nil) {
+		t.Error("peerUp past bound was admitted while route-only peers held slots")
+	}
+	// Known route-only peer still admits RouteMonitoring and can promote via peerUp without double-counting.
+	if !s.recordFeed("10.0.0.1:12345", peer(0)) {
+		t.Error("known route-only peer refused at bound")
+	}
+	if !s.peerUp("10.0.0.1:12345", peer(0), nil, nil) {
+		t.Error("known route-only peer could not promote to peerUp at bound")
+	}
+	if s.recordFeed("10.0.0.1:12345", peer(monitoredPeersMax)) {
+		t.Error("new peer admitted after promotion at bound")
+	}
+	// Removing the router clears both peers and routePeers.
+	s.removeRouter("10.0.0.1:12345")
+	if !s.recordFeed("10.0.0.2:12345", peer(1)) {
+		t.Error("route-only slot did not return after removeRouter")
+	}
+}

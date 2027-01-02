@@ -1127,6 +1127,11 @@ func peerAddressString(ph PeerHeader) string {
 // is indistinguishable from an advertised one at every reader
 // (ai/rules/principles.md), and the association this requirement exists to
 // record would then be an invention.
+const (
+	tooManyPeersKind   = "too-many-peers"
+	tooManyPeersDetail = "the monitored routers together report more than 50000 peers, which is the most Ze keeps"
+)
+
 func (bp *bmpPlugin) processPeerUp(remote string, m *PeerUp) {
 	open := m.SentOpenMsg
 	if m.Peer.PeerType != PeerTypeLocRIB {
@@ -1142,8 +1147,7 @@ func (bp *bmpPlugin) processPeerUp(remote string, m *PeerUp) {
 		}
 	}
 	if !bp.state.peerUp(remote, m.Peer, families, messages) {
-		bp.reportMalformedMessage(remote, "too-many-peers",
-			"the monitored routers together report more than 50000 peers, which is the most Ze keeps")
+		bp.reportMalformedMessage(remote, tooManyPeersKind, tooManyPeersDetail)
 		return
 	}
 	logger().Info("bmp: peer up",
@@ -1240,8 +1244,13 @@ func (bp *bmpPlugin) processRouteMonitoring(remote string, m *RouteMonitoring) {
 	if !ok {
 		return
 	}
+	if bp.state != nil {
+		if !bp.state.recordFeed(remote, m.Peer) {
+			bp.reportMalformedMessage(remote, tooManyPeersKind, tooManyPeersDetail)
+			return
+		}
+	}
 	peerKey := bmpCompositeKey(remote, m.Peer)
-	bp.state.recordFeed(remote, m.Peer)
 
 	if err := bp.plugin.InjectWireRoute(rpc.DefaultRouteTableID, protocolBMP, peerKey, updateBody); err != nil {
 		if !bp.isStopping() {
