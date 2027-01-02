@@ -2531,6 +2531,13 @@ another tunnel that is down. So for every XFRM interface a peer binds, Ze instal
 The first row is installed under both values of `unmatched`, the second under `discard`
 alone.
 
+**Known defect: under `discard` no answer reaches the LAN.** A host behind Ze can send into a
+route-based tunnel, and the answer that comes out of it is dropped at the `if_id` 0 catch-all
+(`XfrmOutPolBlock`). Ze's own traffic through the tunnel works. Until this is corrected, write
+`unmatched bypass` beside a route-based tunnel. What a route sends into the XFRM interface still
+goes through the tunnel or is dropped. Everything that no entry names then passes in the clear,
+so a firewall has to decide about it.
+
 Each bound XFRM interface's own database also gets final `discard` entries in
 IN and OUT for IPv4 and IPv6 at the interface's `if_id`, ranked last, so
 the interface's Child SA policies are always searched first. A packet routed
